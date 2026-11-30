@@ -4,6 +4,12 @@ build/
 DerivedData/
 .DS_Store
 .superpowers/
+
+# Local tooling
+/.claude/worktrees/
+/.vscode/launch.json
+/.impeccable/critique/
+
 windows/node_modules/
 windows/dist/
 windows/release/
