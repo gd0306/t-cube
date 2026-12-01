@@ -23,4 +23,4 @@ README.md, README-CN.md, windows/README.md, docs/verification, and real screensh
 ## Principles
 Show the real product; keep downloading straightforward; document platform differences honestly; keep core website reading and links usable without JavaScript; respect motion preferences and keyboard navigation.
 
-Version 0.23.0 includes built-in quick actions, 13 system settings panes, one-click face launch (macOS), global summon hotkey (`⌥⌘Space` on macOS), dynamic template variables/defaults, standalone content-library transfer, expanded local text tools, Windows DDC/CI display brightness, macOS multi-port display aliases, and rolling backup retention.
+Version 0.23.1 fixes the Windows quick-clipboard white border (edge-to-edge layout and Windows 11 DWM rounded corners), adds visible floating hover tooltips on both the Windows cube and expanded face panel, and delivers full macOS ↔ Windows parity (one-click face launch, built-in actions, global summon hotkey, item rename and cross-face move, clipboard pinning, keyboard navigation, PNG save, standalone content library export/import, and rolling 10-backup retention).
