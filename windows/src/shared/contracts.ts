@@ -11,7 +11,7 @@ export type ThemeId = 'aurora' | 'ocean' | 'sunset' | 'starfield' | 'blossom' | 
 export type SurfaceStyle = 'clear' | 'iridescent' | 'moonstone' | 'aurora';
 export type Material = 'glass' | 'slime';
 export interface Appearance { primaryHex: string; secondaryHex: string; glowIntensity: number; surfaceStyle: SurfaceStyle; material: Material }
-export interface LauncherItem { id: string; path: string; name: string; kind: 'application' | 'folder' | 'file' | 'website' | 'systemSettings' }
+export interface LauncherItem { id: string; path: string; name: string; kind: 'application' | 'folder' | 'file' | 'website' | 'systemSettings' | 'action' }
 export type Slots = [LauncherItem | null, LauncherItem | null, LauncherItem | null, LauncherItem | null];
 export interface FaceGroup { name: string; slots: Slots }
 export interface HoverSettings { isEnabled: boolean; multiplier: number; delaySeconds?: number }
@@ -25,6 +25,9 @@ export interface Configuration {
     autoRotatesWhenIdle: boolean;
     edgeCollapseEnabled: boolean;
     hideWhenFullscreen: boolean;
+    summonShortcutEnabled?: boolean;
+    summonNearPointer?: boolean;
+    controlHoldDuration?: number;
     scale: number;
     windowPosition: Point | null;
 }
@@ -50,7 +53,7 @@ export interface RotationDrag extends Point { id: number }
 export interface Snapshot { state: ViewState; icons: Record<string, string> }
 export interface Hit { face: Face; slot: number | null }
 export interface TargetRequest { face: Face; slot: number; kind: 'application' | 'folder' | 'file' }
-export type URLTargetRequest = { face: Face; slot: number } & ({ kind: 'website'; name: string; url: string } | { kind: 'systemSettings'; settingsId: string });
+export type URLTargetRequest = { face: Face; slot: number } & ({ kind: 'website'; name: string; url: string } | { kind: 'systemSettings'; settingsId: string } | { kind: 'action'; actionId: string });
 export interface InstalledApplication { id: string; name: string; detail: string }
 export interface DesktopBridge extends ProductivityBridge, MaintenanceBridge, LifecycleBridge, ClipboardHistoryBridge {
     getPerformanceSettings(): Promise<{idlePowerSaving:boolean}>;
@@ -70,8 +73,11 @@ export interface DesktopBridge extends ProductivityBridge, MaintenanceBridge, Li
     dropTargets(request: { paths: string[]; face: Face; slot?: number }): Promise<void>;
     removeTarget(request: { face: Face; slot: number }): Promise<void>;
     moveTarget(request: { face: Face; source: number; destination: number }): Promise<void>;
+    renameTarget(request: { face: Face; slot: number; name: string }): Promise<void>;
+    moveTargetToFace(request: { sourceFace: Face; sourceSlot: number; targetFace: Face }): Promise<void>;
     renameGroup(request: { face: Face; name: string }): Promise<void>;
     launch(request: { face: Face; slot: number }): Promise<void>;
+    launchFace(face: Face): Promise<void>;
     place(placement: Placement): Promise<void>;
     showSettings(): Promise<void>;
     quit(): Promise<void>;

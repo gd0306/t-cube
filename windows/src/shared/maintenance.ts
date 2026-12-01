@@ -7,6 +7,7 @@ export interface MaintenanceBridge {
     previewImportBackup(backupId?: string): Promise<ImportPreview | null>;
     confirmImportBackup(token: string): Promise<{ status: string }>;
     createBackup(): Promise<{ status: string }>;
+    deleteBackup(id: string): Promise<{ status: string }>;
     repairLauncher(request: { face: Face; slot: number }): Promise<void>;
     revealBackups(): Promise<void>;
 }

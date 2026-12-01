@@ -365,6 +365,7 @@ function hitAtPoint(x: number, y: number, direct: boolean) {
         1 - ((y - rect.top) / rect.height) * 2), camera);
     return pickCube(raycaster.ray, cube.quaternion, direct, snapshot.state.configuration.groups);
 }
+const hoverTooltip = document.querySelector<HTMLElement>('#hover-tooltip');
 function updateWebsiteTooltip() {
     // Inactive transparent windows may not receive DOM pointermove. New hosts publish their
     // existing native cursor sample; only older hosts fall back to DOM coordinates.
@@ -382,6 +383,17 @@ function updateWebsiteTooltip() {
     const title = item ? item.name : '';
     if (renderer.domElement.title !== title) renderer.domElement.title = title;
     renderer.domElement.setAttribute('aria-label', title || 'T-Cube');
+    if (hoverTooltip) {
+        if (title && point) {
+            hoverTooltip.textContent = title;
+            hoverTooltip.hidden = false;
+            const y = point.y > 46 ? Math.max(8, point.y - 36) : Math.min(innerHeight - 34, point.y + 20);
+            hoverTooltip.style.top = `${Math.round(y)}px`;
+        } else {
+            hoverTooltip.hidden = true;
+            hoverTooltip.textContent = '';
+        }
+    }
 }
 renderer.domElement.addEventListener('pointermove', event => {
     hoverPoint = { x: event.clientX, y: event.clientY };

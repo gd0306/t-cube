@@ -1,4 +1,4 @@
-import { websiteURL, systemSettingsTarget } from '../shared/shortcut-targets';
+import { websiteURL, systemSettingsTarget, builtInActionTarget } from '../shared/shortcut-targets';
 import { stat as fileStat } from 'node:fs/promises';
 import { win32 } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -31,6 +31,10 @@ export async function validateTarget(value: string, kind?: LauncherItem['kind'])
     if (kind === 'systemSettings') {
         const page = systemSettingsTarget(value);
         return { id: randomUUID(), path: page.uri, name: page.name, kind };
+    }
+    if (kind === 'action') {
+        const action = builtInActionTarget(value);
+        return { id: randomUUID(), path: action.uri, name: action.name, kind };
     }
     return validateLocalTarget(value, kind);
 }

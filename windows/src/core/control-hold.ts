@@ -7,6 +7,10 @@ export class ControlHoldGesture {
     private started = 0;
     private pendingInterruption = false;
     private sampled: number | undefined;
+    durationMs = 1000;
+    setDurationSeconds(seconds: number): void {
+        if (Number.isFinite(seconds)) this.durationMs = Math.round(Math.max(500, Math.min(3000, seconds * 1000)));
+    }
     reset(): void { this.released = false; this.held = false; this.blocked = true; this.sampled = undefined; this.pendingInterruption = false; }
     interrupt(): void { this.blocked = true; this.pendingInterruption = true; }
     update(input: ControlHoldInput, now: number): boolean {
@@ -16,7 +20,7 @@ export class ControlHoldGesture {
         if (!input.controlHeld) { this.released = true; this.held = false; this.blocked = false; this.pendingInterruption = false; return false; }
         if (!this.held) { this.held = true; this.started = now; this.blocked = !this.released || input.interrupted || this.pendingInterruption; this.released = false; }
         if (input.interrupted) this.blocked = true;
-        if (this.blocked || now - this.started < 1000) return false;
+        if (this.blocked || now - this.started < this.durationMs) return false;
         this.blocked = true;
         return true;
     }

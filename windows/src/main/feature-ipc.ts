@@ -6,10 +6,12 @@ export interface FeatureIPC {handle(channel:string,callback:(event:Event,value?:
 export const FEATURE_ROLES:Partial<Record<keyof DesktopBridge,WindowRole[]>>={
     useClipboardHistoryText:['library'],
     editClipboardHistoryEntry:['library','clipboard-quick'],copyClipboardQuickEntry:['clipboard-quick'],dismissClipboardQuick:['clipboard-quick'],
+    togglePinClipboardEntry:['library','clipboard-quick'],saveClipboardHistoryImage:['library','clipboard-quick'],
     getClipboardHistoryImage:['library'],previewClipboardHistoryMerge:['library'],useClipboardHistoryMerge:['library'],
     showClipboardHistory:['widget','settings','expanded','library','clipboard-quick'],getClipboardHistory:['library','clipboard-quick'],setClipboardHistoryEnabled:['library','clipboard-quick'],deleteClipboardHistoryEntry:['library','clipboard-quick'],clearClipboardHistory:['library'],useClipboardHistoryEntry:['library'],
     showLibrary:['widget','settings','expanded','library'],getLibrary:['library'],saveSnippet:['library'],deleteSnippet:['library'],moveSnippet:['library'],useSnippetText:['library'],captureClipboard:['library'],
-    getMaintenanceState:['settings'],exportBackup:['settings'],previewImportBackup:['settings'],confirmImportBackup:['settings'],createBackup:['settings'],repairLauncher:['settings'],revealBackups:['settings'],
+    exportContentLibrary:['library'],importContentLibrary:['library'],
+    getMaintenanceState:['settings'],exportBackup:['settings'],previewImportBackup:['settings'],confirmImportBackup:['settings'],createBackup:['settings'],deleteBackup:['settings'],repairLauncher:['settings'],revealBackups:['settings'],
     getLifecycleState:['settings'],setLoginEnabled:['settings'],setAutomaticUpdates:['settings'],checkForUpdates:['settings'],installUpdate:['settings'],openReleasePage:['settings'],getPerformanceSettings:['settings','widget'],setPerformanceSettings:['settings']
 };
 export function registerFeatureIPC(ipc:FeatureIPC,roles:(id:number)=>WindowRole|null,operations:Record<string,(value:unknown)=>unknown>,restoring:()=>boolean,report:(error:unknown)=>void):void{

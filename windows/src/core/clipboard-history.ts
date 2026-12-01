@@ -7,7 +7,11 @@ export class ClipboardHistory {
     private bytes = 0;
     private images: Array<ClipboardImageEntry & {png: Buffer; digest: string}> = [];
     get totalImageBytes(): number { return this.images.reduce((total, image) => total + image.png.length, 0); }
-    imageSnapshot(): ClipboardImageEntry[] { return this.images.map(({id, copiedAt, width, height, thumbnail}) => ({id, copiedAt, width, height, thumbnail})); }
+    imageSnapshot(): ClipboardImageEntry[] {
+        return [...this.images]
+            .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+            .map(({id, copiedAt, width, height, thumbnail, pinned}) => pinned ? {id, copiedAt, width, height, thumbnail, pinned} : {id, copiedAt, width, height, thumbnail});
+    }
     hasImage(id: string): boolean { return this.images.some(image => image.id === id); }
     image(id: string): HistoryImage | undefined { const image = this.images.find(entry => entry.id === id); return image ? {...image, png: Buffer.from(image.png)} : undefined; }
     addImage(image: HistoryImage): boolean {
@@ -16,22 +20,41 @@ export class ClipboardHistory {
         const digest = createHash('sha256').update(image.png).digest('hex');
         const existing = this.images.find(entry => entry.digest === digest);
         if (existing) this.delete(existing.id);
-        this.images.unshift({...image, png: Buffer.from(image.png), digest, id: existing?.id ?? randomUUID(), copiedAt: Date.now()});
-        while (this.images.length > IMAGES.entries || this.totalImageBytes > IMAGES.totalBytes) this.images.pop();
+        this.images.unshift({...image, png: Buffer.from(image.png), digest, id: existing?.id ?? randomUUID(), copiedAt: Date.now(), ...(existing?.pinned ? { pinned: true } : {})});
+        while (this.images.length > IMAGES.entries || this.totalImageBytes > IMAGES.totalBytes) {
+            const unpinned = this.images.map((item, index) => item.pinned ? -1 : index).filter(index => index >= 0).pop();
+            if (unpinned !== undefined) this.images.splice(unpinned, 1);
+            else this.images.pop();
+        }
         return true;
     }
     get totalBytes(): number { return this.bytes; }
-    snapshot(): ClipboardHistoryEntry[] { return this.entries.map(({ id, text, copiedAt }) => ({ id, text, copiedAt })); }
+    snapshot(): ClipboardHistoryEntry[] {
+        return [...this.entries]
+            .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+            .map(({ id, text, copiedAt, pinned }) => pinned ? { id, text, copiedAt, pinned } : { id, text, copiedAt });
+    }
     add(text: string): boolean {
         if (!text.trim() || text.includes('\0')) return false;
         const bytes = Buffer.byteLength(text, 'utf8');
         if (bytes > LIMITS.itemBytes) return false;
         const existing = this.entries.find(entry => entry.text === text);
         if (existing) this.delete(existing.id);
-        this.entries.unshift({ id: existing?.id ?? randomUUID(), text, copiedAt: Date.now(), bytes });
+        this.entries.unshift({ id: existing?.id ?? randomUUID(), text, copiedAt: Date.now(), bytes, ...(existing?.pinned ? { pinned: true } : {}) });
         this.bytes += bytes;
-        while (this.entries.length > LIMITS.entries || this.bytes > LIMITS.totalBytes) this.bytes -= this.entries.pop()!.bytes;
+        while (this.entries.length > LIMITS.entries || this.bytes > LIMITS.totalBytes) {
+            const unpinned = this.entries.map((item, index) => item.pinned ? -1 : index).filter(index => index >= 0).pop();
+            const removed = unpinned !== undefined ? this.entries.splice(unpinned, 1)[0] : this.entries.pop()!;
+            this.bytes -= removed.bytes;
+        }
         return true;
+    }
+    togglePin(id: string): boolean {
+        const textEntry = this.entries.find(entry => entry.id === id);
+        if (textEntry) { textEntry.pinned = !textEntry.pinned; return Boolean(textEntry.pinned); }
+        const imageEntry = this.images.find(entry => entry.id === id);
+        if (imageEntry) { imageEntry.pinned = !imageEntry.pinned; return Boolean(imageEntry.pinned); }
+        throw new Error('此历史记录已删除或过期。');
     }
     edit(id: string, text: string): void {
         const entry = this.entries.find(entry => entry.id === id);

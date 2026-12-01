@@ -54,6 +54,7 @@ export class ClipboardHistoryRecorder {
         finally { this.ownWrites--; this.lastSequence = this.sequence(); }
     }
     edit(id: string, text: string): void { this.history.edit(id, text); this.publish(); }
+    togglePin(id: string): boolean { const pinned = this.history.togglePin(id); this.publish(); return pinned; }
     delete(id: string): void { this.history.delete(id); this.publish(); }
     clear(): void { this.generation++; this.lastSequence = this.sequence(); this.history.clear(); this.imageNotice = undefined; this.publish(); }
     text(id: string): string {
@@ -121,6 +122,7 @@ export function clipboardHistoryOperations(recorder: ClipboardHistoryRecorder,
         },
         getClipboardHistory: value => { empty(value); return recorder.state; },
         setClipboardHistoryEnabled: value => { if (typeof value !== 'boolean') throw new Error('Invalid history preference'); recorder.setEnabled(value); },
+        togglePinClipboardEntry: value => { recorder.togglePin(id(value)); },
         deleteClipboardHistoryEntry: value => recorder.delete(id(value)),
         clearClipboardHistory: value => { empty(value); recorder.clear(); },
         useClipboardHistoryEntry: value => {

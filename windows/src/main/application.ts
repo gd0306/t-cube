@@ -1,6 +1,6 @@
-import { isURLTarget, SYSTEM_SETTINGS } from '../shared/shortcut-targets';
+import { BUILT_IN_ACTIONS, builtInActionTarget, isURLTarget, SYSTEM_SETTINGS, type BuiltInActionId } from '../shared/shortcut-targets';
 import { validateTarget } from './targets';
-import { addTarget, moveTarget, normalizeConfiguration, removeTarget, renameGroup, resolveAppearance } from '../core/configuration';
+import { addTarget, moveTarget, moveTargetToFace, normalizeConfiguration, removeTarget, renameGroup, renameTarget, resolveAppearance } from '../core/configuration';
 import { emptyDisplayPositionMemory, rememberDisplayPosition, restoreDisplayPosition, type DisplayDescriptor, type DisplayPositionMemory } from '../core/display-placement';
 import type { DisplayPositionPersistence } from './display-position-store';
 import { HoverGeometry } from '../core/hover';
@@ -19,6 +19,7 @@ export interface HostServices {
     setVisible(visible: boolean): void;
     openPath(path: string): Promise<string>;
     openExternal(url: string): Promise<void>;
+    runAction?(actionId: BuiltInActionId): Promise<void>;
     showSettings(): void;
     showExpanded(face: Face): void;
     closeExpanded(): void;
@@ -99,7 +100,7 @@ export class LauncherHost {
         }
         let hoverPointer: Point | null = null;
         if (this.visible && this.geometry.hovered && !interactionActive && this.pointer
-            && Object.values(this.configuration.groups).some(group => group.slots.some(item => item?.kind === 'website'))) {
+            && Object.values(this.configuration.groups).some(group => group.slots.some(Boolean))) {
             const frame = this.geometry.displayFrame;
             const x = (this.pointer.x - frame.x) / frame.width, y = (this.pointer.y - frame.y) / frame.height;
             if (x >= 0 && x < 1 && y >= 0 && y < 1) hoverPointer = { x, y };
@@ -300,7 +301,10 @@ export class LauncherHost {
     async addURLTarget(request: URLTargetRequest): Promise<void> {
         const page = request.kind === 'systemSettings' ? SYSTEM_SETTINGS.find(page => page.id === request.settingsId) : undefined;
         if (request.kind === 'systemSettings' && !page) throw new Error('Invalid system settings target');
-        const item = await validateTarget(request.kind === 'website' ? request.url : page!.uri, request.kind);
+        const action = request.kind === 'action' ? BUILT_IN_ACTIONS.find(entry => entry.id === request.actionId) : undefined;
+        if (request.kind === 'action' && !action) throw new Error('Invalid built-in action');
+        const value = request.kind === 'website' ? request.url : request.kind === 'systemSettings' ? page!.uri : action!.uri;
+        const item = await validateTarget(value, request.kind);
         if (request.kind === 'website') {
             if (typeof request.name !== 'string' || !request.name.trim() || request.name.length > 120) throw new Error('Invalid name');
             item.name = request.name.trim();
@@ -328,15 +332,23 @@ export class LauncherHost {
     async moveTarget(request: { face: Face; source: number; destination: number }): Promise<void> {
         await this.update(config => moveTarget(config, request.face, request.source, request.destination));
     }
+    async renameTarget(request: { face: Face; slot: number; name: string }): Promise<void> {
+        await this.update(config => renameTarget(config, request.face, request.slot, request.name));
+    }
+    async moveTargetToFace(request: { sourceFace: Face; sourceSlot: number; targetFace: Face }): Promise<void> {
+        await this.update(config => moveTargetToFace(config, request.sourceFace, request.sourceSlot, request.targetFace));
+        await this.refreshIcons();
+    }
     async renameGroup(request: { face: Face; name: string }): Promise<void> { await this.update(config => renameGroup(config, request.face, request.name)); }
-    async launch(request: { face: Face; slot: number }): Promise<void> {
-        if (this.controlHeld) return;
-        const item = this.configuration.groups[request.face].slots[request.slot];
-        if (!item) throw new Error('This slot is empty');
-        // Close the initiating popup before awaiting services, so a slow launch cannot close a later popup.
-        this.closeExpanded();
-        // Revalidate stored targets before calling either native launch handler.
+    private async launchItem(item: LauncherItem): Promise<void> {
+        // Revalidate stored targets before calling any native launch handler.
         await this.services.validateTarget(item.path, item.kind);
+        if (item.kind === 'action') {
+            const action = builtInActionTarget(item.path);
+            if (this.services.runAction) await this.services.runAction(action.id);
+            else if (action.id === 'hideCube') this.setVisible(false);
+            return;
+        }
         if (isURLTarget(item.kind)) {
             const validated = await validateTarget(item.path, item.kind);
             await this.services.openExternal(validated.path);
@@ -344,6 +356,40 @@ export class LauncherHost {
         }
         const error = await this.services.openPath(item.path);
         if (error) throw new Error(`Could not open ${item.name}: ${error}`);
+    }
+    async launch(request: { face: Face; slot: number }): Promise<void> {
+        if (this.controlHeld) return;
+        const item = this.configuration.groups[request.face].slots[request.slot];
+        if (!item) throw new Error('This slot is empty');
+        // Close the initiating popup before awaiting services, so a slow launch cannot close a later popup.
+        this.closeExpanded();
+        await this.launchItem(item);
+    }
+    async launchFace(face: Face): Promise<number> {
+        if (this.controlHeld) return 0;
+        const items = this.configuration.groups[face].slots.filter((item): item is LauncherItem =>
+            item !== null && !(item.kind === 'action' && item.path === 'tcube-action:hide-cube'));
+        if (!items.length) return 0;
+        this.closeExpanded();
+        let launched = 0;
+        for (const item of items) {
+            try { await this.launchItem(item); launched++; }
+            catch (error) { this.reportError(error); }
+        }
+        return launched;
+    }
+    async summonNear(point: Point): Promise<void> {
+        if (this.gesture && !this.gesture.released) return;
+        this.closeExpanded();
+        const size = this.geometry.restingFrame;
+        const screens = this.services.screens();
+        const area = screens.find(s => point.x >= s.x && point.y >= s.y && point.x < s.x + s.width && point.y < s.y + s.height) ?? screens[0];
+        const x = area ? Math.round(Math.max(area.x, Math.min(point.x - size.width / 2, area.x + area.width - size.width))) : Math.round(point.x - size.width / 2);
+        const y = area ? Math.round(Math.max(area.y, Math.min(point.y - size.height / 2, area.y + area.height - size.height))) : Math.round(point.y - size.height / 2);
+        this.geometry.commitMovedFrame({ x, y, width: size.width, height: size.height });
+        this.setVisible(true);
+        await this.savePosition();
+        this.publish();
     }
     async place(placement: Placement): Promise<void> {
         if (this.gesture && !this.gesture.released) return;

@@ -5,26 +5,71 @@ body {
     height: 100%;
     overflow: hidden;
     background: transparent;
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
 }
-main {
+.panel {
     box-sizing: border-box;
     width: 100%;
     height: 100%;
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
-    padding: 22px;
-    border-radius: 35px;
+    display: flex;
+    flex-direction: column;
+    padding: 12px 14px 12px;
+    border-radius: 28px;
     background: linear-gradient(
         135deg,
-        rgba(235, 246, 255, 0.3),
-        rgba(148, 169, 200, 0.19) 45%,
-        rgba(231, 216, 248, 0.26)
+        rgba(235, 246, 255, 0.36),
+        rgba(148, 169, 200, 0.24) 45%,
+        rgba(231, 216, 248, 0.30)
     );
-    border: 1px solid rgba(255, 255, 255, 0.38);
+    border: 1px solid rgba(255, 255, 255, 0.42);
     box-shadow: inset 0 1px 8px rgba(255, 255, 255, 0.25);
+    position: relative;
 }
-button {
+.face-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 4px 6px;
+    flex: 0 0 auto;
+}
+.face-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.94);
+    text-shadow: 0 1px 4px rgba(10, 20, 35, 0.55);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.launch-all {
+    flex: 0 0 auto;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.34);
+    background: rgba(18, 28, 44, 0.58);
+    color: #f6f9ff;
+    font: 600 11px/1.35 inherit;
+    cursor: pointer;
+}
+.launch-all:hover,
+.launch-all:focus-visible {
+    background: rgba(18, 28, 44, 0.82);
+    outline: 1px solid rgba(255, 255, 255, 0.78);
+}
+.launch-all[hidden] { display: none; }
+main {
+    box-sizing: border-box;
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    gap: 8px;
+    padding: 4px;
+}
+main button {
     min-width: 0;
     min-height: 0;
     display: flex;
@@ -37,19 +82,19 @@ button {
     border-radius: 15px;
     cursor: pointer;
 }
-button:hover,
-button:focus-visible {
+main button:hover,
+main button:focus-visible {
     background: rgba(255, 255, 255, 0.25);
     outline: 1px solid rgba(255, 255, 255, 0.7);
 }
-button img {
+main button img {
     width: 100%;
     height: 100%;
     object-fit: contain;
     min-height: 0;
 }
-button:has(.website-title:not([hidden])) img {
-    height: calc(100% - 25px);
+main button:has(.website-title:not([hidden])) img {
+    height: calc(100% - 24px);
 }
 .website-title {
     display: flex;
@@ -61,19 +106,54 @@ button:has(.website-title:not([hidden])) img {
     margin-top: 4px;
     padding: 2px 7px;
     border-radius: 7px;
-    background: rgba(0, 0, 0, 0.6);
+    background: rgba(0, 0, 0, 0.62);
     color: white;
-    font: 600 13px/17px system-ui;
+    font: 600 12px/16px inherit;
     overflow: hidden;
 }
 .website-title[hidden] { display: none; }
-.website-globe { width: 14px; height: 14px; flex: 0 0 14px; }
+.website-globe { width: 13px; height: 13px; flex: 0 0 13px; }
 .website-name {
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
 }
-button:disabled {
+main button:disabled {
     visibility: hidden;
 }
+.empty-cta {
+    position: absolute;
+    inset: 38px 14px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.empty-cta[hidden] { display: none; }
+.open-settings {
+    padding: 8px 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.42);
+    background: rgba(18, 28, 44, 0.68);
+    color: #fff;
+    font: 600 12px/1.4 inherit;
+    cursor: pointer;
+}
+.open-settings:hover { background: rgba(18, 28, 44, 0.86); }
+.hover-caption {
+    flex: 0 0 auto;
+    align-self: center;
+    max-width: calc(100% - 8px);
+    margin-top: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(18, 25, 36, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    color: #f6f9ff;
+    font: 600 12px/1.35 inherit;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+}
+.hover-caption[hidden] { display: none; }

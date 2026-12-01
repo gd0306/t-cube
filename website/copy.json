@@ -52,8 +52,8 @@
     "en": "Six faces with four slots each: 24 shortcuts for apps, folders, files, websites, 13 system settings and built-in actions."
   },
   "t13": {
-    "zh": "拖入配置、重命名与跨面移动；可点击直达、展开四图标面板，或一键启动整面入口（macOS）。移除入口不会删除原文件。",
-    "en": "Drag and drop, rename or move across faces. Launch directly, expand a four-icon panel, or launch an entire face at once (macOS). Removing a shortcut never deletes originals."
+    "zh": "拖入配置、重命名与跨面移动；可点击直达、展开四图标面板，或一键启动整面入口。移除入口不会删除原文件。",
+    "en": "Drag and drop, rename or move across faces. Launch directly, expand a four-icon panel, or launch an entire face at once. Removing a shortcut never deletes originals."
   },
   "t14": {
     "zh": "自动获取网页图标，无法获取时保留默认图标；标题前显示单色地球标记，长标题可悬停查看。",
@@ -76,8 +76,8 @@
     "en": "macOS uses an approximately 0.36-second absorption and 0.46-second reveal; transitions can be interrupted and are skipped with reduced motion."
   },
   "t19": {
-    "zh": "全屏自动隐藏、全局热键召唤（macOS ⌥⌘Space）、四角／中央放置与位置记忆；显示器检测不读取屏幕像素。",
-    "en": "Fullscreen auto-hide, global summon hotkey (macOS ⌥⌘Space), corner/center placement and saved positions. Display detection never reads screen pixels."
+    "zh": "全屏自动隐藏、全局热键召唤（⌥⌘Space / Ctrl+Alt+Space）、四角／中央放置与位置记忆；显示器检测不读取屏幕像素。",
+    "en": "Fullscreen auto-hide, global summon hotkey (⌥⌘Space / Ctrl+Alt+Space), corner/center placement and saved positions. Display detection never reads screen pixels."
   },
   "t20": {
     "zh": "双平台独立调节屏幕亮度：macOS 支持原生屏与外接 DDC/CI（含快捷档位），Windows 支持外接显示器 DDC/CI 背光调节。",

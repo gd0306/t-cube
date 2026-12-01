@@ -73,6 +73,15 @@ export class MaintenanceService implements MaintenanceBridge {
         } finally { this.restoring = false; }
     }
     async createBackup() { await this.archives.makeBackup(); return { status: this.status = '本地备份已创建。' }; }
+    async deleteBackup(backupId: string) {
+        if (typeof backupId !== 'string' || backupId.length > 100) throw new Error('Invalid backup ID');
+        if (this.restoring) throw new Error('正在恢复，请稍候。');
+        const path = this.backupIndex.get(backupId);
+        if (!path) throw new Error('备份已变更，请刷新列表。');
+        await this.archives.deleteBackup(path);
+        this.backupIndex.delete(backupId);
+        return { status: this.status = `已删除备份「${basename(path)}」。` };
+    }
     async repairLauncher(request: { face: Face; slot: number }) {
         if (!request || typeof request !== 'object' || !FACES.includes(request.face) || !Number.isInteger(request.slot) || request.slot < 0 || request.slot > 3) throw new Error('Invalid launcher');
         if (this.restoring) throw new Error('正在恢复，请稍候。'); await this.options.repairLauncher(request);

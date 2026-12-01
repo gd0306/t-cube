@@ -1,7 +1,7 @@
 import { clipboardTextTools } from './clipboard-text-tools';
 import { CLIPBOARD_TEXT_ACTIONS, processClipboardText, clipboardTextNotice, type ClipboardTextAction } from '../shared/clipboard-text-processing';
 import type { ClipboardHistoryBridge, ClipboardHistoryState } from '../shared/clipboard-history';
-export type QuickHistoryBridge = Pick<ClipboardHistoryBridge, 'getClipboardHistory' | 'setClipboardHistoryEnabled' | 'onClipboardHistoryChanged' | 'editClipboardHistoryEntry' | 'deleteClipboardHistoryEntry' | 'copyClipboardQuickEntry' | 'dismissClipboardQuick' | 'showClipboardHistory'>;
+export type QuickHistoryBridge = Pick<ClipboardHistoryBridge, 'getClipboardHistory' | 'setClipboardHistoryEnabled' | 'onClipboardHistoryChanged' | 'editClipboardHistoryEntry' | 'deleteClipboardHistoryEntry' | 'copyClipboardQuickEntry' | 'dismissClipboardQuick' | 'showClipboardHistory'> & Partial<Pick<ClipboardHistoryBridge, 'togglePinClipboardEntry' | 'saveClipboardHistoryImage'>>;
 /** Compact copy-first view; the recorder and all mutations remain in the main process. */
 export class ClipboardQuickPanel {
     private state: ClipboardHistoryState = {isEnabled:false,entries:[],totalBytes:0};
@@ -9,17 +9,46 @@ export class ClipboardQuickPanel {
     private processing: {id: string; action: ClipboardTextAction; source: string; text: string; editing: boolean} | undefined;
     private busy = false;
     private query = '';
+    private selectedIndex = 0;
+    private visibleIds: string[] = [];
     private message = '';
     private version = 0;
     private unsubscribe: () => void;
+    private readonly onKeyDown = (event: KeyboardEvent) => {
+        if (this.busy || this.editing || this.processing || !this.visibleIds.length) return;
+        const active = document.activeElement;
+        if (active && ['SELECT', 'TEXTAREA'].includes(active.tagName)) return;
+        if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            this.selectedIndex = (this.selectedIndex + 1) % this.visibleIds.length;
+            this.syncSelection();
+        } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            this.selectedIndex = (this.selectedIndex - 1 + this.visibleIds.length) % this.visibleIds.length;
+            this.syncSelection();
+        } else if (event.key === 'Enter' && (!active || active === document.body || active.classList.contains('quick-search'))) {
+            event.preventDefault();
+            const id = this.visibleIds[this.selectedIndex];
+            if (id) void this.run(() => this.bridge.copyClipboardQuickEntry(id));
+        }
+    };
     constructor(private readonly root: HTMLElement, private readonly bridge: QuickHistoryBridge) {
         root.className = 'quick-panel';
+        document.addEventListener('keydown', this.onKeyDown);
         this.unsubscribe = bridge.onClipboardHistoryChanged(state => { this.version++; this.update(state); });
         const version=this.version;
         void bridge.getClipboardHistory().then(state=>{if(version===this.version)this.update(state);}).catch(()=>{this.message='暂时无法读取历史，请关闭后重试。';this.render();});
         this.render();
     }
-    dispose(): void {this.unsubscribe();this.root.replaceChildren();}
+    dispose(): void {document.removeEventListener('keydown', this.onKeyDown);this.unsubscribe();this.root.replaceChildren();}
+    private syncSelection(): void {
+        const rows = this.root.querySelectorAll<HTMLElement>('.quick-row');
+        rows.forEach((row, index) => {
+            const selected = index === this.selectedIndex;
+            row.classList.toggle('is-selected', selected);
+            if (selected) row.scrollIntoView({ block: 'nearest' });
+        });
+    }
     private update(state: ClipboardHistoryState): void {
         this.state=state;
         if (this.processing && state.entries.find(entry => entry.id === this.processing!.id)?.text !== this.processing.source) {
@@ -63,18 +92,24 @@ export class ClipboardQuickPanel {
         const q = this.query.trim().toLowerCase();
         const entries=[...this.state.entries,...(this.state.images??[])]
             .filter(entry => !q || ('thumbnail' in entry ? `图片 ${entry.width} × ${entry.height}`.toLowerCase().includes(q) : entry.text.toLowerCase().includes(q)))
-            .sort((a,b)=>b.copiedAt-a.copiedAt);
-        for(const entry of entries){
-            const image='thumbnail'in entry,row=document.createElement('div');row.className='quick-row';
+            .sort((a,b)=>Number(Boolean(b.pinned))-Number(Boolean(a.pinned)) || b.copiedAt-a.copiedAt);
+        this.visibleIds = entries.map(entry => entry.id);
+        if (this.selectedIndex >= entries.length) this.selectedIndex = Math.max(0, entries.length - 1);
+        entries.forEach((entry, index) => {
+            const image='thumbnail'in entry,row=document.createElement('div');
+            row.className=`quick-row${entry.pinned?' is-pinned':''}${index===this.selectedIndex?' is-selected':''}`;
+            row.onpointerenter = () => { this.selectedIndex = index; this.syncSelection(); };
             const label=image?`${entry.width} × ${entry.height}`:entry.text.slice(0,180).replace(/\s+/g,' ');
             const copy=this.button(label,()=>{void this.run(()=>this.bridge.copyClipboardQuickEntry(entry.id));});
             copy.className='quick-copy';copy.setAttribute('aria-label',`${image?'复制图片':'复制文字'}：${label}`);
             if(image){const thumb=document.createElement('img');thumb.src=entry.thumbnail;thumb.alt='历史图片';thumb.className='quick-thumbnail';copy.prepend(thumb);}
             row.append(copy);
             const actions=document.createElement('div');actions.className='quick-actions';
+            if(this.bridge.togglePinClipboardEntry)actions.append(this.button(entry.pinned?'取消置顶':'置顶',()=>{void this.run(()=>this.bridge.togglePinClipboardEntry!(entry.id));}));
             if(!image)actions.append(clipboardTextTools(this.busy, action => this.beginProcessing(entry.id, action)), this.button('编辑文字',()=>{this.editing={id:entry.id,text:entry.text};this.render();this.root.querySelector('textarea')?.focus();}));
+            else if(this.bridge.saveClipboardHistoryImage)actions.append(this.button('另存为 PNG…',()=>{void this.run(async()=>{const res=await this.bridge.saveClipboardHistoryImage!(entry.id);this.message=res.status;});}));
             actions.append(this.button(image?'删除图片':'删除文字',()=>{void this.run(()=>this.bridge.deleteClipboardHistoryEntry(entry.id));}));row.append(actions);list.append(row);
-        }
+        });
         if(!entries.length){const empty=document.createElement('p');empty.className='quick-empty';empty.textContent=this.state.isEnabled?'等待下一次复制。启用前的内容不会加入历史。':'启用后才会记录新复制的文字和图片；退出应用即清空。';list.append(empty);}
         this.root.append(list);
         const footer=document.createElement('footer');
@@ -95,7 +130,7 @@ export class ClipboardQuickPanel {
         this.render();
     }
     resetForShow(): void {
-        this.processing = undefined; this.editing = undefined; this.query = ''; this.message = ''; this.render();
+        this.processing = undefined; this.editing = undefined; this.query = ''; this.selectedIndex = 0; this.message = ''; this.render();
     }
     handleEscape(): boolean {
         if (this.processing) { this.processing = undefined; this.message = ''; this.render(); return true; }

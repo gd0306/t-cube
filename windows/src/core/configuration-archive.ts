@@ -51,6 +51,7 @@ async function aliases(first: string, second: string): Promise<boolean> {
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
 }
 export class ConfigurationArchiveStore {
+    static readonly defaultRetentionLimit = 10;
     readonly backupsPath: string;
     constructor(readonly configurationPath: string, readonly libraryPath: string, private readonly options: { beforeWrite?: (path: string) => Promise<void>; backupsPath?: string } = {}) {
         this.backupsPath = options.backupsPath ?? join(dirname(configurationPath), 'Backups');
@@ -72,9 +73,30 @@ export class ConfigurationArchiveStore {
         await mkdir(this.backupsPath, { recursive: true });
         const path = join(this.backupsPath, `T-Cube-${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}.json`);
         for (const live of this.paths()) if (await aliases(path, live)) throw new Error('Backup path aliases live data');
-        await atomicWrite(path, encode(archive)); return path;
+        await atomicWrite(path, encode(archive));
+        await this.pruneBackups();
+        return path;
     }
     makeBackup(): Promise<string> { return serializeFileOperations(this.paths(), async () => this.saveBackup(await this.readCurrent())); }
+    async deleteBackup(targetPath: string): Promise<void> {
+        const root = await identity(this.backupsPath);
+        const resolved = await identity(targetPath);
+        const prefix = root.endsWith('\\') || root.endsWith('/') ? root : `${root}${process.platform === 'win32' ? '\\' : '/'}`;
+        if (!resolved.startsWith(prefix) || !resolved.endsWith('.json') || dirname(resolved) !== root) {
+            throw new Error('只能删除本地备份目录中的备份文件。');
+        }
+        await unlink(targetPath);
+    }
+    async pruneBackups(keeping = ConfigurationArchiveStore.defaultRetentionLimit): Promise<number> {
+        const limit = Math.max(1, keeping);
+        const all = await this.backups();
+        let removed = 0;
+        for (const stale of all.slice(limit)) {
+            await this.deleteBackup(stale).catch(() => undefined);
+            removed++;
+        }
+        return removed;
+    }
     async backups(): Promise<string[]> {
         try {
             const entries = await readdir(this.backupsPath, { withFileTypes: true });

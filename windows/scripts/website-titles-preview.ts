@@ -50,7 +50,7 @@ try {
     assert.equal(errors.length, 0, `Expanded renderer must initialize without exceptions: ${JSON.stringify(errors)}`);
     await assertExpandedWebsiteTitles(expanded);
     await expanded.screenshot({ path: path.join(output, 'expanded.png') });
-    await expanded.locator('button').first().locator('.website-title').click();
+    await expanded.locator('#icons button').first().locator('.website-title').click();
     assert.deepEqual(await expanded.evaluate(() => (window as any).__titleFixture.launches), [{ face: 'front', slot: 0 }]);
     const widget = await context.newPage();
     widget.on('pageerror', error => errors.push(error.message));

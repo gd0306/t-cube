@@ -4,6 +4,7 @@ import { ClipboardHistoryRecorder, clipboardHistoryOperations, type ClipboardHis
 import { readHistoryClipboardContent } from './history-clipboard-reader';
 import { clipboardHistoryFormatsAllowed, clipboardHistoryImageFormatsAllowed } from '../native/clipboard-history';
 import {app,BrowserWindow,clipboard,dialog,globalShortcut,ipcMain,screen,ClipboardItem} from 'electron';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {LauncherHost} from './application';
 import type {WindowRole} from './ipc';
@@ -161,18 +162,46 @@ export class OfficeServices {
                 if(generation===this.quickGeneration)this.dismissClipboardQuick();
             },
             dismissClipboardQuick: value=>{if(value!==undefined)throw new Error('Invalid quick history request');this.dismissClipboardQuick();},
+            saveClipboardHistoryImage: async value => {
+                const selectedId = string(value, 64);
+                const image = this.clipboardHistory.image(selectedId);
+                if (!image) throw new Error('图片记录已删除或过期。');
+                const result = await dialog.showSaveDialog({ title: '另存为 PNG 图片', defaultPath: `T-Cube-Clipboard-${image.width}x${image.height}.png`, filters: [{ name: 'PNG 图片', extensions: ['png'] }] });
+                if (result.canceled || !result.filePath) return { status: '已取消保存。' };
+                await writeFile(result.filePath, image.png);
+                return { status: '已保存 PNG 图片。' };
+            },
             showClipboardHistory: value => { if (value !== undefined) throw new Error('Invalid history request'); return this.showClipboardHistory(); },
             showLibrary:value=>this.showLibrary(value===undefined?undefined:string(value,262144)),getLibrary:()=>this.library.get(),
             saveSnippet:value=>this.library.save(value as TextSnippet),deleteSnippet:value=>this.library.delete(string(value)),
             moveSnippet:value=>{const v=record(value);return this.library.move({id:string(v.id),neighborId:string(v.neighborId)});},
             useSnippetText:value=>this.use(value),captureClipboard:async()=>{const text=await clipboard.readText();validateSnippetText(text);return text;},
+            exportContentLibrary: async value => {
+                if (value !== undefined) throw new Error('Invalid export request');
+                const current = await this.library.get();
+                const result = await dialog.showSaveDialog({ title: '导出常用内容库', defaultPath: 'T-Cube-content-library.json', filters: [{ name: 'T-Cube 内容库', extensions: ['json'] }] });
+                if (result.canceled || !result.filePath) return { status: '已取消导出。' };
+                await writeFile(result.filePath, `${JSON.stringify(current, null, 4)}\n`, 'utf8');
+                return { status: `已导出 ${current.items.length} 条常用内容。` };
+            },
+            importContentLibrary: async value => {
+                if (value !== 'merge' && value !== 'replace') throw new Error('Invalid import mode');
+                const result = await dialog.showOpenDialog({ title: value === 'merge' ? '合并导入常用内容库' : '替换导入常用内容库', properties: ['openFile'], filters: [{ name: 'T-Cube 内容库', extensions: ['json'] }] });
+                if (result.canceled || !result.filePaths[0]) return { library: await this.library.get(), status: '已取消导入。' };
+                const raw = await readFile(result.filePaths[0]);
+                if (raw.length > 8 * 1024 * 1024) throw new Error('内容库文件过大。');
+                const parsed = JSON.parse(raw.toString('utf8'));
+                const imported = await this.library.importLibrary(parsed, value);
+                this.libraryWindow?.webContents.send(C.libraryChanged);
+                return { library: imported.library, status: value === 'replace' ? `已替换为 ${imported.added} 条常用内容。` : `已合并导入：新增 ${imported.added} 条，更新 ${imported.updated} 条。` };
+            },
             getMaintenanceState:()=>this.maintenance.getMaintenanceState(),exportBackup:()=>this.maintenance.exportBackup(),
             previewImportBackup:value=>this.maintenance.previewImportBackup(value===undefined?undefined:string(value)),
             confirmImportBackup:async value=>{
                 const token=string(value);if(this.options.host.snapshot.state.interactionActive)throw new Error('请先松开立方体，再恢复备份。');
                 this.restoreGate=true;
                 try{await this.options.whenLauncherOperationsIdle();await this.options.host.whenIdle({includeLaunches:false});return await this.maintenance.confirmImportBackup(token);}finally{this.restoreGate=false;}
-            },createBackup:()=>this.maintenance.createBackup(),repairLauncher:value=>{const v=record(value);if(!FACES.includes(v.face as Face)||!Number.isInteger(v.slot)||(v.slot as number)<0||(v.slot as number)>3)throw new Error('Invalid launcher');return this.maintenance.repairLauncher({face:v.face as Face,slot:v.slot as number});},revealBackups:()=>this.maintenance.revealBackups(),
+            },createBackup:()=>this.maintenance.createBackup(),deleteBackup:value=>this.maintenance.deleteBackup(string(value, 100)),repairLauncher:value=>{const v=record(value);if(!FACES.includes(v.face as Face)||!Number.isInteger(v.slot)||(v.slot as number)<0||(v.slot as number)>3)throw new Error('Invalid launcher');return this.maintenance.repairLauncher({face:v.face as Face,slot:v.slot as number});},revealBackups:()=>this.maintenance.revealBackups(),
             getLifecycleState:()=>this.lifecycle.getLifecycleState(),setLoginEnabled:value=>this.lifecycle.setLoginEnabled(boolean(value)),setAutomaticUpdates:value=>this.lifecycle.setAutomaticUpdates(boolean(value)),checkForUpdates:()=>this.lifecycle.checkForUpdates(),installUpdate:()=>this.lifecycle.installUpdate(),openReleasePage:()=>this.lifecycle.openReleasePage(),
             getPerformanceSettings:()=>this.performance.load(),setPerformanceSettings:async value=>{const enabled=boolean(value);await this.performance.save(enabled);this.options.host.setIdlePowerSaving(enabled);}
         };

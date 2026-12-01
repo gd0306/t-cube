@@ -80,7 +80,7 @@ try {
         }
     }, snapshot);
     await expanded.locator('.website-name').first().getByText(names[0], { exact: true }).waitFor();
-    const caption = await expanded.locator('button').first().evaluate(button => {
+    const caption = await expanded.locator('#icons button').first().evaluate(button => {
         const mark = button.querySelector<HTMLCanvasElement>('.website-globe')!;
         const pixels = mark.getContext('2d')!.getImageData(0, 0, mark.width, mark.height).data;
         let visible = 0;

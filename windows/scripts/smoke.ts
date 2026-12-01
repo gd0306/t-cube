@@ -557,12 +557,12 @@ try {
         input.button(0, false);
     } else await widget.mouse.click(enlarged.width / 2, enlarged.height / 2);
     const expanded = await until(async () => app!.windows(), pages => pages.some(page => page.url().endsWith('/expanded.html')), 'Expansion missing').then(pages => pages.find(page => page.url().endsWith('/expanded.html'))!);
-    await until(() => expanded.locator('button').count(), count => count === 4, 'Expansion should contain exactly four icon buttons');
+    await until(() => expanded.locator('#icons button').count(), count => count === 4, 'Expansion should contain exactly four icon buttons');
     await sendPreviewIcons();
     const expandedFace = (await snapshot()).state.expandedFace!;
     const expectedTitles = (await snapshot()).state.configuration.groups[expandedFace].slots
         .filter(item => item?.kind === 'website').map(item => item!.name.replace(/\s+/gu, ' ').trim());
-    assert.equal((await expanded.locator('body').innerText()).trim(), expectedTitles.join('\n'));
+    assert.equal((await expanded.locator('#icons').innerText()).trim(), expectedTitles.join('\n'));
     await capture(expanded, 'expanded.png');
     await expanded.keyboard.press('Escape');
     await until(snapshot, value => value.state.expandedFace === null, 'Escape failed to close expansion');

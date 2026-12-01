@@ -3,7 +3,7 @@ function element(tag: string, text = '') { const node = document.createElement(t
 export function renderMaintenance(content: HTMLElement) {
     const bridge = window.tcube as unknown as MaintenanceBridge;
     const root = element('section'), status = element('p'), actions = element('div'), backups = element('div'), broken = element('div'), preview = element('div');
-    root.append(element('h2', '备份与修复'), element('p', '备份包含六面分组、外观与常用内容。恢复前会自动保留当前数据。Windows 仅导入有效的 Windows 启动路径；常用内容采用与 macOS 相同的格式。'), actions, status, preview, element('h3', '本地备份'), backups, element('h3', '失效启动项'), broken); content.append(root);
+    root.append(element('h2', '备份与修复'), element('p', '备份包含六面分组、外观与常用内容。恢复前会自动保留当前数据，本地备份自动滚动保留最近 10 份。Windows 仅导入有效的 Windows 启动路径；常用内容采用与 macOS 相同的格式。'), actions, status, preview, element('h3', '本地备份（自动保留最近 10 份）'), backups, element('h3', '失效启动项'), broken); content.append(root);
     const run = (action: () => Promise<void>) => { void action().catch(error => { status.textContent = error instanceof Error ? error.message : String(error); }); };
     function button(label: string, action: () => Promise<void>) { const node = document.createElement('button'); node.type = 'button'; node.textContent = label; node.onclick = () => run(async () => { node.disabled = true; try { await action(); } finally { node.disabled = false; } }); return node; }
     async function refresh() {
@@ -11,7 +11,19 @@ export function renderMaintenance(content: HTMLElement) {
         if (state.status) status.textContent = state.status;
         backups.replaceChildren(); broken.replaceChildren();
         if (!state.backups.length) backups.append(element('p', '尚无本地备份。'));
-        for (const backup of state.backups) { const row = element('div'); row.className = 'row'; row.append(element('span', backup.name), button('预览恢复', () => showPreview(backup.id))); backups.append(row); }
+        for (const backup of state.backups) {
+            const row = element('div'); row.className = 'row';
+            row.append(
+                element('span', backup.name),
+                button('预览恢复', () => showPreview(backup.id)),
+                button('删除', async () => {
+                    if (!window.confirm(`确定删除本地备份「${backup.name}」吗？此操作不可撤销。`)) return;
+                    status.textContent = (await bridge.deleteBackup(backup.id)).status;
+                    await refresh();
+                }),
+            );
+            backups.append(row);
+        }
         if (!state.broken.length) broken.append(element('p', '未发现失效启动项。'));
         for (const item of state.broken) { const row = element('div'); row.className = 'row'; row.append(element('span', `${item.name} · ${item.reason}`), button('重新关联', async () => { await bridge.repairLauncher({ face: item.face, slot: item.slot }); await refresh(); })); broken.append(row); }
     }

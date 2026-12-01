@@ -96,7 +96,8 @@ export class ClipboardHistoryPanel {
             const wrapper = document.createElement('div'); wrapper.className = 'history-row';
             const image = 'thumbnail' in entry;
             if (!image) wrapper.append(this.option(`选择文字 ${entries.indexOf(entry) + 1}`, this.selected.has(entry.id), checked => { this.processing = undefined; if (checked) this.selected.add(entry.id); else this.selected.delete(entry.id); }));
-            const row = this.button(image ? `${entry.width} × ${entry.height}` : entry.text.slice(0, 160).replace(/\s+/g, ' '), () => { this.processing = undefined; this.selectedId = entry.id; this.render(); });
+            const pinMark = entry.pinned ? '★ ' : '';
+            const row = this.button(image ? `${pinMark}${entry.width} × ${entry.height}` : `${pinMark}${entry.text.slice(0, 160).replace(/\s+/g, ' ')}`, () => { this.processing = undefined; this.selectedId = entry.id; this.render(); });
             if (image) { const thumbnail = document.createElement('img'); thumbnail.src = entry.thumbnail; thumbnail.alt = '历史图片缩略图'; row.prepend(thumbnail); }
             row.disabled ||= Boolean(this.editDraft);
             row.className = `item${entry.id === this.selectedId ? ' active' : ''}`; row.setAttribute('aria-pressed', String(entry.id === this.selectedId)); wrapper.append(row);
@@ -114,6 +115,8 @@ export class ClipboardHistoryPanel {
         const actions = document.createElement('div'); actions.className = 'actions';
         const use = (paste: boolean) => { void this.run(async () => { const result = await this.bridge.useClipboardHistoryEntry({id:selected.id,paste}); this.status.textContent = result.status; }); };
         actions.append(this.button(image ? '复制历史图片' : '复制历史文字', () => use(false)), this.button(image ? '粘贴历史图片' : '粘贴历史文字', () => use(true)));
+        if (this.bridge.togglePinClipboardEntry) actions.append(this.button(selected.pinned ? '取消置顶' : '置顶', () => { void this.run(() => this.bridge.togglePinClipboardEntry(selected.id)); }));
+        if (image && this.bridge.saveClipboardHistoryImage) actions.append(this.button('另存为 PNG…', () => { void this.run(async () => { const res = await this.bridge.saveClipboardHistoryImage(selected.id); this.status.textContent = res.status; }); }));
         if (!image) actions.append(this.button('编辑历史文字',()=>{this.editDraft={id:selected.id,text:selected.text};this.render();this.detail.querySelector('textarea')?.focus();}),this.button('整理为常用内容', () => this.saveDraft(selected.text)));
         actions.append(this.button('删除历史', () => { void this.run(() => this.bridge.deleteClipboardHistoryEntry(selected.id)); }));
         this.detail.append(heading, actions);

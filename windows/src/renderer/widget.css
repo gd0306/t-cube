@@ -12,6 +12,26 @@ canvas {
     height: 100%;
     touch-action: none;
 }
+#hover-tooltip {
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    transform: translateX(-50%);
+    max-width: calc(100% - 20px);
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(18, 25, 36, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #f6f9ff;
+    font: 600 12px/1.35 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+    z-index: 4;
+}
+#hover-tooltip[hidden] { display: none; }
 #status {
     position: absolute;
     bottom: 8px;

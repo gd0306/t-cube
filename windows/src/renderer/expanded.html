@@ -10,7 +10,17 @@
         <title>T-Cube</title>
     </head>
     <body>
-        <main id="icons"></main>
+        <div class="panel">
+            <header class="face-header">
+                <span id="face-name" class="face-name"></span>
+                <button id="launch-all" type="button" class="launch-all" hidden title="一键启动本面全部入口" aria-label="一键启动本面全部入口">一键启动</button>
+            </header>
+            <main id="icons"></main>
+            <div id="empty-cta" class="empty-cta" hidden>
+                <button id="open-settings" type="button" class="open-settings">去设置添加入口…</button>
+            </div>
+            <div id="hover-caption" class="hover-caption" role="status" aria-live="polite" hidden></div>
+        </div>
         <script type="module" src="expanded.js"></script>
     </body>
 </html>

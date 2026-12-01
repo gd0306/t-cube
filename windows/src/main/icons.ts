@@ -58,7 +58,7 @@ export class IconCache {
         for (const item of allItems) {
             if (isURLTarget(item.kind)) {
                 const origin = item.kind === 'website' ? websiteOrigin(item.path) : null;
-                icons[item.id] = (origin && activeOrigins.has(origin) ? this.website(origin) : null) ?? shortcutIcon(item.kind);
+                icons[item.id] = (origin && activeOrigins.has(origin) ? this.website(origin) : null) ?? shortcutIcon(item.kind, item.path);
             }
         }
         await Promise.all(items.map(async item => {
@@ -73,7 +73,20 @@ export class IconCache {
 }
 
 /** Bundled fallback artwork remains available while website images load or fail. */
-function shortcutIcon(kind: string): string {
+function shortcutIcon(kind: string, path = ''): string {
+    if (kind === 'action') {
+        let fill = '#5B50C6';
+        let drawing = '<rect x="19" y="16" width="26" height="34" rx="4"/><path d="M26 16v-3a6 6 0 0 1 12 0v3M25 27h14M25 35h14M25 43h9"/>';
+        if (path.includes('snippet-library')) {
+            fill = '#1B8A79';
+            drawing = '<path d="M17 18h20a4 4 0 0 1 4 4v26H21a4 4 0 0 1-4-4V18Z"/><path d="M23 26h12M23 34h12M23 42h8M41 24h4a2 2 0 0 1 2 2v20a4 4 0 0 1-4 4H25"/>';
+        } else if (path.includes('hide-cube')) {
+            fill = '#516075';
+            drawing = '<path d="M14 32s7-12 18-12 18 12 18 12-7 12-18 12-18-12-18-12Z"/><circle cx="32" cy="32" r="5"/><path d="M16 16l32 32"/>';
+        }
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="14" fill="${fill}"/><g fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${drawing}</g></svg>`;
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    }
     const drawing = kind === 'website'
         ? '<circle cx="32" cy="32" r="19"/><ellipse cx="32" cy="32" rx="8" ry="19"/><path d="M13 32h38M17 22h30M17 42h30"/>'
         : '<path d="M27 12h10l2 7 7 4 7-2 5 9-5 5v8l-7 5-6-3-7 4-1 7H22l-2-7-7-4-6 3-5-9 5-5v-8l7-5 6 3 7-4z" transform="translate(4 -2) scale(.88)"/><circle cx="32" cy="32" r="8"/>';

@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { ClipboardHistory } from '../src/core/clipboard-history';
+import { ConfigurationArchiveStore } from '../src/core/configuration-archive';
+import { defaultConfiguration, moveTargetToFace, normalizeConfiguration, renameTarget } from '../src/core/configuration';
+import { ControlHoldGesture } from '../src/core/control-hold';
+import { SnippetStore } from '../src/core/snippet-store';
+import { ConfigurationStore } from '../src/core/store';
+import { LauncherHost } from '../src/main/application';
+import { ContentLibraryService } from '../src/main/content-library';
+import { IconCache } from '../src/main/icons';
+import { validateTarget } from '../src/main/targets';
+import { BUILT_IN_ACTIONS, type BuiltInActionId } from '../src/shared/shortcut-targets';
+
+test('quick clipboard CSS fills window edge-to-edge without outer white border padding', async () => {
+    const css = await readFile(path.resolve('src/renderer/clipboard-quick.css'), 'utf8');
+    assert.match(css, /html,body\{[^}]*padding:0/);
+    assert.match(css, /\.quick-panel\{[^}]*height:100%/);
+    assert.match(css, /\.quick-search\{/);
+});
+
+test('built-in actions validate, render distinct SVG icons, and dispatch through LauncherHost', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-win-parity-'));
+    try {
+        const store = new ConfigurationStore(path.join(dir, 'configuration.json'));
+        await store.load();
+        const actions: BuiltInActionId[] = [];
+        const opened: string[] = [];
+        const host = new LauncherHost(store, {
+            platform: 'win32',
+            cursor: () => ({ x: 180, y: 180 }),
+            input: () => ({ available: true, controlHeld: false, primaryDown: false, secondaryDown: false }),
+            screens: () => [{ x: 0, y: 0, width: 1920, height: 1080 }],
+            setFrame: () => {},
+            setVisible: () => {},
+            openPath: async p => { opened.push(p); return ''; },
+            openExternal: async u => { opened.push(u); },
+            runAction: async id => { actions.push(id); },
+            showSettings: () => {},
+            showExpanded: () => {},
+            closeExpanded: () => {},
+            stateChanged: () => {},
+            iconsChanged: () => {},
+            error: () => {},
+            validateTarget,
+            chooseTarget: async () => [],
+            quit: () => {},
+            refreshIcons: config => new IconCache().forConfiguration(config),
+        });
+        await host.addURLTarget({ face: 'front', slot: 0, kind: 'action', actionId: 'clipboardHistory' });
+        await host.addURLTarget({ face: 'front', slot: 1, kind: 'action', actionId: 'hideCube' });
+        await host.addURLTarget({ face: 'front', slot: 2, kind: 'website', name: 'Docs', url: 'https://example.invalid/' });
+        const icons = await new IconCache().forConfiguration(host.snapshot.state.configuration);
+        const item0 = host.snapshot.state.configuration.groups.front.slots[0]!;
+        const item1 = host.snapshot.state.configuration.groups.front.slots[1]!;
+        assert.equal(BUILT_IN_ACTIONS.length, 3);
+        assert.match(icons[item0.id], /^data:image\/svg\+xml/);
+        assert.notEqual(icons[item0.id], icons[item1.id]);
+
+        // launchFace launches non-hideCube items in order and skips hideCube
+        const launched = await host.launchFace('front');
+        assert.equal(launched, 2);
+        assert.deepEqual(actions, ['clipboardHistory']);
+        assert.deepEqual(opened, ['https://example.invalid/']);
+
+        // Single launch of hideCube still dispatches normally
+        await host.launch({ face: 'front', slot: 1 });
+        assert.deepEqual(actions, ['clipboardHistory', 'hideCube']);
+
+        // hoverPointer works for non-website targets too (remove website and check!)
+        await host.removeTarget({ face: 'front', slot: 2 });
+        const config = host.snapshot.state.configuration;
+        config.hover.isEnabled = true;
+        config.hover.delaySeconds = 0;
+        await host.applyConfiguration(config);
+        host.poll(1);
+        assert.ok(host.snapshot.state.hoverPointer !== null);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('renameTarget and moveTargetToFace preserve items and reject full destinations', () => {
+    let config = defaultConfiguration();
+    config.groups.front.slots[0] = { id: 'a', path: 'https://example.com', name: 'Old', kind: 'website' };
+    config = renameTarget(config, 'front', 0, 'New Name');
+    assert.equal(config.groups.front.slots[0]?.name, 'New Name');
+
+    config = moveTargetToFace(config, 'front', 0, 'right');
+    assert.equal(config.groups.front.slots[0], null);
+    assert.equal(config.groups.right.slots[0]?.name, 'New Name');
+
+    // Fill back face and ensure moveTargetToFace rejects cleanly
+    for (let i = 0; i < 4; i++) {
+        config.groups.back.slots[i] = { id: `b${i}`, path: `https://example.com/${i}`, name: `B${i}`, kind: 'website' };
+    }
+    assert.throws(() => moveTargetToFace(config, 'right', 0, 'back'), /目标面已满/);
+
+    // Optional summon/controlHold fields normalize cleanly
+    const normalized = normalizeConfiguration({ ...config, summonShortcutEnabled: false, summonNearPointer: true, controlHoldDuration: 1.5 });
+    assert.equal(normalized.summonShortcutEnabled, false);
+    assert.equal(normalized.summonNearPointer, true);
+    assert.equal(normalized.controlHoldDuration, 1.5);
+});
+
+test('ControlHoldGesture respects configurable duration', () => {
+    const gesture = new ControlHoldGesture();
+    gesture.setDurationSeconds(1.5);
+    assert.equal(gesture.update({ available: true, controlHeld: false, interrupted: false }, 0), false);
+    assert.equal(gesture.update({ available: true, controlHeld: true, interrupted: false }, 100), false);
+    assert.equal(gesture.update({ available: true, controlHeld: true, interrupted: false }, 1100), false);
+    assert.equal(gesture.update({ available: true, controlHeld: true, interrupted: false }, 1600), true);
+});
+
+test('ClipboardHistory pinning sorts pinned entries first and protects them from LRU eviction', () => {
+    const history = new ClipboardHistory();
+    history.add('first');
+    const pinnedId = history.snapshot()[0].id;
+    assert.equal(history.togglePin(pinnedId), true);
+    for (let i = 0; i < 105; i++) history.add(`item-${i}`);
+    const snap = history.snapshot();
+    assert.equal(snap.length, 100);
+    assert.equal(snap[0].id, pinnedId);
+    assert.equal(snap[0].pinned, true);
+    assert.equal(history.togglePin(pinnedId), false);
+    assert.equal(history.snapshot().find(e => e.id === pinnedId)?.pinned, undefined);
+});
+
+test('ContentLibraryService supports standalone merge and replace imports', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-win-lib-'));
+    try {
+        const service = new ContentLibraryService(new SnippetStore(path.join(dir, 'content-library.json')));
+        await service.save({ id: '00000000-0000-4000-8000-000000000001', title: 'Local', group: 'Work', body: 'Hello', fields: [], isFavorite: false });
+        const incoming = {
+            version: 1,
+            items: [
+                { id: '00000000-0000-4000-8000-000000000001', title: 'Updated', group: 'Work', body: 'Hello 2', fields: [], isFavorite: true },
+                { id: '00000000-0000-4000-8000-000000000002', title: 'Imported', group: 'New', body: 'World', fields: [], isFavorite: false },
+            ],
+        };
+        const merged = await service.importLibrary(incoming, 'merge');
+        assert.equal(merged.added, 1);
+        assert.equal(merged.updated, 1);
+        assert.equal(merged.library.items.length, 2);
+
+        const replaced = await service.importLibrary({ version: 1, items: [incoming.items[1]] }, 'replace');
+        assert.equal(replaced.added, 1);
+        assert.equal(replaced.library.items.length, 1);
+        assert.equal(replaced.library.items[0].title, 'Imported');
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('ConfigurationArchiveStore enforces rolling 10-backup retention and path-confined deletion', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-win-bak-'));
+    try {
+        const store = new ConfigurationArchiveStore(path.join(dir, 'configuration.json'), path.join(dir, 'content-library.json'));
+        for (let i = 0; i < 12; i++) await store.makeBackup();
+        const backups = await store.backups();
+        assert.equal(backups.length, 10);
+
+        await store.deleteBackup(backups[0]);
+        assert.equal((await store.backups()).length, 9);
+
+        const outside = path.join(dir, 'outside.json');
+        await writeFile(outside, '{}', 'utf8');
+        await assert.rejects(store.deleteBackup(outside), /本地备份目录/);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});

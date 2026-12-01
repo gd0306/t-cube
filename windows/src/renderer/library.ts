@@ -63,8 +63,9 @@ function render() {
         row.append(element('strong', `${item.isFavorite ? '★ ' : ''}${item.title}`), element('span', `${item.group || '未分组'} · ${fullSnippetText(item).slice(0, 120).replace(/\n/g, ' ')}`)); list.append(row);
     }
     renderDetail();
-    for (const id of ['#add', '#capture']) {
-        const control = document.querySelector<HTMLButtonElement>(id)!;
+    for (const id of ['#add', '#capture', '#export-library', '#import-merge', '#import-replace']) {
+        const control = document.querySelector<HTMLButtonElement>(id);
+        if (!control) continue;
         control.disabled = blocked;
         if (busy) priorDisabled.set(control, blocked);
     }
@@ -188,6 +189,17 @@ function renderEditor(snippet: TextSnippet) {
 search.oninput = () => { if (!busy) render(); }; favorites.onchange = () => { if (!busy) render(); }; group.onchange = () => { if (!busy) render(); };
 document.querySelector<HTMLButtonElement>('#add')!.onclick = () => { if (!busy) newDraft(); };
 document.querySelector<HTMLButtonElement>('#capture')!.onclick = () => void run(async () => { const text = await bridge.captureClipboard(); if (!text.trim()) { status.textContent = '剪贴板中没有可保存的文字。'; return; } newDraft(text); });
+document.querySelector<HTMLButtonElement>('#export-library')?.addEventListener('click', () => {
+    void run(async () => { status.textContent = (await bridge.exportContentLibrary()).status; });
+});
+document.querySelector<HTMLButtonElement>('#import-merge')?.addEventListener('click', () => {
+    if (!allowDiscard()) return;
+    void run(async () => { const res = await bridge.importContentLibrary('merge'); update(res.library); status.textContent = res.status; });
+});
+document.querySelector<HTMLButtonElement>('#import-replace')?.addEventListener('click', () => {
+    if (!allowDiscard() || !window.confirm('替换导入会用文件中的内容覆盖当前全部常用内容，是否继续？')) return;
+    void run(async () => { const res = await bridge.importContentLibrary('replace'); update(res.library); status.textContent = res.status; });
+});
 document.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('text/plain')) { event.preventDefault(); document.body.classList.add('dragging'); } });
 document.addEventListener('dragleave', event => { if (!event.relatedTarget) document.body.classList.remove('dragging'); });
 document.addEventListener('drop', event => { event.preventDefault(); document.body.classList.remove('dragging'); if (busy) return; const text = event.dataTransfer?.getData('text/plain'); if (text?.trim()) { try { newDraft(text); } catch (reason) { setError(reason); } } });

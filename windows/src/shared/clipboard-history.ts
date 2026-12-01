@@ -1,11 +1,13 @@
 import type { ClipboardTextAction } from './clipboard-text-processing';
 export const CLIPBOARD_HISTORY_LIMITS = { entries: 100, itemBytes: 64 * 1024, totalBytes: 2 * 1024 * 1024 } as const;
-export interface ClipboardHistoryEntry { id: string; text: string; copiedAt: number }
+export interface ClipboardHistoryEntry { id: string; text: string; copiedAt: number; pinned?: boolean }
 export interface ClipboardHistoryState { isEnabled: boolean; entries: ClipboardHistoryEntry[]; totalBytes: number; images?: ClipboardImageEntry[]; totalImageBytes?: number; imageNotice?: string }
 export interface ClipboardHistoryBridge {
     editClipboardHistoryEntry(request: {id: string; text: string; expectedText?: string}): Promise<void>;
     copyClipboardQuickEntry(id: string, action?: ClipboardTextAction, preview?: {text?: string; sourceText: string}): Promise<void>;
     dismissClipboardQuick(): Promise<void>;
+    togglePinClipboardEntry(id: string): Promise<void>;
+    saveClipboardHistoryImage(id: string): Promise<{ status: string }>;
     showClipboardHistory(): Promise<void>;
     getClipboardHistory(): Promise<ClipboardHistoryState>;
     setClipboardHistoryEnabled(enabled: boolean): Promise<void>;
@@ -21,7 +23,7 @@ export interface ClipboardHistoryBridge {
     onShowClipboardHistory(callback: () => void): () => void;
 }
 export const CLIPBOARD_IMAGE_LIMITS = {entries: 10, itemBytes: 8 * 1024 * 1024, totalBytes: 32 * 1024 * 1024, pixels: 16_000_000, thumbnailSide: 128, previewSide: 960} as const;
-export interface ClipboardImageEntry {id: string; copiedAt: number; width: number; height: number; thumbnail: string}
+export interface ClipboardImageEntry {id: string; copiedAt: number; width: number; height: number; thumbnail: string; pinned?: boolean}
 export interface ClipboardMergeRequest {ids: string[]; trimLines: boolean; collapseBlankLines: boolean}
 /** Browser and host share cleanup so the preview matches the authoritative host result. */
 export function mergeHistoryText(texts: string[], options: Pick<ClipboardMergeRequest, 'trimLines' | 'collapseBlankLines'>): string {

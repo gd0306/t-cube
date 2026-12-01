@@ -106,7 +106,7 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 - **24 Quick Slots**: 6 faces with 4 shortcuts each. Empty slots remain clean and transparent; click targets strictly match the curved icons, with hover tooltips across all entry types.
 - **Versatile Entry Types**: Add local applications, folders, files, HTTP/HTTPS websites, 13 macOS / Windows system settings panes, or built-in quick actions (clipboard history, content library, hide cube). Entries support renaming and moving across faces.
 - **Real-Time Website Titles & Icons**: Web entries display titles beneath their icon with single-line ellipsis and a monochrome outline globe. Website icons load anonymously in the background from the site itself with bounded session caching and default-icon fallback.
-- **Flexible Launch Modes**: Launch immediately from the cube, or expand a face into a 4-icon panel—complete with face header, edge-aware positioning, and one-click batch launch for multi-item faces on macOS.
+- **Flexible Launch Modes**: Launch immediately from the cube, or expand a face into a 4-icon panel—complete with face header, hover name labels, edge-aware positioning, and one-click batch launch for multi-item faces.
 
 <p align="center">
   <img src="docs/images/website-titles-expanded.png" width="220" alt="Website titles with monochrome globe markers: short names and a truncated long title">
@@ -115,7 +115,7 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 ### 🖥️ Desktop Ergonomics & Display Control
 - **Edge Auto-Collapse**: When positioned within ~32 logical pixels of an outer left/right display edge, leaving the cube for ~0.8 seconds collapses it into a slim 10×56 translucent glass handle. Hovering restores the cube without altering its saved resting position. macOS uses a ~0.36-second droplet absorption and ~0.46-second gentle reveal, with interruption support; Reduce Motion skips spatial transitions. [Native motion preview](docs/images/mac-edge-dock.gif).
 - **Fullscreen Auto-Hide**: Automatically hides on the active display when a fullscreen application is focused, pausing 3D rendering to eliminate background GPU overhead.
-- **Global Summon & Quick Placement**: On macOS, press `⌥⌘Space` (auto-falls back to `⌃⌥Space`) to summon or hide the cube, with an option to bring it near the pointer. Snap the cube to any screen corner or center from the menu-bar / tray menu or placement settings (automatically accounting for Dock, menu bar, and taskbar insets).
+- **Global Summon & Quick Placement**: Press `⌥⌘Space` on macOS (`⌃⌥Space` fallback) or `Ctrl+Alt+Space` on Windows (`Alt+Shift+Space` fallback) to summon or hide the cube, with an option to bring it near the pointer. Snap the cube to any screen corner or center from the menu-bar / tray menu or placement settings (automatically accounting for Dock, menu bar, and taskbar insets).
 - **Independent Display Brightness (macOS / Windows)**: Adjust individual monitor brightness directly from the macOS menu bar (native Apple displays + Apple Silicon DDC/CI with `25% / 60% / 90%` presets) or the Windows display panel (external DDC/CI hardware backlight). Requires no extra utilities, administrator rights, Accessibility, or Screen Recording permissions.
 - **Monitor Input Switching (macOS / Windows)**: Automatically detects connected monitors and stores per-screen port mappings without model presets or guessed codes (macOS supports 2–4 custom port aliases; Windows switches Type-C / HDMI). Open **How to obtain input codes** in the monitor settings / input panel to calibrate decimal codes on each active host. Controls lock while busy and highlight confirmed readback only, without background polling. Hardware compatibility depends on DDC/CI support (Apple Silicon required on macOS). [Implementation and limits](docs/verification/2026-11-07-display-input-discovery.md).
 
@@ -148,8 +148,8 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 | **Right-button drag** | Free-form 3D rotation; release to keep current angle |
 | **Hold `Ctrl` over cube** | Temporarily restore cube to resting size; this press does not open clipboard history |
 | **`Ctrl` + Left-button drag** | Move at resting size (persists even if `Ctrl` is released mid-drag) |
-| **Hold `Ctrl` alone outside the cube** | Open clipboard history (`1s` default, configurable on macOS); use click or `↑/↓` + `Enter` to copy/paste |
-| **`⌥⌘Space` (macOS)** | Summon or hide the cube (auto-falls back to `⌃⌥Space`; optional summon near pointer) |
+| **Hold `Ctrl` alone outside the cube** | Open clipboard history (`1s` default, configurable); use click or `↑/↓` + `Enter` to copy/paste |
+| **`⌥⌘Space` / `Ctrl+Alt+Space`** | Summon or hide the cube (`⌃⌥Space` / `Alt+Shift+Space` fallback; optional summon near pointer) |
 | **Click outside / `Esc`** | Dismiss expanded 4-icon panel |
 | **Right-click / Menu Bar icon** | Open settings |
 

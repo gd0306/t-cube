@@ -17,8 +17,8 @@ export function websiteTitleFixture(configuration: Configuration): Configuration
 }
 
 export async function assertExpandedWebsiteTitles(expanded: Page): Promise<void> {
-    await expanded.locator('button').first().getByText(websiteTitle, { exact: true }).waitFor();
-    const labels = await expanded.locator('button').evaluateAll(buttons => buttons.map(button => ({
+    await expanded.locator('#icons button').first().getByText(websiteTitle, { exact: true }).waitFor();
+    const labels = await expanded.locator('#icons button').evaluateAll(buttons => buttons.map(button => ({
         text: button.textContent?.trim(), title: button.getAttribute('title'), accessible: button.getAttribute('aria-label'),
         caption: (() => { const label = button.querySelector<HTMLElement>('.website-name');
             return label ? { overflow: getComputedStyle(label).textOverflow, nowrap: getComputedStyle(label).whiteSpace,

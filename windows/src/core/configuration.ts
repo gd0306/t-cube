@@ -1,4 +1,4 @@
-import { websiteURL, systemSettingsTarget, isURLTarget } from '../shared/shortcut-targets';
+import { websiteURL, systemSettingsTarget, builtInActionTarget, isURLTarget } from '../shared/shortcut-targets';
 import type { Appearance, Configuration, Face, FaceGroup, LauncherItem, Slots, ThemeId } from '../shared/contracts';
 import { FACES } from '../shared/contracts';
 
@@ -63,9 +63,10 @@ function targetKey(path: string): string {
 function launcherItem(value: unknown): LauncherItem {
     const item = object(value, 'item');
     if (typeof item.id !== 'string' || !item.id.trim() || typeof item.path !== 'string'
-        || !['application', 'folder', 'file', 'website', 'systemSettings'].includes(item.kind as string)) throw new Error('Invalid item');
+        || !['application', 'folder', 'file', 'website', 'systemSettings', 'action'].includes(item.kind as string)) throw new Error('Invalid item');
     if (item.kind === 'website') websiteURL(item.path);
     else if (item.kind === 'systemSettings') systemSettingsTarget(item.path);
+    else if (item.kind === 'action') builtInActionTarget(item.path);
     else if (!/^(?:[a-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/i.test(item.path) || /[\0-\x1f]/.test(item.path)) throw new Error('Invalid item');
     return { id: item.id, path: item.path, name: name(item.name), kind: item.kind as LauncherItem['kind'] };
 }
@@ -107,6 +108,9 @@ export function normalizeConfiguration(input: unknown): Configuration {
         autoRotatesWhenIdle: source.autoRotatesWhenIdle === undefined ? true : boolean(source.autoRotatesWhenIdle, 'idle rotation'),
         edgeCollapseEnabled: source.edgeCollapseEnabled === undefined ? false : boolean(source.edgeCollapseEnabled, 'edge collapse'),
         hideWhenFullscreen: source.hideWhenFullscreen === undefined ? false : boolean(source.hideWhenFullscreen, 'fullscreen hiding'),
+        ...(source.summonShortcutEnabled !== undefined ? { summonShortcutEnabled: boolean(source.summonShortcutEnabled, 'summon shortcut') } : {}),
+        ...(source.summonNearPointer !== undefined ? { summonNearPointer: boolean(source.summonNearPointer, 'summon near pointer') } : {}),
+        ...(source.controlHoldDuration !== undefined ? { controlHoldDuration: number(source.controlHoldDuration, 0.5, 3, 'control hold duration') } : {}),
         scale: number(source.scale, 0.65, 1.6, 'scale'),
         windowPosition: position ? { x: number(position.x, -Infinity, Infinity, 'position'), y: number(position.y, -Infinity, Infinity, 'position') } : null,
     };
@@ -141,6 +145,24 @@ export function moveTarget(config: Configuration, face: Face, source: number, de
     const slots = next.groups[face].slots;
     if (!slots[source]) throw new Error('Empty slot');
     const [item] = slots.splice(source, 1); slots.splice(destination, 0, item); return next;
+}
+export function renameTarget(config: Configuration, face: Face, slot: number, value: string): Configuration {
+    slotIndex(slot); const next = normalizeConfiguration(config);
+    const item = next.groups[face].slots[slot];
+    if (!item) throw new Error('Empty slot');
+    item.name = name(value); return next;
+}
+export function moveTargetToFace(config: Configuration, sourceFace: Face, sourceSlot: number, targetFace: Face): Configuration {
+    slotIndex(sourceSlot);
+    if (sourceFace === targetFace) return normalizeConfiguration(config);
+    const next = normalizeConfiguration(config);
+    const item = next.groups[sourceFace].slots[sourceSlot];
+    if (!item) throw new Error('Empty slot');
+    const empty = next.groups[targetFace].slots.indexOf(null);
+    if (empty === -1) throw new Error('目标面已满，请先腾出空位。');
+    next.groups[sourceFace].slots[sourceSlot] = null;
+    next.groups[targetFace].slots[empty] = item;
+    return normalizeConfiguration(next);
 }
 export function renameGroup(config: Configuration, face: Face, value: string): Configuration {
     const next = normalizeConfiguration(config); next.groups[face].name = name(value); return next;

@@ -15,6 +15,13 @@ export const SYSTEM_SETTINGS = [
     { id: 'startup', name: '启动应用', uri: 'ms-settings:startupapps' },
 ] as const;
 
+export const BUILT_IN_ACTIONS = [
+    { id: 'clipboardHistory', name: '剪贴板历史', uri: 'tcube-action:clipboard-history' },
+    { id: 'snippetLibrary', name: '常用内容库', uri: 'tcube-action:snippet-library' },
+    { id: 'hideCube', name: '隐藏立方体', uri: 'tcube-action:hide-cube' },
+] as const;
+export type BuiltInActionId = typeof BUILT_IN_ACTIONS[number]['id'];
+
 export function websiteURL(value: string): URL {
     if (typeof value !== 'string' || value.length > 8192 || /[\s\\\x00-\x1f\x7f]/.test(value)) throw new Error('Invalid website URL');
     const authority = /^https?:\/\/([^/?#]+)/i.exec(value)?.[1];
@@ -29,4 +36,9 @@ export function systemSettingsTarget(value: string): typeof SYSTEM_SETTINGS[numb
     if (!page) throw new Error('Invalid system settings target');
     return page;
 }
-export function isURLTarget(kind: string): boolean { return kind === 'website' || kind === 'systemSettings'; }
+export function builtInActionTarget(value: string): typeof BUILT_IN_ACTIONS[number] {
+    const action = BUILT_IN_ACTIONS.find(entry => entry.uri === value || entry.id === value);
+    if (!action) throw new Error('Invalid built-in action');
+    return action;
+}
+export function isURLTarget(kind: string): boolean { return kind === 'website' || kind === 'systemSettings' || kind === 'action'; }

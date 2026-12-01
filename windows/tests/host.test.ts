@@ -128,6 +128,7 @@ test('polling unchanged input does not flood renderer state', async () => {
 test('glass and an outside slime pointer do not broadcast global cursor movement', async () => {
     const f = await fixture();
     try {
+        await f.host.removeTarget({ face: 'front', slot: 0 });
         assert.equal(f.host.snapshot.state.pointer, null);
         f.host.poll();
         assert.equal(f.host.snapshot.state.pointer, null);

@@ -1,4 +1,4 @@
-import { SYSTEM_SETTINGS, websiteURL } from '../shared/shortcut-targets';
+import { BUILT_IN_ACTIONS, SYSTEM_SETTINGS, websiteURL } from '../shared/shortcut-targets';
 import { normalizeConfiguration } from '../core/configuration';
 import { FACES } from '../shared/contracts';
 import type { Configuration, Face, Hit, Placement, TargetRequest } from '../shared/contracts';
@@ -9,7 +9,8 @@ export const CHANNELS = {
     getSnapshot: 'tcube:snapshot', state: 'tcube:state', icons: 'tcube:icons', error: 'tcube:error',
     beginPointer: 'tcube:pointer-begin', endPointer: 'tcube:pointer-end', applyConfiguration: 'tcube:configure',
     chooseTarget: 'tcube:choose', addURLTarget: 'tcube:add-url-target', dropTargets: 'tcube:drop', removeTarget: 'tcube:remove', moveTarget: 'tcube:move',
-    renameGroup: 'tcube:rename', launch: 'tcube:launch', place: 'tcube:place', showSettings: 'tcube:settings',
+    renameTarget: 'tcube:rename-target', moveTargetToFace: 'tcube:move-target-face',
+    renameGroup: 'tcube:rename', launch: 'tcube:launch', launchFace: 'tcube:launch-face', place: 'tcube:place', showSettings: 'tcube:settings',
     quit: 'tcube:quit', closeExpanded: 'tcube:close-expanded',
     listApplications: 'tcube:applications', applicationIcons: 'tcube:application-icons', addApplication: 'tcube:add-application'
 } as const;
@@ -30,7 +31,7 @@ function button(value: unknown): 0 | 2 { return value === 0 || value === 2 ? val
 export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender: (sender: Sender) => WindowRole | null, applications?: InstalledApplications, isRestoring: () => boolean = () => false): () => Promise<void> {
     const pendingMutations = new Set<Promise<unknown>>();
     const untracked = new Set<string>([CHANNELS.getSnapshot, CHANNELS.listApplications, CHANNELS.applicationIcons,
-        CHANNELS.launch, CHANNELS.showSettings, CHANNELS.quit, CHANNELS.closeExpanded]);
+        CHANNELS.launch, CHANNELS.launchFace, CHANNELS.showSettings, CHANNELS.quit, CHANNELS.closeExpanded]);
     const handle = (name: string, roles: WindowRole[], operation: (value: unknown) => unknown) => {
         ipc.handle(name, async (event, value) => {
             const role = roleForSender(event.sender);
@@ -89,6 +90,11 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
             if (!SYSTEM_SETTINGS.some(page => page.id === settingsId)) invalid();
             return host.addURLTarget({ ...destination, kind: 'systemSettings', settingsId });
         }
+        if (request.kind === 'action') {
+            const actionId = text(request.actionId, 64);
+            if (!BUILT_IN_ACTIONS.some(entry => entry.id === actionId)) invalid();
+            return host.addURLTarget({ ...destination, kind: 'action', actionId });
+        }
         return invalid();
     });
     handle(CHANNELS.dropTargets, ['settings'], value => {
@@ -99,8 +105,11 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
     });
     handle(CHANNELS.removeTarget, ['settings'], value => host.removeTarget(target(value)));
     handle(CHANNELS.moveTarget, ['settings'], value => { const request = record(value); return host.moveTarget({ face: face(request.face), source: slot(request.source), destination: slot(request.destination) }); });
+    handle(CHANNELS.renameTarget, ['settings'], value => { const request = record(value); return host.renameTarget({ face: face(request.face), slot: slot(request.slot), name: text(request.name, 120) }); });
+    handle(CHANNELS.moveTargetToFace, ['settings'], value => { const request = record(value); return host.moveTargetToFace({ sourceFace: face(request.sourceFace), sourceSlot: slot(request.sourceSlot), targetFace: face(request.targetFace) }); });
     handle(CHANNELS.renameGroup, ['settings'], value => { const request = record(value); return host.renameGroup({ face: face(request.face), name: text(request.name, 120) }); });
     handle(CHANNELS.launch, ['expanded'], value => host.launch(target(value)));
+    handle(CHANNELS.launchFace, ['expanded'], value => host.launchFace(face(value)));
     handle(CHANNELS.place, ['settings'], value => {
         if (!['topLeft', 'topRight', 'bottomLeft', 'bottomRight', 'center'].includes(value as string)) invalid();
         return host.place(value as Placement);

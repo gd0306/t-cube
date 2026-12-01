@@ -35,6 +35,22 @@ export function readReducedMotion(): boolean {
     return reducedMotionFromSetting(Boolean(inputBindings().preference(0x1042, 0, value, 0)), value[0]);
 }
 
+/** Requests Windows 11 DWM rounded corners (DWMWCP_ROUND) on frameless windows; no-op elsewhere. */
+export function applyWindowRoundedCorners(hwnd: Buffer): boolean {
+    if (process.platform !== 'win32' || hwnd.length < 4) return false;
+    try {
+        const dwm = koffi.load('dwmapi.dll');
+        const setAttr = dwm.func('int32_t __stdcall DwmSetWindowAttribute(void *hwnd, uint32_t attribute, const void *value, uint32_t size)');
+        const handle = hwnd.length >= 8 ? hwnd.readBigUInt64LE(0) : BigInt(hwnd.readUInt32LE(0));
+        if (!handle) return false;
+        const preference = Buffer.alloc(4);
+        preference.writeUInt32LE(2, 0); // DWMWCP_ROUND
+        return setAttr(handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, preference, 4) === 0;
+    } catch {
+        return false;
+    }
+}
+
 /** Run in the icon worker: COM extraction may load third-party shell extensions. */
 export function extractShellIcon(filePath: string): ShellBitmap | null {
     if (process.platform !== 'win32') return null;

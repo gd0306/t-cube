@@ -10,6 +10,8 @@ export interface ProductivityBridge {
     moveSnippet(request: { id: string; neighborId: string }): Promise<SnippetLibrary>;
     useSnippetText(request: { text: string; paste: boolean }): Promise<{ status: string }>;
     captureClipboard(): Promise<string>;
+    exportContentLibrary(): Promise<{ status: string }>;
+    importContentLibrary(mode: 'merge' | 'replace'): Promise<{ library: SnippetLibrary; status: string }>;
     onLibraryCapture(callback: (text: string) => void): () => void;
     onLibraryChanged(callback: () => void): () => void;
 }

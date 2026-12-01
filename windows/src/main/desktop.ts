@@ -9,12 +9,12 @@ import { observeControlInterference } from '../native/control-input';
 import { release } from 'node:os';
 import {OfficeServices,type OfficeOptions} from './office-services';
 import {DisplayPositionStore} from './display-position-store';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, screen, shell, Tray } from 'electron';
 import type { BrowserWindowConstructorOptions } from 'electron';
 import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { ConfigurationStore } from '../core/store';
-import { readInputState, readReducedMotion } from '../native/win32';
+import { applyWindowRoundedCorners, readInputState, readReducedMotion } from '../native/win32';
 import type { Face, Placement, Rect } from '../shared/contracts';
 import { LauncherHost } from './application';
 import { IconCache } from './icons';
@@ -63,6 +63,7 @@ export class DesktopApplication {
     private wasCollapsed = false;
     private edgeReady = false;
     private edgeShape: Rect | null = null;
+    private registeredSummonShortcut: string | null = null;
     constructor(readonly directory = __dirname, private readonly officeOptions: Pick<OfficeOptions,'historyReader'> = {}) {}
     async start(): Promise<void> {
         const file = path.join(app.getPath('userData'), 'configuration.json');
@@ -95,9 +96,18 @@ export class DesktopApplication {
             setVisible: visible => { if (visible) this.widget.show(); else this.widget.hide(); this.updateTray(); },
             openPath: target => shell.openPath(target),
             openExternal: url => shell.openExternal(url),
+            runAction: async actionId => {
+                if (actionId === 'clipboardHistory') await this.office?.showClipboardHistory();
+                else if (actionId === 'snippetLibrary') await this.office?.showLibrary();
+                else if (actionId === 'hideCube' && this.host.snapshot.state.visible) this.toggleWidget();
+            },
             showSettings: () => this.showSettings(), showExpanded: face => this.showExpanded(face),
             closeExpanded: () => this.expanded?.hide(),
-            stateChanged: state => this.broadcast(CHANNELS.state, state),
+            stateChanged: state => {
+                this.controlHold.setDurationSeconds(state.configuration.controlHoldDuration ?? 1);
+                this.syncSummonShortcut(state.configuration.summonShortcutEnabled ?? true);
+                this.broadcast(CHANNELS.state, state);
+            },
             iconsChanged: icons => this.broadcast(CHANNELS.icons, icons), error: message => this.broadcast(CHANNELS.error, message),
             validateTarget,
             chooseTarget: async request => {
@@ -124,11 +134,13 @@ export class DesktopApplication {
                     // Electron's 'none' setter resets the backing color to white; restore the system-theme fallback explicitly.
                     window.setBackgroundColor(solid?(nativeTheme.shouldUseDarkColors?'#1b222d':'#f8fafd'):'#00000000');
                 };
-                material();nativeTheme.on('updated',material);window.once('closed',()=>nativeTheme.removeListener('updated',material));return window;
+                material();applyWindowRoundedCorners(window.getNativeWindowHandle());nativeTheme.on('updated',material);window.once('closed',()=>nativeTheme.removeListener('updated',material));return window;
             },
             createLibraryWindow:()=>this.createWindow('library',{title:'T-Cube · 常用内容',width:940,height:680,minWidth:800,minHeight:560,backgroundColor:'#f6f8fc',autoHideMenuBar:true,alwaysOnTop:true}),
             role:id=>this.roles.get(id)??null});
         await this.office.start();
+        this.controlHold.setDurationSeconds(this.host.snapshot.state.configuration.controlHoldDuration ?? 1);
+        this.syncSummonShortcut(this.host.snapshot.state.configuration.summonShortcutEnabled ?? true);
         try{this.controlInput=observeControlInterference(this.widget,()=>this.controlHold.interrupt(),()=>{
             this.controlHold.update({available:true,controlHeld:false,interrupted:false},performance.now());
         },()=>{
@@ -345,8 +357,9 @@ export class DesktopApplication {
     }
     private showExpanded(_face: Face): void {
         const frame = this.widget.getBounds(), work = screen.getDisplayMatching(frame).workArea;
-        const bounds = { x: Math.round(Math.max(work.x, Math.min(frame.x + frame.width / 2 - 110, work.x + work.width - 220))),
-            y: Math.round(Math.max(work.y, Math.min(frame.y + frame.height / 2 - 110, work.y + work.height - 220))), width: 220, height: 220 };
+        const width = 244, height = 272;
+        const bounds = { x: Math.round(Math.max(work.x, Math.min(frame.x + frame.width / 2 - width / 2, work.x + work.width - width))),
+            y: Math.round(Math.max(work.y, Math.min(frame.y + frame.height / 2 - height / 2, work.y + work.height - height))), width, height };
         if (!this.expanded) {
             this.expanded = this.createWindow('expanded', { title: 'T-Cube Expanded', ...bounds, transparent: true, backgroundColor: '#00000000',
                 frame: false, resizable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false });
@@ -356,6 +369,50 @@ export class DesktopApplication {
             }).catch(error => this.host.reportError(error));
         } else { this.expanded.setBounds(bounds); this.expanded.show(); this.expanded.focus(); }
     }
+    private syncSummonShortcut(enabled: boolean): void {
+        if (!app.isReady()) return;
+        if (!enabled) {
+            if (this.registeredSummonShortcut) {
+                globalShortcut.unregister(this.registeredSummonShortcut);
+                this.registeredSummonShortcut = null;
+                this.updateTray();
+            }
+            return;
+        }
+        if (this.registeredSummonShortcut) return;
+        for (const accelerator of ['Control+Alt+Space', 'Alt+Shift+Space']) {
+            try {
+                if (globalShortcut.register(accelerator, () => this.summonOrToggleCube())) {
+                    this.registeredSummonShortcut = accelerator;
+                    this.updateTray();
+                    return;
+                }
+            } catch { /* Try fallback accelerator. */ }
+        }
+    }
+    private summonOrToggleCube(): void {
+        if (!this.host || this.quitting) return;
+        const config = this.host.snapshot.state.configuration;
+        const visible = this.host.snapshot.state.visible && !this.wasCollapsed;
+        const nearPointer = Boolean(config.summonNearPointer);
+        if (visible) {
+            if (nearPointer) {
+                const cursor = screen.getCursorScreenPoint(), frame = this.host.geometry.restingFrame;
+                const dist = Math.hypot(cursor.x - (frame.x + frame.width / 2), cursor.y - (frame.y + frame.height / 2));
+                if (dist > 120) {
+                    this.presentation.reveal(); this.wasCollapsed = false; this.edgeWindow?.hide(); this.host.setPresentationHidden(false);
+                    void this.host.summonNear(cursor).catch(error => this.host.reportError(error));
+                    return;
+                }
+            }
+            this.toggleWidget();
+        } else if (nearPointer) {
+            this.presentation.reveal(); this.wasCollapsed = false; this.edgeWindow?.hide(); this.host.setPresentationHidden(false);
+            void this.host.summonNear(screen.getCursorScreenPoint()).catch(error => this.host.reportError(error));
+        } else {
+            this.revealManually();
+        }
+    }
     private toggleWidget(): void {
         if (this.host.snapshot.state.visible) { this.wasCollapsed = false; this.host.setVisible(false); this.edgeWindow?.hide(); } else this.revealManually();
     }
@@ -363,8 +420,9 @@ export class DesktopApplication {
         const run = (operation: () => unknown) => () => { Promise.resolve().then(operation).catch(error => this.host.reportError(error)); };
         const placements: [string, Placement][] = [['左上角', 'topLeft'], ['右上角', 'topRight'], ['左下角', 'bottomLeft'], ['右下角', 'bottomRight'], ['正中央', 'center']];
         const historyEnabled = Boolean(this.office?.clipboardHistory.state.isEnabled);
+        const summonHint = this.registeredSummonShortcut ? `    ${this.registeredSummonShortcut.replace('Control', 'Ctrl')}` : '';
         this.tray?.setContextMenu(Menu.buildFromTemplate([
-            { label: this.host.snapshot.state.visible ? '隐藏立方体' : '显示立方体', click: () => this.toggleWidget() },
+            { label: `${this.host.snapshot.state.visible ? '隐藏立方体' : '显示立方体'}${summonHint}`, click: () => this.toggleWidget() },
             { label: '设置…', click: () => this.showSettings() },
             { label: '显示器亮度与输入源…', click: () => { if (this.tray) this.displayInput?.show(this.tray); } },
             { label: '常用内容…    Ctrl+Shift+Space', click: run(() => this.office?.showLibrary()) },
@@ -376,5 +434,5 @@ export class DesktopApplication {
             { type: 'separator' }, { label: '退出 T-Cube', click: () => app.quit() }
         ]));
     }
-    dispose(): void { this.controlInput?.dispose();this.controlInput=undefined;powerMonitor.removeListener('suspend',this.resetControlHold);powerMonitor.removeListener('resume',this.resetControlHold);this.displayInput?.dispose(); this.displayInput = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
+    dispose(): void { if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } this.controlInput?.dispose();this.controlInput=undefined;powerMonitor.removeListener('suspend',this.resetControlHold);powerMonitor.removeListener('resume',this.resetControlHold);this.displayInput?.dispose(); this.displayInput = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
 }

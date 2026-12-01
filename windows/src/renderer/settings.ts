@@ -1,4 +1,4 @@
-import { openURLTargetPicker } from './url-target-picker';
+import { openRenameTargetDialog, openURLTargetPicker } from './url-target-picker';
 import { renderMaintenance } from './maintenance';
 import { renderLifecycle } from './lifecycle';
 import { defaultConfiguration, THEMES } from '../core/configuration';
@@ -167,7 +167,8 @@ function renderGroups(data: Snapshot) {
                 else run(window.tcube.chooseTarget({ face, slot, kind }));
             }));
         line.append(button('添加网站', () => openURLTargetPicker(face, slot, 'website', item)),
-            button('系统设置', () => openURLTargetPicker(face, slot, 'systemSettings', item)));
+            button('系统设置', () => openURLTargetPicker(face, slot, 'systemSettings', item)),
+            button('内置动作', () => openURLTargetPicker(face, slot, 'action', item)));
         if (item) {
             const up = button('↑', () =>
                 run(window.tcube.moveTarget({ face, source: slot, destination: slot - 1 })),
@@ -179,9 +180,28 @@ function renderGroups(data: Snapshot) {
             );
             down.disabled = slot === 3;
             down.setAttribute('aria-label', `下移 ${item.name}`);
+            const moveFace = element('select');
+            moveFace.setAttribute('aria-label', `将 ${item.name} 移至其他面`);
+            const placeholder = element('option', '移至…');
+            placeholder.value = '';
+            moveFace.append(placeholder);
+            for (const other of FACES) {
+                if (other === face) continue;
+                const opt = element('option', data.state.configuration.groups[other].name);
+                opt.value = other;
+                opt.disabled = data.state.configuration.groups[other].slots.every(Boolean);
+                moveFace.append(opt);
+            }
+            moveFace.onchange = () => {
+                const targetFace = moveFace.value as Face;
+                moveFace.value = '';
+                if (targetFace) run(window.tcube.moveTargetToFace({ sourceFace: face, sourceSlot: slot, targetFace }));
+            };
             line.append(
                 up,
                 down,
+                button('改名', () => openRenameTargetDialog(face, slot, item.name)),
+                moveFace,
                 button('移除', () => run(window.tcube.removeTarget({ face, slot }))),
             );
         }
@@ -399,6 +419,20 @@ function renderBehavior(data: Snapshot) {
     row('靠边自动收起', checkbox(config.edgeCollapseEnabled, value => save(c => { c.edgeCollapseEnabled = value; })));
     row('全屏应用时隐藏', checkbox(config.hideWhenFullscreen, value => save(c => { c.hideWhenFullscreen = value; })));
     content.append(element('p', '靠近屏幕左右外侧边缘，移开鼠标后收起；悬停窄边条恢复。全屏隐藏只影响立方体所在屏幕。', 'hint'));
+    content.append(element('h3', '快捷键与手势'));
+    row('全局热键召唤立方体 (Ctrl+Alt+Space)', checkbox(config.summonShortcutEnabled ?? true, value => save(c => { c.summonShortcutEnabled = value; })));
+    const nearPointer = checkbox(config.summonNearPointer ?? false, value => save(c => { c.summonNearPointer = value; }));
+    nearPointer.disabled = !(config.summonShortcutEnabled ?? true);
+    row('召唤时移到鼠标指针附近', nearPointer);
+    const [holdSec, holdOut] = range(
+        config.controlHoldDuration ?? 1,
+        0.5,
+        2.5,
+        0.1,
+        v => save(c => { c.controlHoldDuration = v; }),
+        v => `${v.toFixed(1)} 秒`,
+    );
+    row('Ctrl 长按剪贴板触发时长', holdSec, holdOut);
     content.append(element('h3', '快速放置'));
     const placements = element('div', undefined, 'placements');
     for (const [id, title] of [
