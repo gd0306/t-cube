@@ -48,12 +48,12 @@
     "en": "Launchers & shortcuts"
   },
   "t12": {
-    "zh": "六个面、每面四项，共 24 个快捷槽位；支持应用、文件夹、文件、网页和平台系统设置入口。",
-    "en": "Six faces with four slots each: 24 shortcuts for apps, folders, files, websites and platform system settings."
+    "zh": "六个面、每面四项，共 24 个快捷槽位；支持应用、文件夹、文件、网页、13 项系统设置与内置动作。",
+    "en": "Six faces with four slots each: 24 shortcuts for apps, folders, files, websites, 13 system settings and built-in actions."
   },
   "t13": {
-    "zh": "拖入配置，直接点击打开，或先展开四图标面板。移除入口不会删除原文件或应用。",
-    "en": "Configure with drag and drop. Launch directly or expand a four-icon panel first. Removing a shortcut never deletes the original app or file."
+    "zh": "拖入配置、重命名与跨面移动；可点击直达、展开四图标面板，或一键启动整面入口（macOS）。移除入口不会删除原文件。",
+    "en": "Drag and drop, rename or move across faces. Launch directly, expand a four-icon panel, or launch an entire face at once (macOS). Removing a shortcut never deletes originals."
   },
   "t14": {
     "zh": "自动获取网页图标，无法获取时保留默认图标；标题前显示单色地球标记，长标题可悬停查看。",
@@ -76,16 +76,16 @@
     "en": "macOS uses an approximately 0.36-second absorption and 0.46-second reveal; transitions can be interrupted and are skipped with reduced motion."
   },
   "t19": {
-    "zh": "全屏自动隐藏、屏幕四角／中央快速放置、拖动保存位置；显示器检测不读取屏幕像素。",
-    "en": "Fullscreen auto-hide, corner/center placement and saved dragging positions. Display detection does not read screen pixels."
+    "zh": "全屏自动隐藏、全局热键召唤（macOS ⌥⌘Space）、四角／中央放置与位置记忆；显示器检测不读取屏幕像素。",
+    "en": "Fullscreen auto-hide, global summon hotkey (macOS ⌥⌘Space), corner/center placement and saved positions. Display detection never reads screen pixels."
   },
   "t20": {
-    "zh": "macOS 独立调节屏幕亮度。Apple 屏幕走原生控制，外接屏幕需要 Apple Silicon 与可用 DDC/CI。",
-    "en": "Independent brightness on macOS: native control for Apple displays; external hardware backlight control requires Apple Silicon and usable DDC/CI."
+    "zh": "双平台独立调节屏幕亮度：macOS 支持原生屏与外接 DDC/CI（含快捷档位），Windows 支持外接显示器 DDC/CI 背光调节。",
+    "en": "Independent display brightness: native and external DDC/CI (with quick presets) on macOS, plus external DDC/CI backlight control on Windows."
   },
   "t21": {
-    "zh": "双平台 Type-C／HDMI 输入切换，按显示器保存实测代码并回读确认。硬件兼容性取决于固件、驱动和连接路径。",
-    "en": "Type-C/HDMI switching on both platforms, with measured codes saved per display and confirmed readback. Compatibility depends on firmware, drivers and the connection path."
+    "zh": "双平台显示器输入切换，按显示器保存实测代码并回读确认（macOS 支持 2–4 组自定义端口别名）。硬件兼容性取决于固件、驱动和连接路径。",
+    "en": "Display input switching on both platforms with per-display measured codes and confirmed readback (2–4 custom port aliases on macOS). Compatibility depends on hardware and cables."
   },
   "t22": {
     "zh": "剪贴板与常用内容",
@@ -100,16 +100,16 @@
     "en": "Up to 100 text entries: 64 KiB each and 2 MiB total. Up to 10 images: 8 MiB PNG each, 32 MiB total and a 16-megapixel limit."
   },
   "t25": {
-    "zh": "立方体外单独长按 Ctrl 1 秒唤出可拖动快捷历史，支持复制、编辑和删除；每次重新唤出回到历史列表。打开完整历史管理可搜索、多选合并。",
-    "en": "Hold Ctrl alone for one second outside the cube for draggable quick history: copy, edit and delete. Each invocation returns to the list. Open the full history manager for search and multi-entry merging."
+    "zh": "立方体外长按 Ctrl（默认 1 秒）唤出快捷历史，支持键盘选择、置顶、复制、编辑、图片另存与删除；完整管理支持搜索与多选合并。",
+    "en": "Hold Ctrl outside the cube (1s default) for quick history: keyboard navigation, pinning, copy, edit, PNG save and delete. Open full history for search and merging."
   },
   "t26": {
-    "zh": "空白整理、大小写转换、JSON 格式化／压缩、URL 编解码均在本地预览；复制或明确保存后才写入。图片不含 OCR。",
-    "en": "Whitespace cleanup, case conversion, JSON formatting/minification and URL encoding/decoding are previewed locally. Write only by copying or explicitly saving; no image OCR."
+    "zh": "空白整理、行去重／排序／合并、大小写、JSON、URL、链接提取、Base64 与时间戳转换均在本地预览；复制或明确保存后才写入。图片不含 OCR。",
+    "en": "Whitespace cleanup, line dedup/sort/join, case, JSON, URL, URL extraction, Base64 and timestamp tools preview locally. Write only on copy or explicit save; no image OCR."
   },
   "t27": {
-    "zh": "常用内容支持分组、收藏、搜索、结构化字段与 {{变量}} 模板。macOS 用 ⌘⇧Space，Windows 用 Ctrl+Shift+Space 唤出。",
-    "en": "Reusable content supports groups, favorites, search, structured fields and {{variable}} templates. Open with ⌘⇧Space on macOS or Ctrl+Shift+Space on Windows."
+    "zh": "常用内容支持分组、收藏、独立库迁移，以及 {{变量}}、默认值与内置日期／剪贴板模板。macOS 用 ⌘⇧Space，Windows 用 Ctrl+Shift+Space 唤出。",
+    "en": "Reusable content supports groups, favorites, standalone library transfer, and {{variable}} templates with defaults and built-in date/clipboard values (⌘⇧Space / Ctrl+Shift+Space)."
   },
   "t28": {
     "zh": "粘贴前验证目标焦点；macOS 自动粘贴需要辅助功能授权。无法安全恢复焦点时保留复制内容，供手动粘贴。",
@@ -128,8 +128,8 @@
     "en": "Textures are reused and caches are bounded. Appearance changes save immediately; resetting appearance preserves launchers and position."
   },
   "t32": {
-    "zh": "配置导入／导出提供预览、导入前备份、恢复与失效入口重连；损坏配置保留。显示器映射独立保存，不含在启动器配置导出中。",
-    "en": "Configuration import/export has previews, pre-import backups, restore and broken-shortcut relinking; corrupt files are preserved. Display mappings are stored separately and excluded from launcher exports."
+    "zh": "配置导入／导出提供预览、自动滚动备份（保留近 10 份并支持删除）、恢复与失效入口重连；损坏配置保留。显示器映射独立保存。",
+    "en": "Configuration import/export includes previews, rolling backups (retains latest 10 with deletion), restore and relinking; corrupt files are preserved. Display mappings stay separate."
   },
   "t33": {
     "zh": "安装版首次启动默认开启登录自启，可关闭并记住；尊重系统批准和禁用状态。",
@@ -244,8 +244,8 @@
     "en": "Six faces.\nA place for every shortcut."
   },
   "t70": {
-    "zh": "应用、文件、网页与系统设置，拖入即可添加。点击直达，或展开四图标面板。",
-    "en": "Drag in apps, files, websites or system settings. Launch directly, or expand a four-icon panel."
+    "zh": "应用、文件、网页、系统设置与内置动作，拖入即配。点击直达、展开面板，或一键启动整面。",
+    "en": "Drag in apps, files, websites, system settings or built-in actions. Launch directly, expand a panel, or launch a whole face."
   },
   "t71": {
     "zh": "自动获取网页图标，标题清晰可辨。",
@@ -296,8 +296,8 @@
     "en": "Display controls"
   },
   "t90": {
-    "zh": "从菜单栏或托盘切换 Type-C / HDMI，按显示器保存映射并回读确认。macOS 支持独立调节屏幕亮度。",
-    "en": "Switch Type-C / HDMI from the menu bar or tray, with per-display mappings and confirmed readback. macOS also supports independent display brightness."
+    "zh": "从菜单栏或托盘切换显示器输入源并回读确认，双平台均支持独立调节硬件亮度。",
+    "en": "Switch display inputs with confirmed readback from the menu bar or tray, and adjust per-display hardware brightness on both platforms."
   },
   "t92": {
     "zh": "硬件要求",
@@ -316,24 +316,24 @@
     "en": "Hold Ctrl for one second"
   },
   "t97": {
-    "zh": "在立方体外唤出快捷历史，点击复制、编辑或删除。搜索和多选合并位于完整历史管理中。",
-    "en": "Open quick history outside the cube to copy, edit or delete. Search and multi-entry merging are in the full history manager."
+    "zh": "在立方体外唤出快捷历史，支持键盘选择、置顶、复制、编辑与删除；完整管理提供搜索与合并。",
+    "en": "Open quick history outside the cube with keyboard navigation, pinning, copy, edit and delete. Search and merging live in full history."
   },
   "t98": {
     "zh": "本地文字处理",
     "en": "Local text tools"
   },
   "t99": {
-    "zh": "空白整理、大小写、JSON 与 URL 编解码。预览后复制或保存。",
-    "en": "Clean whitespace, change case, format JSON and encode URLs. Preview, then copy or save."
+    "zh": "空白整理、去重排序、JSON、URL、Base64 与时间戳转换。本地预览后复制或保存。",
+    "en": "Whitespace, dedup/sort, JSON, URL, Base64 and timestamps. Preview locally, then copy or save."
   },
   "t100": {
     "zh": "文案与模板",
     "en": "Snippets and templates"
   },
   "t101": {
-    "zh": "分组、收藏、结构化字段与 {{变量}} 模板，填好即可复用。",
-    "en": "Groups, favorites, structured fields and {{variable}} templates, ready to reuse."
+    "zh": "分组、收藏、独立库导入导出，以及支持默认值与日期／剪贴板的 {{变量}} 模板。",
+    "en": "Groups, favorites, portable library export, and {{variable}} templates with defaults and dynamic values."
   },
   "t106": {
     "zh": "留在本地，\n轻装运行。",

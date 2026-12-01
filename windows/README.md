@@ -1,6 +1,6 @@
 # T-Cube for Windows
 
-Version **0.22.12** targets Windows 10 22H2 / Windows 11, x64. This client uses Electron and Three.js; the repository's macOS client remains native Swift. See the [release verification record](../docs/verification/2026-11-23-0.22.12-release.md).
+Source version **0.23.0** targets Windows 10 22H2 / Windows 11, x64. This client uses Electron and Three.js; the repository's macOS client remains native Swift. Source `0.23.0` adds DDC/CI display brightness control, expanded system settings (13 panes), dynamic template variables/defaults, and additional local text tools. The published installer below remains **0.22.12** until the new release is published. See the [0.22.12 release verification record](../docs/verification/2026-11-23-0.22.12-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
@@ -51,7 +51,7 @@ Each of six faces holds four shortcuts. Open **立方体入口** in settings; ea
 | **选择文件夹** | Choose a folder |
 | **选择文件** | Choose a file, opened with its associated application |
 | **添加网站** | Add an HTTP/HTTPS website, opened in the default browser |
-| **系统设置** | Choose from the built-in Windows settings-page catalog |
+| **系统设置** | Choose from 13 built-in Windows settings pages |
 
 Drag applications, folders or files from Explorer onto a settings slot. The 3D cube accepts plain-text drops to open a reusable-content draft; add file targets through settings.
 
@@ -113,11 +113,11 @@ The quick window follows system light/dark appearance and uses native Acrylic on
 
 ### Per-entry text tools
 
-Open a text record's processing menu to preview plain text, whitespace cleanup, case conversion, lossless JSON formatting/minification or URL component encoding/decoding. Copy directly, or edit the preview before copying or explicitly saving to that session entry. Processing stays local and previews do not overwrite history. See [preview and verification](../docs/verification/2026-11-13-clipboard-text-tools.md).
+Open a text record's processing menu to preview plain text, whitespace cleanup, line deduplication/sorting/joining, case conversion, lossless JSON formatting/minification, URL encoding/decoding, URL extraction, Base64, or Unix timestamp conversion. Copy directly, or edit the preview before copying or explicitly saving to that session entry. Processing stays local and previews do not overwrite history. See [preview and verification](../docs/verification/2026-11-13-clipboard-text-tools.md).
 
 ### Reusable content and templates
 
-Open **常用内容** from the tray or `Ctrl+Shift+Space`. Store reusable text and structured fields, group/favorite/search them, and copy or paste whole entries or individual fields. Template mode substitutes named placeholders after you fill variables and preview the result. Clipboard capture and dropped text open a draft for review. Paste uses the same focus checks described above.
+Open **常用内容** from the tray or `Ctrl+Shift+Space`. Store reusable text and structured fields, group/favorite/search them, and copy or paste whole entries or individual fields. Template mode substitutes named placeholders, default values (`{{var:default}}`), and built-in dynamic values (`{{date}}`, `{{time}}`, `{{datetime}}`, `{{clipboard}}`) after previewing the result. Clipboard capture and dropped text open a draft for review. Paste uses the same focus checks described above.
 
 ## Settings, backup and startup
 
@@ -148,9 +148,9 @@ Unsigned installers offer manual checks and opt-in six-hour release reminders, d
 
 Under **性能**, idle power saving is opt-in and **off by default on Windows**: enable it to stop stationary frames until interaction. Disable it to retain 15 Hz idle animation; hover/slime interaction runs at 30 Hz. Hidden surfaces stop rendering, and idle/hidden native input polling slows down.
 
-## Display input switching
+## Display input switching and brightness
 
-Open **显示器输入源…** from the tray context menu; left-click still shows or hides the cube. The panel switches a DDC/CI-capable monitor between **Type-C** on the left and **HDMI** on the right through a two-segment switch. Click a port or use the keyboard arrow keys; controls lock while busy, retain the last confirmed selection during a request, and clear selection when readback is unknown. Opening or refreshing reads hardware; there is no background display polling, startup source restoration, volume control or network relay.
+Open **显示器输入源…** from the tray context menu; left-click still shows or hides the cube. The panel switches a DDC/CI-capable monitor between **Type-C** on the left and **HDMI** on the right through a two-segment switch, and adjusts external monitor hardware backlight brightness over DDC/CI (VCP `0x10`) when supported. Click a port or use the keyboard arrow keys; controls lock while busy, retain the last confirmed selection during a request, and clear selection when readback is unknown. Opening or refreshing reads hardware; there is no background display polling, startup source restoration, volume control or network relay.
 
 The input panel automatically enumerates connected displays without model-specific presets; previously saved mappings remain unchanged. Monitors that relied on the automatic preset without a saved mapping need calibration once. Select the intended monitor by name and its `DISPLAY` number. Targets with ambiguous identity, missing physical DDC transport, or unavailable input readback remain visible with switching disabled. Detection refreshes on display changes and panel reopen; a disconnected selection does not silently move to another monitor.
 

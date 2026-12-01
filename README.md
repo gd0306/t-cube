@@ -37,8 +37,8 @@ Published releases provide ready-to-run installation packages:
 
 > [!NOTE]
 > - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.22.12).
-> - `0.22.12` adds automatic website icons, default-icon fallbacks and monochrome globe markers before website titles on macOS and Windows.
-> - See the [release verification record](docs/verification/2026-11-23-0.22.12-release.md).
+> - Source `0.23.0` adds global summon hotkeys, one-click face launch, built-in actions, dynamic template variables, expanded text tools, and Windows DDC/CI brightness; published installers above remain `0.22.12` until the new release is published.
+> - See the [0.22.12 release verification record](docs/verification/2026-11-23-0.22.12-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
@@ -103,10 +103,10 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 - **Theme Customization**: Nine theme presets, custom two-color gradients, and optional automatic theme cycling every 10 or 20 seconds with 0.4-second optical crossfades.
 
 ### ⚡ Six-Face Multi-Type Launcher
-- **24 Quick Slots**: 6 faces with 4 shortcuts each. Empty slots remain clean and transparent; click targets strictly match the curved icons.
-- **Versatile Entry Types**: Add local applications, folders, individual files (opens with default app), HTTP/HTTPS web links (opens in default browser), or macOS / Windows system settings panes.
-- **Real-Time Website Titles**: Web entries display titles directly beneath their icon on both the cube and expanded panels with single-line ellipsis and hover tooltips. Titles include a monochrome outline globe. Website icons load anonymously in the background from the site itself (including its declared icon host), with bounded session caching and the existing default icon as fallback.
-- **Dual Launch Modes**: Choose between expanding a face into a 4-icon panel before opening, or launching immediately by clicking icons directly on the cube.
+- **24 Quick Slots**: 6 faces with 4 shortcuts each. Empty slots remain clean and transparent; click targets strictly match the curved icons, with hover tooltips across all entry types.
+- **Versatile Entry Types**: Add local applications, folders, files, HTTP/HTTPS websites, 13 macOS / Windows system settings panes, or built-in quick actions (clipboard history, content library, hide cube). Entries support renaming and moving across faces.
+- **Real-Time Website Titles & Icons**: Web entries display titles beneath their icon with single-line ellipsis and a monochrome outline globe. Website icons load anonymously in the background from the site itself with bounded session caching and default-icon fallback.
+- **Flexible Launch Modes**: Launch immediately from the cube, or expand a face into a 4-icon panel—complete with face header, edge-aware positioning, and one-click batch launch for multi-item faces on macOS.
 
 <p align="center">
   <img src="docs/images/website-titles-expanded.png" width="220" alt="Website titles with monochrome globe markers: short names and a truncated long title">
@@ -115,23 +115,23 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 ### 🖥️ Desktop Ergonomics & Display Control
 - **Edge Auto-Collapse**: When positioned within ~32 logical pixels of an outer left/right display edge, leaving the cube for ~0.8 seconds collapses it into a slim 10×56 translucent glass handle. Hovering restores the cube without altering its saved resting position. macOS uses a ~0.36-second droplet absorption and ~0.46-second gentle reveal, with interruption support; Reduce Motion skips spatial transitions. [Native motion preview](docs/images/mac-edge-dock.gif).
 - **Fullscreen Auto-Hide**: Automatically hides on the active display when a fullscreen application is focused, pausing 3D rendering to eliminate background GPU overhead.
-- **Quick Screen Placement**: Instantly snap the cube to any screen corner or display center from the menu-bar / tray menu, **Desktop & Performance → Quick Placement** on macOS, or **Interaction & Placement → Quick Placement** on Windows (automatically accounts for Dock, menu bar, and taskbar insets).
-- **Independent Display Brightness (macOS)**: Adjust individual monitor brightness directly from the menu-bar cube. Supports native Apple displays and external monitor hardware backlight control over DDC/CI on Apple Silicon connections. Requires no extra utilities, administrator rights, Accessibility, or Screen Recording permissions.
-- **Monitor Input Switching (macOS / Windows)**: Automatically detects connected monitors and keeps each screen’s Type-C / HDMI mapping separate. No model preset or guessed port codes; saved mappings are preserved. Unidentified, ambiguous, or unreadable targets cannot switch. Open **How to obtain input codes** from the monitor’s **Settings…** on macOS, or in the Windows input panel, for the physical-menu → active-host Refresh → record both decimal codes → save → verify procedure. macOS external input control requires Apple Silicon and a usable DDC/CI connection; detection alone does not guarantee hardware compatibility. Controls lock while busy and highlight confirmed input only, without background polling. [Implementation and limits](docs/verification/2026-11-07-display-input-discovery.md).
+- **Global Summon & Quick Placement**: On macOS, press `⌥⌘Space` (auto-falls back to `⌃⌥Space`) to summon or hide the cube, with an option to bring it near the pointer. Snap the cube to any screen corner or center from the menu-bar / tray menu or placement settings (automatically accounting for Dock, menu bar, and taskbar insets).
+- **Independent Display Brightness (macOS / Windows)**: Adjust individual monitor brightness directly from the macOS menu bar (native Apple displays + Apple Silicon DDC/CI with `25% / 60% / 90%` presets) or the Windows display panel (external DDC/CI hardware backlight). Requires no extra utilities, administrator rights, Accessibility, or Screen Recording permissions.
+- **Monitor Input Switching (macOS / Windows)**: Automatically detects connected monitors and stores per-screen port mappings without model presets or guessed codes (macOS supports 2–4 custom port aliases; Windows switches Type-C / HDMI). Open **How to obtain input codes** in the monitor settings / input panel to calibrate decimal codes on each active host. Controls lock while busy and highlight confirmed readback only, without background polling. Hardware compatibility depends on DDC/CI support (Apple Silicon required on macOS). [Implementation and limits](docs/verification/2026-11-07-display-input-discovery.md).
 
 ### 📋 Productivity Suite: Clipboard & Reusable Content
 - **In-Memory Session Clipboard**: Text and image history kept strictly in volatile memory. Cleared immediately on exit; never written to disk, included in backups, or transmitted over the network.
-  - **Text History**: Retains up to 100 entries (64 KiB per entry, 2 MiB total). Supports search, multi-selection, ordered concatenation, line trimming, and repeated blank-line collapsing; preview the result before copying or pasting.
-  - **Image History**: Retains up to 10 recent images (8 MiB normalized PNG per image, 32 MiB total, 16 megapixels max) with thumbnail previews and bounded detail views.
-- **Quick Clipboard Panel (macOS / Windows)**: With the pointer outside the cube, hold `Ctrl` alone for **1 second** to open a glass history list near the pointer. Release `Ctrl`, then single-click text or an image to copy it and close the panel. Edit, save, cancel, or delete text records; editing changes session history only, preserving order and capture time. Other keys, mouse buttons, scrolling, or entering the cube cancel the hold until Ctrl is released; cube resizing and dragging take priority. Recording starts automatically with the app and can be paused for the current session; existing clipboard content is not imported at startup. macOS uses a native frosted material; Windows 11 22H2+ uses acrylic, with a solid fallback on Windows 10 and earlier Windows 11 builds. Drag the title to move the panel; every fresh invocation returns to the history list. System accessibility preferences may reduce transparency. [Preview and verification](docs/verification/2026-11-10-clipboard-quick-panel.md).
-- **Per-entry Text Tools**: Open the processing menu beside a text record to preview plain text, whitespace cleanup, case conversion, JSON formatting/minification or URL component encoding/decoding. Copy the result, or edit it before copying or explicitly saving to that session record. Processing stays local; previews do not overwrite history. [Preview and verification](docs/verification/2026-11-13-clipboard-text-tools.md).
-- **Snippet Library & Dynamic Templates**: Open the content library from the menu-bar / tray menu or with `Command+Shift+Space` (`Ctrl+Shift+Space` on Windows). Organize reusable snippets with groups and favorites. Enable template mode to use dynamic placeholders like `{{customer_name}}`—fill variables once and preview the merged result before copying or pasting.
+  - **Text History**: Retains up to 100 entries (64 KiB per entry, 2 MiB total). Supports search, session pinning, multi-selection, ordered concatenation, line trimming, and repeated blank-line collapsing; preview the result before copying or pasting.
+  - **Image History**: Retains up to 10 recent images (8 MiB normalized PNG per image, 32 MiB total, 16 megapixels max) with thumbnail previews, bounded detail views, and Save As PNG.
+- **Quick Clipboard Panel (macOS / Windows)**: Outside the cube, hold `Ctrl` alone (`1s` default, configurable on macOS) to open a glass history list near the pointer. Use mouse or keyboard (`↑/↓`, `Enter`, `⌘Enter`) to copy, paste, pin, edit, or delete session records. Other input or entering the cube cancels the hold; cube controls always take priority. Recording starts on launch, can be paused/resumed symmetrically, and never imports pre-launch clipboard data. Uses native frosted glass on macOS and Acrylic on Windows 11 22H2+ (solid fallback on older systems or reduced transparency). [Preview and verification](docs/verification/2026-11-10-clipboard-quick-panel.md).
+- **Per-entry Text Tools**: Open the processing menu beside a text record to preview local transforms—whitespace cleanup, line deduplication/sorting/joining, case conversion, JSON formatting/minification, URL encoding/decoding, URL extraction, Base64, and Unix timestamp conversion. Copy directly or explicitly save edits back to the session record without overwriting history automatically. [Preview and verification](docs/verification/2026-11-13-clipboard-text-tools.md).
+- **Snippet Library & Dynamic Templates**: Open from the menu-bar / tray or `Command+Shift+Space` (`Ctrl+Shift+Space` on Windows). Organize snippets with groups, favorites, and standalone JSON library export/import (merge or replace). Template mode supports `{{variable}}`, defaults (`{{var:default}}`), and built-in dynamic values (`{{date}}`, `{{time}}`, `{{datetime}}`, `{{clipboard}}`).
 - **Focus-Checked Direct Paste**: Restores previous window focus and pastes directly into the target input field when Accessibility permissions are granted.
 
 ### ⚙️ Performance & Low-Power Architecture
 - **Idle Power Saving**: Pauses 3D rendering and flowing light while the cube is stationary (defaults to enabled on macOS).
 - **Resource Reuse**: Unchanged textures are cached across refreshes, empty faces allocate no texture atlases, and Windows application-picker icon retention is strictly bounded. On macOS, hidden or occluded cubes defer theme texture updates until shown, applying only the latest theme.
-- **Modular Settings**: macOS has five pages: **Cube Entries**, **Appearance**, **Desktop & Performance**, **Configuration & Backup**, and **Startup & Updates**. Windows has six: **Cube Entries**, **Appearance & Themes**, **Interaction & Placement**, **Performance**, **Configuration & Backup**, and **Startup & Updates**. Settings changes save immediately.
+- **Modular Settings & Rolling Backups**: macOS has five pages (**Cube Entries**, **Appearance**, **Desktop & Performance**, **Configuration & Backup**, **Startup & Updates**); Windows has six (splitting **Appearance & Themes**, **Interaction & Placement**, and **Performance**). Changes save immediately, and local configuration backups automatically retain the latest 10 snapshots with per-backup deletion.
 - **Lightweight Release Reminders**: Anonymous 6-hour check for GitHub Releases (opt-in, default off) with a one-minute manual-check cooldown, opening the release page for manual download.
 - **Login Startup**: Enabled by default when the installed app first starts. On macOS, the app must be installed in `/Applications` to register a login item; running `build/T-Cube.app` directly cannot enable it. Turn it off in settings; the choice is remembered across restarts. System approval requirements and disabled login items are respected.
 
@@ -148,7 +148,8 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 | **Right-button drag** | Free-form 3D rotation; release to keep current angle |
 | **Hold `Ctrl` over cube** | Temporarily restore cube to resting size; this press does not open clipboard history |
 | **`Ctrl` + Left-button drag** | Move at resting size (persists even if `Ctrl` is released mid-drag) |
-| **Hold `Ctrl` alone for 1 second outside the cube** | Open clipboard history; release, then single-click a record to copy. Click outside to close; use Save / Cancel when editing |
+| **Hold `Ctrl` alone outside the cube** | Open clipboard history (`1s` default, configurable on macOS); use click or `↑/↓` + `Enter` to copy/paste |
+| **`⌥⌘Space` (macOS)** | Summon or hide the cube (auto-falls back to `⌃⌥Space`; optional summon near pointer) |
 | **Click outside / `Esc`** | Dismiss expanded 4-icon panel |
 | **Right-click / Menu Bar icon** | Open settings |
 
@@ -158,11 +159,11 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 
 Settings open automatically on first launch, or reopen them anytime by right-clicking the cube or using the menu-bar icon.
 
-1. **Cube Entries**: Assign apps, folders, files, websites, or system settings to each face. On macOS, drag apps, folders, or files from Finder onto the 3D cube to add them to its front-facing group; the settings list does not accept file drops. On Windows, drag them from Explorer onto a slot in **Cube Entries** settings. Dropping plain text onto the Windows cube opens a reusable-content draft.
+1. **Cube Entries**: Assign apps, folders, files, websites, system settings, or built-in actions to each face. Drag items from Finder / Explorer directly onto settings slots—or onto the 3D cube on macOS to add to the front face. Dropping plain text onto the Windows cube opens a reusable-content draft.
 2. **Appearance**: Choose materials (**Glass** or **Slime**), color themes, and theme cycling under **Appearance** on macOS or **Appearance & Themes** on Windows. Hover zoom is under **Appearance → Interaction & Animation** on macOS or **Interaction & Placement** on Windows. Changes take effect and save immediately; **Restore Default Appearance** resets only the appearance page.
 3. **Launch Behavior**: On macOS, open **Appearance → Interaction & Animation** and toggle **Expand faces on click (点击面展开放大)**; on Windows, open **Interaction & Placement** and toggle **Expand face on click (点击展开面)**. Choose panel expansion or direct launching.
-4. **Desktop & Placement**: Open **Desktop & Performance** on macOS or **Interaction & Placement** on Windows to configure edge collapse and fullscreen hiding, or use the placement buttons to position the cube at screen corners or center.
-5. **Display Input**: Open the input controls from the macOS status menu or Windows tray menu, then identify the intended monitor by name and displayed ID. On macOS, open the monitor’s **Settings…** and choose **How to obtain input codes**; on Windows, expand that help in the input panel. Follow these steps: enable DDC/CI, physically activate Type-C and HDMI in turn, and refresh T-Cube on each active host to record its current decimal code. Save two distinct codes locally on each host; saving does not switch inputs. If you previously relied on the automatic preset without saving a mapping, calibrate once using this procedure. Reconnection refreshes detection without transferring mappings to a different screen. If switching loses readback, selection clears and the result remains unconfirmed; use the active host or the monitor’s physical menu to switch back.
+4. **Desktop & Placement**: Open **Desktop & Performance** on macOS or **Interaction & Placement** on Windows to configure edge collapse, fullscreen hiding, shortcuts, or corner/center placement.
+5. **Display Input**: Open the input controls from the macOS status menu or Windows tray menu, then identify the intended monitor by name and displayed ID. Open **How to obtain input codes** from the monitor’s **Settings…** on macOS (supports 2–4 custom port aliases) or in the Windows input panel. Enable DDC/CI, physically switch between ports, refresh T-Cube on each active host to record decimal codes, and save locally (saving does not switch inputs). If switching loses readback, use the active host or the monitor’s physical menu to switch back.
 
 ---
 
@@ -199,7 +200,7 @@ open /Applications/T-Cube.app
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.22.12.dmg
+open build/T-Cube-0.23.0.dmg
 ```
 
 ### Windows (Electron + Three.js)
