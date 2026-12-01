@@ -32,13 +32,13 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.22.12` | [T-Cube-0.22.12-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.22.12/T-Cube-0.22.12-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.22.12` | [T-Cube-0.22.12-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.22.12/T-Cube-0.22.12-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
+| **macOS** | `0.23.0` | [T-Cube-0.23.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.23.0/T-Cube-0.23.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.23.0` | [T-Cube-0.23.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.23.0/T-Cube-0.23.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.22.12).
-> - Source `0.23.0` adds global summon hotkeys, one-click face launch, built-in actions, dynamic template variables, expanded text tools, and Windows DDC/CI brightness; published installers above remain `0.22.12` until the new release is published.
-> - See the [0.22.12 release verification record](docs/verification/2026-11-23-0.22.12-release.md).
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.23.0).
+> - `0.23.0` adds built-in quick actions, 13 system settings panes, one-click face launch and global summon hotkeys on macOS, dynamic template variables/defaults, expanded local text tools, and Windows DDC/CI display brightness.
+> - See the [release verification record](docs/verification/2026-12-01-0.23.0-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.

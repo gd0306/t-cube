@@ -23,4 +23,4 @@ README.md, README-CN.md, windows/README.md, docs/verification, and real screensh
 ## Principles
 Show the real product; keep downloading straightforward; document platform differences honestly; keep core website reading and links usable without JavaScript; respect motion preferences and keyboard navigation.
 
-Source 0.23.0 adds built-in quick actions, 13 system settings panes, one-click face launch (macOS), global summon hotkey (`⌥⌘Space` on macOS), dynamic template variables/defaults, standalone content-library transfer, expanded local text tools, Windows DDC/CI display brightness, macOS multi-port display aliases, and rolling backup retention. The published 0.22.12 installers remain linked until v0.23.0 is published on GitHub Releases.
+Version 0.23.0 includes built-in quick actions, 13 system settings panes, one-click face launch (macOS), global summon hotkey (`⌥⌘Space` on macOS), dynamic template variables/defaults, standalone content-library transfer, expanded local text tools, Windows DDC/CI display brightness, macOS multi-port display aliases, and rolling backup retention.

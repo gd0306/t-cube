@@ -1,12 +1,12 @@
 # T-Cube for Windows
 
-Source version **0.23.0** targets Windows 10 22H2 / Windows 11, x64. This client uses Electron and Three.js; the repository's macOS client remains native Swift. Source `0.23.0` adds DDC/CI display brightness control, expanded system settings (13 panes), dynamic template variables/defaults, and additional local text tools. The published installer below remains **0.22.12** until the new release is published. See the [0.22.12 release verification record](../docs/verification/2026-11-23-0.22.12-release.md).
+Version **0.23.0** targets Windows 10 22H2 / Windows 11, x64. This client uses Electron and Three.js; the repository's macOS client remains native Swift. Version `0.23.0` adds DDC/CI display brightness control, expanded system settings (13 panes), dynamic template variables/defaults, and additional local text tools. See the [release verification record](../docs/verification/2026-12-01-0.23.0-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
 ## Installer
 
-Download [T-Cube 0.22.12 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.22.12/T-Cube-0.22.12-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.22.12). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
+Download [T-Cube 0.23.0 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.23.0/T-Cube-0.23.0-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.23.0). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
 
 ## Preview
 

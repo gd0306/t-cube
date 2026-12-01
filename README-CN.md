@@ -32,13 +32,13 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.22.12` | [T-Cube-0.22.12-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.22.12/T-Cube-0.22.12-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.22.12` | [T-Cube-0.22.12-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.22.12/T-Cube-0.22.12-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
+| **macOS** | `0.23.0` | [T-Cube-0.23.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.23.0/T-Cube-0.23.0-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.23.0` | [T-Cube-0.23.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.23.0/T-Cube-0.23.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.22.12)。
-> - 源码版 `0.23.0` 新增全局热键召唤、单面一键启动、内置动作、动态模板变量、扩展文字工具与 Windows 硬件亮度调节；上方已发布安装包仍为 `0.22.12`，待新版本正式发布后同步更新。
-> - 详见 [`0.22.12` 发布验证记录](docs/verification/2026-11-23-0.22.12-release.md)。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.23.0)。
+> - `0.23.0` 新增内置快捷动作、13 项系统设置目录、macOS 单面一键启动与全局热键召唤、动态模板变量与默认值、扩展本地文字工具及 Windows 外接显示器硬件亮度调节。
+> - 详见[发布验证记录](docs/verification/2026-12-01-0.23.0-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。
