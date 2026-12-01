@@ -1,5 +1,9 @@
 /* T-Cube Feedback Page — Seamless extension of style.css design tokens */
 
+[hidden] {
+    display: none !important;
+}
+
 .site-header nav a.is-active {
     color: var(--text-primary);
     background: var(--bg-pill);

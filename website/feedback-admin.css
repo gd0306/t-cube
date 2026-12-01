@@ -1,5 +1,9 @@
 /* Private Feedback Admin Console */
 
+[hidden] {
+    display: none !important;
+}
+
 .adm-gate-wrap {
     min-height: 100vh;
     display: flex;
@@ -12,6 +16,10 @@
     width: 100%;
     max-width: 420px;
     padding: 30px 28px;
+}
+
+.adm-gate-card .fb-submit-btn {
+    width: 100%;
 }
 
 .adm-gate-brand {
