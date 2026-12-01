@@ -462,5 +462,13 @@
   "faqBadge": {
     "zh": "解答",
     "en": "FAQ"
+  },
+  "navFeedback": {
+    "zh": "意见反馈",
+    "en": "Feedback"
+  },
+  "footerFeedback": {
+    "zh": "意见与建议",
+    "en": "Feedback & Ideas"
   }
 }

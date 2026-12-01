@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>意见与建议 — T-Cube</title>
+    <meta name="description" content="向 T-Cube 提交问题反馈、功能需求与体验建议，支持自动识别 macOS / Windows 平台与社区同求投票。">
+    <link rel="canonical" href="https://tcube.gd306.cn/feedback.html">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="意见与建议 — T-Cube">
+    <meta property="og:description" content="提交 T-Cube 问题反馈与新功能想法，一起打磨下一个版本。">
+    <meta property="og:url" content="https://tcube.gd306.cn/feedback.html">
+    <meta property="og:image" content="https://tcube.gd306.cn/assets/social-preview.jpg?v=20261122-signal">
+    <link rel="icon" href="assets/app-icon.png">
+    <script>
+        (() => {
+            let mode = "system";
+            try {
+                const saved = localStorage.getItem("tcube-theme");
+                if (saved === "light" || saved === "dark" || saved === "system") mode = saved;
+            } catch (_) {}
+            const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+            const resolved = mode === "system" ? (prefersDark ? "dark" : "light") : mode;
+            const root = document.documentElement;
+            root.dataset.themeMode = mode;
+            root.dataset.theme = resolved;
+            root.style.colorScheme = resolved;
+        })();
+    </script>
+    <link rel="stylesheet" href="style.css?v=20261201-fb1">
+    <link rel="stylesheet" href="feedback.css?v=20261201-fb1">
+    <script src="feedback.js?v=20261201-fb1" defer></script>
+</head>
+<body class="feedback-page">
+    <a class="skip-link" href="#main"><span data-fb-i18n="skip">跳到主要内容</span></a>
+
+    <header class="site-header">
+        <div class="nav-inner">
+            <a class="brand" href="./" aria-label="T-Cube">
+                <img src="assets/app-icon.png" alt="" width="28" height="28">
+                <span>T-Cube</span>
+            </a>
+            <nav aria-label="主要导航 / Main navigation">
+                <a href="./#experience"><span data-fb-i18n="navProduct">产品</span></a>
+                <a href="./#workflow"><span data-fb-i18n="navDesktop">桌面</span></a>
+                <a href="./#details"><span data-fb-i18n="navFeatures">功能</span></a>
+                <a href="./#download"><span data-fb-i18n="navDownload">下载</span></a>
+                <a href="feedback.html" class="is-active" aria-current="page"><span data-fb-i18n="navFeedback">意见反馈</span></a>
+            </nav>
+            <div class="nav-actions">
+                <div class="theme-switcher" role="radiogroup" aria-label="外观主题" data-theme-group>
+                    <span class="theme-indicator" aria-hidden="true"></span>
+                    <button type="button" role="radio" aria-checked="true" data-theme-option="system" title="跟随系统" aria-label="跟随系统">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg>
+                    </button>
+                    <button type="button" role="radio" aria-checked="false" data-theme-option="light" tabindex="-1" title="浅色模式" aria-label="浅色模式">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+                    </button>
+                    <button type="button" role="radio" aria-checked="false" data-theme-option="dark" tabindex="-1" title="深色模式" aria-label="深色模式">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
+                    </button>
+                </div>
+                <button type="button" class="language-toggle" aria-label="Switch to English" data-language>
+                    <span>EN</span>
+                </button>
+                <a class="github-link" href="https://github.com/gd0306/t-cube" target="_blank" rel="noopener" aria-label="GitHub Repository">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"></path></svg>
+                </a>
+                <a class="button button-small" href="./#download">
+                    <span data-fb-i18n="navDownload">下载</span>
+                </a>
+            </div>
+        </div>
+        <div class="nav-progress" aria-hidden="true"></div>
+    </header>
+
+    <main id="main" class="fb-main">
+        <section class="section-wrap fb-hero">
+            <div class="fb-hero-inner">
+                <div class="announcement-pill">
+                    <span class="badge-dot" aria-hidden="true"></span>
+                    <span data-fb-i18n="heroBadge">✦ 意见与建议 · 直达开发者</span>
+                </div>
+                <h1 class="fb-title" data-fb-i18n="heroTitle">让下一个版本，更合你的手。</h1>
+                <p class="fb-subtitle" data-fb-i18n="heroSubtitle">遇到 Bug、想要新功能，或有更好的交互想法？随时写下来。你的每条反馈都会直接进入开发清单，也可为他人的建议点 +1 同求。</p>
+
+                <div class="fb-stats-strip" id="fb-stats" aria-live="polite">
+                    <div class="fb-stat-pill">
+                        <span class="fb-stat-num" id="stat-total">—</span>
+                        <span class="fb-stat-label" data-fb-i18n="statTotal">全部反馈</span>
+                    </div>
+                    <div class="fb-stat-pill">
+                        <span class="fb-stat-num" id="stat-feature">—</span>
+                        <span class="fb-stat-label" data-fb-i18n="statFeature">功能需求</span>
+                    </div>
+                    <div class="fb-stat-pill">
+                        <span class="fb-stat-num" id="stat-bug">—</span>
+                        <span class="fb-stat-label" data-fb-i18n="statBug">问题修复</span>
+                    </div>
+                    <div class="fb-stat-pill fb-stat-platforms">
+                        <span class="fb-stat-label">
+                            <span class="fb-dot fb-dot-mac"></span>Mac <strong id="stat-mac">0</strong>
+                            <span class="fb-sep">·</span>
+                            <span class="fb-dot fb-dot-win"></span>Win <strong id="stat-win">0</strong>
+                            <span class="fb-sep">·</span>
+                            <span class="fb-dot fb-dot-all"></span>ALL <strong id="stat-all">0</strong>
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="section-wrap fb-workbench">
+            <!-- Left: Smart Composer -->
+            <div class="fb-composer-col">
+                <div class="fb-glass-card fb-composer-card">
+                    <div class="fb-card-head">
+                        <div>
+                            <h2 data-fb-i18n="formTitle">提交你的想法</h2>
+                            <p class="fb-card-sub" data-fb-i18n="formSub">无需注册登录，30 秒即可完成提交。</p>
+                        </div>
+                        <span class="fb-draft-badge" id="draft-status" hidden>
+                            <span data-fb-i18n="draftSaved">草稿已自动保存</span>
+                            <button type="button" class="fb-draft-clear" id="btn-clear-draft" data-fb-i18n="clearDraft">清空</button>
+                        </span>
+                    </div>
+
+                    <form id="feedback-form" novalidate>
+                        <!-- Honeypot field for simple bots -->
+                        <div class="fb-hp" aria-hidden="true">
+                            <label for="fb-website">Website</label>
+                            <input type="text" id="fb-website" name="website" tabindex="-1" autocomplete="off">
+                        </div>
+
+                        <!-- Step 1: Category -->
+                        <div class="fb-field">
+                            <div class="fb-label-row">
+                                <label class="fb-label" data-fb-i18n="labelKind">反馈类型</label>
+                            </div>
+                            <div class="fb-kind-grid" role="radiogroup" aria-label="反馈类型" id="kind-group">
+                                <button type="button" class="fb-kind-btn is-selected" role="radio" aria-checked="true" data-kind="feature">
+                                    <span class="fb-kind-icon fb-kind-feature" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></svg>
+                                    </span>
+                                    <span class="fb-kind-text">
+                                        <strong data-fb-i18n="kindFeature">功能需求</strong>
+                                        <small data-fb-i18n="kindFeatureHint">新特性或增强</small>
+                                    </span>
+                                </button>
+                                <button type="button" class="fb-kind-btn" role="radio" aria-checked="false" data-kind="bug">
+                                    <span class="fb-kind-icon fb-kind-bug" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24"><path d="M9 9V7a3 3 0 0 1 6 0v2"/><rect x="7" y="9" width="10" height="10" rx="4"/><path d="M4 13h3m10 0h3M5 9l2.5 1.5M19 9l-2.5 1.5M5 17l2.5-1.5M19 17l-2.5-1.5"/></svg>
+                                    </span>
+                                    <span class="fb-kind-text">
+                                        <strong data-fb-i18n="kindBug">问题反馈</strong>
+                                        <small data-fb-i18n="kindBugHint">Bug 或异常表现</small>
+                                    </span>
+                                </button>
+                                <button type="button" class="fb-kind-btn" role="radio" aria-checked="false" data-kind="ux">
+                                    <span class="fb-kind-icon fb-kind-ux" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5Z"/></svg>
+                                    </span>
+                                    <span class="fb-kind-text">
+                                        <strong data-fb-i18n="kindUx">体验优化</strong>
+                                        <small data-fb-i18n="kindUxHint">视觉、动效或效率</small>
+                                    </span>
+                                </button>
+                                <button type="button" class="fb-kind-btn" role="radio" aria-checked="false" data-kind="other">
+                                    <span class="fb-kind-icon fb-kind-other" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                                    </span>
+                                    <span class="fb-kind-text">
+                                        <strong data-fb-i18n="kindOther">其他建议</strong>
+                                        <small data-fb-i18n="kindOtherHint">文档、交流或合作</small>
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Step 2: Platform (ALL / Win / Mac) -->
+                        <div class="fb-field">
+                            <div class="fb-label-row">
+                                <label class="fb-label" data-fb-i18n="labelPlatform">适用平台</label>
+                                <span class="fb-detect-pill" id="platform-detect-pill" hidden></span>
+                            </div>
+                            <div class="fb-segmented" role="radiogroup" aria-label="适用平台" id="platform-group">
+                                <button type="button" class="fb-seg-btn" role="radio" aria-checked="false" data-platform="ALL">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+                                    <span>ALL</span>
+                                    <small data-fb-i18n="platAllSub">全平台</small>
+                                </button>
+                                <button type="button" class="fb-seg-btn" role="radio" aria-checked="false" data-platform="Win">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M3 4h8.5v7.5H3V4Zm9.5 0H21v7.5h-8.5V4ZM3 12.5h8.5V20H3v-7.5Zm9.5 0H21V20h-8.5v-7.5Z"/></svg>
+                                    <span>Win</span>
+                                    <small>Windows</small>
+                                </button>
+                                <button type="button" class="fb-seg-btn" role="radio" aria-checked="false" data-platform="Mac">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M16.8 12.7c0-2 1.6-3 1.7-3.1-1-1.4-2.5-1.6-3.1-1.6-1.3-.1-2.5.8-3.2.8-.6 0-1.6-.8-2.7-.7-1.4 0-2.8.9-3.5 2.1-1.5 2.6-.4 6.5 1 8.6.7 1 1.5 2.1 2.6 2 1 0 1.4-.7 2.8-.7 1.3 0 1.7.7 2.8.7 1.2 0 1.9-1 2.6-2 .8-1.1 1.1-2.2 1.2-2.3-.1 0-2.2-.9-2.2-3.3ZM14.6 6.7c.6-.8 1.1-1.9 1-3-.9.1-2 .6-2.7 1.4-.6.6-1.2 1.8-1 2.9 1 .1 2-.5 2.7-1.3Z"/></svg>
+                                    <span>Mac</span>
+                                    <small>macOS</small>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Step 3: Title + Smart Similar Hint -->
+                        <div class="fb-field">
+                            <div class="fb-label-row">
+                                <label class="fb-label" for="fb-title" data-fb-i18n="labelTitle">一句话概括</label>
+                                <span class="fb-counter" id="title-counter">0 / 120</span>
+                            </div>
+                            <input
+                                type="text"
+                                id="fb-title"
+                                name="title"
+                                class="fb-input"
+                                maxlength="120"
+                                required
+                                autocomplete="off"
+                                placeholder="例如：希望支持自定义每个面的快捷启动热键"
+                            >
+                            <div class="fb-similar-box" id="similar-box" hidden>
+                                <div class="fb-similar-head">
+                                    <span data-fb-i18n="similarTitle">发现相似反馈，可直接 +1 同求：</span>
+                                </div>
+                                <div class="fb-similar-list" id="similar-list"></div>
+                            </div>
+                        </div>
+
+                        <!-- Step 4: Description + Smart Prompt Chips -->
+                        <div class="fb-field">
+                            <div class="fb-label-row">
+                                <label class="fb-label" for="fb-description" data-fb-i18n="labelDesc">详细说明</label>
+                                <span class="fb-counter" id="desc-counter">0 / 4000</span>
+                            </div>
+                            <div class="fb-smart-bar" id="smart-chips" aria-label="快捷模板与标签"></div>
+                            <textarea
+                                id="fb-description"
+                                name="description"
+                                class="fb-textarea"
+                                rows="5"
+                                maxlength="4000"
+                                required
+                                placeholder="描述你的使用场景、遇到的问题或期望的交互细节..."
+                            ></textarea>
+                        </div>
+
+                        <!-- Step 5: Version & Contact -->
+                        <div class="fb-row-2">
+                            <div class="fb-field">
+                                <div class="fb-label-row">
+                                    <label class="fb-label" for="fb-version" data-fb-i18n="labelVersion">软件版本（选填）</label>
+                                </div>
+                                <input
+                                    type="text"
+                                    id="fb-version"
+                                    name="app_version"
+                                    class="fb-input"
+                                    maxlength="32"
+                                    autocomplete="off"
+                                    placeholder="v0.23.1"
+                                >
+                            </div>
+                            <div class="fb-field">
+                                <div class="fb-label-row">
+                                    <label class="fb-label" for="fb-contact" data-fb-i18n="labelContact">联系方式（选填）</label>
+                                </div>
+                                <input
+                                    type="text"
+                                    id="fb-contact"
+                                    name="contact"
+                                    class="fb-input"
+                                    maxlength="160"
+                                    autocomplete="email"
+                                    placeholder="邮箱 / 微信 / GitHub / QQ"
+                                >
+                            </div>
+                        </div>
+
+                        <p class="fb-privacy-note">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                            <span data-fb-i18n="privacyNote">联系方式仅开发者后台可见，绝不会在下方列表公开展示。</span>
+                        </p>
+
+                        <div class="fb-alert" id="form-alert" role="status" aria-live="polite" hidden></div>
+
+                        <div class="fb-submit-row">
+                            <button type="submit" class="button fb-submit-btn" id="btn-submit">
+                                <span class="fb-submit-label" data-fb-i18n="submitBtn">提交反馈</span>
+                                <svg class="fb-submit-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+                                <span class="fb-spinner" aria-hidden="true"></span>
+                            </button>
+                            <span class="fb-shortcut-hint" id="shortcut-hint">⌘ + Enter</span>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Right: Community Feedback Wall -->
+            <div class="fb-wall-col">
+                <div class="fb-wall-controls fb-glass-card">
+                    <div class="fb-filter-top">
+                        <div class="fb-pill-group" role="tablist" aria-label="按平台筛选" id="filter-platform">
+                            <button type="button" class="fb-filter-pill is-active" data-filter-platform="any" data-fb-i18n="filterAll">全部</button>
+                            <button type="button" class="fb-filter-pill" data-filter-platform="ALL">ALL</button>
+                            <button type="button" class="fb-filter-pill" data-filter-platform="Win">Win</button>
+                            <button type="button" class="fb-filter-pill" data-filter-platform="Mac">Mac</button>
+                        </div>
+
+                        <div class="fb-sort-group" role="tablist" aria-label="排序方式" id="filter-sort">
+                            <button type="button" class="fb-sort-btn is-active" data-sort="recent" data-fb-i18n="sortRecent">最新</button>
+                            <button type="button" class="fb-sort-btn" data-sort="top" data-fb-i18n="sortTop">最热</button>
+                        </div>
+                    </div>
+
+                    <div class="fb-filter-bottom">
+                        <div class="fb-search-wrap">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                            <input
+                                type="search"
+                                id="fb-search"
+                                class="fb-search-input"
+                                maxlength="60"
+                                placeholder="搜索已提交的问题或建议..."
+                                aria-label="搜索反馈"
+                            >
+                        </div>
+
+                        <select id="filter-kind" class="fb-select" aria-label="按类型筛选">
+                            <option value="all" data-fb-i18n="kindAllOpt">全部类型</option>
+                            <option value="feature" data-fb-i18n="kindFeature">功能需求</option>
+                            <option value="bug" data-fb-i18n="kindBug">问题反馈</option>
+                            <option value="ux" data-fb-i18n="kindUx">体验优化</option>
+                            <option value="other" data-fb-i18n="kindOther">其他建议</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="fb-feed" id="feedback-list" aria-live="polite">
+                    <div class="fb-skeleton-card"></div>
+                    <div class="fb-skeleton-card"></div>
+                    <div class="fb-skeleton-card"></div>
+                </div>
+
+                <div class="fb-empty fb-glass-card" id="feedback-empty" hidden>
+                    <div class="fb-empty-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7L12 3Z"/></svg>
+                    </div>
+                    <h3 data-fb-i18n="emptyTitle">还没有符合条件的反馈</h3>
+                    <p data-fb-i18n="emptyDesc">成为第一个在左侧提出想法的人，或切换筛选条件查看其他记录。</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <div class="footer-top">
+                <a class="brand" href="./">
+                    <img src="assets/app-icon.png" alt="" width="26" height="26">
+                    <span>T-Cube</span>
+                </a>
+                <div class="footer-links">
+                    <a href="./" class="text-link">
+                        <span data-fb-i18n="backHome">返回官网</span>
+                        <span aria-hidden="true">→</span>
+                    </a>
+                    <a href="https://github.com/gd0306/t-cube/issues" target="_blank" rel="noopener" class="text-link">
+                        <span>GitHub Issues</span>
+                        <span aria-hidden="true">↗</span>
+                    </a>
+                    <a href="https://www.gd306.cn/" class="text-link">
+                        <span>gd306.cn</span>
+                        <span aria-hidden="true">↗</span>
+                    </a>
+                </div>
+            </div>
+            <div class="footer-bottom">
+                <span>© 2026 gd306 · T-Cube · MIT License</span>
+                <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener" id="filing-link">陕ICP备2021013243号-1</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

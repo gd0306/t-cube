@@ -5,9 +5,9 @@ TCUBE_SITE_HOST="${TCUBE_SITE_HOST:?Set TCUBE_SITE_HOST to the authorized SSH ta
 DEPLOY_ID="$(date +%Y%m%d-%H%M%S)"
 STAGE="$ROOT/.build/website/package-$DEPLOY_ID"
 mkdir -p "$STAGE/public" "$STAGE/ops"
-for file in index.html style.css app.js release.json; do cp "$ROOT/website/$file" "$STAGE/public/$file"; done
+for file in index.html style.css app.js release.json feedback.html feedback.css feedback.js; do cp "$ROOT/website/$file" "$STAGE/public/$file"; done
 cp -R "$ROOT/website/assets" "$STAGE/public/assets"
-cp "$ROOT/website/refresh-release.py" "$ROOT/website/t-cube-release-refresh.service" "$ROOT/website/t-cube-release-refresh.timer" "$STAGE/ops/"
+cp "$ROOT/website/refresh-release.py" "$ROOT/website/t-cube-release-refresh.service" "$ROOT/website/t-cube-release-refresh.timer" "$ROOT/website/feedback-server.py" "$ROOT/website/t-cube-feedback.service" "$ROOT/website/feedback-schema.sql" "$STAGE/ops/"
 find "$STAGE/public" -type f -exec chmod 644 {} +
 find "$STAGE/public" -type d -exec chmod 755 {} +
 COPYFILE_DISABLE=1 tar -czf "$STAGE.tar.gz" -C "$STAGE" public ops
@@ -26,6 +26,7 @@ mkdir -p "$RELEASE"
 tar -xzf "$ARCHIVE" -C "$RELEASE"
 if command -v restorecon >/dev/null 2>&1; then restorecon -R "$RELEASE/public"; fi
 test -s "$RELEASE/public/index.html"
+test -s "$RELEASE/public/feedback.html"
 test -s "$RELEASE/public/assets/social-preview.jpg"
 test -s "$RELEASE/public/assets/nunito-sans-latin.woff2"
 test -s "$RELEASE/public/assets/roboto-condensed-latin.woff2"
@@ -39,7 +40,7 @@ if grep -Eq 'listen[[:space:]]+443[[:space:]]+ssl' /etc/nginx/t-cube-site.conf; 
 fi
 nginx -t
 HOMEPAGE_BEFORE="$(sha256sum /var/www/html/index.html | cut -d ' ' -f 1)"
-mkdir -p "/var/backups/t-cube-site/$DEPLOY_ID" /opt/t-cube-site
+mkdir -p "/var/backups/t-cube-site/$DEPLOY_ID" /opt/t-cube-site /opt/t-cube-feedback
 if test -e /var/www/html/t-cube || test -L /var/www/html/t-cube; then
     cp -a /var/www/html/t-cube "/var/backups/t-cube-site/$DEPLOY_ID/previous"
     if test ! -L /var/www/html/t-cube; then mv /var/www/html/t-cube "/var/backups/t-cube-site/$DEPLOY_ID/previous-directory"; fi
@@ -47,6 +48,9 @@ fi
 install -m 644 "$RELEASE/ops/refresh-release.py" /opt/t-cube-site/refresh-release.py
 install -m 644 "$RELEASE/ops/t-cube-release-refresh.service" /etc/systemd/system/t-cube-release-refresh.service
 install -m 644 "$RELEASE/ops/t-cube-release-refresh.timer" /etc/systemd/system/t-cube-release-refresh.timer
+install -m 755 "$RELEASE/ops/feedback-server.py" /opt/t-cube-feedback/feedback-server.py
+install -m 644 "$RELEASE/ops/feedback-schema.sql" /opt/t-cube-feedback/feedback-schema.sql
+install -m 644 "$RELEASE/ops/t-cube-feedback.service" /etc/systemd/system/t-cube-feedback.service
 ln -s "$RELEASE/public" "/var/www/html/.t-cube-$DEPLOY_ID"
 mv -Tf "/var/www/html/.t-cube-$DEPLOY_ID" /var/www/html/t-cube
 systemctl daemon-reload
@@ -54,6 +58,11 @@ systemctl enable --now t-cube-release-refresh.timer
 systemctl start t-cube-release-refresh.service
 systemctl is-active t-cube-release-refresh.timer
 systemctl show t-cube-release-refresh.service -p Result -p ExecMainStatus
+if test -f /etc/t-cube-feedback/env; then
+    systemctl enable t-cube-feedback.service
+    systemctl restart t-cube-feedback.service
+    systemctl is-active t-cube-feedback.service
+fi
 HOMEPAGE_AFTER="$(sha256sum /var/www/html/index.html | cut -d ' ' -f 1)"
 test "$HOMEPAGE_BEFORE" = "$HOMEPAGE_AFTER"
 nginx -t
