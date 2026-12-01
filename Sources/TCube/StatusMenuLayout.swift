@@ -55,7 +55,7 @@ enum StatusMenuLayout {
         menu.addItem(command("检查更新…", actions.checkUpdates))
         let help = NSMenuItem(title: "操作说明", action: nil, keyEquivalent: "")
         let helpMenu = NSMenu(title: help.title)
-        for text in ["左键拖动：移动立方体", "右键拖动或滚动：旋转立方体", "点击：按设置展开入口或打开目标", "按住 Ctrl：恢复原大小", "立方体外长按 Ctrl：唤起剪贴板历史"] {
+        for text in ["左键拖动：移动立方体", "右键拖动或滚动：旋转立方体", "点击：按设置展开入口或打开目标", "按住 Ctrl：恢复原大小", "立方体外长按 Ctrl：唤起剪贴板历史", "⌥⌘空格：召唤或隐藏立方体"] {
             let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
             item.isEnabled = false
             helpMenu.addItem(item)

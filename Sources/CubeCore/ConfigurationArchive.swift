@@ -70,6 +70,7 @@ public struct ConfigurationArchive: Codable, Equatable, Sendable {
 /// Validates both live files before export or replacement. Imports always preserve a pre-import archive.
 /// Individual files use atomic replacement; a failed multi-file update restores the original bytes.
 public struct ConfigurationArchiveStore: Sendable {
+    public static let defaultBackupRetentionLimit = 10
     public let configurationURL: URL
     public let contentLibraryURL: URL
     public let backupsURL: URL
@@ -116,6 +117,31 @@ public struct ConfigurationArchiveStore: Sendable {
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
+    public func deleteBackup(at url: URL) throws {
+        let canonicalParent = backupsURL.resolvingSymlinksInPath().standardizedFileURL
+        let canonicalTarget = url.resolvingSymlinksInPath().standardizedFileURL
+        guard canonicalTarget.deletingLastPathComponent() == canonicalParent,
+              canonicalTarget.pathExtension.lowercased() == "json",
+              (try? canonicalTarget.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]))?.isRegularFile == true,
+              (try? canonicalTarget.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true else {
+            throw CocoaError(.fileWriteNoPermission, userInfo: [NSLocalizedDescriptionKey: "只能删除备份目录中的 JSON 备份文件。"])
+        }
+        try FileManager.default.removeItem(at: canonicalTarget)
+    }
+
+    @discardableResult
+    public func pruneBackups(keeping limit: Int = ConfigurationArchiveStore.defaultBackupRetentionLimit) throws -> Int {
+        let keep = max(1, limit)
+        let all = try backups()
+        guard all.count > keep else { return 0 }
+        var removed = 0
+        for stale in all.dropFirst(keep) {
+            try deleteBackup(at: stale)
+            removed += 1
+        }
+        return removed
+    }
+
     /// The caller must show a replacement preview and obtain explicit confirmation before calling.
     @discardableResult
     public func restore(_ archive: ConfigurationArchive) throws -> URL {
@@ -158,6 +184,7 @@ public struct ConfigurationArchiveStore: Sendable {
         let timestamp = formatter.string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let url = backupsURL.appendingPathComponent("T-Cube-\(timestamp)-\(UUID().uuidString.prefix(8)).json")
         try archive.encoded().write(to: url, options: .atomic)
+        _ = try? pruneBackups()
         return url
     }
 

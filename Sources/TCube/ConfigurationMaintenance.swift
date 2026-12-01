@@ -154,6 +154,17 @@ final class ConfigurationMaintenance: ObservableObject {
 
     func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
 
+    func deleteBackup(_ url: URL) {
+        do {
+            try archiveStore.deleteBackup(at: url)
+            refreshBackups()
+            error = nil
+            status = "已删除备份 \(url.lastPathComponent)。"
+        } catch {
+            self.error = "删除备份未完成：\(error.localizedDescription)"
+        }
+    }
+
     func chooseReplacement(for issue: BrokenLauncher) {
         // A stale scan must never overwrite a slot edited elsewhere in settings.
         guard model.configuration.group(for: issue.face).slots[issue.slot]?.id == issue.item.id else {

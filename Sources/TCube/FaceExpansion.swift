@@ -117,6 +117,11 @@ struct ExpandedFaceView: View {
     var editFace: ((CubeFace) -> Void)? = nil
     private var group: FaceGroup { model.configuration.group(for: face) }
     private var hasAnyItem: Bool { group.slots.contains { $0 != nil } }
+    private var batchLaunchableCount: Int {
+        group.slots.compactMap { $0 }.filter { item in
+            !(item.kind == .action && BuiltInActionTarget.match(item.url) == .hideCube)
+        }.count
+    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -128,6 +133,19 @@ struct ExpandedFaceView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 4)
+                if batchLaunchableCount >= 2 {
+                    Button {
+                        close()
+                        model.launchAll(in: face)
+                    } label: {
+                        Image(systemName: "square.stack.3d.up")
+                            .font(.system(size: 12, weight: .medium))
+                            .frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(ExpandedIconButtonStyle())
+                    .help("一键打开「\(group.name)」的全部 \(batchLaunchableCount) 个入口")
+                    .accessibilityLabel("全部打开\(group.name)的入口")
+                }
                 if let editFace {
                     Button {
                         editFace(face)

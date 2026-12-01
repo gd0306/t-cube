@@ -7,14 +7,20 @@ import SwiftUI
 final class ControlHoldSettings: ObservableObject {
     @Published private(set) var isEnabled: Bool
     @Published private(set) var durationSeconds: TimeInterval
+    @Published private(set) var summonShortcutEnabled: Bool
+    @Published private(set) var summonNearPointer: Bool
+    @Published var summonShortcutLabel: String = "⌥⌘Space"
     private let defaults: UserDefaults
     var onChange: (() -> Void)?
+    var onSummonShortcutChange: (() -> Void)?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         isEnabled = defaults.object(forKey: "TCube.controlHold.enabled") as? Bool ?? true
         let stored = defaults.object(forKey: "TCube.controlHold.duration") as? Double ?? ControlHoldGesture.duration
         durationSeconds = ControlHoldGesture.supportedDurations.contains(stored) ? stored : ControlHoldGesture.duration
+        summonShortcutEnabled = defaults.object(forKey: "TCube.summonShortcut.enabled") as? Bool ?? true
+        summonNearPointer = defaults.object(forKey: "TCube.summonShortcut.nearPointer") as? Bool ?? false
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -29,12 +35,29 @@ final class ControlHoldSettings: ObservableObject {
         defaults.set(clamped, forKey: "TCube.controlHold.duration")
         onChange?()
     }
+
+    func setSummonShortcutEnabled(_ enabled: Bool) {
+        summonShortcutEnabled = enabled
+        defaults.set(enabled, forKey: "TCube.summonShortcut.enabled")
+        onSummonShortcutChange?()
+    }
+
+    func setSummonNearPointer(_ enabled: Bool) {
+        summonNearPointer = enabled
+        defaults.set(enabled, forKey: "TCube.summonShortcut.nearPointer")
+        onSummonShortcutChange?()
+    }
 }
 
 struct ControlHoldSettingsSection: View {
     @ObservedObject var settings: ControlHoldSettings
     var body: some View {
         Section {
+            Toggle("全局快捷键召唤／隐藏立方体（\(settings.summonShortcutLabel)）", isOn: Binding(
+                get: { settings.summonShortcutEnabled }, set: settings.setSummonShortcutEnabled))
+            Toggle("召唤时将立方体移至当前鼠标旁", isOn: Binding(
+                get: { settings.summonNearPointer }, set: settings.setSummonNearPointer))
+                .disabled(!settings.summonShortcutEnabled)
             Toggle("立方体外长按 Ctrl 唤起剪贴板历史", isOn: Binding(
                 get: { settings.isEnabled }, set: settings.setEnabled))
             Picker("长按触发时长", selection: Binding(
@@ -46,9 +69,9 @@ struct ControlHoldSettingsSection: View {
             .pickerStyle(.segmented)
             .disabled(!settings.isEnabled)
         } header: {
-            Text("剪贴板快捷手势")
+            Text("快捷键与手势")
         } footer: {
-            Text("在远程桌面、虚拟机或特定快捷键冲突场景下可关闭或调长触发时间。常用内容快捷键为 ⌘⇧Space。")
+            Text("快捷键默认使用 ⌥⌘Space（冲突时自动改用 ⌃⌥Space）；常用内容快捷键为 ⌘⇧Space。远程桌面或快捷键冲突时可随时关闭。")
         }
     }
 }

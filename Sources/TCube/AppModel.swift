@@ -218,6 +218,20 @@ final class AppModel: ObservableObject {
         catch { report(error) }
     }
 
+    /// Launches every actionable slot on a face as a workspace group (skipping self-hiding actions).
+    @discardableResult
+    func launchAll(in face: CubeFace) -> Int {
+        let slots = configuration.group(for: face).slots
+        var launched = 0
+        for (slot, item) in slots.enumerated() {
+            guard let item else { continue }
+            if item.kind == .action, BuiltInActionTarget.match(item.url) == .hideCube { continue }
+            launch(slot: slot, face: face)
+            launched += 1
+        }
+        return launched
+    }
+
     func report(_ error: Error) { message("操作未完成", detail: error.localizedDescription) }
     func message(_ title: String, detail: String) {
         let alert = NSAlert()

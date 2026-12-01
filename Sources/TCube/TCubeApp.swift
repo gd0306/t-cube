@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import SwiftUI
 import CubeCore
 
@@ -40,6 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var autoHide: DesktopAutoHideCoordinator?
     private var desktopPlacement: DesktopPlacementCoordinator?
     private var accessibilityObserver: NSObjectProtocol?
+    private var summonHotKey: EventHotKeyRef?
+    private var summonHotKeyHandler: EventHandlerRef?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.recoverIfNeeded()
@@ -142,6 +145,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             hover?.reservesControlHold(held: held, at: NSEvent.mouseLocation) ?? false
         }
         snippetLibrary.start()
+        controlHoldSettings.onSummonShortcutChange = { [weak self] in self?.configureSummonHotKey() }
+        configureSummonHotKey()
         lifecycle.start()
         accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { _ = self?.surface.resumeRendering() }
@@ -279,9 +284,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         autoHide?.refreshFullscreen()
     }
 
+    private func configureSummonHotKey() {
+        unregisterSummonHotKey()
+        guard controlHoldSettings.summonShortcutEnabled else { return }
+        var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        let installed = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+            var received = EventHotKeyID()
+            guard let event,
+                  GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &received) == noErr,
+                  received.signature == 0x54435542, received.id == 2, let context else {
+                return OSStatus(eventNotHandledErr)
+            }
+            MainActor.assumeIsolated {
+                Unmanaged<AppDelegate>.fromOpaque(context).takeUnretainedValue().summonOrToggleCube()
+            }
+            return noErr
+        }, 1, &event, context, &summonHotKeyHandler)
+        guard installed == noErr else { return }
+        let id = EventHotKeyID(signature: 0x54435542, id: 2)
+        if RegisterEventHotKey(UInt32(kVK_Space), UInt32(cmdKey | optionKey), id, GetApplicationEventTarget(), 0, &summonHotKey) == noErr {
+            controlHoldSettings.summonShortcutLabel = "⌥⌘Space"
+        } else if RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &summonHotKey) == noErr {
+            controlHoldSettings.summonShortcutLabel = "⌃⌥Space"
+        } else {
+            unregisterSummonHotKey()
+            controlHoldSettings.summonShortcutLabel = "已被占用"
+        }
+    }
+
+    private func unregisterSummonHotKey() {
+        if let summonHotKey { UnregisterEventHotKey(summonHotKey) }
+        if let summonHotKeyHandler { RemoveEventHandler(summonHotKeyHandler) }
+        summonHotKey = nil
+        summonHotKeyHandler = nil
+    }
+
+    private func summonOrToggleCube() {
+        faceExpansion.close()
+        let pointer = NSEvent.mouseLocation
+        let currentlyVisible = autoHide?.presentation == .cube && panel.isVisible
+        if currentlyVisible {
+            if controlHoldSettings.summonNearPointer, let hoverController {
+                let dx = pointer.x - hoverController.restingFrame.midX
+                let dy = pointer.y - hoverController.restingFrame.midY
+                if hypot(dx, dy) > 120 {
+                    hoverController.summonNear(point: pointer)
+                    panel.orderFrontRegardless()
+                    surface.synchronizeRenderingVisibility()
+                    return
+                }
+            }
+            autoHide?.setUserVisible(false)
+            surface.synchronizeRenderingVisibility()
+            return
+        }
+        autoHide?.reveal()
+        panel.ignoresMouseEvents = false
+        if controlHoldSettings.summonNearPointer {
+            hoverController?.summonNear(point: pointer)
+        }
+        panel.orderFrontRegardless()
+        hoverController?.checkPointer()
+        autoHide?.refreshFullscreen()
+        surface.synchronizeRenderingVisibility()
+    }
+
     @objc private func quit() { NSApp.terminate(nil) }
 
     func applicationWillTerminate(_ notification: Notification) {
+        controlHoldSettings.onSummonShortcutChange = nil
+        unregisterSummonHotKey()
         brightnessMenu?.stop()
         inputMenu?.stop()
         lifecycle.stop()

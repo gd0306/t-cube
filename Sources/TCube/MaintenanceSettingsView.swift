@@ -5,6 +5,7 @@ struct MaintenanceSettingsView: View {
     @ObservedObject var model: AppModel
     var isActive: Bool = true
     @StateObject private var maintenance: ConfigurationMaintenance
+    @State private var deletingBackup: URL?
 
     init(model: AppModel, isActive: Bool = true) {
         self.model = model
@@ -36,22 +37,21 @@ struct MaintenanceSettingsView: View {
                             Button("显示备份文件夹") { maintenance.revealBackups() }
                         }
                         if maintenance.backupFiles.isEmpty {
-                            Text("导入前的自动备份和手动备份会保存在这里。")
+                            Text("导入前的自动备份和手动备份会保存在这里（自动滚动保留最近 10 份）。")
                                 .foregroundStyle(.secondary)
                         } else {
-                            ForEach(Array(maintenance.backupFiles.prefix(5)), id: \.self) { url in
+                            ForEach(Array(maintenance.backupFiles.prefix(10)), id: \.self) { url in
                                 HStack(spacing: 10) {
                                     Image(systemName: "doc.text").foregroundStyle(.secondary)
                                     Text(url.lastPathComponent).font(.caption).lineLimit(1).truncationMode(.middle)
                                     Spacer(minLength: 4)
                                     Button("显示") { maintenance.reveal(url) }
                                     Button("恢复…") { maintenance.prepareImport(from: url) }
+                                    Button("删除", role: .destructive) { deletingBackup = url }
                                 }
                             }
-                            if maintenance.backupFiles.count > 5 {
-                                Text("最近 5 份显示在此处，更多备份请打开文件夹。")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
+                            Text("新备份会自动滚动保留最近 10 份；更多历史可打开备份文件夹查看。")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
                 } label: { Label("自动与手动备份", systemImage: "clock.arrow.circlepath") }
@@ -109,6 +109,18 @@ struct MaintenanceSettingsView: View {
         .sheet(isPresented: Binding(get: { maintenance.pendingImport != nil },
                                     set: { if !$0 { maintenance.cancelImport() } })) {
             if let pending = maintenance.pendingImport { importPreview(pending) }
+        }
+        .confirmationDialog("删除备份「\(deletingBackup?.lastPathComponent ?? "")」？", isPresented: Binding(
+            get: { deletingBackup != nil },
+            set: { if !$0 { deletingBackup = nil } }
+        ), titleVisibility: .visible) {
+            Button("确认删除", role: .destructive) {
+                if let url = deletingBackup { maintenance.deleteBackup(url) }
+                deletingBackup = nil
+            }
+            Button("取消", role: .cancel) { deletingBackup = nil }
+        } message: {
+            Text("仅删除选中的历史备份文件，不影响当前正在使用的设置和内容库。")
         }
     }
 

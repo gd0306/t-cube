@@ -135,6 +135,18 @@ final class CubeHoverController {
         onRestingFrameCommitted?()
     }
 
+    func summonNear(point: NSPoint) {
+        guard let window, !interactionActive else { return }
+        let origin = NSPoint(x: point.x - restingFrame.width / 2, y: point.y - restingFrame.height / 2)
+        restingFrame.origin = WindowPlacement.clamp(origin, size: restingFrame.size, screens: screens())
+        controlFrame = nil
+        window.setFrame(restingFrame, display: true)
+        desiredHovered = window.isVisible && restingFrame.contains(point)
+        applyHover()
+        onRestingPositionChange?(restingFrame.origin)
+        onRestingFrameCommitted?()
+    }
+
     /// Topology restoration must not emit a user-position save: a fallback is temporary.
     func restoreRestingFrame(at origin: NSPoint) {
         resetHover()

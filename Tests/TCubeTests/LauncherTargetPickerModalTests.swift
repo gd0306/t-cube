@@ -78,9 +78,9 @@ private final class ShortcutModalDriver {
                 }
             } else {
                 guard let popup = popups.first,
-                      popup.numberOfItems == 6,
+                      popup.numberOfItems == SystemSettingsTarget.allCases.count,
                       popup.itemTitles == SystemSettingsTarget.allCases.map(\.title) else {
-                    fail("The settings form did not contain the six curated pages", window: window)
+                    fail("The settings form did not contain the curated pages", window: window)
                     return
                 }
             }

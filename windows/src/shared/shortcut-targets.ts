@@ -2,10 +2,17 @@
 export const SYSTEM_SETTINGS = [
     { id: 'wifi', name: 'Wi-Fi', uri: 'ms-settings:network-wifi' },
     { id: 'bluetooth', name: '蓝牙', uri: 'ms-settings:bluetooth' },
+    { id: 'network', name: '网络', uri: 'ms-settings:network-status' },
     { id: 'display', name: '显示', uri: 'ms-settings:display' },
     { id: 'sound', name: '声音', uri: 'ms-settings:sound' },
+    { id: 'battery', name: '电池与电源', uri: 'ms-settings:batterysaver' },
+    { id: 'appearance', name: '个性化外观', uri: 'ms-settings:personalization' },
+    { id: 'notifications', name: '通知', uri: 'ms-settings:notifications' },
     { id: 'privacy', name: '隐私', uri: 'ms-settings:privacy' },
+    { id: 'accessibility', name: '辅助功能', uri: 'ms-settings:easeofaccess' },
     { id: 'keyboard', name: '键盘', uri: 'ms-settings:easeofaccess-keyboard' },
+    { id: 'storage', name: '存储空间', uri: 'ms-settings:storagesense' },
+    { id: 'startup', name: '启动应用', uri: 'ms-settings:startupapps' },
 ] as const;
 
 export function websiteURL(value: string): URL {
