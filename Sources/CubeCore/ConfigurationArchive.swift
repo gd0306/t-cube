@@ -71,6 +71,11 @@ public struct ConfigurationArchive: Codable, Equatable, Sendable {
 /// Individual files use atomic replacement; a failed multi-file update restores the original bytes.
 public struct ConfigurationArchiveStore: Sendable {
     public static let defaultBackupRetentionLimit = 10
+    private static let managedBackupPattern = #"^T-Cube-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(\.\d+)?(Z|[+-]\d{2}-\d{2})-[0-9A-Fa-f]{8}\.json$"#
+
+    public static func isManagedBackupFilename(_ filename: String) -> Bool {
+        filename.range(of: managedBackupPattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
     public let configurationURL: URL
     public let contentLibraryURL: URL
     public let backupsURL: URL
@@ -132,10 +137,10 @@ public struct ConfigurationArchiveStore: Sendable {
     @discardableResult
     public func pruneBackups(keeping limit: Int = ConfigurationArchiveStore.defaultBackupRetentionLimit) throws -> Int {
         let keep = max(1, limit)
-        let all = try backups()
-        guard all.count > keep else { return 0 }
+        let managed = try backups().filter { Self.isManagedBackupFilename($0.lastPathComponent) }
+        guard managed.count > keep else { return 0 }
         var removed = 0
-        for stale in all.dropFirst(keep) {
+        for stale in managed.dropFirst(keep) {
             try deleteBackup(at: stale)
             removed += 1
         }

@@ -50,6 +50,8 @@ async function aliases(first: string, second: string): Promise<boolean> {
     try { const [a, b] = await Promise.all([stat(first), stat(second)]); return a.dev === b.dev && a.ino === b.ino; }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
 }
+const AUTO_BACKUP_NAME = /^T-Cube-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}-\d{2})-[0-9a-f]{8}\.json$/i;
+export function isManagedBackupFilename(name: string): boolean { return AUTO_BACKUP_NAME.test(name); }
 export class ConfigurationArchiveStore {
     static readonly defaultRetentionLimit = 10;
     readonly backupsPath: string;
@@ -89,9 +91,9 @@ export class ConfigurationArchiveStore {
     }
     async pruneBackups(keeping = ConfigurationArchiveStore.defaultRetentionLimit): Promise<number> {
         const limit = Math.max(1, keeping);
-        const all = await this.backups();
+        const managed = (await this.backups()).filter(filePath => isManagedBackupFilename(basename(filePath)));
         let removed = 0;
-        for (const stale of all.slice(limit)) {
+        for (const stale of managed.slice(limit)) {
             await this.deleteBackup(stale).catch(() => undefined);
             removed++;
         }

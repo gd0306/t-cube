@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -169,6 +169,28 @@ test('ConfigurationArchiveStore enforces rolling 10-backup retention and path-co
         const outside = path.join(dir, 'outside.json');
         await writeFile(outside, '{}', 'utf8');
         await assert.rejects(store.deleteBackup(outside), /本地备份目录/);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('ConfigurationArchiveStore pruning preserves manual exports placed in Backups folder', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-win-manual-bak-'));
+    try {
+        const store = new ConfigurationArchiveStore(path.join(dir, 'configuration.json'), path.join(dir, 'content-library.json'));
+        await mkdir(store.backupsPath, { recursive: true });
+        const manualOlderName = path.join(store.backupsPath, '2020-manual-export.json');
+        const manualDefaultName = path.join(store.backupsPath, 'T-Cube-backup.json');
+        await store.export(manualOlderName);
+        await store.export(manualDefaultName);
+
+        for (let i = 0; i < 12; i++) await store.makeBackup();
+
+        const all = await store.backups();
+        const names = all.map(filePath => path.basename(filePath));
+        assert.ok(names.includes('2020-manual-export.json'));
+        assert.ok(names.includes('T-Cube-backup.json'));
+        assert.equal(all.length, ConfigurationArchiveStore.defaultRetentionLimit + 2);
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
