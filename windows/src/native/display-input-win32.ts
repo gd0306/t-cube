@@ -71,6 +71,8 @@ export function createDisplayInputDriverFromBindings(bindings: Win32InputBinding
         },
         read(handle): InputReading | null { const type = [0], current = [0], maximum = [0]; return get(handle, 0x60, type, current, maximum) ? { current: current[0], maximum: maximum[0] } : null; },
         write(handle, value) { return Boolean(set(handle, 0x60, value)); },
+        readBrightness(handle): InputReading | null { const type = [0], current = [0], maximum = [0]; return get(handle, 0x10, type, current, maximum) && maximum[0] > 0 ? { current: current[0], maximum: maximum[0] } : null; },
+        writeBrightness(handle, value) { return Boolean(set(handle, 0x10, value)); },
         destroy(handle) { if (!destroy(handle)) throw new Error('Failed to release physical monitor handle'); },
         delay: () => new Promise(resolve => setTimeout(resolve, 1000))
     };

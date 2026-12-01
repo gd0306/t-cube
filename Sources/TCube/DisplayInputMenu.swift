@@ -9,10 +9,13 @@ import CubeCore
     private let refresh = NSButton(title: "刷新", target: nil, action: nil)
     private var row: DisplayInputRow
     private let change: (String, DisplayInputSource) -> Void
+    private let changeCode: ((String, UInt16) -> Void)?
     private let configure: (DisplayInputRow) -> Void
     private let reload: () -> Void
-    init(row: DisplayInputRow, change: @escaping (String, DisplayInputSource) -> Void, configure: @escaping (DisplayInputRow) -> Void, reload: @escaping () -> Void) {
-        self.row = row; self.change = change; self.configure = configure; self.reload = reload
+    init(row: DisplayInputRow, change: @escaping (String, DisplayInputSource) -> Void,
+         changeCode: ((String, UInt16) -> Void)? = nil,
+         configure: @escaping (DisplayInputRow) -> Void, reload: @escaping () -> Void) {
+        self.row = row; self.change = change; self.changeCode = changeCode; self.configure = configure; self.reload = reload
         super.init(frame: CGRect(x: 0, y: 0, width: 288, height: 92))
         name.font = .systemFont(ofSize: 12, weight: .medium); name.lineBreakMode = .byTruncatingTail
         detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize); detail.textColor = .secondaryLabelColor; detail.lineBreakMode = .byTruncatingTail
@@ -35,14 +38,22 @@ import CubeCore
     func apply(_ row: DisplayInputRow) {
         self.row = row; name.stringValue = "\(row.target.name) · \(row.target.id)"
         name.toolTip = "\(row.target.name)\n显示器 ID：\(row.target.id)\nUUID：\(row.target.uuid)"
-        let activeSource = row.current.flatMap { row.mapping?.source(for: $0) }
+        let ports = row.mapping?.ports ?? [DisplayInputPort(label: "Type-C", code: 0)!, DisplayInputPort(label: "HDMI", code: 1)!]
+        if sourceSwitch.segmentCount != ports.count {
+            sourceSwitch.segmentCount = ports.count
+        }
+        for (index, port) in ports.enumerated() {
+            sourceSwitch.setLabel(port.label, forSegment: index)
+        }
+        let activeIndex = row.current.flatMap { code in row.mapping?.ports.firstIndex(where: { $0.code == code }) }
+        let activePort = activeIndex.flatMap { row.mapping?.ports[$0] }
         sourceSwitch.isEnabled = row.enabled
-        sourceSwitch.selectedSegment = activeSource.map { $0 == .typeC ? 0 : 1 } ?? -1
-        let currentText = activeSource.map { $0 == .typeC ? "当前：Type-C" : "当前：HDMI" } ?? row.current.map { "当前输入代码：\($0)" } ?? "不可用"
+        sourceSwitch.selectedSegment = activeIndex ?? -1
+        let currentText = activePort.map { "当前：\($0.label)" } ?? row.current.map { "当前输入代码：\($0)" } ?? "不可用"
         detail.stringValue = row.message ?? (row.busy ? "正在读取…" : currentText)
         detail.toolTip = detail.stringValue; setup.isEnabled = row.canConfigure; refresh.isEnabled = !row.busy
         sourceSwitch.setAccessibilityLabel("\(row.target.name) 输入源")
-        let source = row.current.flatMap { row.mapping?.source(for: $0) }.map { $0 == .typeC ? "Type-C" : "HDMI" } ?? "未知"
+        let source = activePort?.label ?? "未知"
         sourceSwitch.setAccessibilityHelp("当前输入：\(source)。\(detail.stringValue)")
     }
     @objc private func changed() {
@@ -50,10 +61,14 @@ import CubeCore
         // Native selection is a request. Keep the confirmed source highlighted
         // until the controller publishes readback, including while disabled.
         apply(row)
-        guard row.enabled, selected == 0 || selected == 1 else { return }
-        let source: DisplayInputSource = selected == 0 ? .typeC : .hdmi
-        guard row.current.flatMap({ row.mapping?.source(for: $0) }) != source else { return }
-        change(row.id, source)
+        guard row.enabled, let ports = row.mapping?.ports, ports.indices.contains(selected) else { return }
+        let targetPort = ports[selected]
+        guard row.current != targetPort.code else { return }
+        if let changeCode {
+            changeCode(row.id, targetPort.code)
+        } else if let legacySource = row.mapping?.source(for: targetPort.code) {
+            change(row.id, legacySource)
+        }
     }
     @objc private func openSetup() {
         let selected = row
@@ -94,7 +109,11 @@ import CubeCore
         let header = NSMenuItem(title: "显示器输入源", action: nil, keyEquivalent: ""); header.isEnabled = false; items.append(header)
         for row in rows {
             let item = NSMenuItem()
-            let view = DisplayInputMenuRow(row: row, change: { [weak self] in self?.controller.setSource($1, for: $0) }, configure: { [weak self] in self?.configure($0) }, reload: { [weak self] in self?.controller.refresh() })
+            let view = DisplayInputMenuRow(row: row,
+                change: { [weak self] in self?.controller.setSource($1, for: $0) },
+                changeCode: { [weak self] in self?.controller.setCode($1, for: $0) },
+                configure: { [weak self] in self?.configure($0) },
+                reload: { [weak self] in self?.controller.refresh() })
             item.view = view; items.append(item); views[row.id] = view
         }
         let separator = NSMenuItem.separator()
@@ -103,20 +122,33 @@ import CubeCore
         for (index, item) in items.enumerated() { menu.insertItem(item, at: index) }
     }
     private func configure(_ row: DisplayInputRow) {
-        let alert = DisplayInputSetupView.makeAlert(row: row) { [weak self] in self?.showInputHelp() }
+        let alert = DisplayInputSetupView.makeAlert(row: row, onHelp: { [weak self] in self?.showInputHelp() }, onReset: {})
         guard let container = alert.accessoryView as? DisplayInputSetupView else { return }
-        let response = alert.runModal()
-        guard response == .alertFirstButtonReturn else { return }
-        guard let a = UInt16(container.typeC.stringValue), let b = UInt16(container.hdmi.stringValue), let mapping = DisplayInputMapping(typeC: a, hdmi: b) else {
-            let error = NSAlert(); error.messageText = "输入代码无效"; error.informativeText = "请输入两个不同的 0–65535 整数。"; error.runModal(); return
-        }
-        do { try controller.save(mapping, for: row.id) }
-        catch {
-            let alert = NSAlert(error: error)
-            alert.informativeText = error as? DisplayBrightnessFailure == .disconnected
-                ? "显示器连接已变化。请关闭设置，重新打开菜单并刷新，再选择对应屏幕。"
-                : "无法保存输入映射。请备份并检查 display-inputs.json 后重试。"
-            alert.runModal()
+        while true {
+            let response = alert.runModal()
+            if response == .alertThirdButtonReturn {
+                do { try controller.removeMapping(for: row.id) }
+                catch {
+                    let err = NSAlert(error: error)
+                    err.informativeText = "无法清除输入映射，请检查连接与 display-inputs.json 后重试。"
+                    err.runModal()
+                }
+                return
+            }
+            guard response == .alertFirstButtonReturn else { return }
+            guard let mapping = container.buildMapping() else {
+                alert.informativeText = "输入无效：请填写至少两路不同的 0–65535 整数代码，且端口名称不超过 24 字。已填写的内容已保留。"
+                continue
+            }
+            do { try controller.save(mapping, for: row.id); return }
+            catch {
+                let errorAlert = NSAlert(error: error)
+                errorAlert.informativeText = error as? DisplayBrightnessFailure == .disconnected
+                    ? "显示器连接已变化。请关闭设置，重新打开菜单并刷新，再选择对应屏幕。"
+                    : "无法保存输入映射。请备份并检查 display-inputs.json 后重试。"
+                errorAlert.runModal()
+                return
+            }
         }
     }
     private func showInputHelp() {

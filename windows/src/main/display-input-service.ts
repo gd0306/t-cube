@@ -56,4 +56,13 @@ export class DisplayInputService {
             return result;
         }).finally(() => { this.busy = false; });
     }
+    setBrightness(identity: string, percent: number) {
+        const generation = this.generation;
+        return this.serialize(async () => {
+            const key = normalizeIdentity(identity);
+            const result = await this.worker({ kind: 'brightness', identity: key, percent });
+            if (generation !== this.generation) throw new Error('Display operation cancelled');
+            return result;
+        });
+    }
 }

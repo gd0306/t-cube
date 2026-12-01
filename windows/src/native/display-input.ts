@@ -12,15 +12,27 @@ export interface DisplayInputDriver<H> {
     enumerate(): PhysicalGroup<H>[];
     read(handle: H): InputReading | null;
     write(handle: H, value: number): boolean;
+    readBrightness?(handle: H): InputReading | null;
+    writeBrightness?(handle: H, value: number): boolean;
     destroy(handle: H): void;
     delay(): Promise<void> | void;
 }
-export type InputJob = { kind: 'list' } | { kind: 'switch'; identity: string; mapping?: DisplayInputMapping; target: 'typeC' | 'hdmi' };
-export interface InputDisplay { identity: string; name: string; reading: InputReading | null; unavailable?: 'identity' | 'transport' | 'ddc' }
-export type InputResult = { status: 'listed'; displays: InputDisplay[] } | { status: 'no-op' | 'confirmed' | 'not-applied'; reading: InputReading } | { status: 'sent-unconfirmed' };
+export type InputJob =
+    | { kind: 'list' }
+    | { kind: 'switch'; identity: string; mapping?: DisplayInputMapping; target: 'typeC' | 'hdmi' }
+    | { kind: 'brightness'; identity: string; percent: number };
+export interface InputDisplay { identity: string; name: string; reading: InputReading | null; brightness?: InputReading | null; unavailable?: 'identity' | 'transport' | 'ddc' }
+export type InputResult =
+    | { status: 'listed'; displays: InputDisplay[] }
+    | { status: 'no-op' | 'confirmed' | 'not-applied'; reading: InputReading }
+    | { status: 'sent-unconfirmed' }
+    | { status: 'brightness-updated'; brightness: InputReading };
 function validReading(reading: InputReading | null): reading is InputReading {
     // Input Select is non-continuous: Win32 explicitly leaves maximum undefined.
     return reading !== null && Number.isInteger(reading.current) && reading.current >= 0 && reading.current <= 65535;
+}
+function validBrightness(reading: InputReading | null | undefined): reading is InputReading {
+    return !!reading && Number.isInteger(reading.current) && Number.isInteger(reading.maximum) && reading.maximum > 0 && reading.current >= 0 && reading.current <= reading.maximum;
 }
 /** Each acquired handle is destroyed even when a read, write, or validation fails. */
 export async function runDisplayInputJob<H>(driver: DisplayInputDriver<H>, job: InputJob, cancelled: () => boolean = () => false, beforeWrite: () => void = () => {}): Promise<InputResult> {
@@ -35,9 +47,34 @@ export async function runDisplayInputJob<H>(driver: DisplayInputDriver<H>, job: 
             if (group.handles.length === 0) return { ...display, unavailable: 'transport' };
             try {
                 const reading = driver.read(group.handles[0]);
-                return validReading(reading) ? { ...display, reading } : { ...display, unavailable: 'ddc' };
+                let brightness: InputReading | null = null;
+                if (driver.readBrightness) {
+                    try {
+                        const raw = driver.readBrightness(group.handles[0]);
+                        if (validBrightness(raw)) brightness = raw;
+                    } catch {}
+                }
+                const extra = driver.readBrightness ? { brightness } : {};
+                return validReading(reading) ? { ...display, reading, ...extra } : { ...display, ...extra, unavailable: 'ddc' };
             } catch { return { ...display, unavailable: 'ddc' }; }
         }) };
+        if (job.kind === 'brightness') {
+            const identity = normalizeIdentity(job.identity);
+            if (!Number.isInteger(job.percent) || job.percent < 0 || job.percent > 100) throw new Error('Invalid brightness percent');
+            if (!driver.readBrightness || !driver.writeBrightness) throw new Error('Brightness control is unavailable');
+            const indexes = identities.flatMap((candidate, index) => candidate === identity ? [index] : []);
+            if (indexes.length !== 1 || groups[indexes[0]].handles.length !== 1) throw new Error('Display identity is ambiguous or unavailable');
+            const handle = groups[indexes[0]].handles[0];
+            const current = driver.readBrightness(handle);
+            if (!validBrightness(current)) throw new Error('Monitor does not support hardware brightness');
+            const targetRaw = Math.round((job.percent / 100) * current.maximum);
+            if (cancelled()) throw new Error('Display brightness operation cancelled');
+            if (!driver.writeBrightness(handle, targetRaw)) throw new InputOperationError('write-rejected', 'Display brightness command failed');
+            accepted = true;
+            let after: InputReading | null = null;
+            try { after = driver.readBrightness(handle); } catch {}
+            return { status: 'brightness-updated', brightness: validBrightness(after) ? after : { current: targetRaw, maximum: current.maximum } };
+        }
         const identity = normalizeIdentity(job.identity);
         if (job.target !== 'typeC' && job.target !== 'hdmi') throw new Error('Invalid input target');
         const indexes = identities.flatMap((candidate, index) => candidate === identity ? [index] : []);

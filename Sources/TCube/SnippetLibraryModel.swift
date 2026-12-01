@@ -1,6 +1,8 @@
+import AppKit
 import Combine
 import CubeCore
 import Foundation
+import UniformTypeIdentifiers
 
 @MainActor
 final class SnippetLibraryModel: ObservableObject {
@@ -109,6 +111,89 @@ final class SnippetLibraryModel: ObservableObject {
         var candidate = library
         candidate.items.swapAt(source, destination)
         return persist(candidate, status: "已调整内容顺序。收藏内容始终优先显示。")
+    }
+
+    func exportLibraryData() throws -> Data {
+        try library.validate()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(library)
+    }
+
+    func exportLibrary() {
+        let panel = NSSavePanel()
+        panel.title = "导出常用内容库"
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "T-Cube-content-library.json"
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            guard url.standardizedFileURL != store.url.standardizedFileURL else {
+                error = "请选择与当前内容库不同的导出路径。"
+                return
+            }
+            let data = try exportLibraryData()
+            try data.write(to: url, options: .atomic)
+            error = nil
+            status = "已导出 \(items.count) 条常用内容到 \(url.lastPathComponent)（兼容 macOS 与 Windows）。"
+        } catch {
+            self.error = "导出失败：\(error.localizedDescription)"
+        }
+    }
+
+    @discardableResult
+    func importLibrary(from data: Data, replace: Bool) -> Bool {
+        guard mutationsEnabled else { return false }
+        guard data.count <= 2 * 1024 * 1024 else {
+            error = "导入失败：文件超过 2 MiB 限制。"
+            return false
+        }
+        do {
+            let incoming = try JSONDecoder().decode(SnippetLibrary.self, from: data)
+            try incoming.validate()
+            if replace {
+                guard persist(incoming, status: "已导入并替换为 \(incoming.items.count) 条常用内容。") else { return false }
+            } else {
+                let merged = try library.merging(incoming)
+                guard persist(merged.library, status: "已合并导入：新增 \(merged.added) 条，跳过重复 \(merged.skipped) 条。") else { return false }
+            }
+            selectedID = visibleItems.first?.id
+            return true
+        } catch {
+            self.error = "导入失败：\(error.localizedDescription)"
+            return false
+        }
+    }
+
+    func chooseImportLibrary() {
+        guard mutationsEnabled else { return }
+        let picker = NSOpenPanel()
+        picker.title = "导入常用内容库（JSON）"
+        picker.allowedContentTypes = [.json]
+        picker.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+            let preview = try JSONDecoder().decode(SnippetLibrary.self, from: data)
+            try preview.validate()
+            let alert = NSAlert()
+            alert.messageText = "导入 \(preview.items.count) 条常用内容"
+            alert.informativeText = "文件：\(url.lastPathComponent)\n选择「合并新增」将保留现有内容并仅添加新条目；选择「替换全部」将覆盖当前内容库。"
+            alert.addButton(withTitle: "合并新增")
+            alert.addButton(withTitle: "替换全部")
+            alert.addButton(withTitle: "取消")
+            NSApp.activate(ignoringOtherApps: true)
+            let response = alert.runModal()
+            if response == .alertFirstButtonReturn {
+                importLibrary(from: data, replace: false)
+            } else if response == .alertSecondButtonReturn {
+                importLibrary(from: data, replace: true)
+            }
+        } catch {
+            self.error = "无法读取内容库文件：\(error.localizedDescription)"
+        }
     }
 
     private func movementIndices(_ id: UUID, by offset: Int) -> (Int, Int)? {

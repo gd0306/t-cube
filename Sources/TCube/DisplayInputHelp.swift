@@ -32,37 +32,87 @@ import CubeCore
 @MainActor final class DisplayInputSetupView: NSView {
     let typeC: NSTextField
     let hdmi: NSTextField
+    let labelFields: [NSTextField]
+    let codeFields: [NSTextField]
     private let onHelp: () -> Void
+    private let onReset: (() -> Void)?
 
-    static func makeAlert(row: DisplayInputRow, onHelp: @escaping () -> Void) -> NSAlert {
+    static func makeAlert(row: DisplayInputRow, onHelp: @escaping () -> Void, onReset: (() -> Void)? = nil) -> NSAlert {
         let alert = NSAlert()
         alert.icon = NSImage(systemSymbolName: "display", accessibilityDescription: "显示器")
         alert.messageText = "设置 \(row.target.name) 的输入代码"
-        alert.informativeText = "显示器 ID：\(row.target.id)\n当前输入代码：\(row.current.map(String.init) ?? "无法读取")\n请填写两个实测、不同的十进制代码（0–65535）。保存不会切换输入；获取步骤见下方帮助。"
+        alert.informativeText = "显示器 ID：\(row.target.id)\n当前输入代码：\(row.current.map(String.init) ?? "无法读取")\n至少填写前两路端口名称与不同的十进制代码（0–65535），第 3、4 路留空则不启用。保存不会切换输入。"
         alert.addButton(withTitle: "保存"); alert.addButton(withTitle: "取消")
-        alert.accessoryView = DisplayInputSetupView(row: row, onHelp: onHelp)
+        if row.mapping != nil, onReset != nil {
+            alert.addButton(withTitle: "清除映射")
+        }
+        alert.accessoryView = DisplayInputSetupView(row: row, onHelp: onHelp, onReset: onReset)
         return alert
     }
 
-    init(row: DisplayInputRow, onHelp: @escaping () -> Void) {
+    init(row: DisplayInputRow, onHelp: @escaping () -> Void, onReset: (() -> Void)? = nil) {
         self.onHelp = onHelp
-        typeC = NSTextField(string: row.mapping.map { String($0.typeC) } ?? "")
-        hdmi = NSTextField(string: row.mapping.map { String($0.hdmi) } ?? "")
-        super.init(frame: NSRect(x: 0, y: 0, width: 420, height: 100))
-        let typeLabel = NSTextField(labelWithString: "Type-C 代码")
-        let hdmiLabel = NSTextField(labelWithString: "HDMI 代码")
-        typeLabel.frame = NSRect(x: 0, y: 72, width: 110, height: 18)
-        hdmiLabel.frame = NSRect(x: 0, y: 42, width: 110, height: 18)
-        typeC.frame = NSRect(x: 120, y: 69, width: 180, height: 22)
-        hdmi.frame = NSRect(x: 120, y: 39, width: 180, height: 22)
-        typeC.setAccessibilityLabel("Type-C 十进制输入代码")
-        hdmi.setAccessibilityLabel("HDMI 十进制输入代码")
+        self.onReset = onReset
+        let ports = row.mapping?.ports ?? []
+        let defaults = ["Type-C", "HDMI", "DP / HDMI 2", "主机 4"]
+        let labels = (0..<4).map { index -> NSTextField in
+            let text = index < ports.count ? ports[index].label : (index < 2 ? defaults[index] : "")
+            let field = NSTextField(string: text)
+            field.placeholderString = defaults[index]
+            field.setAccessibilityLabel("端口 \(index + 1) 名称")
+            return field
+        }
+        let codes = (0..<4).map { index -> NSTextField in
+            let text = index < ports.count ? String(ports[index].code) : ""
+            let field = NSTextField(string: text)
+            field.placeholderString = index < 2 ? "必填，如 15" : "可选代码"
+            field.setAccessibilityLabel("端口 \(index + 1) 十进制输入代码")
+            return field
+        }
+        labelFields = labels
+        codeFields = codes
+        typeC = codes[0]
+        hdmi = codes[1]
+        super.init(frame: NSRect(x: 0, y: 0, width: 420, height: 184))
+        let nameHeader = NSTextField(labelWithString: "端口名称（可自定义主机名）")
+        let codeHeader = NSTextField(labelWithString: "输入代码（0–65535）")
+        nameHeader.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        codeHeader.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        nameHeader.textColor = .secondaryLabelColor
+        codeHeader.textColor = .secondaryLabelColor
+        nameHeader.frame = NSRect(x: 0, y: 162, width: 190, height: 16)
+        codeHeader.frame = NSRect(x: 202, y: 162, width: 180, height: 16)
+        addSubview(nameHeader)
+        addSubview(codeHeader)
+        for index in 0..<4 {
+            let y = CGFloat(130 - index * 32)
+            labels[index].frame = NSRect(x: 0, y: y, width: 190, height: 22)
+            codes[index].frame = NSRect(x: 202, y: y, width: 180, height: 22)
+            addSubview(labels[index])
+            addSubview(codes[index])
+        }
+        // Keep help as the first NSButton subview for predictable accessibility & test lookup.
         let help = NSButton(title: "如何获取输入代码…", target: self, action: #selector(showHelp))
         help.bezelStyle = .rounded
         help.controlSize = .small
         help.frame = NSRect(x: 0, y: 2, width: 180, height: 25)
-        [typeLabel, hdmiLabel, typeC, hdmi, help].forEach(addSubview)
+        addSubview(help)
     }
+
+    func buildMapping() -> DisplayInputMapping? {
+        var result: [DisplayInputPort] = []
+        for index in 0..<4 {
+            let rawCode = codeFields[index].stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawLabel = labelFields[index].stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if index >= 2 && rawCode.isEmpty && rawLabel.isEmpty { continue }
+            guard let code = UInt16(rawCode) else { return nil }
+            let label = rawLabel.isEmpty ? (index == 0 ? "Type-C" : index == 1 ? "HDMI" : "端口 \(index + 1)") : rawLabel
+            guard let port = DisplayInputPort(label: label, code: code) else { return nil }
+            result.append(port)
+        }
+        return DisplayInputMapping(ports: result)
+    }
+
     required init?(coder: NSCoder) { nil }
     @objc private func showHelp() { onHelp() }
 }

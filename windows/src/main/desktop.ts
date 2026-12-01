@@ -366,7 +366,7 @@ export class DesktopApplication {
         this.tray?.setContextMenu(Menu.buildFromTemplate([
             { label: this.host.snapshot.state.visible ? '隐藏立方体' : '显示立方体', click: () => this.toggleWidget() },
             { label: '设置…', click: () => this.showSettings() },
-            { label: '显示器输入源…', click: () => { if (this.tray) this.displayInput?.show(this.tray); } },
+            { label: '显示器亮度与输入源…', click: () => { if (this.tray) this.displayInput?.show(this.tray); } },
             { label: '常用内容…    Ctrl+Shift+Space', click: run(() => this.office?.showLibrary()) },
             { label: `剪贴板历史…（${historyEnabled ? '正在记录' : '已暂停'}）`, click: run(() => this.office?.showClipboardHistory()) },
             { label: historyEnabled ? '暂停剪贴板记录' : '恢复剪贴板记录', click: run(() => this.office?.clipboardHistory.setEnabled(!historyEnabled)) },

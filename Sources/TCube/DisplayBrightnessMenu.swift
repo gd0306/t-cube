@@ -66,6 +66,55 @@ final class DisplayBrightnessMenuRow: NSView {
     }
 }
 
+@MainActor
+final class DisplayBrightnessPresetRow: NSView {
+    private let buttons: [NSButton]
+    private let presets: [(String, Double)] = [("夜间 25%", 0.25), ("办公 60%", 0.60), ("明亮 90%", 0.90)]
+    private let applyPreset: (Double) -> Void
+
+    init(enabled: Bool, applyPreset: @escaping (Double) -> Void) {
+        self.applyPreset = applyPreset
+        buttons = presets.enumerated().map { index, preset in
+            let button = NSButton(title: preset.0, target: nil, action: nil)
+            button.bezelStyle = .inline
+            button.controlSize = .small
+            button.font = .systemFont(ofSize: 11, weight: .medium)
+            button.tag = index
+            button.isEnabled = enabled
+            button.setAccessibilityLabel("所有屏幕设为\(preset.0)")
+            return button
+        }
+        super.init(frame: CGRect(x: 0, y: 0, width: 288, height: 30))
+        for button in buttons {
+            button.target = self
+            button.action = #selector(selected(_:))
+            addSubview(button)
+        }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func setEnabled(_ enabled: Bool) {
+        for button in buttons { button.isEnabled = enabled }
+    }
+
+    override func layout() {
+        super.layout()
+        let gap: CGFloat = 6
+        let left: CGFloat = 16
+        let total = bounds.width - left * 2 - gap * CGFloat(buttons.count - 1)
+        let width = floor(total / CGFloat(buttons.count))
+        for (index, button) in buttons.enumerated() {
+            button.frame = CGRect(x: left + CGFloat(index) * (width + gap), y: 4, width: width, height: 22)
+        }
+    }
+
+    @objc private func selected(_ sender: NSButton) {
+        guard presets.indices.contains(sender.tag) else { return }
+        applyPreset(presets[sender.tag].1)
+    }
+}
+
 /// A small native section in the existing status menu; it owns no timer/window.
 @MainActor
 final class DisplayBrightnessMenu {
@@ -73,6 +122,7 @@ final class DisplayBrightnessMenu {
     private weak var menu: NSMenu?
     private var items: [NSMenuItem] = []
     private var views: [String: DisplayBrightnessMenuRow] = [:]
+    private var presetRow: DisplayBrightnessPresetRow?
     private var observer: NSObjectProtocol?
 
     init(menu: NSMenu, controller: DisplayBrightnessController? = nil) {
@@ -94,10 +144,11 @@ final class DisplayBrightnessMenu {
         let rows = controller.rows
         if !rows.isEmpty, Set(views.keys) == Set(rows.map(\.id)) {
             for row in rows { views[row.id]?.apply(row) }
+            presetRow?.setEnabled(rows.contains(where: \.isEnabled))
             return
         }
         for item in items where menu.index(of: item) >= 0 { menu.removeItem(item) }
-        items.removeAll(); views.removeAll()
+        items.removeAll(); views.removeAll(); presetRow = nil
         let header = NSMenuItem(title: "显示器亮度", action: nil, keyEquivalent: "")
         header.isEnabled = false; items.append(header)
         if rows.isEmpty {
@@ -111,6 +162,13 @@ final class DisplayBrightnessMenu {
                 }
                 item.view = view; items.append(item); views[row.id] = view
             }
+            let presetItem = NSMenuItem()
+            let preset = DisplayBrightnessPresetRow(enabled: rows.contains(where: \.isEnabled)) { [weak self] fraction in
+                self?.controller.setAllFractions(fraction)
+            }
+            presetItem.view = preset
+            items.append(presetItem)
+            presetRow = preset
         }
         items.append(.separator())
         let insertionBase: Int

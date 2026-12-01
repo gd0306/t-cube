@@ -3,6 +3,7 @@ export interface PanelRequests {
     list(): Promise<unknown>;
     save(identity: string, mapping: DisplayInputMapping): Promise<unknown>;
     switch(identity: string, target: 'typeC' | 'hdmi'): Promise<unknown>;
+    brightness?(identity: string, percent: number): Promise<unknown>;
     close(): void;
 }
 export function isPanelSender(window: { isDestroyed(): boolean; webContents: { mainFrame: unknown } } | null, sender: unknown, frame: unknown): boolean {
@@ -17,5 +18,8 @@ export async function handleDisplayInputRequest(channel: string, authorized: boo
     const data = payload as Record<string, unknown>; const identity = normalizeIdentity(data.identity);
     if (channel === 'save' && Object.keys(data).sort().join(',') === 'identity,mapping' && validMapping(data.mapping)) return service.save(identity, data.mapping);
     if (channel === 'switch' && Object.keys(data).sort().join(',') === 'identity,target' && (data.target === 'typeC' || data.target === 'hdmi')) return service.switch(identity, data.target);
+    if (channel === 'brightness' && service.brightness && Object.keys(data).sort().join(',') === 'identity,percent' && typeof data.percent === 'number' && Number.isInteger(data.percent) && data.percent >= 0 && data.percent <= 100) {
+        return service.brightness(identity, data.percent);
+    }
     throw new Error('Invalid display input request');
 }

@@ -79,3 +79,9 @@
 #help ol { padding-left: 22px; margin: 12px 0; }
 #help li + li { margin-top: 10px; }
 #code { font-variant-numeric: tabular-nums; }
+.brightness-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.brightness-head h2 { margin: 0; }
+#brightness { width: 100%; margin: 4px 0 10px; }
+#brightness-value { font-variant-numeric: tabular-nums; margin-top: 0; }
+.brightness-presets { display: flex; gap: 8px; }
+.brightness-presets button { flex: 1; font-size: 12px; padding: 4px 6px; }

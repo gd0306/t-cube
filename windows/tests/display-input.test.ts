@@ -160,7 +160,8 @@ test('saving and switching serialize so switch uses completed mapping', async ()
         const store = new DisplayInputStore(file, async (file, data, guard) => { start(); await gate; await atomicWriteJSON(file, data, guard); });
         let used: unknown; const service = new DisplayInputService('', store, async job => {
             if (job.kind === 'list') return { status: 'listed', displays: [{ identity: id.toLowerCase(), name: 'Generic', reading: { current: 5, maximum: 14 } }] };
-            used = job.mapping; return { status: 'no-op', reading: { current: 5, maximum: 14 } };
+            if (job.kind === 'switch') used = job.mapping;
+            return { status: 'no-op', reading: { current: 5, maximum: 14 } };
         });
         const save = service.save(id, { typeC: 7, hdmi: 5 }); await started; const change = service.switch(id, 'typeC'); release(); await save; await change;
         assert.deepEqual(used, { typeC: 7, hdmi: 5 });

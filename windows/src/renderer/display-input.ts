@@ -1,10 +1,12 @@
 import type { DisplayInputMapping } from '../shared/display-input';
 import type { InputResult, InputDisplay } from '../native/display-input';
-interface Bridge { list(): Promise<{ result: InputResult; mappings: Record<string, DisplayInputMapping> }>; save(identity: string, mapping: DisplayInputMapping): Promise<void>; switch(identity: string, target: 'typeC' | 'hdmi'): Promise<InputResult>; close(): Promise<void>; onDisplaysChanged(callback: () => void): void }
+interface Bridge { list(): Promise<{ result: InputResult; mappings: Record<string, DisplayInputMapping> }>; save(identity: string, mapping: DisplayInputMapping): Promise<void>; switch(identity: string, target: 'typeC' | 'hdmi'): Promise<InputResult>; brightness(identity: string, percent: number): Promise<InputResult>; close(): Promise<void>; onDisplaysChanged(callback: () => void): void }
 const bridge = (window as unknown as { displayInput: Bridge }).displayInput;
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const select = get<HTMLSelectElement>('display'), source = get<HTMLFieldSetElement>('source'), current = get('current'), status = get('status');
 const sourceOptions = Array.from(source.querySelectorAll<HTMLInputElement>('input[type=radio]'));
+const brightnessInput = get<HTMLInputElement>('brightness'), brightnessValue = get('brightness-value');
+const brightnessPresets = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-brightness-preset]'));
 const code = get('code');
 const typeC = get<HTMLInputElement>('typec'), hdmi = get<HTMLInputElement>('hdmi');
 const refreshButton = get<HTMLButtonElement>('refresh'), saveButton = get<HTMLButtonElement>('save');
@@ -22,6 +24,17 @@ function selected() { return select.value === '' ? undefined : displays[Number(s
 function render(preserveFields = false) {
     const display = selected(), mapping = display && mappings[display.identity], reading = display?.reading;
     const canConfigure = display && display.unavailable !== 'identity' && display.unavailable !== 'transport';
+    const b = display?.brightness;
+    const brightnessAvailable = Boolean(canConfigure && b && b.maximum > 0);
+    const brightnessPercent = brightnessAvailable && b ? Math.round((b.current / b.maximum) * 100) : null;
+    brightnessInput.disabled = busy || !brightnessAvailable;
+    for (const preset of brightnessPresets) preset.disabled = busy || !brightnessAvailable;
+    if (brightnessPercent !== null) {
+        brightnessInput.value = String(brightnessPercent);
+        brightnessValue.textContent = `${brightnessPercent}%`;
+    } else {
+        brightnessValue.textContent = display ? '不支持' : '—';
+    }
     select.disabled = busy || !displays.length; refreshButton.disabled = busy; saveButton.disabled = busy || !canConfigure;
     typeC.disabled = hdmi.disabled = busy || !canConfigure;
     const active = reading && mapping && (reading.current === mapping.typeC ? 'Type-C' : reading.current === mapping.hdmi ? 'HDMI' : null);
@@ -81,6 +94,31 @@ source.addEventListener('change', event => void (async () => {
         status.textContent = result.status === 'confirmed' ? '输入源已切换。' : result.status === 'no-op' ? '当前已使用此输入源。' : result.status === 'not-applied' ? '显示器没有切换输入源。' : '切换请求未确认，可能已执行；请查看画面。';
     } catch (error) { if (token === generation) { busy = false; display.reading = null; render(true); status.textContent = message(error); } }
 })());
+async function applyBrightness(percent: number) {
+    const display = selected();
+    if (!display || busy || brightnessInput.disabled) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+    const token = generation;
+    busy = true; render(true); status.textContent = `正在调节亮度至 ${clamped}%…`;
+    try {
+        const result = await bridge.brightness(display.identity, clamped);
+        if (token !== generation) return;
+        busy = false;
+        if (result.status === 'brightness-updated') display.brightness = result.brightness;
+        render(true);
+        status.textContent = `已将亮度设为 ${clamped}%。`;
+    } catch (error) {
+        if (token === generation) { busy = false; render(true); status.textContent = message(error); }
+    }
+}
+brightnessInput.addEventListener('input', () => { brightnessValue.textContent = `${brightnessInput.value}%`; });
+brightnessInput.addEventListener('change', () => { void applyBrightness(Number(brightnessInput.value)); });
+for (const preset of brightnessPresets) {
+    preset.addEventListener('click', () => {
+        const value = Number(preset.dataset.brightnessPreset);
+        if (Number.isFinite(value)) void applyBrightness(value);
+    });
+}
 document.addEventListener('keydown', event => { if (event.key === 'Escape') void bridge.close(); });
 bridge.onDisplaysChanged(() => { void refresh(); });
 void refresh();

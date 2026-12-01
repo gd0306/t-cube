@@ -100,6 +100,13 @@ final class DisplayBrightnessController {
         if isMenuOpen { refresh() } else { onChange?() }
     }
 
+    func setAllFractions(_ fraction: Double) {
+        guard !stopped, fraction.isFinite, (0...1).contains(fraction) else { return }
+        for row in rows where row.isEnabled {
+            setFraction(fraction, for: row.id)
+        }
+    }
+
     func setFraction(_ fraction: Double, for uuid: String) {
         guard !stopped, fraction.isFinite, (0...1).contains(fraction),
               let index = rows.firstIndex(where: { $0.id == uuid }), rows[index].isEnabled else { return }

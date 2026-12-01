@@ -1,8 +1,9 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self';"><link rel="stylesheet" href="display-input.css"><title>显示器输入源</title></head>
-<body><main><header><div><h1>显示器输入源</h1><p>将选定的显示器切换到另一台设备。</p></div><button id="close" aria-label="关闭">关闭</button></header>
+<body><main><header><div><h1>显示器控制</h1><p>通过 DDC/CI 调节外接显示器亮度与输入源。</p></div><button id="close" aria-label="关闭">关闭</button></header>
 <div class="toolbar"><label for="display">显示器</label><button id="refresh">刷新</button></div><select id="display" disabled><option>正在读取显示器…</option></select>
-<p id="current" class="secondary" aria-live="polite">正在读取当前输入源…</p>
+<p id="current" class="secondary" aria-live="polite">正在读取当前显示器状态…</p>
+<section aria-labelledby="brightness-title"><div class="brightness-head"><h2 id="brightness-title">硬件亮度</h2><span id="brightness-value" class="secondary">—</span></div><input id="brightness" type="range" min="0" max="100" step="1" value="50" disabled aria-label="显示器亮度"><div class="brightness-presets"><button type="button" data-brightness-preset="25" disabled>夜间 25%</button><button type="button" data-brightness-preset="60" disabled>办公 60%</button><button type="button" data-brightness-preset="90" disabled>明亮 90%</button></div></section>
 <section aria-labelledby="switch-title"><h2 id="switch-title">输入源</h2><fieldset id="source" class="source-switch" role="radiogroup" aria-label="输入源" data-selected="unknown" disabled><span class="source-selection" aria-hidden="true"></span><label><input type="radio" name="input-source" value="typeC"><span>Type-C</span></label><label><input type="radio" name="input-source" value="hdmi"><span>HDMI</span></label></fieldset><p id="status" role="status">请选择已设置的显示器。</p></section>
 <details id="help"><summary>如何获取输入代码？</summary>
 <p>T-Cube 自动检测已连接的显示器并读取当前输入代码，不读取全部可用值，也不会按型号猜值。VCP 0x60 是功能编号，不是要填写的端口值。</p>

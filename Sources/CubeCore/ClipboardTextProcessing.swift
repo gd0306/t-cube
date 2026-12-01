@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ClipboardTextProcessingError: Error, LocalizedError, Sendable {
-    case invalidInput, emptyResult, outputTooLarge, invalidJSON, invalidURL
+    case invalidInput, emptyResult, outputTooLarge, invalidJSON, invalidURL, invalidBase64, invalidTimestamp, noURLFound
     public var errorDescription: String? {
         switch self {
         case .invalidInput: "文字为空、含空字符或超过 64 KiB。"
@@ -9,24 +9,36 @@ public enum ClipboardTextProcessingError: Error, LocalizedError, Sendable {
         case .outputTooLarge: "处理结果超过 64 KiB，请减少内容；原文保持不变。"
         case .invalidJSON: "JSON 格式不正确或嵌套超过 128 层；原文保持不变。"
         case .invalidURL: "URL 编码不完整或不是有效的 UTF-8；原文保持不变。"
+        case .invalidBase64: "不是有效的 Base64 或 UTF-8 文本；原文保持不变。"
+        case .invalidTimestamp: "无法识别为 Unix 时间戳（10/13 位）或常见日期格式（如 2026-12-01 10:30:00）。"
+        case .noURLFound: "文本中未找到 HTTP 或 HTTPS 链接。"
         }
     }
 }
 
 public enum ClipboardTextAction: String, CaseIterable, Identifiable, Sendable {
-    case original, trimLines, collapseBlankLines, uppercase, lowercase, jsonPretty, jsonCompact, urlEncode, urlDecode
+    case original, cleanWhitespace, trimLines, collapseBlankLines, deduplicateLines, sortLines, joinSingleLine
+    case uppercase, lowercase, jsonPretty, jsonCompact, urlEncode, urlDecode, base64Encode, base64Decode, extractURLs, timestampConvert
     public var id: Self { self }
     public var title: String {
         switch self {
         case .original: "原文（纯文本）"
+        case .cleanWhitespace: "一键整理空白"
         case .trimLines: "去除每行首尾空白"
         case .collapseBlankLines: "合并连续空行"
+        case .deduplicateLines: "按行去重"
+        case .sortLines: "按行排序"
+        case .joinSingleLine: "合并为单行"
         case .uppercase: "转为大写"
         case .lowercase: "转为小写"
         case .jsonPretty: "JSON 格式化"
         case .jsonCompact: "JSON 压缩"
         case .urlEncode: "URL 编码（参数值）"
         case .urlDecode: "URL 解码"
+        case .base64Encode: "Base64 编码"
+        case .base64Decode: "Base64 解码"
+        case .extractURLs: "提取链接（URL）"
+        case .timestampConvert: "时间戳 ↔ 日期"
         }
     }
 
@@ -35,6 +47,13 @@ public enum ClipboardTextAction: String, CaseIterable, Identifiable, Sendable {
         let result: String
         switch self {
         case .original: result = source
+        case .cleanWhitespace:
+            var previousBlank = false
+            result = Self.lines(source).map { $0.trimmingCharacters(in: .whitespaces) }.filter { line in
+                let blank = line.isEmpty
+                defer { previousBlank = blank }
+                return !blank || !previousBlank
+            }.joined(separator: "\n").trimmingCharacters(in: .newlines)
         case .trimLines:
             result = Self.lines(source).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "\n")
         case .collapseBlankLines:
@@ -44,6 +63,13 @@ public enum ClipboardTextAction: String, CaseIterable, Identifiable, Sendable {
                 defer { previousBlank = blank }
                 return !blank || !previousBlank
             }.joined(separator: "\n")
+        case .deduplicateLines:
+            var seen = Set<String>()
+            result = Self.lines(source).filter { seen.insert($0).inserted }.joined(separator: "\n")
+        case .sortLines:
+            result = Self.lines(source).sorted { $0.localizedStandardCompare($1) == .orderedAscending }.joined(separator: "\n")
+        case .joinSingleLine:
+            result = Self.lines(source).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
         case .uppercase: result = source.uppercased()
         case .lowercase: result = source.lowercased()
         case .jsonPretty, .jsonCompact:
@@ -56,11 +82,67 @@ public enum ClipboardTextAction: String, CaseIterable, Identifiable, Sendable {
         case .urlDecode:
             guard let decoded = source.removingPercentEncoding else { throw ClipboardTextProcessingError.invalidURL }
             result = decoded
+        case .base64Encode:
+            result = Data(source.utf8).base64EncodedString()
+        case .base64Decode:
+            let compact = source.components(separatedBy: .whitespacesAndNewlines).joined()
+            guard !compact.isEmpty, let data = Data(base64Encoded: compact),
+                  let decoded = String(bytes: data, encoding: .utf8) else {
+                throw ClipboardTextProcessingError.invalidBase64
+            }
+            result = decoded
+        case .extractURLs:
+            let regex = try! NSRegularExpression(pattern: #"https?://[^\s<>()\[\]\"'，。；、！？）】》]+"#, options: .caseInsensitive)
+            let range = NSRange(source.startIndex..., in: source)
+            var seen = Set<String>()
+            var urls: [String] = []
+            for match in regex.matches(in: source, range: range) {
+                guard let matchRange = Range(match.range, in: source) else { continue }
+                var candidate = String(source[matchRange])
+                while let last = candidate.last, ".,;:!?".contains(last) { candidate.removeLast() }
+                if !candidate.isEmpty, seen.insert(candidate).inserted { urls.append(candidate) }
+            }
+            guard !urls.isEmpty else { throw ClipboardTextProcessingError.noURLFound }
+            result = urls.joined(separator: "\n")
+        case .timestampConvert:
+            result = try Self.convertTimestamp(source)
         }
         guard result.utf8.count <= ClipboardHistory.maximumEntryUTF8Bytes else { throw ClipboardTextProcessingError.outputTooLarge }
         guard !result.utf8.contains(0) else { throw ClipboardTextProcessingError.invalidInput }
         guard !result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ClipboardTextProcessingError.emptyResult }
         return result
+    }
+
+    private static func convertTimestamp(_ source: String, timeZone: TimeZone = .current) throws -> String {
+        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        // 10-digit seconds or 13-digit milliseconds Unix timestamp
+        if trimmed.range(of: #"^-?\d{10}$"#, options: .regularExpression) != nil, let seconds = Double(trimmed) {
+            formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            return formatter.string(from: Date(timeIntervalSince1970: seconds))
+        }
+        if trimmed.range(of: #"^-?\d{13}$"#, options: .regularExpression) != nil, let millis = Double(trimmed) {
+            formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+            return formatter.string(from: Date(timeIntervalSince1970: millis / 1000))
+        }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = iso.date(from: trimmed) {
+            return String(Int64(date.timeIntervalSince1970))
+        }
+        iso.formatOptions = [.withInternetDateTime]
+        if let date = iso.date(from: trimmed) {
+            return String(Int64(date.timeIntervalSince1970))
+        }
+        for format in ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm:ss", "yyyy/MM/dd HH:mm", "yyyy-MM-dd", "yyyy/MM/dd"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: trimmed) {
+                return String(Int64(date.timeIntervalSince1970))
+            }
+        }
+        throw ClipboardTextProcessingError.invalidTimestamp
     }
 
     public func notice(source: String, result: String) -> String? {

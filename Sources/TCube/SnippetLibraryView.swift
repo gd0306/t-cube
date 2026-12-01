@@ -87,6 +87,14 @@ struct SnippetLibraryView: View {
             Text("⌘ ⇧ 空格 随时唤出 · Esc 关闭 · 内容仅保存在本机")
                 .font(InterfaceTypography.detail).foregroundStyle(.secondary)
             Spacer()
+            Menu {
+                Button("导出常用内容库…", systemImage: "square.and.arrow.up") { model.exportLibrary() }
+                Button("导入常用内容库…", systemImage: "square.and.arrow.down") { model.chooseImportLibrary() }
+            } label: {
+                Label("迁移", systemImage: "arrow.left.arrow.right")
+            }
+            .fixedSize()
+            .help("独立导出或合并导入内容库 JSON（支持 Mac 与 Windows 互传）")
             Button("从剪贴板新建", systemImage: "clipboard") { captureClipboard() }
                 .help("读取当前剪贴板文字，确认后再保存")
                 .accessibilityLabel("从剪贴板新建内容")
@@ -302,8 +310,15 @@ struct SnippetLibraryView: View {
     }
 
     private func prepareText(_ text: String, _ paste: Bool, _ isTemplate: Bool) {
-        if !isTemplate || SnippetTemplate(text).variables.isEmpty { useText(text, paste) }
-        else { templateRequest = TemplateRequest(text: text, paste: paste) }
+        guard isTemplate else { useText(text, paste); return }
+        let template = SnippetTemplate(text)
+        let clipboard = NSPasteboard.general.string(forType: .string)
+        if template.fields.isEmpty {
+            let rendered = template.hasBuiltInVariables ? template.render([:], clipboard: clipboard) : text
+            useText(rendered, paste)
+        } else {
+            templateRequest = TemplateRequest(text: text, paste: paste, clipboard: clipboard)
+        }
     }
 
     private func captureClipboard() {
@@ -398,8 +413,9 @@ private struct SnippetEditorSheet: View {
                         }
                     }
                     Toggle("作为模板使用", isOn: $snippet.isTemplate)
-                    Text("启用后，可在正文和字段中用 {{变量名}} 设置填写项。")
+                    Text("支持 {{变量名}}、默认值 {{称呼:您好}}、可选 {{备注:}}，以及内置动态变量 {{日期}}、{{时间}}、{{日期时间}}、{{剪贴板}}。")
                         .font(InterfaceTypography.detail).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Toggle("加入收藏", isOn: $snippet.isFavorite)
                 }
                 .textFieldStyle(.roundedBorder).padding(2)
@@ -434,6 +450,7 @@ private struct TemplateRequest: Identifiable {
     let id = UUID()
     let text: String
     let paste: Bool
+    let clipboard: String?
 }
 
 private struct TemplateFillSheet: View {
@@ -441,34 +458,53 @@ private struct TemplateFillSheet: View {
     let useText: (String, Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var values: [String: String] = [:]
+    @State private var snapshotDate = Date()
 
     var body: some View {
         let template = SnippetTemplate(request.text)
+        let missingRequired = template.fields.contains { field in
+            !field.isOptional && values[field.name, default: ""].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
         VStack(alignment: .leading, spacing: 16) {
             Text("填写模板").font(InterfaceTypography.title)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    ForEach(template.variables, id: \.self) { name in
+                    ForEach(template.fields) { field in
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(name).font(.callout.weight(.medium))
-                            TextField("填写\(name)", text: Binding(get: { values[name, default: ""] }, set: { values[name] = $0 }))
-                                .textFieldStyle(.roundedBorder).accessibilityLabel(name)
+                            HStack(spacing: 6) {
+                                Text(field.name).font(.callout.weight(.medium))
+                                if field.isOptional {
+                                    Text("可选").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            TextField(field.defaultValue.map { $0.isEmpty ? "选填 \(field.name)" : "默认：\($0)" } ?? "填写\(field.name)",
+                                      text: Binding(get: { values[field.name, default: field.defaultValue ?? ""] }, set: { values[field.name] = $0 }))
+                                .textFieldStyle(.roundedBorder).accessibilityLabel(field.name)
                         }
                     }
                     Text("预览").font(.headline)
-                    Text(template.render(values)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(template.render(values, now: snapshotDate, clipboard: request.clipboard))
+                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(request.paste ? "粘贴" : "复制") {
-                    let result = template.render(values)
+                    let result = template.render(values, now: snapshotDate, clipboard: request.clipboard)
                     dismiss()
                     useText(result, request.paste)
                 }.keyboardShortcut(.defaultAction)
-                    .disabled(template.variables.contains { values[$0, default: ""].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                    .disabled(missingRequired)
             }
-        }.padding(24).frame(width: 520, height: 420)
+        }.padding(24).frame(width: 520, height: 440)
+            .onAppear {
+                snapshotDate = Date()
+                for field in template.fields where values[field.name] == nil {
+                    if let defaultValue = field.defaultValue {
+                        values[field.name] = defaultValue
+                    }
+                }
+            }
     }
 }

@@ -1,12 +1,14 @@
 import { ClipboardHistoryPanel } from './clipboard-history';
 import type {} from '../shared/contracts';
-import { templateVariables, renderTemplate } from '../core/snippet-template';
+import { templateFields, renderTemplate } from '../core/snippet-template';
 import type { SnippetLibrary, TextSnippet, SnippetField } from '../shared/productivity';
 import { filteredSnippets, fullSnippetText, SNIPPET_LIMITS, validateSnippetText } from '../core/snippet-library';
 const bridge = window.tcube;
 let mode: 'library' | 'history' = 'library';
 function setMode(next: typeof mode) {
     mode = next;
+    const title = document.querySelector<HTMLElement>('header h1');
+    if (title) title.textContent = next === 'library' ? '常用内容' : '剪贴板历史';
     document.querySelector<HTMLElement>('#library-panel')!.hidden = next !== 'library';
     document.querySelector<HTMLElement>('#history-panel')!.hidden = next !== 'history';
     document.querySelector<HTMLElement>('#snippet-actions')!.hidden = next !== 'library';
@@ -80,25 +82,32 @@ function newDraft(text = '') {
 }
 function useText(text: string, paste: boolean) { void run(async () => { const result = await bridge.useSnippetText({ text, paste }); status.textContent = result.status; }); }
 function prepareText(text: string, paste: boolean, isTemplate: boolean) {
-    if (!isTemplate || !templateVariables(text).length) { useText(text, paste); return; }
-    templateFill = { text, paste, values: Object.create(null) as Record<string, string> };
+    if (!isTemplate) { useText(text, paste); return; }
+    const fields = templateFields(text);
+    if (!fields.length) { useText(renderTemplate(text, {}), paste); return; }
+    const values = Object.create(null) as Record<string, string>;
+    for (const field of fields) {
+        if (field.defaultValue !== undefined) values[field.name] = field.defaultValue;
+    }
+    templateFill = { text, paste, values };
     renderDetail();
     detail.querySelector<HTMLInputElement>('input')?.focus();
 }
 function renderTemplateFill(fill: NonNullable<typeof templateFill>) {
-    const { text, paste, values } = fill, names = templateVariables(text);
+    const { text, paste, values } = fill, fields = templateFields(text);
     const form = element('form', undefined, 'editor');
     form.append(element('h2', '填写模板'));
     const preview = element('pre');
     const submit = button(paste ? '粘贴' : '复制', () => {}, 'primary'); submit.type = 'submit';
     function refresh() {
         preview.textContent = renderTemplate(text, values);
-        submit.disabled = names.some(name => !values[name]?.trim());
+        submit.disabled = fields.some(field => !field.optional && !values[field.name]?.trim());
     }
-    for (const name of names) {
-        const label = element('label', name), input = element('input');
-        input.setAttribute('aria-label', name); input.value = values[name] ?? '';
-        input.oninput = () => { values[name] = input.value; refresh(); };
+    for (const field of fields) {
+        const label = element('label', field.optional ? `${field.name}（可选）` : field.name), input = element('input');
+        input.setAttribute('aria-label', field.name); input.value = values[field.name] ?? '';
+        if (field.defaultValue) input.placeholder = `默认：${field.defaultValue}`;
+        input.oninput = () => { values[field.name] = input.value; refresh(); };
         label.append(input); form.append(label);
     }
     form.append(element('h3', '预览'), preview, actions(submit, button('取消', () => { templateFill = undefined; render(); })));

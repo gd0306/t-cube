@@ -60,10 +60,10 @@ final class NativeDisplayInputHardware: DisplayInputHardware, @unchecked Sendabl
     func write(_ value: UInt16, target: DisplayBrightnessTarget, mapping: DisplayInputMapping) async throws -> DisplayInputOutcome {
         try await perform { cancellation in
             let before = try self.readNow(target)
-            guard mapping.source(for: before) != nil, mapping.source(for: value) != nil else { throw DisplayBrightnessFailure.invalidValue }
+            guard mapping.contains(code: before), mapping.contains(code: value) else { throw DisplayBrightnessFailure.invalidValue }
             if before == value { return .confirmed(before) }
             try cancellation.check()
-            try self.exchange(DDCInputCodec.writeRequest(value: value), target, 0)
+            _ = try self.exchange(DDCInputCodec.writeRequest(value: value), target, 0)
             self.pause()
             guard let after = try? self.readNow(target) else { return .sentUnconfirmed }
             if after == value { return .confirmed(after) }

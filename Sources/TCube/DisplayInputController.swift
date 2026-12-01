@@ -11,7 +11,7 @@ struct DisplayInputRow: Identifiable {
     var message: String?
     var identityAvailable = true
     var canConfigure: Bool { identityAvailable && !busy }
-    var enabled: Bool { canConfigure && current.flatMap { mapping?.source(for: $0) } != nil }
+    var enabled: Bool { canConfigure && current.flatMap { mapping?.port(for: $0) } != nil }
 }
 
 @MainActor final class DisplayInputController {
@@ -55,7 +55,7 @@ struct DisplayInputRow: Identifiable {
                 do {
                     let current = try await self.hardware.read(row.target)
                     guard self.isOpen, self.generation == token, !Task.isCancelled else { return }
-                    self.update(row.id) { $0.current = current; $0.busy = false; if $0.message == nil && $0.mapping?.source(for: current) == nil { $0.message = "当前输入代码 \(current)；请设置映射" } }
+                    self.update(row.id) { $0.current = current; $0.busy = false; if $0.message == nil && $0.mapping?.port(for: current) == nil { $0.message = "当前输入代码 \(current)；请设置映射" } }
                 } catch {
                     guard self.isOpen, self.generation == token, !Task.isCancelled else { return }
                     self.update(row.id) {
@@ -81,16 +81,25 @@ struct DisplayInputRow: Identifiable {
         try store.save(mapping, for: uuid)
         if isOpen { refresh() }
     }
+    func removeMapping(for uuid: String) throws {
+        guard let row = rows.first(where: { $0.id == uuid }), isConnected(row) else { throw DisplayBrightnessFailure.disconnected }
+        try store.remove(for: uuid)
+        if isOpen { refresh() }
+    }
     func setSource(_ source: DisplayInputSource, for uuid: String) {
+        guard let row = rows.first(where: { $0.id == uuid }), let mapping = row.mapping else { return }
+        setCode(mapping.value(for: source), for: uuid)
+    }
+    func setCode(_ value: UInt16, for uuid: String) {
         guard isOpen, let row = rows.first(where: { $0.id == uuid }), row.enabled,
-              let mapping = row.mapping, mapping.source(for: row.current!) != source else { return }
+              let mapping = row.mapping, mapping.contains(code: value), row.current != value else { return }
         guard isConnected(row) else { refresh(); return }
         let token = generation
         update(uuid) { $0.busy = true; $0.message = "正在切换…" }
         let task = Task { [weak self] in
             guard let self else { return }
             do {
-                let result = try await self.hardware.write(mapping.value(for: source), target: row.target, mapping: mapping)
+                let result = try await self.hardware.write(value, target: row.target, mapping: mapping)
                 guard self.isOpen, self.generation == token, !Task.isCancelled else { return }
                 self.update(uuid) { row in
                     row.busy = false

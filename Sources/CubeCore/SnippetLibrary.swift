@@ -92,6 +92,35 @@ public struct SnippetLibrary: Codable, Equatable, Sendable {
         return matches.filter(\.isFavorite) + matches.filter { !$0.isFavorite }
     }
 
+    public func merging(_ incoming: SnippetLibrary) throws -> (library: SnippetLibrary, added: Int, skipped: Int) {
+        try validate()
+        try incoming.validate()
+        var merged = items
+        var existingIDs = Set(merged.map(\.id))
+        var existingFieldIDs = Set(merged.flatMap { $0.fields.map(\.id) })
+        var added = 0
+        var skipped = 0
+        for var snippet in incoming.items {
+            if !existingIDs.insert(snippet.id).inserted {
+                skipped += 1
+                continue
+            }
+            snippet.fields = snippet.fields.map { field in
+                var copy = field
+                if !existingFieldIDs.insert(copy.id).inserted {
+                    copy.id = UUID()
+                    existingFieldIDs.insert(copy.id)
+                }
+                return copy
+            }
+            merged.append(snippet)
+            added += 1
+        }
+        let result = SnippetLibrary(items: merged)
+        try result.validate()
+        return (result, added, skipped)
+    }
+
     public func validate() throws {
         guard version == 1 else { throw SnippetLibraryError.unsupportedVersion(version) }
         var snippetIDs = Set<UUID>()
