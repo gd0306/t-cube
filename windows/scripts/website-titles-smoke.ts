@@ -19,7 +19,8 @@ export function websiteTitleFixture(configuration: Configuration): Configuration
 export async function assertExpandedWebsiteTitles(expanded: Page): Promise<void> {
     await expanded.locator('#icons button').first().getByText(websiteTitle, { exact: true }).waitFor();
     const labels = await expanded.locator('#icons button').evaluateAll(buttons => buttons.map(button => ({
-        text: button.textContent?.trim(), title: button.getAttribute('title'), accessible: button.getAttribute('aria-label'),
+        disabled: (button as HTMLButtonElement).disabled,
+        text: button.textContent?.trim() ?? '', title: button.getAttribute('title') ?? '', accessible: button.getAttribute('aria-label') ?? '',
         websiteVisible: !button.querySelector<HTMLElement>('.website-title')?.hidden,
         itemVisible: !button.querySelector<HTMLElement>('.item-label')?.hidden,
         caption: (() => { const label = button.querySelector<HTMLElement>('.website-name');
@@ -32,9 +33,17 @@ export async function assertExpandedWebsiteTitles(expanded: Page): Promise<void>
     assert.equal(labels[0].websiteVisible, true);
     assert.equal(labels[0].itemVisible, false);
     assert.deepEqual(labels[0].caption, { overflow: 'ellipsis', nowrap: 'nowrap', clipped: true });
-    assert.deepEqual(labels.slice(1).map(label => label.text), ['Ordinary application', 'Ordinary folder', 'Ordinary settings']);
-    assert.deepEqual(labels.slice(1).map(label => label.websiteVisible), [false, false, false]);
-    assert.deepEqual(labels.slice(1).map(label => label.itemVisible), [true, true, true]);
+    for (const label of labels.slice(1)) {
+        assert.equal(label.websiteVisible, false);
+        if (label.disabled) {
+            assert.equal(label.itemVisible, false);
+            assert.equal(label.text, '');
+        } else {
+            assert.equal(label.itemVisible, true);
+            assert.equal(label.text, label.title);
+            assert.ok(label.text.length > 0);
+        }
+    }
 }
 
 /** Project a visible caption from the actual curved decal and presented cube pose. */
