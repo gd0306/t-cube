@@ -316,10 +316,12 @@ try {
         await move(2,2);
         await until(snapshot,value=>!value.state.hovered,'Pointer did not leave before optical verification');
         if (process.env.TCUBE_THEME_TRANSITION_SMOKE === '1') results.push(...await verifyThemeTransitionSmoke(widget, settings));
-        await settings.getByRole('button', { name: '添加应用', exact: true }).nth(1).click();
+        await settings.locator('.slot').nth(1).locator('.slot-menu-trigger').click();
+        await settings.getByRole('menuitem', { name: '添加应用', exact: true }).click();
         await settings.keyboard.press('Escape');
         await settings.locator('.application-picker').waitFor({ state: 'hidden' });
-        await settings.getByRole('button', { name: '添加应用', exact: true }).first().click();
+        await settings.locator('.slot').first().locator('.slot-menu-trigger').click();
+        await settings.getByRole('menuitem', { name: '添加应用', exact: true }).click();
         const search = settings.getByRole('searchbox', { name: '搜索已安装的应用' });
         // The real discovery subprocess has a 20-second bound, plus UI delivery.
         try {
@@ -561,12 +563,13 @@ try {
     await sendPreviewIcons();
     const expandedFace = (await snapshot()).state.expandedFace!;
     const expectedTitles = (await snapshot()).state.configuration.groups[expandedFace].slots
-        .filter(item => item?.kind === 'website').map(item => item!.name.replace(/\s+/gu, ' ').trim());
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+        .map(item => item.name.replace(/\s+/gu, ' ').trim());
     assert.equal((await expanded.locator('#icons').innerText()).trim(), expectedTitles.join('\n'));
     await capture(expanded, 'expanded.png');
     await expanded.keyboard.press('Escape');
     await until(snapshot, value => value.state.expandedFace === null, 'Escape failed to close expansion');
-    results.push('Four-icon expansion shows captions only for websites and Escape dismisses it.');
+    results.push('Four-icon expansion shows stable static labels for all populated items and Escape dismisses it.');
     results.push(...await verifyWebsiteTitlesSmoke(widget, settings, async () => {
         const frame = await bounds();
         await move(frame.x + frame.width / 2, frame.y + frame.height / 2);

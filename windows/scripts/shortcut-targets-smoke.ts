@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
 
+async function pickSlotAction(settings: Page, slot: number, label: string): Promise<void> {
+    await settings.locator('.slot').nth(slot).locator('.slot-menu-trigger').click();
+    await settings.getByRole('menuitem', { name: label, exact: true }).click();
+}
+
 /** Exercises the shipped add/replace controls without launching a browser or Settings. */
 export async function verifyShortcutTargetsSmoke(settings: Page): Promise<string[]> {
     await settings.getByRole('button', { name: '更多', exact: true }).click();
     for (let slot = 0; slot < 4; slot++) {
-        await settings.getByRole('button', { name: '添加网站', exact: true }).nth(slot).click();
+        await pickSlotAction(settings, slot, '添加网站');
         const dialog = settings.getByRole('dialog', { name: '添加网站', exact: true });
         await dialog.getByRole('textbox', { name: '网站名称', exact: true }).fill(`Docs ${slot}`);
         await dialog.getByRole('textbox', { name: '网站地址', exact: true }).fill(`https://example.com/Docs${slot}`);
@@ -13,14 +18,14 @@ export async function verifyShortcutTargetsSmoke(settings: Page): Promise<string
         await dialog.waitFor({ state: 'hidden' });
         await settings.locator('.slot').nth(slot).getByText(`Docs ${slot}`, { exact: true }).waitFor();
     }
-    await settings.getByRole('button', { name: '添加网站', exact: true }).first().click();
+    await pickSlotAction(settings, 0, '添加网站');
     const website = settings.getByRole('dialog', { name: '添加网站', exact: true });
     await website.getByRole('textbox', { name: '网站名称', exact: true }).fill('Unsafe');
     await website.getByRole('textbox', { name: '网站地址', exact: true }).fill('https://user:password@example.com');
     await website.getByRole('button', { name: '保存', exact: true }).click();
     await website.getByRole('status').filter({ hasText: /website|URL/i }).waitFor();
     await website.getByRole('button', { name: '取消', exact: true }).click();
-    await settings.getByRole('button', { name: '系统设置', exact: true }).nth(1).click();
+    await pickSlotAction(settings, 1, '系统设置');
     const system = settings.getByRole('dialog', { name: '系统设置', exact: true });
     await system.getByRole('combobox', { name: '设置页面', exact: true }).selectOption('display');
     await system.getByRole('button', { name: '保存', exact: true }).click();

@@ -4,23 +4,10 @@ const faceNameEl = document.querySelector<HTMLElement>('#face-name');
 const launchAllBtn = document.querySelector<HTMLButtonElement>('#launch-all');
 const emptyCtaEl = document.querySelector<HTMLElement>('#empty-cta');
 const openSettingsBtn = document.querySelector<HTMLButtonElement>('#open-settings');
-const hoverCaptionEl = document.querySelector<HTMLElement>('#hover-caption');
-let currentHoverName = '';
-
-function setHoverCaption(name: string) {
-    currentHoverName = name;
-    if (!hoverCaptionEl) return;
-    if (name) {
-        hoverCaptionEl.textContent = name;
-        hoverCaptionEl.hidden = false;
-    } else {
-        hoverCaptionEl.hidden = true;
-        hoverCaptionEl.textContent = '';
-    }
-}
 
 const buttons = Array.from({ length: 4 }, () => {
     const button = document.createElement('button');
+    button.type = 'button';
     const img = document.createElement('img');
     img.alt = '';
     const title = document.createElement('span');
@@ -32,11 +19,10 @@ const buttons = Array.from({ length: 4 }, () => {
     drawWebsiteGlobe(globe.getContext('2d')!, 0, 0, 32);
     const name = document.createElement('span'); name.className = 'website-name';
     title.append(globe, name);
-    button.append(img, title);
-    button.addEventListener('pointerenter', () => { if (!button.disabled && button.dataset.itemName) setHoverCaption(button.dataset.itemName); });
-    button.addEventListener('pointerleave', () => { if (currentHoverName === button.dataset.itemName) setHoverCaption(''); });
-    button.addEventListener('focus', () => { if (!button.disabled && button.dataset.itemName) setHoverCaption(button.dataset.itemName); });
-    button.addEventListener('blur', () => { if (currentHoverName === button.dataset.itemName) setHoverCaption(''); });
+    const itemLabel = document.createElement('span');
+    itemLabel.className = 'item-label';
+    itemLabel.hidden = true;
+    button.append(img, title, itemLabel);
     container.append(button);
     return button;
 });
@@ -45,9 +31,16 @@ if (openSettingsBtn) {
     openSettingsBtn.onclick = () => { void window.tcube.showSettings(); };
 }
 
+let renderedKey = '';
+
 subscribe(({ state, icons }) => {
     const face = state.expandedFace;
     const group = face ? state.configuration.groups[face] : null;
+    const slotIcons = group ? group.slots.map(item => (item ? icons[item.id] ?? '' : '')) : [];
+    const nextKey = JSON.stringify([face, group, slotIcons]);
+    if (nextKey === renderedKey) return;
+    renderedKey = nextKey;
+
     if (faceNameEl) faceNameEl.textContent = group?.name ?? '';
     const batchCount = group
         ? group.slots.filter(item => item !== null && !(item.kind === 'action' && item.path === 'tcube-action:hide-cube')).length
@@ -58,18 +51,23 @@ subscribe(({ state, icons }) => {
         launchAllBtn.onclick = face && batchCount >= 2 ? () => { void window.tcube.launchFace(face); } : null;
     }
     if (emptyCtaEl) emptyCtaEl.hidden = !face || populatedCount > 0;
-    setHoverCaption('');
+
     buttons.forEach((button, slot) => {
         const item = group ? group.slots[slot] : null;
+        const cleanName = item ? item.name.replace(/\s+/gu, ' ').trim() : '';
         button.disabled = !item;
-        button.dataset.itemName = item?.name ?? '';
-        button.setAttribute('aria-label', item?.name ?? '空');
+        button.setAttribute('aria-label', cleanName || '空');
+        button.title = cleanName;
         const title = button.querySelector<HTMLElement>('.website-title')!;
-        title.hidden = item?.kind !== 'website';
-        title.querySelector<HTMLElement>('.website-name')!.textContent = item?.kind === 'website' ? item.name.replace(/\s+/gu, ' ').trim() : '';
-        button.title = item?.name ?? '';
+        const itemLabel = button.querySelector<HTMLElement>('.item-label')!;
+        const isWebsite = item?.kind === 'website';
+        title.hidden = !isWebsite;
+        title.querySelector<HTMLElement>('.website-name')!.textContent = isWebsite ? cleanName : '';
+        itemLabel.hidden = !item || isWebsite;
+        itemLabel.textContent = item && !isWebsite ? cleanName : '';
         const img = button.querySelector('img')!;
-        img.src = item ? (icons[item.id] ?? '') : '';
+        const src = slotIcons[slot] ?? '';
+        if (img.getAttribute('src') !== src) img.src = src;
         button.onclick =
             item && face
                 ? () => {

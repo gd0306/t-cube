@@ -105,8 +105,109 @@ function range(
     el.onchange = () => change(Number(el.value));
     return [el, out] as const;
 }
+let activeSlotMenu: { menu: HTMLDivElement; trigger: HTMLButtonElement; cleanup: () => void } | null = null;
+function closeSlotMenu(restoreFocus = false) {
+    if (!activeSlotMenu) return;
+    const { menu, trigger, cleanup } = activeSlotMenu;
+    activeSlotMenu = null;
+    cleanup();
+    menu.remove();
+    trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus && trigger.isConnected) trigger.focus();
+}
+type SlotMenuEntry =
+    | { type: 'divider' }
+    | { type: 'heading'; text: string }
+    | { type: 'item'; label: string; action: () => void; disabled?: boolean; danger?: boolean };
+function openSlotMenu(trigger: HTMLButtonElement, entries: SlotMenuEntry[]) {
+    if (activeSlotMenu?.trigger === trigger) {
+        closeSlotMenu(false);
+        return;
+    }
+    closeSlotMenu(false);
+    const menu = element('div', undefined, 'slot-menu');
+    menu.setAttribute('role', 'menu');
+    for (const entry of entries) {
+        if (entry.type === 'divider') {
+            const sep = element('div', undefined, 'slot-menu-sep');
+            sep.setAttribute('role', 'separator');
+            menu.append(sep);
+        } else if (entry.type === 'heading') {
+            menu.append(element('div', entry.text, 'slot-menu-heading'));
+        } else {
+            const itemBtn = element('button', entry.label, entry.danger ? 'slot-menu-item danger' : 'slot-menu-item');
+            itemBtn.type = 'button';
+            itemBtn.setAttribute('role', 'menuitem');
+            itemBtn.disabled = Boolean(entry.disabled);
+            itemBtn.onclick = () => {
+                closeSlotMenu(false);
+                entry.action();
+            };
+            menu.append(itemBtn);
+        }
+    }
+    document.body.append(menu);
+    const rect = trigger.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    const margin = 10;
+    const left = Math.max(margin, Math.min(rect.right - menuRect.width, window.innerWidth - menuRect.width - margin));
+    const spaceBelow = window.innerHeight - rect.bottom - margin;
+    const top = spaceBelow >= menuRect.height || spaceBelow >= rect.top - margin
+        ? Math.min(rect.bottom + 6, window.innerHeight - menuRect.height - margin)
+        : Math.max(margin, rect.top - menuRect.height - 6);
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+    trigger.setAttribute('aria-expanded', 'true');
+
+    const onPointerDown = (event: PointerEvent) => {
+        const target = event.target as Node | null;
+        if (target && (menu.contains(target) || trigger.contains(target))) return;
+        closeSlotMenu(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            closeSlotMenu(true);
+            return;
+        }
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        const enabled = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
+        if (!enabled.length) return;
+        event.preventDefault();
+        const current = enabled.indexOf(document.activeElement as HTMLButtonElement);
+        const delta = event.key === 'ArrowDown' ? 1 : -1;
+        enabled[(current + delta + enabled.length) % enabled.length].focus();
+    };
+    const onDismiss = () => closeSlotMenu(false);
+    const detailEl = document.querySelector('.detail');
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('resize', onDismiss);
+    detailEl?.addEventListener('scroll', onDismiss, { passive: true });
+    activeSlotMenu = {
+        menu,
+        trigger,
+        cleanup: () => {
+            window.removeEventListener('pointerdown', onPointerDown, true);
+            window.removeEventListener('keydown', onKeyDown, true);
+            window.removeEventListener('resize', onDismiss);
+            detailEl?.removeEventListener('scroll', onDismiss);
+        },
+    };
+}
+function targetKindMenuEntries(targetFace: Face, slot: number, item: Snapshot['state']['configuration']['groups'][Face]['slots'][number]): SlotMenuEntry[] {
+    return [
+        { type: 'item', label: '添加应用', action: () => applicationPicker.open(targetFace, slot) },
+        { type: 'item', label: '选择文件夹', action: () => run(window.tcube.chooseTarget({ face: targetFace, slot, kind: 'folder' })) },
+        { type: 'item', label: '选择文件', action: () => run(window.tcube.chooseTarget({ face: targetFace, slot, kind: 'file' })) },
+        { type: 'item', label: '添加网站', action: () => openURLTargetPicker(targetFace, slot, 'website', item) },
+        { type: 'item', label: '系统设置', action: () => openURLTargetPicker(targetFace, slot, 'systemSettings', item) },
+        { type: 'item', label: '内置动作', action: () => openURLTargetPicker(targetFace, slot, 'action', item) },
+    ];
+}
 function renderGroups(data: Snapshot) {
-    heading('立方体入口', '为六个面安排应用、文件夹、文件、网站或系统设置。');
+    closeSlotMenu(false);
+    heading('立方体入口', '为六个面安排应用、文件夹、文件、网站、系统设置或内置动作。');
     const tabs = element('div', undefined, 'tabs');
     FACES.forEach((f) => {
         const b = button(
@@ -150,60 +251,79 @@ function renderGroups(data: Snapshot) {
     group.slots.forEach((item, slot) => {
         const line = element('div', undefined, 'slot');
         line.append(element('span', String(slot + 1).padStart(2, '0'), 'number'));
-        if (item && data.icons[item.id]) {
-            const img = element('img');
-            img.src = data.icons[item.id];
-            img.alt = '';
-            line.append(img);
-        }
-        line.append(element('span', item?.name ?? '空位置', item ? 'item' : 'item empty'));
-        for (const [kind, title] of [
-            ['application', '添加应用'],
-            ['folder', '选择文件夹'],
-            ['file', '选择文件'],
-        ] as const)
-            line.append(button(title, () => {
-                if (kind === 'application') applicationPicker.open(face, slot);
-                else run(window.tcube.chooseTarget({ face, slot, kind }));
-            }));
-        line.append(button('添加网站', () => openURLTargetPicker(face, slot, 'website', item)),
-            button('系统设置', () => openURLTargetPicker(face, slot, 'systemSettings', item)),
-            button('内置动作', () => openURLTargetPicker(face, slot, 'action', item)));
         if (item) {
+            if (data.icons[item.id]) {
+                const img = element('img');
+                img.src = data.icons[item.id];
+                img.alt = '';
+                line.append(img);
+            }
+            const meta = element('div', undefined, 'slot-meta');
+            meta.append(element('span', item.name, 'item'));
+            const detail = element('small', item.path, 'item-path');
+            detail.title = item.path;
+            meta.append(detail);
+            line.append(meta);
+
             const up = button('↑', () =>
                 run(window.tcube.moveTarget({ face, source: slot, destination: slot - 1 })),
+                'slot-icon-btn',
             );
             up.disabled = slot === 0;
+            up.title = '向前移动';
             up.setAttribute('aria-label', `上移 ${item.name}`);
             const down = button('↓', () =>
                 run(window.tcube.moveTarget({ face, source: slot, destination: slot + 1 })),
+                'slot-icon-btn',
             );
             down.disabled = slot === 3;
+            down.title = '向后移动';
             down.setAttribute('aria-label', `下移 ${item.name}`);
-            const moveFace = element('select');
-            moveFace.setAttribute('aria-label', `将 ${item.name} 移至其他面`);
-            const placeholder = element('option', '移至…');
-            placeholder.value = '';
-            moveFace.append(placeholder);
-            for (const other of FACES) {
-                if (other === face) continue;
-                const opt = element('option', data.state.configuration.groups[other].name);
-                opt.value = other;
-                opt.disabled = data.state.configuration.groups[other].slots.every(Boolean);
-                moveFace.append(opt);
-            }
-            moveFace.onchange = () => {
-                const targetFace = moveFace.value as Face;
-                moveFace.value = '';
-                if (targetFace) run(window.tcube.moveTargetToFace({ sourceFace: face, sourceSlot: slot, targetFace }));
+
+            const moreBtn = element('button', '⋯', 'slot-menu-trigger');
+            moreBtn.type = 'button';
+            moreBtn.title = '入口选项';
+            moreBtn.setAttribute('aria-haspopup', 'menu');
+            moreBtn.setAttribute('aria-expanded', 'false');
+            moreBtn.setAttribute('aria-label', `${item.name}的入口选项`);
+            moreBtn.onclick = () => {
+                const moveEntries: SlotMenuEntry[] = FACES.filter(other => other !== face).map(other => {
+                    const otherGroup = data.state.configuration.groups[other];
+                    const count = otherGroup.slots.filter(Boolean).length;
+                    return {
+                        type: 'item',
+                        label: `${otherGroup.name}（${count}/4）`,
+                        disabled: count >= 4,
+                        action: () => run(window.tcube.moveTargetToFace({ sourceFace: face, sourceSlot: slot, targetFace: other })),
+                    };
+                });
+                openSlotMenu(moreBtn, [
+                    { type: 'item', label: '重命名…', action: () => openRenameTargetDialog(face, slot, item.name) },
+                    { type: 'divider' },
+                    { type: 'heading', text: '移动到其他面' },
+                    ...moveEntries,
+                    { type: 'divider' },
+                    { type: 'heading', text: '重新选择目标' },
+                    ...targetKindMenuEntries(face, slot, item),
+                    { type: 'divider' },
+                    { type: 'item', label: '移除入口', danger: true, action: () => run(window.tcube.removeTarget({ face, slot })) },
+                ]);
             };
-            line.append(
-                up,
-                down,
-                button('改名', () => openRenameTargetDialog(face, slot, item.name)),
-                moveFace,
-                button('移除', () => run(window.tcube.removeTarget({ face, slot }))),
-            );
+            line.append(up, down, moreBtn);
+        } else {
+            const placeholder = element('span', '+', 'slot-placeholder');
+            placeholder.setAttribute('aria-hidden', 'true');
+            const meta = element('div', undefined, 'slot-meta');
+            meta.append(element('span', `入口 ${slot + 1}`, 'item empty'));
+            line.append(placeholder, meta);
+
+            const addBtn = element('button', '添加… ▾', 'slot-menu-trigger slot-add-trigger');
+            addBtn.type = 'button';
+            addBtn.setAttribute('aria-haspopup', 'menu');
+            addBtn.setAttribute('aria-expanded', 'false');
+            addBtn.setAttribute('aria-label', `在位置 ${slot + 1} 添加入口`);
+            addBtn.onclick = () => openSlotMenu(addBtn, targetKindMenuEntries(face, slot, null));
+            line.append(addBtn);
         }
         line.ondragover = (event) => {
             event.preventDefault();
@@ -464,6 +584,7 @@ function render() {
     if (contentPointerActive || shouldDeferSettingsRender(page, document.activeElement?.id ?? null, document.activeElement?.tagName))
         return;
     renderPending = false;
+    closeSlotMenu(false);
     const data = {
         ...snapshot,
         state: {

@@ -20,6 +20,8 @@ export async function assertExpandedWebsiteTitles(expanded: Page): Promise<void>
     await expanded.locator('#icons button').first().getByText(websiteTitle, { exact: true }).waitFor();
     const labels = await expanded.locator('#icons button').evaluateAll(buttons => buttons.map(button => ({
         text: button.textContent?.trim(), title: button.getAttribute('title'), accessible: button.getAttribute('aria-label'),
+        websiteVisible: !button.querySelector<HTMLElement>('.website-title')?.hidden,
+        itemVisible: !button.querySelector<HTMLElement>('.item-label')?.hidden,
         caption: (() => { const label = button.querySelector<HTMLElement>('.website-name');
             return label ? { overflow: getComputedStyle(label).textOverflow, nowrap: getComputedStyle(label).whiteSpace,
                 clipped: label.scrollWidth > label.clientWidth } : null; })(),
@@ -27,8 +29,12 @@ export async function assertExpandedWebsiteTitles(expanded: Page): Promise<void>
     assert.equal(labels[0].text, websiteTitle);
     assert.equal(labels[0].title, websiteTitle);
     assert.equal(labels[0].accessible, websiteTitle);
+    assert.equal(labels[0].websiteVisible, true);
+    assert.equal(labels[0].itemVisible, false);
     assert.deepEqual(labels[0].caption, { overflow: 'ellipsis', nowrap: 'nowrap', clipped: true });
-    assert.deepEqual(labels.slice(1).map(label => label.text), ['', '', '']);
+    assert.deepEqual(labels.slice(1).map(label => label.text), ['Ordinary application', 'Ordinary folder', 'Ordinary settings']);
+    assert.deepEqual(labels.slice(1).map(label => label.websiteVisible), [false, false, false]);
+    assert.deepEqual(labels.slice(1).map(label => label.itemVisible), [true, true, true]);
 }
 
 /** Project a visible caption from the actual curved decal and presented cube pose. */

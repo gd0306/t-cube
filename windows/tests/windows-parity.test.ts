@@ -195,3 +195,23 @@ test('ConfigurationArchiveStore pruning preserves manual exports placed in Backu
         await rm(dir, { recursive: true, force: true });
     }
 });
+
+test('expanded face uses static per-tile labels without reflowing hover caption bar', async () => {
+    const html = await readFile(path.resolve('src/renderer/expanded.html'), 'utf8');
+    const css = await readFile(path.resolve('src/renderer/expanded.css'), 'utf8');
+    const ts = await readFile(path.resolve('src/renderer/expanded.ts'), 'utf8');
+    assert.doesNotMatch(html, /hover-caption/);
+    assert.doesNotMatch(css, /\.hover-caption/);
+    assert.match(css, /\.item-label\s*\{/);
+    assert.match(ts, /renderedKey/);
+    assert.match(ts, /item-label/);
+});
+
+test('settings group slots collapse target pickers into a compact dropdown menu', async () => {
+    const ts = await readFile(path.resolve('src/renderer/settings.ts'), 'utf8');
+    const css = await readFile(path.resolve('src/renderer/settings.css'), 'utf8');
+    assert.match(ts, /function openSlotMenu\(/);
+    assert.match(ts, /slot-menu-trigger/);
+    assert.match(ts, /role',\s*'menuitem'/);
+    assert.match(css, /\.slot-menu\s*\{/);
+});
