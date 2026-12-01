@@ -113,6 +113,7 @@
             successMsg: "感谢反馈！已收录进开发清单，感谢一起打磨 T-Cube。",
             successWithContact: "感谢反馈！已收录进开发清单，你的联系方式已私密保存。",
             themeLabels: { group: "外观主题", system: "跟随系统", light: "浅色模式", dark: "深色模式" },
+            devReplyBadge: "开发者回复",
             justNow: "刚刚",
             minsAgo: n => `${n} 分钟前`,
             hoursAgo: n => `${n} 小时前`,
@@ -223,6 +224,7 @@
             successMsg: "Thank you! Your feedback has been saved to the board.",
             successWithContact: "Thank you! Your feedback is live and your contact was saved privately.",
             themeLabels: { group: "Theme mode", system: "System", light: "Light", dark: "Dark" },
+            devReplyBadge: "Developer Reply",
             justNow: "Just now",
             minsAgo: n => `${n}m ago`,
             hoursAgo: n => `${n}h ago`,
@@ -793,6 +795,42 @@
             desc.textContent = item.description;
 
             body.append(meta, title, desc);
+
+            if (item.admin_reply) {
+                const replyBox = document.createElement("div");
+                replyBox.className = "fb-dev-reply";
+
+                const replyHead = document.createElement("div");
+                replyHead.className = "fb-dev-reply-head";
+
+                const replyBrand = document.createElement("span");
+                replyBrand.className = "fb-dev-reply-badge";
+                const icon = document.createElement("img");
+                icon.src = "assets/app-icon.png";
+                icon.alt = "";
+                icon.width = 16;
+                icon.height = 16;
+                const badgeText = document.createElement("span");
+                badgeText.textContent = copy.devReplyBadge;
+                replyBrand.append(icon, badgeText);
+                replyHead.appendChild(replyBrand);
+
+                if (item.admin_reply_at) {
+                    const replyTime = document.createElement("time");
+                    replyTime.className = "fb-dev-reply-time";
+                    replyTime.dateTime = item.admin_reply_at;
+                    replyTime.textContent = formatRelativeTime(item.admin_reply_at);
+                    replyHead.appendChild(replyTime);
+                }
+
+                const replyText = document.createElement("p");
+                replyText.className = "fb-dev-reply-text";
+                replyText.textContent = item.admin_reply;
+
+                replyBox.append(replyHead, replyText);
+                body.appendChild(replyBox);
+            }
+
             card.append(voteBtn, body);
             list.appendChild(card);
         });

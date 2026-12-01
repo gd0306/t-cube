@@ -14,11 +14,15 @@ CREATE TABLE IF NOT EXISTS feedback_items (
     contact VARCHAR(160) NOT NULL DEFAULT '',
     status ENUM('open', 'planned', 'in_progress', 'done') NOT NULL DEFAULT 'open',
     upvotes INT UNSIGNED NOT NULL DEFAULT 1,
+    admin_reply TEXT NULL,
+    admin_reply_at TIMESTAMP NULL DEFAULT NULL,
+    is_hidden TINYINT(1) NOT NULL DEFAULT 0,
     client_ip_hash CHAR(64) NOT NULL DEFAULT '',
     user_agent VARCHAR(255) NOT NULL DEFAULT '',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_created_at (created_at, id),
+    KEY idx_hidden_created (is_hidden, created_at, id),
     KEY idx_platform_kind (platform, kind),
     KEY idx_upvotes (upvotes, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -31,4 +35,11 @@ CREATE TABLE IF NOT EXISTS feedback_upvotes (
     CONSTRAINT fk_feedback_upvotes_item
         FOREIGN KEY (feedback_id) REFERENCES feedback_items (id)
         ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS feedback_admin_config (
+    config_key VARCHAR(64) NOT NULL,
+    config_value VARCHAR(512) NOT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (config_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

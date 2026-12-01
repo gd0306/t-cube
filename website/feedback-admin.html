@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="robots" content="noindex, nofollow">
+    <title>反馈管理后台 — T-Cube</title>
+    <link rel="icon" href="assets/app-icon.png">
+    <script>
+        (() => {
+            let mode = "system";
+            try {
+                const saved = localStorage.getItem("tcube-theme");
+                if (saved === "light" || saved === "dark" || saved === "system") mode = saved;
+            } catch (_) {}
+            const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+            const resolved = mode === "system" ? (prefersDark ? "dark" : "light") : mode;
+            const root = document.documentElement;
+            root.dataset.themeMode = mode;
+            root.dataset.theme = resolved;
+            root.style.colorScheme = resolved;
+        })();
+    </script>
+    <link rel="stylesheet" href="style.css?v=20261201-fb1">
+    <link rel="stylesheet" href="feedback.css?v=20261201-fb2">
+    <link rel="stylesheet" href="feedback-admin.css?v=20261201-adm1">
+    <script src="feedback-admin.js?v=20261201-adm1" defer></script>
+</head>
+<body class="admin-page">
+    <!-- Auth Gate -->
+    <section class="adm-gate-wrap" id="auth-gate">
+        <div class="fb-glass-card adm-gate-card">
+            <div class="adm-gate-brand">
+                <img src="assets/app-icon.png" alt="" width="44" height="44">
+                <div>
+                    <h1>T-Cube 反馈管理后台</h1>
+                    <p>仅限开发者验证访问 · 支持状态管理与官方回复</p>
+                </div>
+            </div>
+
+            <form id="login-form" novalidate>
+                <div class="fb-field">
+                    <div class="fb-label-row">
+                        <label class="fb-label" for="login-password">管理员密码</label>
+                    </div>
+                    <div class="adm-pass-wrap">
+                        <input
+                            type="password"
+                            id="login-password"
+                            class="fb-input"
+                            autocomplete="current-password"
+                            placeholder="请输入管理员密码"
+                            required
+                        >
+                        <button type="button" class="adm-pass-toggle" data-toggle-pass="login-password" aria-label="显示或隐藏密码">显示</button>
+                    </div>
+                </div>
+
+                <div class="fb-alert" id="login-alert" role="status" aria-live="polite" hidden></div>
+
+                <button type="submit" class="button fb-submit-btn" id="btn-login">
+                    <span class="fb-submit-label">解锁进入后台</span>
+                    <svg class="fb-submit-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+                    <span class="fb-spinner" aria-hidden="true"></span>
+                </button>
+            </form>
+
+            <div class="adm-gate-foot">
+                <a href="feedback.html" class="text-link">← 返回公开反馈页</a>
+            </div>
+        </div>
+    </section>
+
+    <!-- Authenticated Console -->
+    <div id="admin-app" hidden>
+        <header class="site-header">
+            <div class="nav-inner">
+                <div class="adm-header-left">
+                    <a class="brand" href="feedback-admin.html">
+                        <img src="assets/app-icon.png" alt="" width="28" height="28">
+                        <span>T-Cube</span>
+                    </a>
+                    <span class="adm-badge">Admin</span>
+                </div>
+
+                <div class="nav-actions">
+                    <a class="adm-nav-btn" href="feedback.html" target="_blank" rel="noopener">公开反馈页 ↗</a>
+                    <div class="theme-switcher" role="radiogroup" aria-label="外观主题" data-theme-group>
+                        <span class="theme-indicator" aria-hidden="true"></span>
+                        <button type="button" role="radio" aria-checked="true" data-theme-option="system" title="跟随系统" aria-label="跟随系统">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg>
+                        </button>
+                        <button type="button" role="radio" aria-checked="false" data-theme-option="light" tabindex="-1" title="浅色模式" aria-label="浅色模式">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+                        </button>
+                        <button type="button" role="radio" aria-checked="false" data-theme-option="dark" tabindex="-1" title="深色模式" aria-label="深色模式">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
+                        </button>
+                    </div>
+                    <button type="button" class="adm-nav-btn" id="btn-open-password">修改密码</button>
+                    <button type="button" class="adm-nav-btn adm-nav-danger" id="btn-logout">退出</button>
+                </div>
+            </div>
+        </header>
+
+        <main class="section-wrap adm-main">
+            <!-- KPI Row -->
+            <section class="adm-kpi-grid" aria-label="反馈统计">
+                <button type="button" class="fb-glass-card adm-kpi-card is-active" data-kpi-status="all">
+                    <span class="adm-kpi-label">全部反馈</span>
+                    <strong class="adm-kpi-value" id="kpi-total">0</strong>
+                </button>
+                <button type="button" class="fb-glass-card adm-kpi-card" data-kpi-status="open">
+                    <span class="adm-kpi-label">待评估</span>
+                    <strong class="adm-kpi-value adm-val-open" id="kpi-open">0</strong>
+                </button>
+                <button type="button" class="fb-glass-card adm-kpi-card" data-kpi-status="planned">
+                    <span class="adm-kpi-label">已规划</span>
+                    <strong class="adm-kpi-value adm-val-planned" id="kpi-planned">0</strong>
+                </button>
+                <button type="button" class="fb-glass-card adm-kpi-card" data-kpi-status="in_progress">
+                    <span class="adm-kpi-label">开发中</span>
+                    <strong class="adm-kpi-value adm-val-progress" id="kpi-progress">0</strong>
+                </button>
+                <button type="button" class="fb-glass-card adm-kpi-card" data-kpi-status="done">
+                    <span class="adm-kpi-label">已完成</span>
+                    <strong class="adm-kpi-value adm-val-done" id="kpi-done">0</strong>
+                </button>
+                <div class="fb-glass-card adm-kpi-card adm-kpi-static">
+                    <span class="adm-kpi-label">已回复 / 含联系 / 隐藏</span>
+                    <strong class="adm-kpi-subval">
+                        <span id="kpi-replied">0</span> / <span id="kpi-contact">0</span> / <span id="kpi-hidden">0</span>
+                    </strong>
+                </div>
+            </section>
+
+            <!-- Filters -->
+            <section class="fb-glass-card adm-toolbar">
+                <div class="adm-toolbar-row">
+                    <div class="fb-pill-group" id="adm-filter-platform">
+                        <button type="button" class="fb-filter-pill is-active" data-platform="any">全部平台</button>
+                        <button type="button" class="fb-filter-pill" data-platform="ALL">ALL</button>
+                        <button type="button" class="fb-filter-pill" data-platform="Win">Win</button>
+                        <button type="button" class="fb-filter-pill" data-platform="Mac">Mac</button>
+                    </div>
+
+                    <div class="adm-toolbar-right">
+                        <label class="adm-check-pill">
+                            <input type="checkbox" id="adm-has-contact">
+                            <span>仅看留了联系方式</span>
+                        </label>
+                        <div class="fb-sort-group" id="adm-filter-sort">
+                            <button type="button" class="fb-sort-btn is-active" data-sort="recent">最新</button>
+                            <button type="button" class="fb-sort-btn" data-sort="top">最热</button>
+                        </div>
+                        <button type="button" class="adm-nav-btn" id="btn-refresh">刷新</button>
+                    </div>
+                </div>
+
+                <div class="adm-toolbar-grid">
+                    <div class="fb-search-wrap">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                        <input type="search" id="adm-search" class="fb-search-input" maxlength="80" placeholder="搜索标题、正文、联系方式或官方回复...">
+                    </div>
+                    <select id="adm-filter-status" class="fb-select" aria-label="按状态筛选">
+                        <option value="all">全部状态</option>
+                        <option value="open">待评估</option>
+                        <option value="planned">已规划</option>
+                        <option value="in_progress">开发中</option>
+                        <option value="done">已完成</option>
+                    </select>
+                    <select id="adm-filter-kind" class="fb-select" aria-label="按分类筛选">
+                        <option value="all">全部类型</option>
+                        <option value="feature">功能需求</option>
+                        <option value="bug">问题反馈</option>
+                        <option value="ux">体验优化</option>
+                        <option value="other">其他建议</option>
+                    </select>
+                    <select id="adm-filter-visibility" class="fb-select" aria-label="按可见性筛选">
+                        <option value="all">全部可见性</option>
+                        <option value="visible">仅公开显示</option>
+                        <option value="hidden">仅已隐藏</option>
+                    </select>
+                </div>
+            </section>
+
+            <!-- Items List -->
+            <section class="adm-list" id="adm-list" aria-live="polite"></section>
+
+            <section class="fb-glass-card fb-empty" id="adm-empty" hidden>
+                <h3>暂无符合条件的反馈记录</h3>
+                <p>调整上方筛选条件，或点击刷新获取最新提交。</p>
+            </section>
+        </main>
+    </div>
+
+    <!-- Change Password Modal -->
+    <dialog class="adm-dialog" id="password-dialog" aria-labelledby="pwd-dialog-title">
+        <div class="adm-dialog-head">
+            <h2 id="pwd-dialog-title">修改管理员密码</h2>
+            <button type="button" class="adm-dialog-close" id="btn-close-password" aria-label="关闭">×</button>
+        </div>
+        <form id="password-form" novalidate>
+            <div class="fb-field">
+                <label class="fb-label" for="pwd-current">当前密码</label>
+                <div class="adm-pass-wrap">
+                    <input type="password" id="pwd-current" class="fb-input" autocomplete="current-password" required>
+                    <button type="button" class="adm-pass-toggle" data-toggle-pass="pwd-current">显示</button>
+                </div>
+            </div>
+            <div class="fb-field">
+                <label class="fb-label" for="pwd-new">新密码（至少 8 位）</label>
+                <div class="adm-pass-wrap">
+                    <input type="password" id="pwd-new" class="fb-input" autocomplete="new-password" minlength="8" maxlength="128" required>
+                    <button type="button" class="adm-pass-toggle" data-toggle-pass="pwd-new">显示</button>
+                </div>
+            </div>
+            <div class="fb-field">
+                <label class="fb-label" for="pwd-confirm">确认新密码</label>
+                <div class="adm-pass-wrap">
+                    <input type="password" id="pwd-confirm" class="fb-input" autocomplete="new-password" minlength="8" maxlength="128" required>
+                    <button type="button" class="adm-pass-toggle" data-toggle-pass="pwd-confirm">显示</button>
+                </div>
+            </div>
+            <div class="fb-alert" id="pwd-alert" role="status" aria-live="polite" hidden></div>
+            <div class="adm-dialog-actions">
+                <button type="button" class="adm-nav-btn" id="btn-cancel-password">取消</button>
+                <button type="submit" class="button button-small" id="btn-save-password">保存新密码</button>
+            </div>
+        </form>
+    </dialog>
+
+    <div class="adm-toast" id="adm-toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

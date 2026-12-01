@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Lightweight MySQL-backed feedback API for tcube.gd306.cn (Python 3.8+)."""
+"""Lightweight MySQL-backed feedback & admin API for tcube.gd306.cn (Python 3.8+)."""
 
+import base64
 from datetime import datetime, timezone
 import hashlib
+import hmac
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
@@ -11,7 +14,6 @@ import os
 import re
 import secrets
 import signal
-import sys
 import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -27,6 +29,7 @@ logging.basicConfig(
 LOGGER = logging.getLogger("tcube-feedback")
 
 VALID_KINDS = ("bug", "feature", "ux", "other")
+VALID_STATUSES = ("open", "planned", "in_progress", "done")
 PLATFORM_MAP = {
     "all": "ALL",
     "win": "Win",
@@ -35,6 +38,7 @@ PLATFORM_MAP = {
     "macos": "Mac",
 }
 VALID_PLATFORMS = ("ALL", "Win", "Mac")
+
 MAX_BODY_BYTES = 32 * 1024
 SUBMIT_WINDOW_SHORT = 600
 SUBMIT_LIMIT_SHORT = 5
@@ -42,7 +46,15 @@ SUBMIT_WINDOW_LONG = 86400
 SUBMIT_LIMIT_LONG = 20
 UPVOTE_WINDOW = 60
 UPVOTE_LIMIT = 30
+ADMIN_LOGIN_WINDOW = 900
+ADMIN_LOGIN_LIMIT = 5
+
+ADMIN_COOKIE_NAME = "tcube_admin_session"
+ADMIN_SESSION_TTL = 7 * 86400
+PBKDF2_ITERATIONS = 200000
+
 UPVOTE_PATH_RE = re.compile(r"^/api/feedback/([1-9][0-9]{0,17})/upvote/?$")
+ADMIN_ITEM_PATH_RE = re.compile(r"^/api/feedback/admin/items/([1-9][0-9]{0,17})/?$")
 APP_VERSION_RE = re.compile(r"^[0-9A-Za-z._+\- ]{0,32}$")
 
 
@@ -56,6 +68,11 @@ class Config:
         self.bind_host = os.environ.get("TCUBE_FEEDBACK_BIND", "127.0.0.1")
         self.bind_port = int(os.environ.get("TCUBE_FEEDBACK_PORT", "8788"))
         self.salt = os.environ.get("TCUBE_FEEDBACK_SALT") or secrets.token_hex(32)
+        self.admin_secret = (
+            os.environ.get("TCUBE_ADMIN_SECRET")
+            or hashlib.sha256(("admin:" + self.salt).encode("utf-8")).hexdigest()
+        )
+        self.admin_initial_password = os.environ.get("TCUBE_ADMIN_INITIAL_PASSWORD", "").strip()
 
 
 CONFIG = Config()
@@ -66,19 +83,23 @@ class SlidingWindowLimiter:
         self._lock = threading.Lock()
         self._buckets: Dict[str, List[float]] = {}
 
-    def check_and_record(
-        self, key: str, limits: List[Tuple[int, int]]
-    ) -> Tuple[bool, int]:
+    def check_only(self, key: str, limits: List[Tuple[int, int]]) -> Tuple[bool, int]:
         now = time.monotonic()
         max_window = max(w for w, _ in limits)
         with self._lock:
             entries = [ts for ts in self._buckets.get(key, []) if now - ts < max_window]
+            self._buckets[key] = entries
             for window_sec, max_count in limits:
                 recent = [ts for ts in entries if now - ts < window_sec]
                 if len(recent) >= max_count:
                     retry_after = max(1, int(window_sec - (now - recent[0])) + 1)
-                    self._buckets[key] = entries
                     return False, retry_after
+            return True, 0
+
+    def record(self, key: str, max_window: int) -> None:
+        now = time.monotonic()
+        with self._lock:
+            entries = [ts for ts in self._buckets.get(key, []) if now - ts < max_window]
             entries.append(now)
             self._buckets[key] = entries
             if len(self._buckets) > 4096:
@@ -88,11 +109,24 @@ class SlidingWindowLimiter:
                     for k, v in self._buckets.items()
                     if v and v[-1] >= cutoff
                 }
-            return True, 0
+
+    def clear(self, key: str) -> None:
+        with self._lock:
+            self._buckets.pop(key, None)
+
+    def check_and_record(
+        self, key: str, limits: List[Tuple[int, int]]
+    ) -> Tuple[bool, int]:
+        allowed, retry_after = self.check_only(key, limits)
+        if not allowed:
+            return False, retry_after
+        self.record(key, max(w for w, _ in limits))
+        return True, 0
 
 
 SUBMIT_LIMITER = SlidingWindowLimiter()
 UPVOTE_LIMITER = SlidingWindowLimiter()
+ADMIN_LOGIN_LIMITER = SlidingWindowLimiter()
 
 
 def get_connection() -> pymysql.connections.Connection:
@@ -116,6 +150,132 @@ def hash_identity(raw_ip: str) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        salt.encode("ascii"),
+        PBKDF2_ITERATIONS,
+    ).hex()
+    return "pbkdf2_sha256${}${}${}".format(PBKDF2_ITERATIONS, salt, dk)
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    if not stored_hash or not stored_hash.startswith("pbkdf2_sha256$"):
+        return False
+    parts = stored_hash.split("$")
+    if len(parts) != 4:
+        return False
+    try:
+        iterations = int(parts[1])
+    except ValueError:
+        return False
+    salt = parts[2]
+    expected_dk = parts[3]
+    actual_dk = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        salt.encode("ascii"),
+        iterations,
+    ).hex()
+    return hmac.compare_digest(actual_dk, expected_dk)
+
+
+def ensure_admin_config_initialized() -> None:
+    """Seed initial admin password hash & session version if not yet in DB."""
+    conn = None
+    try:
+        conn = get_connection()
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS feedback_admin_config (
+                    config_key VARCHAR(64) NOT NULL,
+                    config_value VARCHAR(512) NOT NULL,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (config_key)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """
+            )
+            cur.execute(
+                "SELECT config_key, config_value FROM feedback_admin_config "
+                "WHERE config_key IN ('admin_password_hash', 'session_version')"
+            )
+            existing = {row["config_key"]: row["config_value"] for row in cur.fetchall()}
+
+            if "admin_password_hash" not in existing and CONFIG.admin_initial_password:
+                cur.execute(
+                    "INSERT IGNORE INTO feedback_admin_config (config_key, config_value) VALUES ('admin_password_hash', %s)",
+                    (hash_password(CONFIG.admin_initial_password),),
+                )
+            if "session_version" not in existing:
+                cur.execute(
+                    "INSERT IGNORE INTO feedback_admin_config (config_key, config_value) VALUES ('session_version', %s)",
+                    (secrets.token_hex(12),),
+                )
+        conn.commit()
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        LOGGER.error("Failed to initialize admin config: %s", exc)
+    finally:
+        if conn:
+            conn.close()
+
+
+def read_admin_auth_state(conn: pymysql.connections.Connection) -> Tuple[str, str]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT config_key, config_value FROM feedback_admin_config "
+            "WHERE config_key IN ('admin_password_hash', 'session_version')"
+        )
+        rows = {row["config_key"]: row["config_value"] for row in cur.fetchall()}
+    return rows.get("admin_password_hash", ""), rows.get("session_version", "")
+
+
+def sign_admin_token(session_version: str) -> str:
+    payload = {
+        "exp": int(time.time()) + ADMIN_SESSION_TTL,
+        "sv": session_version,
+    }
+    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    encoded = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(
+        CONFIG.admin_secret.encode("utf-8"),
+        encoded.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+    return "{}.{}".format(encoded, sig)
+
+
+def verify_admin_token(token: str, expected_sv: str) -> bool:
+    if not token or not expected_sv or "." not in token:
+        return False
+    encoded, sig = token.rsplit(".", 1)
+    expected_sig = hmac.new(
+        CONFIG.admin_secret.encode("utf-8"),
+        encoded.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(sig, expected_sig):
+        return False
+    pad = "=" * ((4 - len(encoded) % 4) % 4)
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(encoded + pad).decode("utf-8"))
+    except Exception:
+        return False
+    if not isinstance(payload, dict):
+        return False
+    exp = payload.get("exp")
+    sv = payload.get("sv")
+    if not isinstance(exp, int) or exp < int(time.time()):
+        return False
+    if not isinstance(sv, str) or not hmac.compare_digest(sv, expected_sv):
+        return False
+    return True
+
+
 def format_timestamp(value: Any, unix_ts: Any = None) -> str:
     if unix_ts is not None:
         try:
@@ -135,6 +295,8 @@ def format_timestamp(value: Any, unix_ts: Any = None) -> str:
 
 def serialize_public_item(row: Dict[str, Any], voted: bool = False) -> Dict[str, Any]:
     """Strictly serialize ONLY public fields. Never include contact, IP, or UA."""
+    reply_text = str(row.get("admin_reply") or "")
+    reply_ts = row.get("admin_reply_ts")
     return {
         "id": int(row["id"]),
         "kind": str(row["kind"]),
@@ -145,6 +307,30 @@ def serialize_public_item(row: Dict[str, Any], voted: bool = False) -> Dict[str,
         "status": str(row.get("status") or "open"),
         "upvotes": int(row.get("upvotes") or 0),
         "voted": bool(voted),
+        "admin_reply": reply_text,
+        "admin_reply_at": format_timestamp(row.get("admin_reply_at"), reply_ts) if reply_text else "",
+        "created_at": format_timestamp(row.get("created_at"), row.get("created_ts")),
+    }
+
+
+def serialize_admin_item(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Serialize full feedback item for authenticated maintainer only."""
+    reply_text = str(row.get("admin_reply") or "")
+    reply_ts = row.get("admin_reply_ts")
+    return {
+        "id": int(row["id"]),
+        "kind": str(row["kind"]),
+        "platform": str(row["platform"]),
+        "title": str(row["title"]),
+        "description": str(row["description"]),
+        "app_version": str(row.get("app_version") or ""),
+        "contact": str(row.get("contact") or ""),
+        "status": str(row.get("status") or "open"),
+        "upvotes": int(row.get("upvotes") or 0),
+        "admin_reply": reply_text,
+        "admin_reply_at": format_timestamp(row.get("admin_reply_at"), reply_ts) if reply_text else "",
+        "is_hidden": bool(row.get("is_hidden")),
+        "user_agent": str(row.get("user_agent") or ""),
         "created_at": format_timestamp(row.get("created_at"), row.get("created_ts")),
     }
 
@@ -171,8 +357,14 @@ def clean_multiline(raw: Any, max_len: int) -> str:
     return text[:max_len]
 
 
+def escape_like(value: str) -> str:
+    return "%{}%".format(
+        value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    )
+
+
 class FeedbackHandler(BaseHTTPRequestHandler):
-    server_version = "TCubeFeedback/1.0"
+    server_version = "TCubeFeedback/1.1"
 
     def log_message(self, fmt: str, *args: Any) -> None:
         LOGGER.info("%s - %s", self.client_ip(), fmt % args)
@@ -186,13 +378,68 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             return forwarded.split(",")[0].strip()
         return self.client_address[0] if self.client_address else "127.0.0.1"
 
-    def send_json(self, status: int, payload: Dict[str, Any]) -> None:
+    def is_https_request(self) -> bool:
+        proto = self.headers.get("X-Forwarded-Proto", "").strip().lower()
+        return proto == "https"
+
+    def build_session_cookie_header(self, token: str, clear: bool = False) -> str:
+        parts = [
+            "{}={}".format(ADMIN_COOKIE_NAME, "" if clear else token),
+            "Path=/api/feedback/admin",
+            "HttpOnly",
+            "SameSite=Strict",
+            "Max-Age={}".format(0 if clear else ADMIN_SESSION_TTL),
+        ]
+        if self.is_https_request():
+            parts.append("Secure")
+        return "; ".join(parts)
+
+    def get_admin_cookie(self) -> str:
+        raw_cookie = self.headers.get("Cookie", "")
+        if not raw_cookie:
+            return ""
+        jar: SimpleCookie = SimpleCookie()
+        try:
+            jar.load(raw_cookie)
+        except Exception:
+            return ""
+        morsel = jar.get(ADMIN_COOKIE_NAME)
+        return morsel.value if morsel else ""
+
+    def is_admin_authenticated(self, conn: Optional[pymysql.connections.Connection] = None) -> bool:
+        token = self.get_admin_cookie()
+        if not token:
+            return False
+        owned_conn = None
+        try:
+            active_conn = conn
+            if active_conn is None:
+                owned_conn = get_connection()
+                active_conn = owned_conn
+            _, session_version = read_admin_auth_state(active_conn)
+            return verify_admin_token(token, session_version)
+        except Exception as exc:
+            LOGGER.error("Admin session check failed: %s", exc)
+            return False
+        finally:
+            if owned_conn:
+                owned_conn.close()
+
+    def send_json(
+        self,
+        status: int,
+        payload: Dict[str, Any],
+        extra_headers: Optional[List[Tuple[str, str]]] = None,
+    ) -> None:
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if extra_headers:
+            for k, v in extra_headers:
+                self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -224,6 +471,12 @@ class FeedbackHandler(BaseHTTPRequestHandler):
         if path == "/api/feedback":
             self.handle_list(parse_qs(parsed.query, keep_blank_values=False))
             return
+        if path == "/api/feedback/admin/session":
+            self.handle_admin_session()
+            return
+        if path == "/api/feedback/admin/items":
+            self.handle_admin_list(parse_qs(parsed.query, keep_blank_values=False))
+            return
         self.send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
 
     def do_POST(self) -> None:
@@ -236,7 +489,38 @@ class FeedbackHandler(BaseHTTPRequestHandler):
         if match:
             self.handle_upvote(int(match.group(1)))
             return
+        if path == "/api/feedback/admin/login":
+            self.handle_admin_login()
+            return
+        if path == "/api/feedback/admin/logout":
+            self.handle_admin_logout()
+            return
+        if path == "/api/feedback/admin/password":
+            self.handle_admin_change_password()
+            return
+        admin_match = ADMIN_ITEM_PATH_RE.match(parsed.path)
+        if admin_match:
+            self.handle_admin_update_item(int(admin_match.group(1)))
+            return
         self.send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+
+    def do_PATCH(self) -> None:
+        parsed = urlparse(self.path)
+        admin_match = ADMIN_ITEM_PATH_RE.match(parsed.path)
+        if admin_match:
+            self.handle_admin_update_item(int(admin_match.group(1)))
+            return
+        self.send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+
+    def do_DELETE(self) -> None:
+        parsed = urlparse(self.path)
+        admin_match = ADMIN_ITEM_PATH_RE.match(parsed.path)
+        if admin_match:
+            self.handle_admin_delete_item(int(admin_match.group(1)))
+            return
+        self.send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+
+    # --- Public endpoints ---
 
     def handle_health(self) -> None:
         conn = None
@@ -271,7 +555,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             offset = 0
         offset = max(0, min(offset, 500))
 
-        conditions: List[str] = []
+        conditions: List[str] = ["f.is_hidden = 0"]
         params: List[Any] = []
 
         if platform_param and platform_param.lower() != "any":
@@ -286,11 +570,11 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                 params.append(kind_param)
 
         if search_param:
-            like = "%{}%".format(search_param.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"))
+            like = escape_like(search_param)
             conditions.append("(f.title LIKE %s OR f.description LIKE %s)")
             params.extend([like, like])
 
-        where_sql = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+        where_sql = "WHERE " + " AND ".join(conditions)
         order_sql = (
             "ORDER BY f.upvotes DESC, f.created_at DESC, f.id DESC"
             if sort_param == "top"
@@ -307,7 +591,10 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                     """
                     SELECT
                         f.id, f.kind, f.platform, f.title, f.description,
-                        f.app_version, f.status, f.upvotes, f.created_at,
+                        f.app_version, f.status, f.upvotes,
+                        f.admin_reply, f.admin_reply_at,
+                        UNIX_TIMESTAMP(f.admin_reply_at) AS admin_reply_ts,
+                        f.created_at,
                         UNIX_TIMESTAMP(f.created_at) AS created_ts,
                         CASE WHEN u.voter_hash IS NULL THEN 0 ELSE 1 END AS voted
                     FROM feedback_items f
@@ -333,6 +620,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                         SUM(CASE WHEN platform = 'Win' THEN 1 ELSE 0 END) AS win,
                         SUM(CASE WHEN platform = 'Mac' THEN 1 ELSE 0 END) AS mac
                     FROM feedback_items
+                    WHERE is_hidden = 0
                     """
                 )
                 stats_row = cur.fetchone() or {}
@@ -367,7 +655,6 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             return
         assert data is not None
 
-        # Honeypot anti-spam trap
         if str(data.get("website") or "").strip():
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request"})
             return
@@ -421,9 +708,9 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                 cur.execute(
                     """
                     INSERT INTO feedback_items
-                        (kind, platform, title, description, app_version, contact, status, upvotes, client_ip_hash, user_agent)
+                        (kind, platform, title, description, app_version, contact, status, upvotes, is_hidden, client_ip_hash, user_agent)
                     VALUES
-                        (%s, %s, %s, %s, %s, %s, 'open', 1, %s, %s)
+                        (%s, %s, %s, %s, %s, %s, 'open', 1, 0, %s, %s)
                     """,
                     (kind, platform, title, description, app_version, contact, ip_hash, user_agent),
                 )
@@ -439,7 +726,9 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                     """
                     SELECT
                         id, kind, platform, title, description, app_version,
-                        status, upvotes, created_at, UNIX_TIMESTAMP(created_at) AS created_ts
+                        status, upvotes, admin_reply, admin_reply_at,
+                        UNIX_TIMESTAMP(admin_reply_at) AS admin_reply_ts,
+                        created_at, UNIX_TIMESTAMP(created_at) AS created_ts
                     FROM feedback_items
                     WHERE id = %s
                     """,
@@ -482,7 +771,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             conn = get_connection()
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT id, upvotes FROM feedback_items WHERE id = %s FOR UPDATE",
+                    "SELECT id, upvotes FROM feedback_items WHERE id = %s AND is_hidden = 0 FOR UPDATE",
                     (item_id,),
                 )
                 row = cur.fetchone()
@@ -538,10 +827,372 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             if conn:
                 conn.close()
 
+    # --- Admin endpoints ---
+
+    def handle_admin_session(self) -> None:
+        self.send_json(HTTPStatus.OK, {"authenticated": self.is_admin_authenticated()})
+
+    def handle_admin_login(self) -> None:
+        ip_hash = hash_identity("admin-login:" + self.client_ip())
+        allowed, retry_after = ADMIN_LOGIN_LIMITER.check_only(
+            ip_hash, [(ADMIN_LOGIN_WINDOW, ADMIN_LOGIN_LIMIT)]
+        )
+        if not allowed:
+            self.send_json(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                {"error": "too_many_attempts", "retry_after": retry_after},
+            )
+            return
+
+        data, err = self.read_json_body()
+        if err is not None:
+            status, code = err
+            self.send_json(status, {"error": code})
+            return
+        assert data is not None
+
+        password = str(data.get("password") or "")
+        if not password or len(password) > 128:
+            ADMIN_LOGIN_LIMITER.record(ip_hash, ADMIN_LOGIN_WINDOW)
+            time.sleep(0.35)
+            self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "invalid_password"})
+            return
+
+        conn = None
+        try:
+            conn = get_connection()
+            stored_hash, session_version = read_admin_auth_state(conn)
+            if not stored_hash or not verify_password(password, stored_hash):
+                ADMIN_LOGIN_LIMITER.record(ip_hash, ADMIN_LOGIN_WINDOW)
+                time.sleep(0.35)
+                self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "invalid_password"})
+                return
+
+            ADMIN_LOGIN_LIMITER.clear(ip_hash)
+            token = sign_admin_token(session_version)
+            self.send_json(
+                HTTPStatus.OK,
+                {"ok": True},
+                extra_headers=[("Set-Cookie", self.build_session_cookie_header(token))],
+            )
+        except Exception as exc:
+            LOGGER.error("Admin login failed: %s", exc)
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "server_error"})
+        finally:
+            if conn:
+                conn.close()
+
+    def handle_admin_logout(self) -> None:
+        self.send_json(
+            HTTPStatus.OK,
+            {"ok": True},
+            extra_headers=[("Set-Cookie", self.build_session_cookie_header("", clear=True))],
+        )
+
+    def handle_admin_change_password(self) -> None:
+        conn = None
+        try:
+            conn = get_connection()
+            if not self.is_admin_authenticated(conn):
+                self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
+                return
+
+            data, err = self.read_json_body()
+            if err is not None:
+                status, code = err
+                self.send_json(status, {"error": code})
+                return
+            assert data is not None
+
+            current_password = str(data.get("current_password") or "")
+            new_password = str(data.get("new_password") or "")
+
+            if len(new_password) < 8 or len(new_password) > 128:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": "password_length_invalid"})
+                return
+
+            stored_hash, _ = read_admin_auth_state(conn)
+            if not verify_password(current_password, stored_hash):
+                time.sleep(0.3)
+                self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "current_password_incorrect"})
+                return
+
+            new_hash = hash_password(new_password)
+            new_sv = secrets.token_hex(12)
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO feedback_admin_config (config_key, config_value)
+                    VALUES ('admin_password_hash', %s)
+                    ON DUPLICATE KEY UPDATE config_value = VALUES(config_value)
+                    """,
+                    (new_hash,),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO feedback_admin_config (config_key, config_value)
+                    VALUES ('session_version', %s)
+                    ON DUPLICATE KEY UPDATE config_value = VALUES(config_value)
+                    """,
+                    (new_sv,),
+                )
+            conn.commit()
+            token = sign_admin_token(new_sv)
+            self.send_json(
+                HTTPStatus.OK,
+                {"ok": True},
+                extra_headers=[("Set-Cookie", self.build_session_cookie_header(token))],
+            )
+        except Exception as exc:
+            if conn:
+                conn.rollback()
+            LOGGER.error("Admin password change failed: %s", exc)
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "server_error"})
+        finally:
+            if conn:
+                conn.close()
+
+    def handle_admin_list(self, query: Dict[str, List[str]]) -> None:
+        conn = None
+        try:
+            conn = get_connection()
+            if not self.is_admin_authenticated(conn):
+                self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
+                return
+
+            platform_param = (query.get("platform", [""])[0] or "").strip()
+            kind_param = (query.get("kind", [""])[0] or "").strip().lower()
+            status_param = (query.get("status", [""])[0] or "").strip().lower()
+            visibility_param = (query.get("visibility", ["all"])[0] or "all").strip().lower()
+            has_contact_param = (query.get("has_contact", ["0"])[0] or "0").strip()
+            sort_param = (query.get("sort", ["recent"])[0] or "recent").strip().lower()
+            search_param = (query.get("q", [""])[0] or "").strip()[:80]
+
+            try:
+                limit = int(query.get("limit", ["100"])[0])
+            except ValueError:
+                limit = 100
+            limit = max(1, min(limit, 200))
+
+            conditions: List[str] = []
+            params: List[Any] = []
+
+            if platform_param and platform_param.lower() != "any":
+                normalized = normalize_platform(platform_param)
+                if normalized in VALID_PLATFORMS:
+                    conditions.append("platform = %s")
+                    params.append(normalized)
+
+            if kind_param and kind_param != "all" and kind_param in VALID_KINDS:
+                conditions.append("kind = %s")
+                params.append(kind_param)
+
+            if status_param and status_param != "all" and status_param in VALID_STATUSES:
+                conditions.append("status = %s")
+                params.append(status_param)
+
+            if visibility_param == "visible":
+                conditions.append("is_hidden = 0")
+            elif visibility_param == "hidden":
+                conditions.append("is_hidden = 1")
+
+            if has_contact_param == "1":
+                conditions.append("contact <> ''")
+
+            if search_param:
+                like = escape_like(search_param)
+                conditions.append(
+                    "(title LIKE %s OR description LIKE %s OR contact LIKE %s OR COALESCE(admin_reply, '') LIKE %s)"
+                )
+                params.extend([like, like, like, like])
+
+            where_sql = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+            order_sql = (
+                "ORDER BY upvotes DESC, created_at DESC, id DESC"
+                if sort_param == "top"
+                else "ORDER BY created_at DESC, id DESC"
+            )
+
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT
+                        id, kind, platform, title, description, app_version,
+                        contact, status, upvotes, admin_reply, admin_reply_at,
+                        UNIX_TIMESTAMP(admin_reply_at) AS admin_reply_ts,
+                        is_hidden, user_agent, created_at,
+                        UNIX_TIMESTAMP(created_at) AS created_ts
+                    FROM feedback_items
+                    {where_sql}
+                    {order_sql}
+                    LIMIT %s
+                    """.format(where_sql=where_sql, order_sql=order_sql),
+                    params + [limit],
+                )
+                rows = cur.fetchall()
+
+                cur.execute(
+                    """
+                    SELECT
+                        COUNT(*) AS total,
+                        SUM(CASE WHEN status = 'open' AND is_hidden = 0 THEN 1 ELSE 0 END) AS open_count,
+                        SUM(CASE WHEN status = 'planned' AND is_hidden = 0 THEN 1 ELSE 0 END) AS planned_count,
+                        SUM(CASE WHEN status = 'in_progress' AND is_hidden = 0 THEN 1 ELSE 0 END) AS in_progress_count,
+                        SUM(CASE WHEN status = 'done' AND is_hidden = 0 THEN 1 ELSE 0 END) AS done_count,
+                        SUM(CASE WHEN is_hidden = 1 THEN 1 ELSE 0 END) AS hidden_count,
+                        SUM(CASE WHEN contact <> '' THEN 1 ELSE 0 END) AS contact_count,
+                        SUM(CASE WHEN COALESCE(admin_reply, '') <> '' THEN 1 ELSE 0 END) AS replied_count
+                    FROM feedback_items
+                    """
+                )
+                stats_row = cur.fetchone() or {}
+
+            items = [serialize_admin_item(row) for row in rows]
+            stats = {
+                "total": int(stats_row.get("total") or 0),
+                "open": int(stats_row.get("open_count") or 0),
+                "planned": int(stats_row.get("planned_count") or 0),
+                "in_progress": int(stats_row.get("in_progress_count") or 0),
+                "done": int(stats_row.get("done_count") or 0),
+                "hidden": int(stats_row.get("hidden_count") or 0),
+                "with_contact": int(stats_row.get("contact_count") or 0),
+                "replied": int(stats_row.get("replied_count") or 0),
+            }
+            self.send_json(HTTPStatus.OK, {"items": items, "stats": stats})
+        except Exception as exc:
+            LOGGER.error("Admin list failed: %s", exc)
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "server_error"})
+        finally:
+            if conn:
+                conn.close()
+
+    def handle_admin_update_item(self, item_id: int) -> None:
+        conn = None
+        try:
+            conn = get_connection()
+            if not self.is_admin_authenticated(conn):
+                self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
+                return
+
+            data, err = self.read_json_body()
+            if err is not None:
+                status, code = err
+                self.send_json(status, {"error": code})
+                return
+            assert data is not None
+
+            updates: List[str] = []
+            params: List[Any] = []
+
+            if "status" in data:
+                st = str(data.get("status") or "").strip().lower()
+                if st not in VALID_STATUSES:
+                    self.send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_status"})
+                    return
+                updates.append("status = %s")
+                params.append(st)
+
+            if "kind" in data:
+                kd = str(data.get("kind") or "").strip().lower()
+                if kd not in VALID_KINDS:
+                    self.send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_kind"})
+                    return
+                updates.append("kind = %s")
+                params.append(kd)
+
+            if "platform" in data:
+                pl = normalize_platform(data.get("platform"))
+                if pl not in VALID_PLATFORMS:
+                    self.send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_platform"})
+                    return
+                updates.append("platform = %s")
+                params.append(pl)
+
+            if "is_hidden" in data:
+                hidden = 1 if bool(data.get("is_hidden")) else 0
+                updates.append("is_hidden = %s")
+                params.append(hidden)
+
+            if "admin_reply" in data:
+                reply = clean_multiline(data.get("admin_reply"), 2000)
+                if reply:
+                    updates.append("admin_reply = %s")
+                    updates.append("admin_reply_at = CURRENT_TIMESTAMP")
+                    params.append(reply)
+                else:
+                    updates.append("admin_reply = NULL")
+                    updates.append("admin_reply_at = NULL")
+
+            if not updates:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": "no_updates"})
+                return
+
+            with conn.cursor() as cur:
+                cur.execute("SELECT id FROM feedback_items WHERE id = %s", (item_id,))
+                if not cur.fetchone():
+                    self.send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+                    return
+                cur.execute(
+                    "UPDATE feedback_items SET {} WHERE id = %s".format(", ".join(updates)),
+                    params + [item_id],
+                )
+                cur.execute(
+                    """
+                    SELECT
+                        id, kind, platform, title, description, app_version,
+                        contact, status, upvotes, admin_reply, admin_reply_at,
+                        UNIX_TIMESTAMP(admin_reply_at) AS admin_reply_ts,
+                        is_hidden, user_agent, created_at,
+                        UNIX_TIMESTAMP(created_at) AS created_ts
+                    FROM feedback_items
+                    WHERE id = %s
+                    """,
+                    (item_id,),
+                )
+                row = cur.fetchone()
+            conn.commit()
+            assert row is not None
+            self.send_json(HTTPStatus.OK, {"item": serialize_admin_item(row)})
+        except Exception as exc:
+            if conn:
+                conn.rollback()
+            LOGGER.error("Admin update item %s failed: %s", item_id, exc)
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "server_error"})
+        finally:
+            if conn:
+                conn.close()
+
+    def handle_admin_delete_item(self, item_id: int) -> None:
+        conn = None
+        try:
+            conn = get_connection()
+            if not self.is_admin_authenticated(conn):
+                self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
+                return
+
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM feedback_items WHERE id = %s", (item_id,))
+                deleted = cur.rowcount
+            conn.commit()
+            if deleted == 0:
+                self.send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+                return
+            self.send_json(HTTPStatus.OK, {"deleted": True, "id": item_id})
+        except Exception as exc:
+            if conn:
+                conn.rollback()
+            LOGGER.error("Admin delete item %s failed: %s", item_id, exc)
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "server_error"})
+        finally:
+            if conn:
+                conn.close()
+
 
 def main() -> None:
     if not CONFIG.db_password:
         LOGGER.warning("TCUBE_DB_PASSWORD is empty; check /etc/t-cube-feedback/env")
+
+    ensure_admin_config_initialized()
 
     server = ThreadingHTTPServer((CONFIG.bind_host, CONFIG.bind_port), FeedbackHandler)
     server.daemon_threads = True

@@ -5,7 +5,7 @@ TCUBE_SITE_HOST="${TCUBE_SITE_HOST:?Set TCUBE_SITE_HOST to the authorized SSH ta
 DEPLOY_ID="$(date +%Y%m%d-%H%M%S)"
 STAGE="$ROOT/.build/website/package-$DEPLOY_ID"
 mkdir -p "$STAGE/public" "$STAGE/ops"
-for file in index.html style.css app.js release.json feedback.html feedback.css feedback.js; do cp "$ROOT/website/$file" "$STAGE/public/$file"; done
+for file in index.html style.css app.js release.json feedback.html feedback.css feedback.js feedback-admin.html feedback-admin.css feedback-admin.js; do cp "$ROOT/website/$file" "$STAGE/public/$file"; done
 cp -R "$ROOT/website/assets" "$STAGE/public/assets"
 cp "$ROOT/website/refresh-release.py" "$ROOT/website/t-cube-release-refresh.service" "$ROOT/website/t-cube-release-refresh.timer" "$ROOT/website/feedback-server.py" "$ROOT/website/t-cube-feedback.service" "$ROOT/website/feedback-schema.sql" "$STAGE/ops/"
 find "$STAGE/public" -type f -exec chmod 644 {} +
@@ -27,6 +27,7 @@ tar -xzf "$ARCHIVE" -C "$RELEASE"
 if command -v restorecon >/dev/null 2>&1; then restorecon -R "$RELEASE/public"; fi
 test -s "$RELEASE/public/index.html"
 test -s "$RELEASE/public/feedback.html"
+test -s "$RELEASE/public/feedback-admin.html"
 test -s "$RELEASE/public/assets/social-preview.jpg"
 test -s "$RELEASE/public/assets/nunito-sans-latin.woff2"
 test -s "$RELEASE/public/assets/roboto-condensed-latin.woff2"
