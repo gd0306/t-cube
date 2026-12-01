@@ -2,7 +2,7 @@ import type { Face, URLTargetRequest } from '../shared/contracts';
 import { SYSTEM_SETTINGS, websiteURL } from '../shared/shortcut-targets';
 
 /** A modal outside #content preserves its draft during background state updates. */
-export function openURLTargetPicker(face: Face, slot: number, kind: 'website' | 'systemSettings'): void {
+export function openURLTargetPicker(face: Face, slot: number, kind: 'website' | 'systemSettings', current?: { name: string; path: string; kind: string } | null): void {
     if (document.querySelector('.url-target-picker')) return;
     const dialog = document.createElement('dialog');
     dialog.className = 'url-target-picker';
@@ -23,11 +23,16 @@ export function openURLTargetPicker(face: Face, slot: number, kind: 'website' | 
     if (kind === 'website') {
         name.type = 'text'; name.required = true; name.maxLength = 120;
         url.type = 'url'; url.required = true; url.maxLength = 8192; url.placeholder = 'https://example.com';
+        if (current?.kind === 'website') { name.value = current.name; url.value = current.path; }
         field('网站名称', name); field('网站地址', url);
     } else {
         for (const page of SYSTEM_SETTINGS) {
             const option = document.createElement('option');
             option.value = page.id; option.textContent = page.name; settings.append(option);
+        }
+        if (current?.kind === 'systemSettings') {
+            const matched = SYSTEM_SETTINGS.find(page => page.uri === current.path);
+            if (matched) settings.value = matched.id;
         }
         field('设置页面', settings);
     }

@@ -32,7 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var inputMenu: DisplayInputMenu?
     private var editor: NSWindow?
     private var screenObserver: NSObjectProtocol?
-    private let snippetLibrary = SnippetLibraryController()
+    private let controlHoldSettings = ControlHoldSettings()
+    private lazy var snippetLibrary = SnippetLibraryController(controlHoldSettings: controlHoldSettings)
     private let lifecycle = LifecycleController()
     private let performanceSettings = PerformanceSettings()
     private let desktopSettings = DesktopAutoHideSettings()
@@ -62,11 +63,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         surface.autoresizingMask = [.width, .height]
         cubeView.editRequested = { [weak self] in self?.showEditor() }
         faceExpansion = FaceExpansionController(model: model)
+        faceExpansion.editRequested = { [weak self] face in
+            self?.model.selectedFace = face
+            self?.showEditor()
+        }
         cubeView.faceRequested = { [weak self] face, rect in
             guard let self else { return }
             self.faceExpansion.show(face: face, from: self.cubeView, rect: rect)
         }
         cubeView.launchRequested = { [weak self] slot, face in self?.model.launch(slot: slot, face: face) }
+        model.onBuiltInAction = { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .contentLibrary: self.snippetLibrary.show()
+            case .clipboardHistory: self.snippetLibrary.showHistory()
+            case .settings: self.showEditor()
+            case .hideCube: self.toggleCube()
+            }
+        }
         model.onChange = { [weak self, weak surface] in
             self?.cubeView.refreshTextures()
             self?.applySize()
@@ -227,8 +241,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.items.first(where: { $0.action == #selector(toggleCube) })?.title = autoHide?.presentation == .cube ? "隐藏立方体" : "显示立方体"
         menu.items.first(where: { $0.action == #selector(openClipboardHistory) })?.title =
-            snippetLibrary.history.isEnabled ? "剪贴板历史…（记录中）" : "剪贴板历史…"
-        menu.items.first(where: { $0.action == #selector(pauseClipboardHistory) })?.isHidden = !snippetLibrary.history.isEnabled
+            snippetLibrary.history.isEnabled ? "剪贴板历史…（记录中）" : "剪贴板历史…（已暂停）"
+        if let toggleRecord = menu.items.first(where: { $0.action == #selector(pauseClipboardHistory) }) {
+            toggleRecord.title = snippetLibrary.history.isEnabled ? "暂停剪贴板记录" : "恢复剪贴板记录"
+            toggleRecord.isHidden = false
+        }
         StatusMenuLayout.updateSizeSelection(in: menu, scale: model.configuration.scale)
     }
     @objc private func toggleCube() {
@@ -245,7 +262,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func openContentLibrary() { snippetLibrary.show() }
     @objc private func openClipboardHistory() { snippetLibrary.showHistory() }
-    @objc private func pauseClipboardHistory() { snippetLibrary.history.pause() }
+    @objc private func pauseClipboardHistory() {
+        if snippetLibrary.history.isEnabled { snippetLibrary.history.pause() }
+        else { snippetLibrary.history.enable() }
+    }
     @objc private func checkUpdates() { lifecycle.checkForUpdates() }
     @objc private func openEditor() { showEditor() }
 
@@ -278,13 +298,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showEditor() {
         faceExpansion?.close()
         if editor == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1020, height: 728), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1020, height: 700), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             window.title = "T-Cube · 设置"
-            window.minSize = NSSize(width: 960, height: 628)
+            window.minSize = NSSize(width: 960, height: 600)
             window.titlebarAppearsTransparent = true
             window.isOpaque = false
             window.backgroundColor = .clear
-            window.contentView = NSHostingView(rootView: EditorView(model: model, lifecycle: lifecycle, performance: performanceSettings, desktop: desktopSettings))
+            window.contentView = NSHostingView(rootView: EditorView(model: model, lifecycle: lifecycle, performance: performanceSettings, desktop: desktopSettings, controlHold: controlHoldSettings))
             window.isReleasedWhenClosed = false
             window.center()
             editor = window

@@ -64,6 +64,7 @@ import CubeCore
 }
 
 @MainActor final class DisplayInputMenu: NSObject {
+    static let endSeparatorIdentifier = NSUserInterfaceItemIdentifier("TCube.displayInput.end")
     let controller: DisplayInputController
     private weak var menu: NSMenu?
     private var items: [NSMenuItem] = []
@@ -88,16 +89,17 @@ import CubeCore
         if !rows.isEmpty, Set(views.keys) == Set(rows.map(\.id)) { for row in rows { views[row.id]?.apply(row) }; return }
         for item in items where menu.index(of: item) >= 0 { menu.removeItem(item) }
         items.removeAll(); views.removeAll()
+        // Hide the input switcher completely when no external display is connected.
+        guard !rows.isEmpty else { return }
         let header = NSMenuItem(title: "显示器输入源", action: nil, keyEquivalent: ""); header.isEnabled = false; items.append(header)
-        if rows.isEmpty {
-            let empty = NSMenuItem(title: controller.isOpen ? "未检测到外接显示器" : "正在读取显示器…", action: nil, keyEquivalent: ""); empty.isEnabled = false; items.append(empty)
-        }
         for row in rows {
             let item = NSMenuItem()
             let view = DisplayInputMenuRow(row: row, change: { [weak self] in self?.controller.setSource($1, for: $0) }, configure: { [weak self] in self?.configure($0) }, reload: { [weak self] in self?.controller.refresh() })
             item.view = view; items.append(item); views[row.id] = view
         }
-        items.append(.separator())
+        let separator = NSMenuItem.separator()
+        separator.identifier = Self.endSeparatorIdentifier
+        items.append(separator)
         for (index, item) in items.enumerated() { menu.insertItem(item, at: index) }
     }
     private func configure(_ row: DisplayInputRow) {

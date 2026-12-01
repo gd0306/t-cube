@@ -5,6 +5,7 @@ import CubeCore
 struct AppearanceSettingsView: View {
     @ObservedObject var model: AppModel
     @State private var lastSavedValues: AppearanceSettingsValues?
+    @State private var pendingSaveTask: Task<Void, Never>?
     @State private var showsCustomAppearance = false
     @State private var showsThemeCycle = false
     @State private var showsInteraction = false
@@ -132,10 +133,11 @@ struct AppearanceSettingsView: View {
 
                         Text("按勾选顺序轮换，修改后立即从第一种主题开始。开启时至少保留两种主题。")
                             .font(InterfaceTypography.detail).foregroundStyle(.secondary)
-                    }
-                    if cycleThemes.count < 2 {
-                        Label("请至少选择两种轮换主题。", systemImage: "info.circle")
-                            .foregroundStyle(.secondary)
+                        if cycleThemes.count < 2 {
+                            Label("请至少选择两种轮换主题。", systemImage: "info.circle")
+                                .font(InterfaceTypography.detail)
+                                .foregroundStyle(.orange)
+                        }
                     }
                 }
                 Section {
@@ -146,21 +148,24 @@ struct AppearanceSettingsView: View {
                                 Slider(value: $hoverMultiplier, in: 1.1...4, step: 0.1)
                                     .accessibilityLabel("悬停放大倍率")
                                 Text("\(hoverMultiplier, specifier: "%.1f")×")
-                                    .monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
+                                    .monospacedDigit().foregroundStyle(.secondary).frame(width: 48, alignment: .trailing)
                             }.frame(width: 270)
                         }
                         .disabled(!hoverEnabled)
 
-                        HStack {
-                            Text("悬停延迟")
-                            Slider(value: $hoverDelay, in: 0...1.5, step: 0.05)
-                                .accessibilityLabel("悬停放大延迟")
-                            Text(String(format: "%.2f 秒", hoverDelay)).monospacedDigit().frame(width: 65)
+                        LabeledContent("悬停延迟") {
+                            HStack(spacing: 12) {
+                                Slider(value: $hoverDelay, in: 0...1.5, step: 0.05)
+                                    .accessibilityLabel("悬停放大延迟")
+                                Text(String(format: "%.2f 秒", hoverDelay))
+                                    .monospacedDigit().foregroundStyle(.secondary).frame(width: 48, alignment: .trailing)
+                            }.frame(width: 270)
                         }
+                        .disabled(!hoverEnabled)
                         Text("移出立即收起；拖动与 Ctrl 操作保持即时响应。")
                             .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                         Toggle("空闲时自动旋转", isOn: $autoRotatesWhenIdle)
-                        Text("静置省电或系统减少动态效果开启时，空闲动画暂停。")
+                        Text("静置省电或系统减少动态效果开启时，空闲动画暂停（可在「桌面与性能」关闭静置省电）。")
                             .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                         Toggle("点击面展开放大", isOn: $expandsFacesOnClick)
                         Text(expandsFacesOnClick ? "先展开该面的四个图标，再点击入口打开。" : "直接点击面上的图标打开。")
@@ -170,7 +175,8 @@ struct AppearanceSettingsView: View {
                 Section {
                     DisclosureGroup("操作说明", isExpanded: $showsInstructions) {
                         Label("左键按住拖动调整位置；右键按住拖动旋转立方体", systemImage: "cursorarrow.motionlines")
-                        Label("立方体内按住 Ctrl 还原；Ctrl＋左键拖动\n移出立方体后长按 Ctrl 1 秒唤起剪贴板", systemImage: "control")
+                        Label("立方体内按住 Ctrl 还原原大小，可 Ctrl＋左键按原大小拖动", systemImage: "control")
+                        Label("移出立方体后长按 Ctrl 唤起剪贴板历史（可在「桌面与性能」调整）", systemImage: "clipboard")
                         Label(expandsFacesOnClick ? "单击面立即展开；右键单击或从状态栏打开设置" : "单击图标直接打开；右键单击或从状态栏打开设置", systemImage: "square.on.square")
                         Label("触控板横向或纵向滚动，沿对应方向旋转", systemImage: "hand.draw")
                     }
@@ -199,10 +205,30 @@ struct AppearanceSettingsView: View {
         }
         .onChange(of: values) { _, updated in
             guard let lastSavedValues, updated != lastSavedValues else { return }
-            model.change { updated.apply(to: &$0) }
-            self.lastSavedValues = updated
+            pendingSaveTask?.cancel()
+            let onlySliderMoved = updated.appearance.material == lastSavedValues.appearance.material &&
+                updated.appearance.surfaceStyle == lastSavedValues.appearance.surfaceStyle &&
+                updated.appearance.primaryHex == lastSavedValues.appearance.primaryHex &&
+                updated.appearance.secondaryHex == lastSavedValues.appearance.secondaryHex &&
+                updated.cycle == lastSavedValues.cycle &&
+                updated.hover.isEnabled == lastSavedValues.hover.isEnabled &&
+                updated.expandsFacesOnClick == lastSavedValues.expandsFacesOnClick &&
+                updated.autoRotatesWhenIdle == lastSavedValues.autoRotatesWhenIdle
+            if onlySliderMoved {
+                pendingSaveTask = Task { @MainActor in
+                    do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    model.change { updated.apply(to: &$0) }
+                    self.lastSavedValues = updated
+                }
+            } else {
+                model.change { updated.apply(to: &$0) }
+                self.lastSavedValues = updated
+            }
         }
+        .onDisappear { pendingSaveTask?.cancel() }
         .onChange(of: AppearanceSettingsValues(configuration: model.configuration)) { _, _ in
+            pendingSaveTask?.cancel()
             loadAppearance(from: model.configuration)
             lastSavedValues = values
         }

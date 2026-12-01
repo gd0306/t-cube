@@ -379,7 +379,7 @@ function updateWebsiteTooltip() {
     tooltipKey = key;
     const hit = point && snapshot?.state.hovered ? hitAtPoint(point.x, point.y, true) : null;
     const item = hit?.slot !== null && hit ? snapshot?.state.configuration.groups[hit.face].slots[hit.slot] : null;
-    const title = item?.kind === 'website' ? item.name : '';
+    const title = item ? item.name : '';
     if (renderer.domElement.title !== title) renderer.domElement.title = title;
     renderer.domElement.setAttribute('aria-label', title || 'T-Cube');
 }

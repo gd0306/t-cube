@@ -5,6 +5,7 @@ import SwiftUI
 struct ClipboardQuickView: View {
     @ObservedObject var controller: ClipboardQuickController
     @ObservedObject var history: ClipboardHistoryModel
+    @FocusState private var searchFocused: Bool
     private var ink: Color { Color(white: controller.isDark ? 0.96 : 0.10) }
     private var muted: Color { Color(white: controller.isDark ? 0.75 : 0.37) }
 
@@ -12,13 +13,17 @@ struct ClipboardQuickView: View {
         case text(ClipboardHistoryEntry), image(ClipboardHistoryImage)
         var id: UUID { switch self { case .text(let entry): entry.id; case .image(let image): image.id } }
         var date: Date { switch self { case .text(let entry): entry.capturedAt; case .image(let image): image.capturedAt } }
+        var isPinned: Bool { switch self { case .text(let entry): entry.isPinned; case .image(let image): image.isPinned } }
     }
 
     private var rows: [Row] {
         let query = controller.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let texts = history.entries.filter { query.isEmpty || $0.text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }.map(Row.text)
         let images = history.images.filter { query.isEmpty || "图片 \($0.width) × \($0.height)".contains(query) }.map(Row.image)
-        return (texts + images).sorted { $0.date > $1.date }
+        return (texts + images).sorted { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+            return lhs.date > rhs.date
+        }
     }
 
     var body: some View {
@@ -37,6 +42,12 @@ struct ClipboardQuickView: View {
         .foregroundStyle(ink)
         .environment(\.colorScheme, controller.isDark ? .dark : .light)
         .onExitCommand { controller.handleEscape() }
+        .onChange(of: controller.showCount) { _, _ in
+            searchFocused = true
+        }
+        .onChange(of: controller.query) { _, _ in
+            controller.selectedID = rows.first?.id
+        }
     }
 
     private var header: some View {
@@ -44,7 +55,7 @@ struct ClipboardQuickView: View {
             Image(systemName: "clipboard").font(.system(size: 20)).foregroundStyle(muted)
             VStack(alignment: .leading, spacing: 4) {
                 Text("剪贴板历史").font(.system(size: 17, weight: .semibold))
-                Text(controller.processingID != nil ? "快捷处理 · 原记录保持不变" : controller.editingID == nil ? "单击复制 · 拖动标题移动 · 退出清空" : "编辑文字 · 保存后点选复制")
+                Text(controller.processingID != nil ? "快捷处理 · 原记录保持不变" : controller.editingID == nil ? "单击/回车复制 · ⌘↩ 直接粘贴 · 拖动标题移动" : "编辑文字 · 保存后点选复制")
                     .font(.system(size: 12)).foregroundStyle(muted)
             }
             Spacer(minLength: 0)
@@ -57,8 +68,17 @@ struct ClipboardQuickView: View {
         VStack(spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(muted)
-                TextField("搜索历史内容", text: $controller.query).textFieldStyle(.plain)
+                TextField("搜索历史内容", text: $controller.query)
+                    .textFieldStyle(.plain)
+                    .focused($searchFocused)
                     .accessibilityLabel("搜索历史内容")
+                if !controller.query.isEmpty {
+                    Button { controller.query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(muted)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清除搜索")
+                }
             }.padding(10).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
                 .padding(.horizontal, 18).padding(.top, 14)
             if rows.isEmpty {
@@ -71,21 +91,28 @@ struct ClipboardQuickView: View {
                     if !history.isEnabled { Button("启用记录") { history.enable() }.buttonStyle(.borderedProminent) }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(24)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(rows) { row in
-                            historyRow(row)
-                            if row.id != rows.last?.id { Divider().padding(.leading, 16) }
-                        }
-                    }.padding(.horizontal, 8)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(rows) { row in
+                                historyRow(row)
+                                    .id(row.id)
+                                if row.id != rows.last?.id { Divider().padding(.leading, 16) }
+                            }
+                        }.padding(.horizontal, 8)
+                    }
+                    .onChange(of: controller.selectedID) { _, id in
+                        if let id { withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(id, anchor: .center) } }
+                    }
                 }
-                .accessibilityLabel("剪贴板历史，单击记录复制")
+                .accessibilityLabel("剪贴板历史，单击或回车复制")
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func historyRow(_ row: Row) -> some View {
-        HStack(spacing: 4) {
+        let isSelected = controller.selectedID == row.id
+        return HStack(spacing: 4) {
             Button {
                 switch row {
                 case .text(let entry): controller.copyText(entry.id)
@@ -95,7 +122,9 @@ struct ClipboardQuickView: View {
                 HStack(spacing: 12) {
                     switch row {
                     case .text(let entry):
-                        Image(systemName: "text.alignleft").foregroundStyle(muted).frame(width: 36)
+                        Image(systemName: entry.isPinned ? "pin.fill" : "text.alignleft")
+                            .foregroundStyle(entry.isPinned ? Color.orange : muted)
+                            .frame(width: 32)
                         VStack(alignment: .leading, spacing: 5) {
                             Text(entry.text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 13)).lineLimit(2)
                             Text(entry.capturedAt, style: .time).font(.system(size: 11)).foregroundStyle(muted)
@@ -105,29 +134,73 @@ struct ClipboardQuickView: View {
                             Image(nsImage: thumbnail).resizable().scaledToFit().frame(width: 48, height: 40)
                         }
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("图片 · \(image.width) × \(image.height)").font(.system(size: 13))
+                            HStack(spacing: 4) {
+                                if image.isPinned {
+                                    Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(.orange)
+                                }
+                                Text("图片 · \(image.width) × \(image.height)").font(.system(size: 13))
+                            }
                             Text(image.capturedAt, style: .time).font(.system(size: 11)).foregroundStyle(muted)
                         }
                     }
                     Spacer(minLength: 0)
                 }
-                .foregroundStyle(ink).padding(.vertical, 12).padding(.leading, 10)
-                .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading).contentShape(Rectangle())
-            }.buttonStyle(ClipboardRowButtonStyle()).help("复制这条历史并收起面板")
-            if case .text(let entry) = row {
-                Menu {
-                    ForEach(ClipboardTextAction.allCases) { action in
-                        Button(action.title) { controller.beginProcessing(entry.id, action: action) }
-                    }
-                } label: { Image(systemName: "text.badge.checkmark").frame(width: 24, height: 32) }
-                .menuStyle(.borderlessButton).fixedSize().help("快捷处理文字").accessibilityLabel("快捷处理文字")
-                Button { controller.beginEditing(entry.id) } label: { Image(systemName: "pencil").frame(width: 28, height: 32) }
-                    .buttonStyle(.plain).help("编辑这条文字").accessibilityLabel("编辑这条文字")
-            }
+                .foregroundStyle(ink).padding(.vertical, 10).padding(.leading, 10)
+                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(ClipboardRowButtonStyle(selected: isSelected)).help("单击复制；⌘↩ 直接粘贴")
             Button {
-                switch row { case .text(let entry): history.delete(entry.id); case .image(let image): history.deleteImage(image.id) }
-            } label: { Image(systemName: "trash").frame(width: 28, height: 32) }
-                .buttonStyle(.plain).foregroundStyle(muted).help("删除这条历史").accessibilityLabel("删除这条历史")
+                switch row {
+                case .text(let entry): history.togglePin(entry.id)
+                case .image(let image): history.toggleImagePin(image.id)
+                }
+            } label: {
+                Image(systemName: row.isPinned ? "pin.fill" : "pin")
+                    .foregroundStyle(row.isPinned ? Color.orange : muted)
+                    .frame(width: 26, height: 32)
+            }
+            .buttonStyle(.plain)
+            .help(row.isPinned ? "取消置顶" : "会话内置顶（防止被新记录冲掉）")
+            .accessibilityLabel(row.isPinned ? "取消置顶" : "置顶这条历史")
+            Menu {
+                if controller.canDirectPaste {
+                    Button("直接粘贴") {
+                        switch row {
+                        case .text(let entry): _ = controller.pasteText(entry.id)
+                        case .image(let image): _ = controller.pasteImage(image.id)
+                        }
+                    }
+                }
+                if case .text(let entry) = row {
+                    Menu("快捷处理文字") {
+                        ForEach(ClipboardTextAction.allCases) { action in
+                            Button(action.title) { controller.beginProcessing(entry.id, action: action) }
+                        }
+                    }
+                    Button("编辑文字…") { controller.beginEditing(entry.id) }
+                    if controller.canSaveSnippet {
+                        Button("存为常用内容…") { controller.saveToSnippets(entry.id) }
+                    }
+                } else if case .image(let image) = row {
+                    Button("另存为 PNG…") {
+                        controller.dismiss()
+                        history.saveImageToDisk(image)
+                    }
+                }
+                Divider()
+                Button("删除这条历史", role: .destructive) {
+                    switch row {
+                    case .text(let entry): history.delete(entry.id)
+                    case .image(let image): history.deleteImage(image.id)
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .foregroundStyle(muted)
+                    .frame(width: 26, height: 32)
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help("更多操作")
+            .accessibilityLabel("更多操作")
         }.padding(.trailing, 4)
     }
 
@@ -211,9 +284,11 @@ struct ClipboardQuickView: View {
 }
 
 private struct ClipboardRowButtonStyle: ButtonStyle {
+    var selected: Bool = false
     @State private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.background(.primary.opacity(configuration.isPressed ? 0.12 : (hovering ? 0.07 : 0.001)), in: RoundedRectangle(cornerRadius: 8))
+        let opacity: Double = configuration.isPressed ? 0.14 : (selected ? 0.10 : (hovering ? 0.07 : 0.001))
+        configuration.label.background(.primary.opacity(opacity), in: RoundedRectangle(cornerRadius: 8))
             .onHover { hovering = $0 }
     }
 }

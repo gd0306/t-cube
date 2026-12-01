@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import CubeCore
 import ApplicationServices
@@ -31,16 +32,23 @@ final class SnippetLibraryController {
     private var handler: EventHandlerRef?
     private var pasteTask: Task<Void, Never>?
     private var controlHold: ControlHoldMonitor?
+    private var modeSubscription: AnyCancellable?
+    let controlHoldSettings: ControlHoldSettings?
     var controlHoldReserved: (Bool) -> Bool = { _ in false }
     private(set) lazy var quickHistory = ClipboardQuickController(history: history,
         copyText: { [weak self] text in self?.use(text, paste: false) ?? false },
         copyImage: { [weak self] image in self?.useImage(image, paste: false) ?? false },
-        openManager: { [weak self] in self?.showHistory() })
+        openManager: { [weak self] in self?.showHistory() },
+        pasteText: { [weak self] text in self?.use(text, paste: true) ?? false },
+        pasteImage: { [weak self] image in self?.useImage(image, paste: true) ?? false },
+        saveSnippet: { [weak self] text in self?.capture(text) })
 
-    init(pasteboard: NSPasteboard = .general, history: ClipboardHistoryModel? = nil, model: SnippetLibraryModel? = nil) {
+    init(pasteboard: NSPasteboard = .general, history: ClipboardHistoryModel? = nil, model: SnippetLibraryModel? = nil,
+         controlHoldSettings: ControlHoldSettings? = nil) {
         self.pasteboard = pasteboard
         self.history = history ?? ClipboardHistoryModel(pasteboard: pasteboard)
         self.model = model ?? SnippetLibraryModel()
+        self.controlHoldSettings = controlHoldSettings
         rememberExternal()
         restoreObserver = NotificationCenter.default.addObserver(forName: .tCubeLibraryDidRestore, object: nil, queue: .main) { [weak self] notification in
             guard let url = notification.object as? URL else { return }
@@ -48,6 +56,9 @@ final class SnippetLibraryController {
         }
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.rememberExternal() }
+        }
+        modeSubscription = navigation.$mode.sink { [weak self] mode in
+            self?.panel?.title = "T-Cube · \(mode.rawValue)"
         }
     }
 
@@ -57,17 +68,39 @@ final class SnippetLibraryController {
         }
     }
 
+    private func capturePasteTarget() {
+        rememberExternal()
+        target = lastExternal
+        targetField = target.flatMap { focusedField(pid: $0.processIdentifier) }
+    }
+
+    func applyControlHoldSettings() {
+        let enabled = controlHoldSettings?.isEnabled ?? true
+        let duration = controlHoldSettings?.durationSeconds ?? ControlHoldGesture.duration
+        if !enabled {
+            controlHold?.stop()
+            controlHold = nil
+            return
+        }
+        if let existing = controlHold {
+            existing.setHoldDuration(duration)
+            return
+        }
+        let monitor = ControlHoldMonitor(holdDuration: duration, onSuspend: { [weak self] in self?.quickHistory.dismiss() }) { [weak self] in
+            guard let self, self.panel?.attachedSheet == nil, NSApp.modalWindow == nil else { return }
+            self.capturePasteTarget()
+            self.quickHistory.show()
+        }
+        controlHold = monitor
+        monitor.controlReserved = { [weak self] held in self?.controlHoldReserved(held) ?? false }
+        monitor.start()
+    }
+
     func start() {
         history.enable()
         quickHistory.prepare()
-        controlHold?.stop()
-        let controlHold = ControlHoldMonitor(onSuspend: { [weak self] in self?.quickHistory.dismiss() }) { [weak self] in
-            guard let self, self.panel?.attachedSheet == nil, NSApp.modalWindow == nil else { return }
-            self.quickHistory.show()
-        }
-        self.controlHold = controlHold
-        controlHold.controlReserved = { [weak self] held in self?.controlHoldReserved(held) ?? false }
-        controlHold.start()
+        controlHoldSettings?.onChange = { [weak self] in self?.applyControlHoldSettings() }
+        applyControlHoldSettings()
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let context = Unmanaged.passUnretained(self).toOpaque()
         let installed = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
@@ -86,6 +119,8 @@ final class SnippetLibraryController {
     }
 
     func stop() {
+        controlHoldSettings?.onChange = nil
+        modeSubscription?.cancel(); modeSubscription = nil
         controlHold?.stop(); controlHold = nil
         quickHistory.stop()
         history.shutdown()
@@ -127,31 +162,21 @@ final class SnippetLibraryController {
         quickHistory.dismiss()
         pasteTask?.cancel()
         if panel?.isVisible != true {
-            rememberExternal()
-            target = lastExternal
-            targetField = target.flatMap { focusedField(pid: $0.processIdentifier) }
+            capturePasteTarget()
         }
         if panel == nil {
-            let window = SnippetPanel(contentRect: NSRect(x: 0, y: 0, width: 900, height: 680), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-            window.title = "T-Cube · 常用内容"
+            let window = SnippetPanel(contentRect: NSRect(x: 0, y: 0, width: 900, height: 660), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+            window.title = "T-Cube · \(navigation.mode.rawValue)"
             window.dismissed = { [weak self] in self?.dismiss() }
-            window.minSize = NSSize(width: 800, height: 630)
+            window.minSize = NSSize(width: 800, height: 600)
             window.isReleasedWhenClosed = false
             window.level = .floating
             window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-            window.contentView = NSHostingView(rootView: VStack(spacing: 0) {
-                ClipboardPanelView(navigation: navigation, library: model, history: history,
-                    useText: { [weak self] text, paste in self?.use(text, paste: paste) },
-                    useImage: { [weak self] image, paste in self?.useImage(image, paste: paste) })
-                Divider()
-                HStack {
-                    Text("⌘⇧Space 呼出 · Esc 收起 · 内容仅保存在本机")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("允许直接粘贴…") { [weak self] in self?.requestPasteAccess() }
-                        .font(.caption)
-                }.padding(10)
-            })
+            window.contentView = NSHostingView(rootView: ClipboardPanelView(
+                navigation: navigation, library: model, history: history,
+                useText: { [weak self] text, paste in self?.use(text, paste: paste) },
+                useImage: { [weak self] image, paste in self?.useImage(image, paste: paste) },
+                requestPasteAccess: { [weak self] in self?.requestPasteAccess() }))
             panel = window
         }
         if let panel, let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {

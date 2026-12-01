@@ -3,21 +3,18 @@ import CubeCore
 
 struct MaintenanceSettingsView: View {
     @ObservedObject var model: AppModel
+    var isActive: Bool = true
     @StateObject private var maintenance: ConfigurationMaintenance
 
-    init(model: AppModel) {
+    init(model: AppModel, isActive: Bool = true) {
         self.model = model
+        self.isActive = isActive
         _maintenance = StateObject(wrappedValue: ConfigurationMaintenance(model: model))
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("备份与修复").font(.title2.weight(.semibold))
-                    Text("保存入口与内容，重新连接已移动的应用、文件夹或文件。")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
+            VStack(alignment: .leading, spacing: 20) {
                 GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("备份包含全部入口、外观和内容库。导入会替换当前数据，并先自动备份。")
@@ -73,14 +70,20 @@ struct MaintenanceSettingsView: View {
                             HStack(alignment: .top, spacing: 12) {
                                 Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("\(model.configuration.group(for: issue.face).name) · \(faceName(issue.face)) · 位置 \(issue.slot + 1) · \(issue.item.name)")
+                                    Text("\(model.configuration.group(for: issue.face).name) · \(issue.face.displayName) · 位置 \(issue.slot + 1) · \(issue.item.name)")
                                         .font(.callout.weight(.medium))
                                     Text(issue.reason).font(.caption).foregroundStyle(.secondary)
                                     Text(issue.item.url.path).font(.caption).foregroundStyle(.secondary)
                                         .lineLimit(1).truncationMode(.middle).help(issue.item.url.path)
                                 }
                                 Spacer(minLength: 8)
-                                Button("重新选择…") { maintenance.chooseReplacement(for: issue) }
+                                HStack(spacing: 8) {
+                                    Button("重新选择…") { maintenance.chooseReplacement(for: issue) }
+                                    Button("移除", role: .destructive) {
+                                        model.change { try $0.remove(from: issue.face, slot: issue.slot) }
+                                        maintenance.scanLaunchers()
+                                    }
+                                }
                             }
                         }
                         Text("修复只替换你选择的位置，保留自定义名称。不会自动删除失效入口；网页与系统设置不作联网检查。")
@@ -97,6 +100,12 @@ struct MaintenanceSettingsView: View {
         }
         .groupBoxStyle(SettingsGroupBoxStyle())
         .onAppear { maintenance.refreshBackups(); maintenance.scanLaunchers() }
+        .onChange(of: isActive) { _, active in
+            if active {
+                maintenance.refreshBackups()
+                maintenance.scanLaunchers()
+            }
+        }
         .sheet(isPresented: Binding(get: { maintenance.pendingImport != nil },
                                     set: { if !$0 { maintenance.cancelImport() } })) {
             if let pending = maintenance.pendingImport { importPreview(pending) }
@@ -124,17 +133,6 @@ struct MaintenanceSettingsView: View {
             }
         }.padding(24).frame(width: 460)
             .background(.regularMaterial)
-    }
-
-    private func faceName(_ face: CubeFace) -> String {
-        switch face {
-        case .front: "正面"
-        case .right: "右面"
-        case .back: "背面"
-        case .left: "左面"
-        case .top: "顶面"
-        case .bottom: "底面"
-        }
     }
 }
 

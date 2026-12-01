@@ -6,12 +6,13 @@ struct DesktopSettingsView: View {
     @ObservedObject var model: AppModel
     var desktop: DesktopAutoHideSettings?
     var performance: PerformanceSettings?
+    var controlHold: ControlHoldSettings? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("本页设置立即生效并保存。")
                 .font(InterfaceTypography.detail).foregroundStyle(.secondary)
-                .padding(.horizontal, 24).padding(.top, 16)
+                .padding(.horizontal, 24).padding(.top, 12)
             Form {
                 if let desktop { DesktopAutoHideSettingsView(settings: desktop) }
                 Section {
@@ -29,6 +30,7 @@ struct DesktopSettingsView: View {
                 } footer: {
                     Text("放到所在屏幕，避开菜单栏和 Dock。也可从状态栏菜单调整。")
                 }
+                if let controlHold { ControlHoldSettingsSection(settings: controlHold) }
                 if let performance { PerformanceSettingsSection(settings: performance) }
             }
             .formStyle(.grouped)

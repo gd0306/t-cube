@@ -17,7 +17,8 @@ final class ControlHoldMonitor {
         var modifierAge: TimeInterval
     }
 
-    private var gesture = ControlHoldGesture()
+    private var holdDuration: TimeInterval
+    private var gesture: ControlHoldGesture
     var controlReserved: (Bool) -> Bool = { _ in false }
     private var previous: Snapshot?
     private var pendingPress: (time: TimeInterval, modifierCount: UInt32)?
@@ -29,15 +30,24 @@ final class ControlHoldMonitor {
     private static let events: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
     private static let modifiers: Set<CGKeyCode> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
 
-    init(readSnapshot: (() -> Snapshot)? = nil,
+    init(holdDuration: TimeInterval = ControlHoldGesture.duration,
+         readSnapshot: (() -> Snapshot)? = nil,
          notificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
          scheduleDeadline: DeadlineScheduler? = nil,
          onSuspend: @escaping () -> Void = {}, action: @escaping () -> Void) {
+        self.holdDuration = holdDuration
+        self.gesture = ControlHoldGesture(duration: holdDuration)
         self.readSnapshot = readSnapshot ?? Self.captureSnapshot
         resources = ControlHoldMonitoringResources(center: notificationCenter)
         self.scheduleDeadline = scheduleDeadline ?? Self.makeDeadlineTimer
         self.onSuspend = onSuspend
         self.action = action
+    }
+
+    func setHoldDuration(_ duration: TimeInterval) {
+        guard duration != holdDuration else { return }
+        holdDuration = duration
+        resetGesture()
     }
 
     func start() {
@@ -69,7 +79,7 @@ final class ControlHoldMonitor {
 
     private func resetGesture() {
         resources.clearDeadline()
-        gesture = ControlHoldGesture()
+        gesture = ControlHoldGesture(duration: holdDuration)
         previous = nil
         pendingPress = nil
     }

@@ -313,7 +313,7 @@ final class CubeInputOverlay: NSView, NSViewToolTipOwner {
     func updateInteractionHelp(expandsFaces: Bool) {
         let click = expandsFaces ? "单击面展开入口" : "单击图标直接打开"
         setAccessibilityLabel("立方体：左键拖动位置，右键拖动旋转，按住 Ctrl 恢复原大小，Ctrl 加左键按原大小拖动，滚动旋转，\(click)")
-        interactionHelp = "左键拖动位置 · 右键拖动旋转 · Ctrl 恢复原大小 · Ctrl＋左键按原大小拖动 · 滚动旋转 · \(click) · 右键设置"
+        interactionHelp = "\(click) · 右键拖动旋转 · 右键单击设置"
         registerWebsiteToolTip()
     }
     private func registerWebsiteToolTip() {
@@ -321,8 +321,8 @@ final class CubeInputOverlay: NSView, NSViewToolTipOwner {
         if !bounds.isEmpty { addToolTip(bounds, owner: self, userData: nil) }
     }
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData: UnsafeMutableRawPointer?) -> String {
-        if bounds.contains(point), let title = cubeView.websiteTitle(atWindowPoint: convert(point, to: nil)) { return title }
-        return interactionHelp
+        if bounds.contains(point), let title = cubeView.hoveredItemTitle(atWindowPoint: convert(point, to: nil)) { return title }
+        return "\(cubeView.currentFaceLabel) · \(interactionHelp)"
     }
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("Use init(cubeView:)") }

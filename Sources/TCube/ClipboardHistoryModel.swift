@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import CubeCore
+import UniformTypeIdentifiers
 
 @MainActor
 final class ClipboardHistoryModel: ObservableObject {
@@ -53,6 +54,41 @@ final class ClipboardHistoryModel: ObservableObject {
         entries = history.entries
         status = "已保存修改；系统剪贴板保持原样。"
         return true
+    }
+
+    @discardableResult
+    func togglePin(_ id: UUID) -> Bool {
+        guard history.togglePin(id) else { return false }
+        entries = history.entries
+        let pinned = entries.first(where: { $0.id == id })?.isPinned == true
+        status = pinned ? "已置顶该条文字（退出应用后仍会清除）。" : "已取消置顶。"
+        return true
+    }
+
+    @discardableResult
+    func toggleImagePin(_ id: UUID) -> Bool {
+        guard history.toggleImagePin(id) else { return false }
+        images = history.images
+        let pinned = images.first(where: { $0.id == id })?.isPinned == true
+        status = pinned ? "已置顶该张图片（退出应用后仍会清除）。" : "已取消置顶。"
+        return true
+    }
+
+    func saveImageToDisk(_ image: ClipboardHistoryImage) {
+        let panel = NSSavePanel()
+        panel.title = "另存为 PNG 图片"
+        panel.allowedContentTypes = [.png]
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        panel.nameFieldStringValue = "T-Cube-\(formatter.string(from: image.capturedAt)).png"
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try image.pngData.write(to: url, options: .atomic)
+            status = "图片已保存到：\(url.lastPathComponent)"
+        } catch {
+            status = "保存图片失败：\(error.localizedDescription)"
+        }
     }
 
     @discardableResult

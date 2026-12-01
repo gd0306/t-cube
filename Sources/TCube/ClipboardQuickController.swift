@@ -5,9 +5,14 @@ import SwiftUI
 
 final class ClipboardQuickPanel: NSPanel {
     var escape: (() -> Void)?
+    var handleKeyDown: ((NSEvent) -> Bool)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) { escape?() }
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, handleKeyDown?(event) == true { return }
+        super.sendEvent(event)
+    }
 }
 
 private final class ClipboardQuickHostingView: NSHostingView<ClipboardQuickView> {
@@ -21,6 +26,8 @@ private final class ClipboardQuickHostingView: NSHostingView<ClipboardQuickView>
 final class ClipboardQuickController: ObservableObject {
     let history: ClipboardHistoryModel
     @Published var query = ""
+    @Published var selectedID: UUID?
+    @Published private(set) var showCount = 0
     @Published var draft = ""
     @Published private(set) var textAction: ClipboardTextAction = .original
     @Published var processingDraft = ""
@@ -34,17 +41,26 @@ final class ClipboardQuickController: ObservableObject {
     private var hostingView: NSView?
     private let writeText: (String) -> Bool
     private let writeImage: (ClipboardHistoryImage) -> Bool
+    private let pasteTextAction: ((String) -> Bool)?
+    private let pasteImageAction: ((ClipboardHistoryImage) -> Bool)?
+    private let saveSnippetAction: ((String) -> Void)?
     private let openManager: () -> Void
     private var localClicks: Any?
     private var globalClicks: Any?
     private var activationObserver: NSObjectProtocol?
     private var entriesSubscription: AnyCancellable?
     var isVisible: Bool { panel?.isVisible == true }
+    var canDirectPaste: Bool { pasteTextAction != nil }
+    var canSaveSnippet: Bool { saveSnippetAction != nil }
 
     init(history: ClipboardHistoryModel, copyText: @escaping (String) -> Bool,
-         copyImage: @escaping (ClipboardHistoryImage) -> Bool, openManager: @escaping () -> Void) {
+         copyImage: @escaping (ClipboardHistoryImage) -> Bool, openManager: @escaping () -> Void,
+         pasteText: ((String) -> Bool)? = nil,
+         pasteImage: ((ClipboardHistoryImage) -> Bool)? = nil,
+         saveSnippet: ((String) -> Void)? = nil) {
         self.history = history
         writeText = copyText; writeImage = copyImage; self.openManager = openManager
+        pasteTextAction = pasteText; pasteImageAction = pasteImage; saveSnippetAction = saveSnippet
         entriesSubscription = history.$entries.sink { [weak self] entries in
             guard let self else { return }
             if let editingID = self.editingID, !entries.contains(where: { $0.id == editingID }) {
@@ -73,6 +89,7 @@ final class ClipboardQuickController: ObservableObject {
             window.hidesOnDeactivate = false
             window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             window.escape = { [weak self] in self?.handleEscape() }
+            window.handleKeyDown = { [weak self] event in self?.handleKeyEvent(event) ?? false }
             let hosting = ClipboardQuickHostingView(rootView: ClipboardQuickView(controller: self, history: history))
             // The cursor panel owns its screen-clamped size; previews scroll inside it.
             hosting.sizingOptions = []
@@ -93,6 +110,8 @@ final class ClipboardQuickController: ObservableObject {
 
     func show(at point: NSPoint = NSEvent.mouseLocation, visibleScreens: [NSRect] = NSScreen.screens.map(\.visibleFrame)) {
         cancelProcessing(); cancelEditing(); query = ""; status = ""
+        selectedID = orderedRowIDs().first
+        showCount += 1
         guard !isVisible else { return }
         prepare()
         guard let panel, let screen = visibleScreens.first(where: { $0.contains(point) }) ?? visibleScreens.first else { return }
@@ -132,10 +151,93 @@ final class ClipboardQuickController: ObservableObject {
         dismiss(); return true
     }
 
+    @discardableResult func pasteText(_ id: UUID) -> Bool {
+        guard let entry = history.entries.first(where: { $0.id == id }) else { status = "这条记录已删除，请选择其他内容。"; return false }
+        dismiss()
+        if let pasteTextAction {
+            return pasteTextAction(entry.text)
+        }
+        return writeText(entry.text)
+    }
+
     @discardableResult func copyImage(_ id: UUID) -> Bool {
         guard let image = history.images.first(where: { $0.id == id }) else { status = "这张图片已删除，请选择其他内容。"; return false }
         guard writeImage(image) else { status = "图片复制失败，请重试。"; return false }
         dismiss(); return true
+    }
+
+    @discardableResult func pasteImage(_ id: UUID) -> Bool {
+        guard let image = history.images.first(where: { $0.id == id }) else { status = "这张图片已删除，请选择其他内容。"; return false }
+        dismiss()
+        if let pasteImageAction {
+            return pasteImageAction(image)
+        }
+        return writeImage(image)
+    }
+
+    func saveToSnippets(_ id: UUID) {
+        guard let entry = history.entries.first(where: { $0.id == id }), let saveSnippetAction else { return }
+        dismiss()
+        saveSnippetAction(entry.text)
+    }
+
+    func orderedRowIDs() -> [UUID] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let textRows: [(UUID, Bool, Date)] = history.entries
+            .filter { trimmed.isEmpty || $0.text.range(of: trimmed, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+            .map { ($0.id, $0.isPinned, $0.capturedAt) }
+        let imageRows: [(UUID, Bool, Date)] = history.images
+            .filter { trimmed.isEmpty || "图片 \($0.width) × \($0.height)".contains(trimmed) }
+            .map { ($0.id, $0.isPinned, $0.capturedAt) }
+        return (textRows + imageRows)
+            .sorted { lhs, rhs in
+                if lhs.1 != rhs.1 { return lhs.1 }
+                return lhs.2 > rhs.2
+            }
+            .map(\.0)
+    }
+
+    func moveSelection(by delta: Int) {
+        let ids = orderedRowIDs()
+        guard !ids.isEmpty else { selectedID = nil; return }
+        guard let current = selectedID, let index = ids.firstIndex(of: current) else {
+            selectedID = delta >= 0 ? ids.first : ids.last
+            return
+        }
+        let next = (index + delta + ids.count) % ids.count
+        selectedID = ids[next]
+    }
+
+    @discardableResult
+    func activateSelected(paste: Bool) -> Bool {
+        let ids = orderedRowIDs()
+        guard !ids.isEmpty else { return false }
+        let targetID = (selectedID.flatMap { ids.contains($0) ? $0 : nil }) ?? ids[0]
+        selectedID = targetID
+        if history.entries.contains(where: { $0.id == targetID }) {
+            return paste ? pasteText(targetID) : copyText(targetID)
+        }
+        if history.images.contains(where: { $0.id == targetID }) {
+            return paste ? pasteImage(targetID) : copyImage(targetID)
+        }
+        return false
+    }
+
+    private func handleKeyEvent(_ event: NSEvent) -> Bool {
+        guard editingID == nil, processingID == nil else { return false }
+        switch event.keyCode {
+        case 125: // Down arrow
+            moveSelection(by: 1)
+            return true
+        case 126: // Up arrow
+            moveSelection(by: -1)
+            return true
+        case 36, 76: // Return / Enter
+            let paste = event.modifierFlags.contains(.command)
+            return activateSelected(paste: paste)
+        default:
+            return false
+        }
     }
 
     var processingResult: Result<String, Error>? {

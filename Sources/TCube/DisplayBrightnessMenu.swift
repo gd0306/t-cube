@@ -113,7 +113,13 @@ final class DisplayBrightnessMenu {
             }
         }
         items.append(.separator())
-        for (index, item) in items.enumerated() { menu.insertItem(item, at: index) }
+        let insertionBase: Int
+        if let inputEnd = menu.items.firstIndex(where: { $0.identifier == DisplayInputMenu.endSeparatorIdentifier }) {
+            insertionBase = inputEnd + 1
+        } else {
+            insertionBase = 0
+        }
+        for (index, item) in items.enumerated() { menu.insertItem(item, at: insertionBase + index) }
     }
 
     static func connectedDisplays() -> [DisplayBrightnessTarget] {

@@ -26,7 +26,7 @@ subscribe(({ state, icons }) => {
         const title = button.querySelector<HTMLElement>('.website-title')!;
         title.hidden = item?.kind !== 'website';
         title.querySelector<HTMLElement>('.website-name')!.textContent = item?.kind === 'website' ? item.name.replace(/\s+/gu, ' ').trim() : '';
-        button.title = item?.kind === 'website' ? item.name : '';
+        button.title = item?.name ?? '';
         const img = button.querySelector('img')!;
         img.src = item ? (icons[item.id] ?? '') : '';
         button.onclick =

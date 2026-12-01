@@ -16,7 +16,7 @@ public enum ConfigurationError: Error, Equatable, Sendable, LocalizedError {
         case .invalidName: "名称不能为空。"
         case .invalidSlotCount: "每组必须有四个位置。"
         case .invalidGroups: "配置必须包含六个分组。"
-        case .invalidItem: "请选择有效的本地应用、文件夹、文件、HTTP(S) 网址或系统设置页面。"
+        case .invalidItem: "请选择有效的本地应用、文件夹、文件、HTTP(S) 网址、系统设置或内置功能。"
         case .invalidScale: "立方体尺寸超出允许范围。"
         case .invalidPosition: "窗口位置无效。"
         case .invalidAppearance: "主题颜色或光晕强度无效。"
@@ -29,7 +29,7 @@ public enum ConfigurationError: Error, Equatable, Sendable, LocalizedError {
 
 public struct LauncherItem: Identifiable, Codable, Equatable, Sendable {
     public enum Kind: String, Codable, CaseIterable, Sendable {
-        case application, folder, file, website, systemSettings
+        case application, folder, file, website, systemSettings, action
 
         public var isLocal: Bool { self == .application || self == .folder || self == .file }
         public var title: String {
@@ -39,6 +39,7 @@ public struct LauncherItem: Identifiable, Codable, Equatable, Sendable {
             case .file: "文件"
             case .website: "网页"
             case .systemSettings: "系统设置"
+            case .action: "内置功能"
             }
         }
     }
@@ -75,7 +76,13 @@ public struct LauncherItem: Identifiable, Codable, Equatable, Sendable {
         return String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(120))
     }
 
-    public var targetDescription: String { kind.isLocal ? url.path : url.absoluteString }
+    public var targetDescription: String {
+        switch kind {
+        case .action: "T-Cube 内置功能"
+        case .systemSettings: "系统设置"
+        default: kind.isLocal ? url.path : url.absoluteString
+        }
+    }
     public func validate() throws {
         switch kind {
         case .application, .folder, .file:
@@ -86,6 +93,10 @@ public struct LauncherItem: Identifiable, Codable, Equatable, Sendable {
             guard WebsiteTarget.isValid(url) else { throw ConfigurationError.invalidItem }
         case .systemSettings:
             guard SystemSettingsTarget.allCases.contains(where: { $0.url == url }) else {
+                throw ConfigurationError.invalidItem
+            }
+        case .action:
+            guard BuiltInActionTarget.match(url) != nil else {
                 throw ConfigurationError.invalidItem
             }
         }
@@ -155,6 +166,16 @@ public struct FaceGroup: Codable, Equatable, Sendable {
         slots.insert(moved, at: destination)
     }
 
+    fileprivate mutating func renameItem(slot: Int, to name: String) throws {
+        guard slots.indices.contains(slot) else { throw ConfigurationError.invalidSlot }
+        guard var item = slots[slot] else { throw ConfigurationError.emptySlot }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw ConfigurationError.invalidName }
+        item.name = trimmed
+        try item.validate()
+        slots[slot] = item
+    }
+
     private enum CodingKeys: String, CodingKey { case name, slots }
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -209,6 +230,36 @@ public struct CubeConfiguration: Codable, Equatable, Sendable {
     /// Remove and insert a slot, shifting intervening slots and preserving empty positions.
     public mutating func move(in face: CubeFace, from source: Int, to destination: Int) throws {
         try groups[face]!.move(from: source, to: destination)
+    }
+    public mutating func renameItem(in face: CubeFace, slot: Int, to name: String) throws {
+        try groups[face]!.renameItem(slot: slot, to: name)
+    }
+    /// Moves an item to another face (first empty slot, or swaps when targetSlot is occupied).
+    public mutating func moveItem(from sourceFace: CubeFace, slot sourceSlot: Int, to targetFace: CubeFace, slot targetSlot: Int? = nil) throws {
+        guard (0..<4).contains(sourceSlot) else { throw ConfigurationError.invalidSlot }
+        if sourceFace == targetFace {
+            guard let targetSlot else { return }
+            try move(in: sourceFace, from: sourceSlot, to: targetSlot)
+            return
+        }
+        var candidate = self
+        guard let moving = candidate.groups[sourceFace]?.slots[sourceSlot] else {
+            throw ConfigurationError.emptySlot
+        }
+        if let targetSlot {
+            guard (0..<4).contains(targetSlot) else { throw ConfigurationError.invalidSlot }
+            let displaced = candidate.groups[targetFace]?.slots[targetSlot]
+            try candidate.groups[sourceFace]!.remove(slot: sourceSlot)
+            try candidate.groups[targetFace]!.place(moving, slot: targetSlot, replacing: true)
+            if let displaced {
+                try candidate.groups[sourceFace]!.place(displaced, slot: sourceSlot, replacing: true)
+            }
+        } else {
+            try candidate.groups[targetFace]!.add(moving)
+            try candidate.groups[sourceFace]!.remove(slot: sourceSlot)
+        }
+        try candidate.validate()
+        self = candidate
     }
     public mutating func rename(_ face: CubeFace, to name: String) throws { try groups[face]!.rename(to: name) }
 

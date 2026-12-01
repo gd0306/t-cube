@@ -41,8 +41,50 @@ enum LauncherTargetPicker {
         alert.addButton(withTitle: "取消")
         alert.window.initialFirstResponder = title
         while alert.runModal() == .alertFirstButtonReturn {
-            do { return try WebsiteTarget.item(title: title.stringValue, address: address.stringValue) }
+            do {
+                let normalized = WebsiteTarget.normalizedAddress(address.stringValue)
+                return try WebsiteTarget.item(title: title.stringValue, address: normalized)
+            }
             catch { alert.informativeText = error.localizedDescription }
+        }
+        return nil
+    }
+
+    static func action(current: LauncherItem?) -> LauncherItem? {
+        let alert = NSAlert()
+        alert.messageText = "内置功能入口"
+        alert.informativeText = "选择要放入立方体的 T-Cube 功能。"
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 28))
+        popup.addItems(withTitles: BuiltInActionTarget.allCases.map(\.title))
+        if let current, let index = BuiltInActionTarget.allCases.firstIndex(where: { $0.url == current.url }) {
+            popup.selectItem(at: index)
+        }
+        popup.setAccessibilityLabel("内置功能")
+        alert.accessoryView = popup
+        alert.addButton(withTitle: "保存入口")
+        alert.addButton(withTitle: "取消")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        return BuiltInActionTarget.allCases[popup.indexOfSelectedItem].item
+    }
+
+    static func rename(current: LauncherItem) -> String? {
+        let alert = NSAlert()
+        alert.messageText = "重命名入口"
+        alert.informativeText = "修改此入口在 T-Cube 中的显示名称，不会改动原始文件。"
+        let field = NSTextField(string: current.name)
+        field.placeholderString = "输入显示名称"
+        field.setAccessibilityLabel("入口名称")
+        field.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "保存名称")
+        alert.addButton(withTitle: "取消")
+        alert.window.initialFirstResponder = field
+        NSApp.activate(ignoringOtherApps: true)
+        while alert.runModal() == .alertFirstButtonReturn {
+            let trimmed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+            alert.informativeText = "名称不能为空。"
         }
         return nil
     }

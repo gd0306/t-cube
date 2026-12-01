@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import CubeCore
 import SwiftUI
 
@@ -18,16 +19,34 @@ struct ClipboardPanelView: View {
     @ObservedObject var history: ClipboardHistoryModel
     let useText: (String, Bool) -> Void
     let useImage: (ClipboardHistoryImage, Bool) -> Void
+    var requestPasteAccess: (() -> Void)? = nil
+    @State private var pasteTrusted = AXIsProcessTrusted()
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("内容类型", selection: $navigation.mode) {
-                ForEach(ClipboardPanelNavigation.Mode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
+            ZStack {
+                Picker("内容类型", selection: $navigation.mode) {
+                    ForEach(ClipboardPanelNavigation.Mode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
                 }
+                .pickerStyle(.segmented)
+                .frame(width: 260)
+
+                HStack {
+                    Spacer()
+                    if let requestPasteAccess, !pasteTrusted {
+                        Button("允许直接粘贴…") {
+                            requestPasteAccess()
+                            pasteTrusted = AXIsProcessTrusted()
+                        }
+                        .font(.caption)
+                        .controlSize(.small)
+                        .help("授权辅助功能后，可将内容一键粘贴到原输入框")
+                    }
+                }
+                .padding(.horizontal, 16)
             }
-            .pickerStyle(.segmented)
-            .frame(width: 280)
             .padding(.vertical, 10)
             Divider()
             ZStack {
@@ -46,6 +65,8 @@ struct ClipboardPanelView: View {
                 .accessibilityHidden(navigation.mode != .history)
             }
         }
+        .onAppear { pasteTrusted = AXIsProcessTrusted() }
+        .onChange(of: navigation.mode) { _, _ in pasteTrusted = AXIsProcessTrusted() }
     }
 }
 
@@ -72,6 +93,8 @@ struct ClipboardHistoryView: View {
     @State private var processingDraft = ""
     @State private var processingSource = ""
     @State private var isEditingProcessing = false
+    @State private var editingEntryID: UUID?
+    @State private var editingDraft = ""
     @State var trimLines = false
     @State var collapseBlankLines = false
     @State private var showsRecordingDetails = false
@@ -90,6 +113,10 @@ struct ClipboardHistoryView: View {
         }
         return mergedText.map { .success($0) }
     }
+    private var selectedSingleEntry: ClipboardHistoryEntry? {
+        guard selectedIDs.count == 1, let id = selectedIDs.first else { return nil }
+        return model.entries.first { $0.id == id }
+    }
     private var selectedImage: ClipboardHistoryImage? {
         model.images.first { $0.id == selectedImageID }
     }
@@ -103,18 +130,16 @@ struct ClipboardHistoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("剪贴板历史").font(InterfaceTypography.title)
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
                     Label(model.isEnabled ? "正在记录 · 仅本次运行，退出清除" : "记录已暂停 · 本次内容退出清除",
                           systemImage: model.isEnabled ? "record.circle" : "pause.circle")
-                        .font(.callout).foregroundStyle(.secondary)
-                    DisclosureGroup("记录说明", isExpanded: $showsRecordingDetails) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("每次启动默认记录，可随时暂停；仅在内存中保存新内容，不包含在备份中。")
-                            Text("文字最多 100 条 / 2 MiB；图片保留最近 10 张 / 32 MiB。")
-                            Text("会尽力跳过敏感、临时和文件拖放内容，无法保证识别所有敏感信息。")
-                            Text("单条文字及合并输出最多 64 KiB。")
+                        .font(.callout.weight(.medium))
+                    DisclosureGroup("隐私与容量说明", isExpanded: $showsRecordingDetails) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("仅在内存中保留新复制内容，退出即清除，不包含在备份中。")
+                            Text("文字上限 100 条 / 2 MiB（单条及合并 64 KiB）；图片上限 10 张 / 32 MiB；置顶项优先保留。")
+                            Text("自动跳过敏感、临时与文件拖放内容，无法保证识别所有敏感信息。")
                         }
                         .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -125,7 +150,7 @@ struct ClipboardHistoryView: View {
                 Button(model.isEnabled ? "暂停记录" : "启用记录") {
                     if model.isEnabled { model.pause() } else { model.enable() }
                 }.buttonStyle(.bordered)
-            }.padding(.horizontal, 22).padding(.vertical, 16)
+            }.padding(.horizontal, 22).padding(.vertical, 12)
             Divider()
             HStack(spacing: 0) {
                 sidebar
@@ -136,16 +161,17 @@ struct ClipboardHistoryView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             Divider()
-            Text("\(model.status) \(libraryStatus)")
+            Text(model.status)
                 .font(InterfaceTypography.detail).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 22).padding(.vertical, 11)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 22).padding(.vertical, 10)
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .frame(minWidth: 800, idealWidth: 920, minHeight: 540, idealHeight: 680)
+        .frame(minWidth: 800, idealWidth: 900, minHeight: 520, idealHeight: 620)
         .onChange(of: isActive) { _, active in searchFocused = active && category == .text }
         .onChange(of: category) { _, value in searchFocused = isActive && value == .text }
         .onChange(of: selectedIDs) { _, ids in
             if let processingEntryID, ids != [processingEntryID] { cancelProcessing() }
+            if let editingEntryID, ids != [editingEntryID] { cancelDirectEditing() }
         }
         .onChange(of: model.query) { _, _ in selectedIDs.removeAll() }
         .onChange(of: model.visibleEntries.map(\.id)) { _, ids in
@@ -154,6 +180,9 @@ struct ClipboardHistoryView: View {
         .onChange(of: model.entries) { _, entries in
             if let processingEntryID, entries.first(where: { $0.id == processingEntryID })?.text != processingSource {
                 cancelProcessing(); model.status = "原记录已修改或删除，请重新选择处理。"
+            }
+            if let editingEntryID, !entries.contains(where: { $0.id == editingEntryID }) {
+                cancelDirectEditing()
             }
         }
         .onChange(of: model.images.map(\.id)) { _, ids in
@@ -189,7 +218,12 @@ struct ClipboardHistoryView: View {
                 } else {
                     List(selection: $selectedIDs) {
                         ForEach(model.visibleEntries) { entry in
-                            HStack {
+                            HStack(spacing: 6) {
+                                if entry.isPinned {
+                                    Image(systemName: "pin.fill")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(.orange)
+                                }
                                 Text(String(entry.text.prefix(160)).replacingOccurrences(of: "\n", with: " "))
                                     .lineLimit(2).foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading)
                                 Menu {
@@ -213,7 +247,12 @@ struct ClipboardHistoryView: View {
                                 Image(nsImage: thumbnail).resizable().scaledToFit().frame(width: 64, height: 48)
                             }
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("\(image.width) × \(image.height)").font(.callout.monospacedDigit())
+                                HStack(spacing: 4) {
+                                    if image.isPinned {
+                                        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(.orange)
+                                    }
+                                    Text("\(image.width) × \(image.height)").font(.callout.monospacedDigit())
+                                }
                                 Text(image.capturedAt, style: .time).font(InterfaceTypography.detail)
                                     .foregroundStyle(.secondary)
                             }
@@ -244,60 +283,102 @@ struct ClipboardHistoryView: View {
             HStack {
                 Text(selectedIDs.count > 1 ? "合并预览 · \(selectedIDs.count) 条" : "文字预览").font(.headline)
                 Spacer()
+                if let entry = selectedSingleEntry, processingEntryID == nil, editingEntryID == nil {
+                    Button(entry.isPinned ? "取消置顶" : "置顶", systemImage: entry.isPinned ? "pin.slash" : "pin") {
+                        model.togglePin(entry.id)
+                    }
+                    Button("编辑", systemImage: "pencil") {
+                        beginDirectEditing(entry)
+                    }
+                }
                 Button("删除选中", role: .destructive) {
                     for id in selectedIDs { model.delete(id) }
                     selectedIDs.removeAll()
                 }.disabled(selectedIDs.isEmpty)
             }
-            HStack {
-                Button("粘贴", systemImage: "arrow.up.doc.on.clipboard") { if let output { useText(output, true) } }
-                    .buttonStyle(.borderedProminent).disabled(output == nil)
-                Button("复制", systemImage: "doc.on.doc") { if let output { useText(output, false) } }.disabled(output == nil)
-                Button("存为常用内容", systemImage: "plus") { if let output { saveText(output) } }.disabled(!canSave || output == nil)
-            }
-            if let processingEntryID {
+            if editingEntryID != nil {
                 HStack {
-                    Text(textAction.title + " · 预览").font(.callout.weight(.medium))
+                    Text("正在编辑本条会话记录（保存不会写入剪贴板）")
+                        .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                     Spacer()
-                    if isEditingProcessing {
-                        Button("保存到本条记录") {
-                            if let output, model.updateText(id: processingEntryID, text: output) { cancelProcessing() }
-                        }.disabled(output == nil)
-                    } else {
-                        Button("编辑结果") { isEditingProcessing = true }
-                    }
-                    Button("取消处理") { cancelProcessing() }
+                    Text("\(editingDraft.utf8.count) / 65536 字节")
+                        .font(InterfaceTypography.detail).foregroundStyle(.secondary).monospacedDigit()
+                    Button("取消") { cancelDirectEditing() }
+                    Button("保存修改") { saveDirectEditing() }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut("s", modifiers: .command)
                 }
-                Text("复制不改动历史；修改记录不写入剪贴板。URL 编码用于单个参数值，解码保留 +。")
-                    .font(InterfaceTypography.detail).foregroundStyle(.secondary)
-            }
-            DisclosureGroup("整理文字", isExpanded: $showsTextCleanup) {
-                HStack(spacing: 18) {
-                    Toggle("逐行去除首尾空白", isOn: $trimLines)
-                    Toggle("合并连续空行", isOn: $collapseBlankLines)
-                }.toggleStyle(.checkbox).font(InterfaceTypography.detail)
-                Text("多条记录以换行连接，原记录保持不变。输出最多 64 KiB。")
-                    .font(InterfaceTypography.detail).foregroundStyle(.secondary)
-            }
-            .disabled(processingEntryID != nil)
-            Divider()
-            if processingEntryID != nil && isEditingProcessing {
-                TextEditor(text: $processingDraft).font(InterfaceTypography.body)
-                    .accessibilityLabel("编辑处理结果")
-            } else if let output {
-                ScrollView {
-                    Text(output).font(InterfaceTypography.body).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } else if case .failure(let error) = result {
-                emptyState(error.localizedDescription)
+                Divider()
+                TextEditor(text: $editingDraft).font(InterfaceTypography.body)
+                    .accessibilityLabel("编辑历史文字")
             } else {
-                emptyState(selectedIDs.isEmpty ? "选择一条或多条文字记录查看预览" : "合并内容为空或超过 64 KiB，请减少选择或调整清理选项。")
+                HStack {
+                    Button("粘贴", systemImage: "arrow.up.doc.on.clipboard") { if let output { useText(output, true) } }
+                        .buttonStyle(.borderedProminent).disabled(output == nil)
+                    Button("复制", systemImage: "doc.on.doc") { if let output { useText(output, false) } }.disabled(output == nil)
+                    Button("存为常用内容", systemImage: "plus") { if let output { saveText(output) } }.disabled(!canSave || output == nil)
+                }
+                if let processingEntryID {
+                    HStack {
+                        Text(textAction.title + " · 预览").font(.callout.weight(.medium))
+                        Spacer()
+                        if isEditingProcessing {
+                            Button("保存到本条记录") {
+                                if let output, model.updateText(id: processingEntryID, text: output) { cancelProcessing() }
+                            }.disabled(output == nil)
+                        } else {
+                            Button("编辑结果") { isEditingProcessing = true }
+                        }
+                        Button("取消处理") { cancelProcessing() }
+                    }
+                    Text("复制不改动历史；修改记录不写入剪贴板。URL 编码用于单个参数值，解码保留 +。")
+                        .font(InterfaceTypography.detail).foregroundStyle(.secondary)
+                }
+                DisclosureGroup("整理文字", isExpanded: $showsTextCleanup) {
+                    HStack(spacing: 18) {
+                        Toggle("逐行去除首尾空白", isOn: $trimLines)
+                        Toggle("合并连续空行", isOn: $collapseBlankLines)
+                    }.toggleStyle(.checkbox).font(InterfaceTypography.detail)
+                    Text("多条记录以换行连接，原记录保持不变。输出最多 64 KiB。")
+                        .font(InterfaceTypography.detail).foregroundStyle(.secondary)
+                }
+                .disabled(processingEntryID != nil)
+                Divider()
+                if processingEntryID != nil && isEditingProcessing {
+                    TextEditor(text: $processingDraft).font(InterfaceTypography.body)
+                        .accessibilityLabel("编辑处理结果")
+                } else if let output {
+                    ScrollView {
+                        Text(output).font(InterfaceTypography.body).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else if case .failure(let error) = result {
+                    emptyState(error.localizedDescription)
+                } else {
+                    emptyState(selectedIDs.isEmpty ? "选择一条或多条文字记录查看预览" : "合并内容为空或超过 64 KiB，请减少选择或调整清理选项。")
+                }
             }
         }.padding(24)
     }
 
+    private func beginDirectEditing(_ entry: ClipboardHistoryEntry) {
+        cancelProcessing()
+        editingEntryID = entry.id
+        editingDraft = entry.text
+    }
+
+    private func saveDirectEditing() {
+        guard let editingEntryID, model.updateText(id: editingEntryID, text: editingDraft) else { return }
+        cancelDirectEditing()
+    }
+
+    private func cancelDirectEditing() {
+        editingEntryID = nil
+        editingDraft = ""
+    }
+
     private func processEntry(_ id: UUID, action: ClipboardTextAction) {
         guard let entry = model.entries.first(where: { $0.id == id }) else { model.status = "这条记录已删除。"; return }
+        cancelDirectEditing()
         cancelProcessing()
         do {
             let output = try action.apply(to: entry.text)
@@ -318,15 +399,17 @@ struct ClipboardHistoryView: View {
                 HStack {
                     Text("图片预览").font(.headline)
                     Spacer()
+                    Button(image.isPinned ? "取消置顶" : "置顶", systemImage: image.isPinned ? "pin.slash" : "pin") {
+                        model.toggleImagePin(image.id)
+                    }
                     Button("删除图片", role: .destructive) { model.deleteImage(image.id); selectedImageID = nil }
                 }
                 HStack {
                     Button("粘贴图片", systemImage: "arrow.up.doc.on.clipboard") { useImage(image, true) }.buttonStyle(.borderedProminent)
                     Button("复制图片", systemImage: "doc.on.doc") { useImage(image, false) }
+                    Button("另存为 PNG…", systemImage: "square.and.arrow.down") { model.saveImageToDisk(image) }
                 }
                 Text("\(image.width) × \(image.height) · \(ByteCountFormatter.string(fromByteCount: Int64(image.pngData.count), countStyle: .binary)) · PNG")
-                    .font(InterfaceTypography.detail).foregroundStyle(.secondary)
-                Text("源数据与 PNG 各上限 8 MiB、1600 万像素；只保存本次运行内最近 10 张图片。")
                     .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                 Divider()
                 ClipboardHistoryImagePreview(image: image).id(image.id)

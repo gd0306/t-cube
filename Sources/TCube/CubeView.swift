@@ -328,12 +328,26 @@ final class CubeView: ARView {
         }
     }
 
+    func hoveredItemTitle(atWindowPoint point: NSPoint) -> String? {
+        guard let ray = ray(through: convert(point, from: nil)),
+              let hit = CubeFacePicking.icon(origin: cube.convert(position: ray.origin, from: nil),
+                  direction: cube.convert(direction: ray.direction, from: nil), configuration: model.configuration),
+              let item = model.configuration.group(for: hit.face).slots[hit.slot] else { return nil }
+        return item.name
+    }
+
     func websiteTitle(atWindowPoint point: NSPoint) -> String? {
         guard let ray = ray(through: convert(point, from: nil)),
               let hit = CubeFacePicking.icon(origin: cube.convert(position: ray.origin, from: nil),
                   direction: cube.convert(direction: ray.direction, from: nil), configuration: model.configuration),
               let item = model.configuration.group(for: hit.face).slots[hit.slot], item.kind == .website else { return nil }
         return item.name
+    }
+
+    var currentFaceLabel: String {
+        let face = CubeRotation.nearestFace(to: cube.orientation)
+        let groupName = model.configuration.group(for: face).name
+        return "\(groupName)（\(face.displayName)）"
     }
 
     private func finishMove(translation: SIMD2<Float>) {

@@ -4,11 +4,13 @@ public struct ClipboardHistoryEntry: Identifiable, Equatable, Sendable {
     public let id: UUID
     public let text: String
     public let capturedAt: Date
+    public let isPinned: Bool
 
-    public init(id: UUID = UUID(), text: String, capturedAt: Date = Date()) {
+    public init(id: UUID = UUID(), text: String, capturedAt: Date = Date(), isPinned: Bool = false) {
         self.id = id
         self.text = text
         self.capturedAt = capturedAt
+        self.isPinned = isPinned
     }
 }
 
@@ -19,6 +21,18 @@ public struct ClipboardHistoryImage: Identifiable, Equatable, Sendable {
     public let width: Int
     public let height: Int
     public let capturedAt: Date
+    public let isPinned: Bool
+
+    public init(id: UUID = UUID(), pngData: Data, thumbnailPNG: Data, width: Int, height: Int,
+                capturedAt: Date = Date(), isPinned: Bool = false) {
+        self.id = id
+        self.pngData = pngData
+        self.thumbnailPNG = thumbnailPNG
+        self.width = width
+        self.height = height
+        self.capturedAt = capturedAt
+        self.isPinned = isPinned
+    }
 }
 
 /// Session-only text and image history. Intentionally has no persistence or archive conformance.
@@ -68,16 +82,36 @@ public struct ClipboardHistory: Equatable, Sendable {
               !thumbnailPNG.isEmpty, thumbnailPNG.count <= Self.maximumThumbnailBytes,
               width > 0, height > 0, width <= Self.maximumImagePixels / height else { return false }
         let id: UUID
+        let pinned: Bool
         if let duplicate = images.firstIndex(where: { $0.pngData == pngData }) {
             let previous = images.remove(at: duplicate)
             totalImageBytes -= previous.pngData.count
             id = previous.id
-        } else { id = UUID() }
+            pinned = previous.isPinned
+        } else {
+            id = UUID()
+            pinned = false
+        }
+        let insertionIndex = pinned ? 0 : (images.firstIndex(where: { !$0.isPinned }) ?? images.count)
         images.insert(ClipboardHistoryImage(id: id, pngData: pngData, thumbnailPNG: thumbnailPNG,
-            width: width, height: height, capturedAt: date), at: 0)
+            width: width, height: height, capturedAt: date, isPinned: pinned), at: insertionIndex)
         totalImageBytes += pngData.count
         while images.count > Self.maximumImageCount || totalImageBytes > Self.maximumTotalImageBytes {
-            totalImageBytes -= images.removeLast().pngData.count
+            let victimIndex = images.lastIndex(where: { !$0.isPinned }) ?? (images.count - 1)
+            totalImageBytes -= images.remove(at: victimIndex).pngData.count
+        }
+        return true
+    }
+
+    @discardableResult
+    public mutating func toggleImagePin(_ id: UUID) -> Bool {
+        guard let index = images.firstIndex(where: { $0.id == id }) else { return false }
+        let old = images[index]
+        images[index] = ClipboardHistoryImage(id: old.id, pngData: old.pngData, thumbnailPNG: old.thumbnailPNG,
+            width: old.width, height: old.height, capturedAt: old.capturedAt, isPinned: !old.isPinned)
+        images.sort { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+            return lhs.capturedAt > rhs.capturedAt
         }
         return true
     }
@@ -110,15 +144,34 @@ public struct ClipboardHistory: Equatable, Sendable {
         // Swift String equality normalizes Unicode. History deduplicates exact bytes.
         let duplicate = entries.firstIndex { $0.text.utf8.elementsEqual(text.utf8) }
         let id: UUID
+        let pinned: Bool
         if let duplicate {
             let previous = entries.remove(at: duplicate)
             totalUTF8Bytes -= previous.text.utf8.count
             id = previous.id
-        } else { id = UUID() }
-        entries.insert(ClipboardHistoryEntry(id: id, text: text, capturedAt: date), at: 0)
+            pinned = previous.isPinned
+        } else {
+            id = UUID()
+            pinned = false
+        }
+        let insertionIndex = pinned ? 0 : (entries.firstIndex(where: { !$0.isPinned }) ?? entries.count)
+        entries.insert(ClipboardHistoryEntry(id: id, text: text, capturedAt: date, isPinned: pinned), at: insertionIndex)
         totalUTF8Bytes += text.utf8.count
         while entries.count > Self.maximumEntryCount || totalUTF8Bytes > Self.maximumTotalUTF8Bytes {
-            totalUTF8Bytes -= entries.removeLast().text.utf8.count
+            let victimIndex = entries.lastIndex(where: { !$0.isPinned }) ?? (entries.count - 1)
+            totalUTF8Bytes -= entries.remove(at: victimIndex).text.utf8.count
+        }
+        return true
+    }
+
+    @discardableResult
+    public mutating func togglePin(_ id: UUID) -> Bool {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return false }
+        let old = entries[index]
+        entries[index] = ClipboardHistoryEntry(id: old.id, text: old.text, capturedAt: old.capturedAt, isPinned: !old.isPinned)
+        entries.sort { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+            return lhs.capturedAt > rhs.capturedAt
         }
         return true
     }
@@ -136,7 +189,7 @@ public struct ClipboardHistory: Equatable, Sendable {
         let previous = entries[index]
         let bytes = totalUTF8Bytes - previous.text.utf8.count + text.utf8.count
         guard bytes <= Self.maximumTotalUTF8Bytes else { return false }
-        entries[index] = ClipboardHistoryEntry(id: id, text: text, capturedAt: previous.capturedAt)
+        entries[index] = ClipboardHistoryEntry(id: id, text: text, capturedAt: previous.capturedAt, isPinned: previous.isPinned)
         totalUTF8Bytes = bytes
         return true
     }

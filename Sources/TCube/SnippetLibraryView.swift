@@ -29,7 +29,7 @@ struct SnippetLibraryView: View {
             footer
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .frame(minWidth: 800, idealWidth: 920, minHeight: 540, idealHeight: 640)
+        .frame(minWidth: 800, idealWidth: 900, minHeight: 520, idealHeight: 620)
         .overlay {
             if isDropTarget {
                 RoundedRectangle(cornerRadius: 10)
@@ -83,14 +83,9 @@ struct SnippetLibraryView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "text.bubble.fill")
-                .font(.system(size: 25)).foregroundStyle(Color.accentColor)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("常用内容").font(InterfaceTypography.title)
-                Text("⌘ ⇧ 空格 随时唤出 · Esc 关闭")
-                    .font(InterfaceTypography.detail).foregroundStyle(.secondary)
-            }
+        HStack(spacing: 12) {
+            Text("⌘ ⇧ 空格 随时唤出 · Esc 关闭 · 内容仅保存在本机")
+                .font(InterfaceTypography.detail).foregroundStyle(.secondary)
             Spacer()
             Button("从剪贴板新建", systemImage: "clipboard") { captureClipboard() }
                 .help("读取当前剪贴板文字，确认后再保存")
@@ -99,7 +94,7 @@ struct SnippetLibraryView: View {
                 .keyboardShortcut("n", modifiers: .command)
                 .buttonStyle(.borderedProminent)
         }
-        .padding(.horizontal, 22).padding(.vertical, 18)
+        .padding(.horizontal, 22).padding(.vertical, 12)
         .disabled(!model.mutationsEnabled)
     }
 

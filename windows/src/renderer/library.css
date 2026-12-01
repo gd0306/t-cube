@@ -79,3 +79,20 @@ body.dragging #detail { outline: 3px solid #4288cf; outline-offset: -6px; }
 .history-editor{width:100%;min-height:240px;resize:vertical;font:inherit;line-height:1.6;padding:12px;color:inherit;background:transparent;border:1px solid #7c8999;border-radius:8px}
 .history-row .clipboard-text-tools{flex:0 0 76px;width:76px;font:inherit;font-size:12px;padding:6px;border:1px solid #cbd5e0;border-radius:6px;background:white;color:#26394e}
 .history-row .clipboard-text-tools:focus-visible{outline:2px solid #4288cf;outline-offset:2px}
+
+@media (prefers-color-scheme: dark) {
+    :root { color: #e6edf5; background: #141920; }
+    header, #detail, .library-modes, .history-detail { background: #1a212b; border-color: #2d3846; }
+    aside, .history-columns, .history-columns aside, .field-row, .detail-footer, footer { border-color: #2d3846; }
+    footer { background: #161c24; }
+    small, #count, .item span, .drop-hint, h3, .group-name, .empty, .history-privacy, .history-controls span, .history-status { color: #96a4b5; }
+    .empty h2 { color: #d6e0ec; }
+    button { background: #222b37; border-color: #3a4758; color: #e6edf5; }
+    button:hover { background: #2b3747; }
+    .primary { background: #2e6fb2; border-color: #2e6fb2; color: #fff; }
+    .primary:hover { background: #3a80c9; }
+    .danger { color: #ff7b76; }
+    input:not([type=checkbox]), select, textarea, .history-row .clipboard-text-tools { background: #151b23; border-color: #3a4758; color: #e6edf5; }
+    .item.active, .library-modes button[aria-pressed="true"] { background: #23384f; border-color: #4676a8; color: #dceeff; }
+    #error { background: #3b1f22; color: #ffb3ae; }
+}

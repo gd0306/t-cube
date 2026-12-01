@@ -166,8 +166,8 @@ function renderGroups(data: Snapshot) {
                 if (kind === 'application') applicationPicker.open(face, slot);
                 else run(window.tcube.chooseTarget({ face, slot, kind }));
             }));
-        line.append(button('添加网站', () => openURLTargetPicker(face, slot, 'website')),
-            button('系统设置', () => openURLTargetPicker(face, slot, 'systemSettings')));
+        line.append(button('添加网站', () => openURLTargetPicker(face, slot, 'website', item)),
+            button('系统设置', () => openURLTargetPicker(face, slot, 'systemSettings', item)));
         if (item) {
             const up = button('↑', () =>
                 run(window.tcube.moveTarget({ face, source: slot, destination: slot - 1 })),
@@ -363,8 +363,10 @@ function renderBehavior(data: Snapshot) {
             }),
         (v) => `${v.toFixed(1)}×`,
     );
+    hover.disabled = !config.hover.isEnabled;
     row('放大倍数', hover, out);
     const [delay,delayOut] = range(config.hover.delaySeconds ?? 0.18,0,1.5,0.05,v=>save(c=>{c.hover.delaySeconds=v;}),v=>`${v.toFixed(2)} 秒`);
+    delay.disabled = !config.hover.isEnabled;
     row('悬停延迟',delay,delayOut);
     const [scale, scaleOut] = range(
         config.scale,

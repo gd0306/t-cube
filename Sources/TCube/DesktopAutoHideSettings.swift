@@ -1,6 +1,57 @@
 import Combine
+import CubeCore
 import Foundation
 import SwiftUI
+
+@MainActor
+final class ControlHoldSettings: ObservableObject {
+    @Published private(set) var isEnabled: Bool
+    @Published private(set) var durationSeconds: TimeInterval
+    private let defaults: UserDefaults
+    var onChange: (() -> Void)?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        isEnabled = defaults.object(forKey: "TCube.controlHold.enabled") as? Bool ?? true
+        let stored = defaults.object(forKey: "TCube.controlHold.duration") as? Double ?? ControlHoldGesture.duration
+        durationSeconds = ControlHoldGesture.supportedDurations.contains(stored) ? stored : ControlHoldGesture.duration
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        isEnabled = enabled
+        defaults.set(enabled, forKey: "TCube.controlHold.enabled")
+        onChange?()
+    }
+
+    func setDuration(_ seconds: TimeInterval) {
+        let clamped = ControlHoldGesture.supportedDurations.contains(seconds) ? seconds : ControlHoldGesture.duration
+        durationSeconds = clamped
+        defaults.set(clamped, forKey: "TCube.controlHold.duration")
+        onChange?()
+    }
+}
+
+struct ControlHoldSettingsSection: View {
+    @ObservedObject var settings: ControlHoldSettings
+    var body: some View {
+        Section {
+            Toggle("立方体外长按 Ctrl 唤起剪贴板历史", isOn: Binding(
+                get: { settings.isEnabled }, set: settings.setEnabled))
+            Picker("长按触发时长", selection: Binding(
+                get: { settings.durationSeconds }, set: settings.setDuration)) {
+                Text("0.5 秒").tag(0.5 as TimeInterval)
+                Text("1.0 秒（默认）").tag(1.0 as TimeInterval)
+                Text("1.5 秒").tag(1.5 as TimeInterval)
+            }
+            .pickerStyle(.segmented)
+            .disabled(!settings.isEnabled)
+        } header: {
+            Text("剪贴板快捷手势")
+        } footer: {
+            Text("在远程桌面、虚拟机或特定快捷键冲突场景下可关闭或调长触发时间。常用内容快捷键为 ⌘⇧Space。")
+        }
+    }
+}
 
 @MainActor
 final class DesktopAutoHideSettings: ObservableObject {

@@ -7,6 +7,7 @@ struct EditorView: View {
     var lifecycle: LifecycleController? = nil
     var performance: PerformanceSettings? = nil
     var desktop: DesktopAutoHideSettings? = nil
+    var controlHold: ControlHoldSettings? = nil
 
     @State private var selection: SettingsPage = .launchers
 
@@ -19,16 +20,16 @@ struct EditorView: View {
                     Text(selection.title).font(.system(size: 28, weight: .semibold))
                     Text(selection.subtitle).font(.callout).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 28).padding(.top, 26).padding(.bottom, 18)
+                .padding(.horizontal, 28).padding(.top, 28).padding(.bottom, 16)
 
                 // Keep page navigation from resetting disclosures and local editing state.
                 ZStack {
                     page(.launchers) { FaceSettingsView(model: model) }
                     page(.appearance) { AppearanceSettingsView(model: model) }
-                    if desktop != nil || performance != nil {
-                        page(.desktop) { DesktopSettingsView(model: model, desktop: desktop, performance: performance) }
+                    if desktop != nil || performance != nil || controlHold != nil {
+                        page(.desktop) { DesktopSettingsView(model: model, desktop: desktop, performance: performance, controlHold: controlHold) }
                     }
-                    page(.maintenance) { MaintenanceSettingsView(model: model) }
+                    page(.maintenance) { MaintenanceSettingsView(model: model, isActive: selection == .maintenance) }
                     if let lifecycle {
                         page(.lifecycle) { LifecycleSettingsView(controller: lifecycle) }
                     }
@@ -51,7 +52,7 @@ struct EditorView: View {
                     Text("让常用，触手可及").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 10).padding(.top, 10)
+            .padding(.horizontal, 10).padding(.top, 26)
             VStack(spacing: 5) {
                 ForEach(SettingsPage.allCases) { item in
                     if isAvailable(item) {
@@ -88,7 +89,7 @@ struct EditorView: View {
 
     private func isAvailable(_ page: SettingsPage) -> Bool {
         switch page {
-        case .desktop: desktop != nil || performance != nil
+        case .desktop: desktop != nil || performance != nil || controlHold != nil
         case .lifecycle: lifecycle != nil
         default: true
         }
@@ -163,6 +164,7 @@ struct SettingsGlass: NSViewRepresentable {
 private struct FaceSettingsView: View {
     @ObservedObject var model: AppModel
     @State private var title = ""
+    @State private var dropTargetSlot: Int?
     private var face: CubeFace { model.selectedFace }
     private var group: FaceGroup { model.configuration.group(for: face) }
 
@@ -172,16 +174,16 @@ private struct FaceSettingsView: View {
             Divider()
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 7) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         TextField("分组名称", text: $title)
                             .font(InterfaceTypography.title)
-                            .textFieldStyle(.plain)
+                            .textFieldStyle(.roundedBorder)
                             .onSubmit { saveTitle() }
                             .accessibilityLabel("分组名称")
                         Button("保存名称") { saveTitle() }
                             .disabled(!canSaveTitle)
                     }
-                    Text("为\(face.settingsName)设置四个常用入口。可混放应用、文件夹、文件、网页与系统设置。")
+                    Text("为\(face.displayName)设置四个常用入口。支持应用、文件夹、文件、网页、系统设置与内置功能。")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 VStack(spacing: 0) {
@@ -193,7 +195,7 @@ private struct FaceSettingsView: View {
                 Spacer(minLength: 0)
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "info.circle")
-                    Text("也可以从 Finder 拖到立方体添加。移除入口会保留原来的目标。")
+                    Text("可将 Finder 中的应用、文件夹或文件直接拖到上方槽位或 3D 立方体添加。移除入口不会删除原始文件。")
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(InterfaceTypography.detail).foregroundStyle(.secondary)
@@ -202,7 +204,13 @@ private struct FaceSettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .onAppear { title = group.name }
-        .onChange(of: model.selectedFace) { _, _ in title = group.name }
+        .onChange(of: model.selectedFace) { oldFace, _ in
+            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, trimmed != model.configuration.group(for: oldFace).name {
+                model.change { try $0.rename(oldFace, to: trimmed) }
+            }
+            title = group.name
+        }
         .onChange(of: group.name) { _, value in title = value }
     }
 
@@ -221,7 +229,7 @@ private struct FaceSettingsView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(model.configuration.group(for: face).name)
                                 .font(.system(size: 13, weight: .medium)).lineLimit(1)
-                            Text(face.settingsName).font(InterfaceTypography.detail).foregroundStyle(.secondary)
+                            Text(face.displayName).font(InterfaceTypography.detail).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
                         Text("\(model.configuration.group(for: face).slots.compactMap { $0 }.count)/4")
@@ -233,7 +241,7 @@ private struct FaceSettingsView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(face.settingsName)，\(model.configuration.group(for: face).name)")
+                .accessibilityLabel("\(face.displayName)，\(model.configuration.group(for: face).name)")
                 .accessibilityAddTraits(model.selectedFace == face ? .isSelected : [])
             }
             Spacer(minLength: 0)
@@ -255,7 +263,7 @@ private struct FaceSettingsView: View {
         HStack(spacing: 12) {
             if let item = group.slots[slot] {
                 Image(nsImage: LauncherService.icon(for: item))
-                    .resizable().frame(width: 36, height: 36)
+                    .resizable().scaledToFit().frame(width: 36, height: 36)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
                     Text(item.targetDescription).font(InterfaceTypography.detail).foregroundStyle(.secondary)
@@ -275,7 +283,24 @@ private struct FaceSettingsView: View {
                 }
                 Menu {
                     Button("打开") { model.launch(slot: slot, face: face) }
-                    Button("重新选择目标…") { model.choose(for: face, slot: slot, replacing: true) }
+                    Button("重命名…") { model.renameItem(in: face, slot: slot) }
+                    Menu("移动到其他面") {
+                        ForEach(CubeFace.allCases.filter { $0 != face }) { targetFace in
+                            let targetGroup = model.configuration.group(for: targetFace)
+                            let count = targetGroup.slots.compactMap { $0 }.count
+                            Button("\(targetGroup.name)（\(targetFace.displayName) · \(count)/4）") {
+                                model.change { try $0.moveItem(from: face, slot: slot, to: targetFace) }
+                            }
+                            .disabled(count >= 4)
+                        }
+                    }
+                    Menu("重新选择目标") {
+                        ForEach(LauncherItem.Kind.allCases, id: \.self) { kind in
+                            Button(kind.title + "…") {
+                                model.choose(kind: kind, for: face, slot: slot, replacing: true)
+                            }
+                        }
+                    }
                     Divider()
                     Button("移除入口", role: .destructive) {
                         model.change { try $0.remove(from: face, slot: slot) }
@@ -283,7 +308,7 @@ private struct FaceSettingsView: View {
                 } label: {
                     Image(systemName: "ellipsis")
                 }
-                .menuStyle(.borderlessButton).frame(width: 22).help("入口选项")
+                .menuStyle(.borderlessButton).frame(width: 24).help("入口选项")
                 .accessibilityLabel("\(item.name)的入口选项")
             } else {
                 Image(systemName: "plus.app")
@@ -291,18 +316,47 @@ private struct FaceSettingsView: View {
                     .foregroundStyle(.tertiary).frame(width: 36, height: 36)
                 Text("入口 \(slot + 1)").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button("添加…") { model.choose(for: face, slot: slot) }
-                    .accessibilityLabel("在位置\(slot + 1)添加入口")
+                Menu("添加…") {
+                    ForEach(LauncherItem.Kind.allCases, id: \.self) { kind in
+                        Button(kind.title + "…") {
+                            model.choose(kind: kind, for: face, slot: slot)
+                        }
+                    }
+                }
+                .fixedSize()
+                .accessibilityLabel("在位置\(slot + 1)添加入口")
             }
         }
+        .padding(.horizontal, 8)
         .buttonStyle(.borderless)
         .frame(height: 68)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(dropTargetSlot == slot ? Color.accentColor.opacity(0.12) : .clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(dropTargetSlot == slot ? Color.accentColor : .clear, style: StrokeStyle(lineWidth: 1.5, dash: [5]))
+        )
+        .dropDestination(for: URL.self) { urls, _ in
+            let files = urls.filter(\.isFileURL)
+            guard !files.isEmpty else { return false }
+            let replacing = group.slots[slot] != nil
+            if files.count == 1 {
+                model.add(files, to: face, preferredSlot: slot, replacing: replacing)
+            } else {
+                model.add(files, to: face)
+            }
+            return true
+        } isTargeted: { targeted in
+            dropTargetSlot = targeted ? slot : (dropTargetSlot == slot ? nil : dropTargetSlot)
+        }
     }
 }
 
 
-private extension CubeFace {
-    var settingsName: String {
+extension CubeFace {
+    var displayName: String {
         switch self {
         case .front: "正面"
         case .right: "右面"

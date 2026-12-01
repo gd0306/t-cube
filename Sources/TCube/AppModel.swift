@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import CubeCore
 
 @MainActor
@@ -13,6 +14,7 @@ final class AppModel: ObservableObject {
     var onAppearanceChange: (() -> Void)?
     var onPlacementRequested: ((CubePlacement) -> Void)?
     var onConfigurationRestored: (() -> Void)?
+    var onBuiltInAction: ((BuiltInActionTarget) -> Void)?
     private let store: ConfigurationStore
     private var applyingPersistedConfiguration = false
     private var themeCycleTask: Task<Void, Never>?
@@ -163,8 +165,19 @@ final class AppModel: ObservableObject {
     func choose(for face: CubeFace, slot: Int? = nil, replacing: Bool = false) {
         let current = slot.flatMap { configuration.group(for: face).slots[$0] }
         guard let kind = LauncherTargetPicker.chooseKind(replacing: replacing, current: current?.kind) else { return }
+        choose(kind: kind, for: face, slot: slot, replacing: replacing)
+    }
+
+    func choose(kind: LauncherItem.Kind, for face: CubeFace, slot: Int? = nil, replacing: Bool = false) {
+        let current = slot.flatMap { configuration.group(for: face).slots[$0] }
         if !kind.isLocal {
-            let item = kind == .website ? LauncherTargetPicker.website(current: current) : LauncherTargetPicker.settings(current: current)
+            let item: LauncherItem?
+            switch kind {
+            case .website: item = LauncherTargetPicker.website(current: current)
+            case .systemSettings: item = LauncherTargetPicker.settings(current: current)
+            case .action: item = LauncherTargetPicker.action(current: current)
+            default: item = nil
+            }
             if let item { add(item, to: face, preferredSlot: slot, replacing: replacing) }
             return
         }
@@ -175,15 +188,32 @@ final class AppModel: ObservableObject {
         picker.canChooseDirectories = kind == .folder
         picker.treatsFilePackagesAsDirectories = false
         picker.allowsMultipleSelection = slot == nil
-        picker.directoryURL = kind == .application ? URL(fileURLWithPath: "/Applications", isDirectory: true) : nil
+        if kind == .application {
+            picker.allowedContentTypes = [.application]
+            picker.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        }
         NSApp.activate(ignoringOtherApps: true)
         if picker.runModal() == .OK {
             add(picker.urls, to: face, preferredSlot: slot, replacing: replacing, expectedKind: kind)
         }
     }
 
+    func renameItem(in face: CubeFace, slot: Int) {
+        guard let item = configuration.group(for: face).slots[slot] else { return }
+        guard let name = LauncherTargetPicker.rename(current: item), name != item.name else { return }
+        change { try $0.renameItem(in: face, slot: slot, to: name) }
+    }
+
     func launch(slot: Int, face: CubeFace) {
         guard let item = configuration.group(for: face).slots[slot] else { choose(for: face, slot: slot); return }
+        if item.kind == .action {
+            guard let target = BuiltInActionTarget.match(item.url) else {
+                report(ConfigurationError.invalidItem)
+                return
+            }
+            onBuiltInAction?(target)
+            return
+        }
         do { try LauncherService.open(item) { [weak self] error in self?.report(error) } }
         catch { report(error) }
     }
@@ -244,10 +274,21 @@ enum LauncherService {
     static func icon(for item: LauncherItem, websiteIcons: WebsiteIconCache = .shared) -> NSImage {
         if item.kind == .website, let icon = websiteIcons.image(for: item.url) { return icon }
         if !item.kind.isLocal {
-            let symbol = item.kind == .website ? "globe" :
-                (SystemSettingsTarget.allCases.first { $0.url == item.url }?.symbol ?? "gearshape.fill")
+            let symbol: String
+            let tint: NSColor
+            switch item.kind {
+            case .website:
+                symbol = "globe"
+                tint = .systemBlue
+            case .action:
+                symbol = BuiltInActionTarget.match(item.url)?.symbol ?? "sparkles"
+                tint = .systemIndigo
+            default:
+                symbol = SystemSettingsTarget.allCases.first { $0.url == item.url }?.symbol ?? "gearshape.fill"
+                tint = .systemBlue
+            }
             let configuration = NSImage.SymbolConfiguration(pointSize: 48, weight: .medium)
-                .applying(.init(paletteColors: [.systemBlue]))
+                .applying(.init(paletteColors: [tint]))
             return NSImage(systemSymbolName: symbol, accessibilityDescription: item.name)?
                 .withSymbolConfiguration(configuration) ?? NSImage(size: NSSize(width: 48, height: 48))
         }

@@ -361,17 +361,19 @@ export class DesktopApplication {
     }
     private updateTray(): void {
         const run = (operation: () => unknown) => () => { Promise.resolve().then(operation).catch(error => this.host.reportError(error)); };
-        const placements: [string, Placement][] = [['Top left', 'topLeft'], ['Top right', 'topRight'], ['Bottom left', 'bottomLeft'], ['Bottom right', 'bottomRight'], ['Center', 'center']];
+        const placements: [string, Placement][] = [['左上角', 'topLeft'], ['右上角', 'topRight'], ['左下角', 'bottomLeft'], ['右下角', 'bottomRight'], ['正中央', 'center']];
+        const historyEnabled = Boolean(this.office?.clipboardHistory.state.isEnabled);
         this.tray?.setContextMenu(Menu.buildFromTemplate([
-            { label: this.host.snapshot.state.visible ? 'Hide cube' : 'Show cube', click: () => this.toggleWidget() },
-            { label: 'Settings…', click: () => this.showSettings() },
+            { label: this.host.snapshot.state.visible ? '隐藏立方体' : '显示立方体', click: () => this.toggleWidget() },
+            { label: '设置…', click: () => this.showSettings() },
             { label: '显示器输入源…', click: () => { if (this.tray) this.displayInput?.show(this.tray); } },
-            {label:'常用内容…    Ctrl+Shift+Space',click:run(()=>this.office?.showLibrary())},
-            {label:`剪贴板历史…（${this.office?.clipboardHistory.state.isEnabled ? '正在记录' : '已暂停'}）`,click:run(()=>this.office?.showClipboardHistory())},
-            { label: 'Placement', submenu: placements.map(([label, placement]) => ({ label, click: run(() => this.host.place(placement)) })) },
-            { label: 'Cube size', submenu: [0.65, 0.85, 1, 1.25, 1.6].map(scale => ({ label: `${Math.round(scale * 100)}%`,
+            { label: '常用内容…    Ctrl+Shift+Space', click: run(() => this.office?.showLibrary()) },
+            { label: `剪贴板历史…（${historyEnabled ? '正在记录' : '已暂停'}）`, click: run(() => this.office?.showClipboardHistory()) },
+            { label: historyEnabled ? '暂停剪贴板记录' : '恢复剪贴板记录', click: run(() => this.office?.clipboardHistory.setEnabled(!historyEnabled)) },
+            { label: '快捷位置', submenu: placements.map(([label, placement]) => ({ label, click: run(() => this.host.place(placement)) })) },
+            { label: '立方体尺寸', submenu: [0.65, 0.85, 1, 1.25, 1.6].map(scale => ({ label: `${Math.round(scale * 100)}%`,
                 click: run(() => this.host.applyConfiguration({ ...this.host.snapshot.state.configuration, scale })) })) },
-            { type: 'separator' }, { label: 'Quit T-Cube', click: () => app.quit() }
+            { type: 'separator' }, { label: '退出 T-Cube', click: () => app.quit() }
         ]));
     }
     dispose(): void { this.controlInput?.dispose();this.controlInput=undefined;powerMonitor.removeListener('suspend',this.resetControlHold);powerMonitor.removeListener('resume',this.resetControlHold);this.displayInput?.dispose(); this.displayInput = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
