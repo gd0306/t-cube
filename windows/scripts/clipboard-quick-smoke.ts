@@ -7,6 +7,7 @@ import path from 'node:path';
 import koffi from 'koffi';
 import type {ElectronApplication,Page} from 'playwright';
 import {nativeInput} from './native-input';
+import {CLIPBOARD_TEXT_ACTIONS} from '../src/shared/clipboard-text-processing';
 
 async function until(check:()=>Promise<boolean>,label:string):Promise<void> {
     const deadline=performance.now()+8000;
@@ -173,7 +174,9 @@ export async function verifyClipboardQuickSmoke(app:ElectronApplication,widget:P
         await stage('quick history: per-record preview and explicit result editing');
         const textTools=quick.getByRole('combobox',{name:'快捷处理文字',exact:true});
         await textTools.click();await quick.keyboard.press('Home');
-        for(let step=0;step<4;step++)await quick.keyboard.press('ArrowDown');
+        const uppercaseSteps=Object.keys(CLIPBOARD_TEXT_ACTIONS).indexOf('uppercase')+1;
+        assert.ok(uppercaseSteps>0,'uppercase action missing from CLIPBOARD_TEXT_ACTIONS');
+        for(let step=0;step<uppercaseSteps;step++)await quick.keyboard.press('ArrowDown');
         await quick.keyboard.press('Enter');
         await quick.getByText('转为大写 · 预览',{exact:true}).waitFor();
         assert.equal((await quickState()).visible,true,'Native processing menu must not dismiss the panel');
