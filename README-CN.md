@@ -32,13 +32,13 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.23.1` | [T-Cube-0.23.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.23.1/T-Cube-0.23.1-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.23.1` | [T-Cube-0.23.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.23.1/T-Cube-0.23.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
+| **macOS** | `0.23.2` | [T-Cube-0.23.2-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.23.2/T-Cube-0.23.2-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.23.2` | [T-Cube-0.23.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.23.2/T-Cube-0.23.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.23.1)。
-> - `0.23.1` 修复 Windows 快捷剪贴板白边（满铺无外边距 + Win11 原生 DWM 圆角）、补齐立方体与展开面可见悬停名称提示，并在 Windows 完整对齐 macOS 新特性（单面一键启动、内置动作、全局热键召唤、改名／跨面移动、剪贴板置顶与键盘导航、独立内容库导入导出、近 10 份滚动备份与单条删除）。
-> - 详见[发布验证记录](docs/verification/2026-12-01-0.23.1-release.md)。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.23.2)。
+> - `0.23.2` 修复 Windows 展开面名称抖动（改为与 macOS 一致的图标下方静态单行名称）、将 Windows 设置页每个槽位收拢为 macOS 风格下拉菜单（`添加… ▾` / `⋯`），并让双端滚动备份清理仅作用于自动生成的备份而不影响手动导出的 JSON。
+> - 详见[发布验证记录](docs/verification/2026-12-01-0.23.2-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。
@@ -200,7 +200,7 @@ open /Applications/T-Cube.app
 
 # （可选）打包拖拽式 DMG 安装镜像
 bash scripts/build-dmg.sh
-open build/T-Cube-0.23.1.dmg
+open build/T-Cube-0.23.2.dmg
 ```
 
 ### Windows（Electron + Three.js）
