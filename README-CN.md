@@ -39,6 +39,7 @@
 > - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.23.2)。
 > - `0.23.2` 修复 Windows 展开面名称抖动（改为与 macOS 一致的图标下方静态单行名称）、将 Windows 设置页每个槽位收拢为 macOS 风格下拉菜单（`添加… ▾` / `⋯`），并让双端滚动备份清理仅作用于自动生成的备份而不影响手动导出的 JSON。
 > - 详见[发布验证记录](docs/verification/2026-12-01-0.23.2-release.md)。
+> - `master` 源码构建为 `0.23.3`，包含备份与内容库导入、剪贴板处理及 Windows 显示器与快捷键修复。上表列出已发布的 `0.23.2` 安装包。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。
@@ -200,7 +201,7 @@ open /Applications/T-Cube.app
 
 # （可选）打包拖拽式 DMG 安装镜像
 bash scripts/build-dmg.sh
-open build/T-Cube-0.23.2.dmg
+open build/T-Cube-0.23.3.dmg
 ```
 
 ### Windows（Electron + Three.js）

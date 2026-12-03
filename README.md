@@ -39,6 +39,7 @@ Published releases provide ready-to-run installation packages:
 > - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.23.2).
 > - `0.23.2` stabilizes Windows expanded-face labels (macOS-style static single-line labels beneath every icon), collapses Windows settings slot controls into compact `添加… ▾` and `⋯` dropdown menus, and restricts rolling 10-backup pruning on both platforms to auto-generated archives so manual JSON exports in `Backups/` stay untouched.
 > - See the [release verification record](docs/verification/2026-12-01-0.23.2-release.md).
+> - The `master` source builds `0.23.3`, with fixes for backup and library imports, clipboard handling, and Windows display and shortcut behavior. The download table lists the published `0.23.2` installers.
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
@@ -200,7 +201,7 @@ open /Applications/T-Cube.app
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.23.2.dmg
+open build/T-Cube-0.23.3.dmg
 ```
 
 ### Windows (Electron + Three.js)

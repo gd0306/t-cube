@@ -1,5 +1,7 @@
 # T-Cube for Windows
 
+The `master` source builds `0.23.3`. It includes backup and library import fixes, Windows clipboard template and quick-paste fixes, and clearer display brightness and shortcut status.
+
 Version **0.23.2** targets Windows 10 22H2 / Windows 11, x64. This client uses Electron and Three.js; the repository's macOS client remains native Swift. Version `0.23.2` stabilizes expanded-face item labels (macOS-style static single-line captions beneath every icon without layout jitter), collapses settings slot actions into compact `添加… ▾` and `⋯` dropdown menus, and restricts rolling 10-backup pruning to auto-generated archives while preserving manual JSON exports in `Backups/`. See the [release verification record](../docs/verification/2026-12-01-0.23.2-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
