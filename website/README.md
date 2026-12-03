@@ -1,6 +1,6 @@
 # T-Cube product page
 
-Chinese-first bilingual static website for https://tcube.gd306.cn/.
+Chinese-first bilingual product website for https://tcube.gd306.cn/, with static pages and a separate feedback API.
 
 - `index.html`, `style.css`, `app.js`: dependency-free page with keyboard material tabs, native image dialogs, remembered language selection, a keyboard-accessible system/light/dark theme switcher with a saved preference, and an interactive hero particle canvas.
 - `copy.json`: reference bilingual copy inventory. It is not loaded by the page or included in deployment, and there is no automatic synchronization with `app.js`. Runtime translations are inline in `app.js` (`translations` and theme labels); update those and the matching default HTML text when changing visible copy, and keep this reference inventory aligned.
@@ -8,7 +8,9 @@ Chinese-first bilingual static website for https://tcube.gd306.cn/.
 - `release.json`: validated latest stable release with platform installers, sizes and checksums.
 - `refresh-release.py`: credential-free GitHub stable-release refresh; rejects incomplete releases and keeps previous valid files if fetching or validation fails. Atomically updates JSON and the HTML's no-JavaScript fallback links.
 - `t-cube-release-refresh.*`: hourly systemd refresh on the maintainer's existing server; not a browser background task.
-- `deploy.sh`: package and deploy the public site plus server-side release-refresh tooling.
+- `feedback.html`, `feedback-admin.html`, and their CSS/JS: the public suggestion wall and the maintainer console. Only authenticated API calls can read private feedback details or change records.
+- `feedback-server.py`, `feedback-schema.sql`, `t-cube-feedback.service`: the loopback Python API, MySQL bootstrap schema, and systemd unit.
+- `deploy.sh`: deploy the public site, feedback service, and release-refresh tooling.
 - `nginx/`, `configure-domain.sh`: dedicated-domain routing templates and HTTP bootstrap.
 - `prepare-https.sh`, `enable-https.sh`: stage TLS configuration and install the server activation helper, then enable HTTPS after certificates are supplied.
 
@@ -18,11 +20,11 @@ Preview:
 python3 -m http.server 8765 --bind 127.0.0.1 --directory website
 ```
 
-`deploy.sh` publishes only `index.html`, `style.css`, `app.js`, `release.json`, and `assets/` in each release's `public/` directory. It also transfers `refresh-release.py` and `t-cube-release-refresh.{service,timer}` in a separate `ops/` directory, then installs the refresh script at `/opt/t-cube-site/refresh-release.py` and the units under `/etc/systemd/system/`. These operations files stay outside the web root; `copy.json` and design/verification notes are not included in the deployment package.
+`deploy.sh` packages the product and feedback HTML/CSS/JS, `release.json`, and `assets/` in each release's `public/` directory. Server tools and units travel separately in `ops/`. The refresh script is installed to `/opt/t-cube-site/refresh-release.py`, the feedback API and bootstrap schema to `/opt/t-cube-feedback/`, and the units to `/etc/systemd/system/`. Keep server environment files outside both directories and the repository.
 
 Releases live under `/var/www/t-cube/releases/`; `/var/www/html/t-cube` selects the active release's `public/` directory. Prior releases and the existing domain homepage remain intact. Deployment and verification evidence is kept under ignored `.build/website/`.
 
-Deploy using the maintainer's authorized SSH credentials (no credentials are stored in this repository):
+After configuring the feedback service and HTTPS as described below, deploy using the maintainer's authorized SSH credentials:
 
 ```bash
 TCUBE_SITE_HOST=root@your-server bash website/deploy.sh
@@ -30,9 +32,9 @@ TCUBE_SITE_HOST=root@your-server bash website/deploy.sh
 
 `TCUBE_SITE_INTERFACE` is an optional troubleshooting parameter for binding SSH/SCP to a specific local interface when a proxy interferes. For example, this maintainer Mac has used `TCUBE_SITE_INTERFACE=en0`; verify the interface on the current machine before using it. Normal deployment needs only `TCUBE_SITE_HOST`.
 
-`deploy.sh` backs up the active route, verifies the transfer, tests Nginx, switches an atomic symlink, starts the refresh service, and verifies that the domain homepage is unchanged.
+`deploy.sh` verifies the archive, backs up the current route and service files, and starts the staged feedback service. It verifies the migrated schema and public list through the existing HTTPS proxy before switching the active symlink. After switching, it compares the served product and feedback HTML with the active release and verifies that the separate main homepage is unchanged. A failed deployment restores the previous site and service files. Additive database changes remain in place and are compatible with the earlier feedback service.
 
-Rollback: repoint `/var/www/html/t-cube` atomically to a retained release's `public/` directory. Do not remove releases while they are active or referenced by rollback backups.
+For a manual content rollback, create a temporary symlink beside `/var/www/html/t-cube` pointing to a retained release's `public/` directory, then replace the active symlink with `mv -Tf`. For a service rollback, restore its files and units from the corresponding `/var/backups/t-cube-site/<deploy-id>/ops/`, run `systemctl daemon-reload`, and restart the prior units. Keep any releases referenced by the active route or backups.
 
 The two static files are updated independently and atomically. Network errors, incomplete releases and invalid asset hosts are rejected before writes; a filesystem error between replacements can leave new validated JSON with the older valid HTML fallback, rather than breaking existing downloads.
 
@@ -46,7 +48,7 @@ This installs `nginx/t-cube-site.conf` at `/etc/nginx/t-cube-site.conf` and incl
 
 The root/index HTML and release metadata use `Cache-Control: no-cache` so browsers revalidate migration and release changes.
 
-The configuration script backs up the main config and owned include files under `/var/backups/t-cube-site/domain-*`, runs `nginx -t`, gracefully reloads the running Nginx master with `nginx -s reload`, and verifies the new host, legacy asset redirect and unchanged personal homepage. A failed verification restores those backed-up configuration files. The HTTP bootstrap does not enable TLS by itself; see the HTTPS activation steps below. After the domain is configured, use `deploy.sh` normally; it now verifies the dedicated HTTP origin. Physical release directories and the refresh timer remain unchanged.
+The configuration script backs up the main config and owned include files under `/var/backups/t-cube-site/domain-*`, runs `nginx -t`, gracefully reloads Nginx with `nginx -s reload`, and verifies the new host, legacy asset redirect and unchanged personal homepage. A failed verification restores the backups. The HTTP bootstrap expects a product page already present. Feedback deployment requires the dedicated HTTPS origin.
 
 ### Prepare and enable HTTPS
 
@@ -72,3 +74,12 @@ sudo /usr/local/sbin/enable-tcube-https
 The staged template lives at `/etc/nginx/t-cube-site-https.conf.pending`. The activation helper checks expiry, hostname coverage and key matching, sets private-key mode `600`, backs up the active site/legacy redirects/HTML, installs the TLS server, validates Nginx and reloads gracefully. It verifies the HTTPS response with normal certificate verification and enables the HTTP-to-HTTPS redirect; a failure restores the previous configuration and HTML. It also changes current canonical/share metadata and legacy redirects to HTTPS. The helper is not an automatic certificate-renewal service.
 
 Future content deployments detect an enabled TLS server, preserve HTTPS metadata and verify that origin. Re-running `configure-domain.sh` preserves an already-enabled TLS server instead of reverting it to HTTP. The main site's existing certificate covers only `gd306.cn` and `www.gd306.cn`; the uploaded certificate must cover `tcube.gd306.cn` or a matching wildcard.
+
+### Prepare or upgrade feedback
+
+1. Use Python 3.8+ with PyMySQL installed for `/usr/local/bin/python3` and MySQL with an InnoDB database. For a fresh installation, apply `feedback-schema.sql` to `tcube_feedback` with the local database administrator. Keep a verified database backup before upgrading an existing installation. The API upgrades old schemas on startup under a database lock, adding moderation and reply columns and the associated index without modifying existing feedback, votes, or admin settings.
+2. Create `/etc/t-cube-feedback/env` owned by root with mode `0600`. Set `TCUBE_DB_HOST`, `TCUBE_DB_PORT`, `TCUBE_DB_NAME`, `TCUBE_DB_USER`, `TCUBE_DB_PASSWORD`, and a persistent random `TCUBE_FEEDBACK_SALT` and `TCUBE_ADMIN_SECRET`. For a new console, set `TCUBE_ADMIN_INITIAL_PASSWORD` for first startup. Existing admin credentials and session version are preserved. Keep the feedback service on `127.0.0.1:8788` to match the proxy. Use a dedicated database account with `SELECT`, `INSERT`, `UPDATE`, and `DELETE` on the feedback schema. A legacy schema upgrade also requires `ALTER`, `CREATE`, and `INDEX` during migration; remove those privileges after verification.
+3. Check the active TLS virtual host. For an existing older `/etc/nginx/t-cube-site.conf`, back it up and add the feedback page and `/api/feedback` location blocks from `nginx/t-cube-site-https.conf` inside the HTTPS server only. Preserve its certificate, root, and legacy redirects. Run `nginx -t` before `nginx -s reload`; restore the backup and reload if either check fails. For a fresh origin with no active page yet, stage the HTTPS virtual host with the matching certificate, web root, and legacy-location include before the first deployment. Start the regular deploy once the route is configured.
+4. Verify `/api/feedback/health` returns `{"ok":true,"schema":2}` and `/api/feedback?limit=1` returns a list with `has_more`. Open `/feedback` and sign in to `/feedback-admin` to confirm each view loads. If deploy stops before activation, check `journalctl -u t-cube-feedback.service` and the `feedback-check.err` in the deployment backup for connection, migration, permission, or proxy errors.
+
+Run the local browser regressions with `node website/tests/feedback-browser.cjs` after installing the Windows workspace's dev dependencies. The test runs a temporary local server, launches Chrome, and mocks feedback responses to check draft retention, search ordering, and pagination.

@@ -636,6 +636,22 @@
     border-color: var(--accent-blue);
 }
 
+.fb-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 16px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.fb-pagination button:disabled {
+    opacity: .5;
+    cursor: default;
+}
+
 .fb-sort-group {
     display: inline-flex;
     padding: 3px;

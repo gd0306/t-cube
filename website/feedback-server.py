@@ -40,6 +40,7 @@ PLATFORM_MAP = {
 VALID_PLATFORMS = ("ALL", "Win", "Mac")
 
 MAX_BODY_BYTES = 32 * 1024
+FEEDBACK_SCHEMA_VERSION = 2
 SUBMIT_WINDOW_SHORT = 600
 SUBMIT_LIMIT_SHORT = 5
 SUBMIT_WINDOW_LONG = 86400
@@ -182,22 +183,58 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return hmac.compare_digest(actual_dk, expected_dk)
 
 
-def ensure_admin_config_initialized() -> None:
-    """Seed initial admin password hash & session version if not yet in DB."""
-    conn = None
-    try:
-        conn = get_connection()
+def check_feedback_schema(cur: DictCursor) -> None:
+    """Check the columns that the public and admin endpoints actually use."""
+    cur.execute("""
+        SELECT id, kind, platform, title, description, app_version, contact, status,
+               upvotes, admin_reply, admin_reply_at, is_hidden, client_ip_hash,
+               user_agent, created_at
+        FROM feedback_items LIMIT 0
+        """)
+    cur.execute("SELECT feedback_id, voter_hash FROM feedback_upvotes LIMIT 0")
+    cur.execute("SELECT config_key, config_value FROM feedback_admin_config LIMIT 0")
+
+
+def migrate_feedback_schema() -> None:
+    """Upgrade an initialized database before serving requests; keep existing data."""
+    lock_name = "tcube-feedback:" + hashlib.sha256(CONFIG.db_name.encode("utf-8")).hexdigest()[:40]
+    with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS feedback_admin_config (
-                    config_key VARCHAR(64) NOT NULL,
-                    config_value VARCHAR(512) NOT NULL,
-                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                    PRIMARY KEY (config_key)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-                """
-            )
+            # The named lock is released on connection close, including on errors.
+            cur.execute("SELECT GET_LOCK(%s, 5) AS acquired", (lock_name,))
+            if cur.fetchone()["acquired"] != 1:
+                raise RuntimeError("Could not acquire feedback schema migration lock")
+            cur.execute("SELECT id FROM feedback_items LIMIT 0")
+            cur.execute("SELECT feedback_id, voter_hash FROM feedback_upvotes LIMIT 0")
+            cur.execute("""
+                SELECT COLUMN_NAME FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'feedback_items'
+                """)
+            columns = {row["COLUMN_NAME"] for row in cur.fetchall()}
+            additions = [definition for name, definition in (
+                ("admin_reply", "ADD COLUMN admin_reply TEXT NULL"),
+                ("admin_reply_at", "ADD COLUMN admin_reply_at TIMESTAMP NULL DEFAULT NULL"),
+                ("is_hidden", "ADD COLUMN is_hidden TINYINT(1) NOT NULL DEFAULT 0"),
+            ) if name not in columns]
+            cur.execute("SHOW INDEX FROM feedback_items WHERE Key_name = 'idx_hidden_created'")
+            if not cur.fetchone():
+                additions.append("ADD KEY idx_hidden_created (is_hidden, created_at, id)")
+            if additions:
+                # Only literal definitions above can become SQL statements.
+                cur.execute("ALTER TABLE feedback_items " + ", ".join(additions))
+            cur.execute("""
+                SELECT COUNT(*) AS present FROM information_schema.TABLES
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'feedback_admin_config'
+                """)
+            if not cur.fetchone()["present"]:
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS feedback_admin_config (
+                        config_key VARCHAR(64) NOT NULL,
+                        config_value VARCHAR(512) NOT NULL,
+                        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                        PRIMARY KEY (config_key)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    """)
             cur.execute(
                 "SELECT config_key, config_value FROM feedback_admin_config "
                 "WHERE config_key IN ('admin_password_hash', 'session_version')"
@@ -214,14 +251,8 @@ def ensure_admin_config_initialized() -> None:
                     "INSERT IGNORE INTO feedback_admin_config (config_key, config_value) VALUES ('session_version', %s)",
                     (secrets.token_hex(12),),
                 )
+            check_feedback_schema(cur)
         conn.commit()
-    except Exception as exc:
-        if conn:
-            conn.rollback()
-        LOGGER.error("Failed to initialize admin config: %s", exc)
-    finally:
-        if conn:
-            conn.close()
 
 
 def read_admin_auth_state(conn: pymysql.connections.Connection) -> Tuple[str, str]:
@@ -361,6 +392,18 @@ def escape_like(value: str) -> str:
     return "%{}%".format(
         value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     )
+
+
+def page_bounds(query: Dict[str, List[str]], default: int, maximum: int) -> Tuple[int, int]:
+    try:
+        limit = int(query.get("limit", [str(default)])[0])
+    except ValueError:
+        limit = default
+    try:
+        offset = int(query.get("offset", ["0"])[0])
+    except ValueError:
+        offset = 0
+    return max(1, min(limit, maximum)), max(0, min(offset, 2**31 - 1))
 
 
 class FeedbackHandler(BaseHTTPRequestHandler):
@@ -527,9 +570,8 @@ class FeedbackHandler(BaseHTTPRequestHandler):
         try:
             conn = get_connection()
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 AS ok")
-                cur.fetchone()
-            self.send_json(HTTPStatus.OK, {"ok": True})
+                check_feedback_schema(cur)
+            self.send_json(HTTPStatus.OK, {"ok": True, "schema": FEEDBACK_SCHEMA_VERSION})
         except Exception as exc:
             LOGGER.error("Health check failed: %s", exc)
             self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": "db_unavailable"})
@@ -543,17 +585,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
         sort_param = (query.get("sort", ["recent"])[0] or "recent").strip().lower()
         search_param = (query.get("q", [""])[0] or "").strip()[:60]
 
-        try:
-            limit = int(query.get("limit", ["30"])[0])
-        except ValueError:
-            limit = 30
-        limit = max(1, min(limit, 50))
-
-        try:
-            offset = int(query.get("offset", ["0"])[0])
-        except ValueError:
-            offset = 0
-        offset = max(0, min(offset, 500))
+        limit, offset = page_bounds(query, 30, 50)
 
         conditions: List[str] = ["f.is_hidden = 0"]
         params: List[Any] = []
@@ -604,7 +636,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                     {order_sql}
                     LIMIT %s OFFSET %s
                     """.format(where_sql=where_sql, order_sql=order_sql),
-                    [voter_hash] + params + [limit, offset],
+                    [voter_hash] + params + [limit + 1, offset],
                 )
                 rows = cur.fetchall()
 
@@ -627,7 +659,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
 
             items = [
                 serialize_public_item(row, voted=bool(row.get("voted")))
-                for row in rows
+                for row in rows[:limit]
             ]
             stats = {
                 "total": int(stats_row.get("total") or 0),
@@ -639,7 +671,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                 "win": int(stats_row.get("win") or 0),
                 "mac": int(stats_row.get("mac") or 0),
             }
-            self.send_json(HTTPStatus.OK, {"items": items, "stats": stats})
+            self.send_json(HTTPStatus.OK, {"items": items, "stats": stats, "has_more": len(rows) > limit})
         except Exception as exc:
             LOGGER.error("Failed to list feedback: %s", exc)
             self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "server_error"})
@@ -968,11 +1000,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             sort_param = (query.get("sort", ["recent"])[0] or "recent").strip().lower()
             search_param = (query.get("q", [""])[0] or "").strip()[:80]
 
-            try:
-                limit = int(query.get("limit", ["100"])[0])
-            except ValueError:
-                limit = 100
-            limit = max(1, min(limit, 200))
+            limit, offset = page_bounds(query, 100, 200)
 
             conditions: List[str] = []
             params: List[Any] = []
@@ -1025,9 +1053,9 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                     FROM feedback_items
                     {where_sql}
                     {order_sql}
-                    LIMIT %s
+                    LIMIT %s OFFSET %s
                     """.format(where_sql=where_sql, order_sql=order_sql),
-                    params + [limit],
+                    params + [limit + 1, offset],
                 )
                 rows = cur.fetchall()
 
@@ -1047,7 +1075,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                 )
                 stats_row = cur.fetchone() or {}
 
-            items = [serialize_admin_item(row) for row in rows]
+            items = [serialize_admin_item(row) for row in rows[:limit]]
             stats = {
                 "total": int(stats_row.get("total") or 0),
                 "open": int(stats_row.get("open_count") or 0),
@@ -1058,7 +1086,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                 "with_contact": int(stats_row.get("contact_count") or 0),
                 "replied": int(stats_row.get("replied_count") or 0),
             }
-            self.send_json(HTTPStatus.OK, {"items": items, "stats": stats})
+            self.send_json(HTTPStatus.OK, {"items": items, "stats": stats, "has_more": len(rows) > limit})
         except Exception as exc:
             LOGGER.error("Admin list failed: %s", exc)
             self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "server_error"})
@@ -1192,7 +1220,7 @@ def main() -> None:
     if not CONFIG.db_password:
         LOGGER.warning("TCUBE_DB_PASSWORD is empty; check /etc/t-cube-feedback/env")
 
-    ensure_admin_config_initialized()
+    migrate_feedback_schema()
 
     server = ThreadingHTTPServer((CONFIG.bind_host, CONFIG.bind_port), FeedbackHandler)
     server.daemon_threads = True

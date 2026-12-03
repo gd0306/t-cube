@@ -23,9 +23,9 @@
         })();
     </script>
     <link rel="stylesheet" href="style.css?v=20261201-fb1">
-    <link rel="stylesheet" href="feedback.css?v=20261201-fb3">
+    <link rel="stylesheet" href="feedback.css?v=20261203-fb4">
     <link rel="stylesheet" href="feedback-admin.css?v=20261201-adm2">
-    <script src="feedback-admin.js?v=20261201-adm1" defer></script>
+    <script src="feedback-admin.js?v=20261203-adm2" defer></script>
 </head>
 <body class="admin-page">
     <!-- Auth Gate -->
@@ -192,6 +192,11 @@
                 <h3>暂无符合条件的反馈记录</h3>
                 <p>调整上方筛选条件，或点击刷新获取最新提交。</p>
             </section>
+            <div class="fb-pagination" id="adm-pagination" role="group" aria-labelledby="adm-page-number" hidden>
+                <button type="button" class="fb-filter-pill" id="adm-prev-page">上一页</button>
+                <span id="adm-page-number" role="status">第 1 页</span>
+                <button type="button" class="fb-filter-pill" id="adm-next-page">下一页</button>
+            </div>
         </main>
     </div>
 

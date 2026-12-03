@@ -54,6 +54,11 @@
             kindAllOpt: "全部类型",
             emptyTitle: "还没有符合条件的反馈",
             emptyDesc: "成为第一个在左侧提出想法的人，或切换筛选条件查看其他记录。",
+            previousPage: "上一页",
+            nextPage: "下一页",
+            pageNumber: number => `第 ${number} 页`,
+            listUnavailable: "暂时无法加载反馈，请重试。",
+            retryList: "重试",
             backHome: "返回官网",
             statusLabels: {
                 open: "待评估",
@@ -165,6 +170,11 @@
             kindAllOpt: "All Categories",
             emptyTitle: "No feedback matches yet",
             emptyDesc: "Be the first to share an idea on the left, or clear your filters.",
+            previousPage: "Previous",
+            nextPage: "Next",
+            pageNumber: number => `Page ${number}`,
+            listUnavailable: "Feedback could not be loaded. Please try again.",
+            retryList: "Retry",
             backHome: "Back to Home",
             statusLabels: {
                 open: "Under Review",
@@ -246,8 +256,14 @@
         allLoadedItems: [],
         highlightId: null,
         submitting: false,
-        searchTimer: null
+        searchTimer: null,
+        listRequest: 0,
+        listLoading: false,
+        pageOffset: 0,
+        hasMore: false,
+        failedOffset: null
     };
+    const PAGE_SIZE = 40;
 
     const colorSchemeMedia = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
@@ -380,6 +396,7 @@
         renderSmartChips();
         renderSimilarMatches();
         renderFeed();
+        renderPagination();
         requestAnimationFrame(updateThemeIndicator);
 
         if (persist) {
@@ -491,27 +508,28 @@
         if (descEl && descCounter) descCounter.textContent = `${descEl.value.length} / 4000`;
     }
 
+    function currentDraft() {
+        return {
+            kind: state.kind,
+            platform: state.platform,
+            title: $("#fb-title")?.value || "",
+            description: $("#fb-description")?.value || "",
+            contact: $("#fb-contact")?.value || "",
+            app_version: $("#fb-version")?.value || ""
+        };
+    }
+
     function saveDraft() {
-        const title = ($("#fb-title")?.value || "").trim();
-        const description = ($("#fb-description")?.value || "").trim();
-        const contact = ($("#fb-contact")?.value || "").trim();
-        const appVersion = ($("#fb-version")?.value || "").trim();
+        const draft = currentDraft();
         const badge = $("#draft-status");
 
-        if (!title && !description && !contact) {
+        if (![draft.title, draft.description, draft.contact].some(value => value.trim())) {
             try { localStorage.removeItem(DRAFT_KEY); } catch (_) {}
             if (badge) badge.hidden = true;
             return;
         }
         try {
-            localStorage.setItem(DRAFT_KEY, JSON.stringify({
-                kind: state.kind,
-                platform: state.platform,
-                title: $("#fb-title")?.value || "",
-                description: $("#fb-description")?.value || "",
-                contact: $("#fb-contact")?.value || "",
-                app_version: appVersion
-            }));
+            localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
             if (badge) badge.hidden = false;
         } catch (_) {}
     }
@@ -680,7 +698,21 @@
         set("#stat-all", stats.all_platform);
     }
 
-    async function fetchFeedback() {
+    function renderPagination() {
+        $("#feedback-list").setAttribute("aria-busy", String(state.listLoading));
+        $("#fb-pagination").hidden = state.pageOffset === 0 && !state.hasMore;
+        $("#fb-prev-page").disabled = state.listLoading || state.pageOffset === 0;
+        $("#fb-next-page").disabled = state.listLoading || !state.hasMore;
+        $("#fb-page-number").textContent = t().pageNumber(state.pageOffset / PAGE_SIZE + 1);
+        $("#fb-list-error").hidden = state.failedOffset === null;
+    }
+
+    async function fetchFeedback(offset = 0) {
+        clearTimeout(state.searchTimer);
+        const request = ++state.listRequest;
+        state.listLoading = true;
+        state.failedOffset = null;
+        renderPagination();
         const params = new URLSearchParams();
         if (state.filterPlatform && state.filterPlatform !== "any") {
             params.set("platform", state.filterPlatform);
@@ -694,7 +726,8 @@
         if (state.filterQuery.trim()) {
             params.set("q", state.filterQuery.trim());
         }
-        params.set("limit", "40");
+        params.set("limit", String(PAGE_SIZE));
+        params.set("offset", String(offset));
 
         try {
             const res = await fetch(`${API_BASE}?${params.toString()}`, {
@@ -702,8 +735,12 @@
             });
             if (!res.ok) throw new Error("fetch_failed");
             const data = await res.json();
+            if (request !== state.listRequest) return;
             state.items = Array.isArray(data.items) ? data.items : [];
-            if (state.filterPlatform === "any" && state.filterKind === "all" && !state.filterQuery.trim()) {
+            if (!state.items.length && offset > 0) return fetchFeedback(Math.max(0, offset - PAGE_SIZE));
+            state.pageOffset = offset;
+            state.hasMore = data.has_more === true;
+            if (offset === 0 && state.filterPlatform === "any" && state.filterKind === "all" && !state.filterQuery.trim()) {
                 state.allLoadedItems = state.items.slice();
             } else if (!state.allLoadedItems.length) {
                 state.allLoadedItems = state.items.slice();
@@ -712,8 +749,14 @@
             renderFeed();
             renderSimilarMatches();
         } catch (_) {
-            state.items = [];
-            renderFeed();
+            if (request !== state.listRequest) return;
+            state.failedOffset = offset;
+            $("#feedback-list").querySelectorAll(".fb-skeleton-card").forEach(card => card.remove());
+        } finally {
+            if (request === state.listRequest) {
+                state.listLoading = false;
+                renderPagination();
+            }
         }
     }
 
@@ -864,10 +907,11 @@
         hideAlert();
 
         const copy = t();
-        const title = ($("#fb-title")?.value || "").trim();
-        const description = ($("#fb-description")?.value || "").trim();
-        const contact = ($("#fb-contact")?.value || "").trim();
-        const appVersion = ($("#fb-version")?.value || "").trim();
+        const draft = currentDraft();
+        const title = draft.title.trim();
+        const description = draft.description.trim();
+        const contact = draft.contact.trim();
+        const appVersion = draft.app_version.trim();
         const website = ($("#fb-website")?.value || "").trim();
 
         if (title.length < 2) {
@@ -896,8 +940,8 @@
                     "Accept": "application/json"
                 },
                 body: JSON.stringify({
-                    kind: state.kind,
-                    platform: state.platform,
+                    kind: draft.kind,
+                    platform: draft.platform,
                     title,
                     description,
                     app_version: appVersion,
@@ -921,7 +965,7 @@
             }
 
             const created = payload.item;
-            clearDraft();
+            if (JSON.stringify(currentDraft()) === JSON.stringify(draft)) clearDraft();
             showAlert("success", payload.contact_saved ? copy.successWithContact : copy.successMsg);
 
             if (created && created.id) {
@@ -1052,8 +1096,14 @@
     $("#fb-search")?.addEventListener("input", event => {
         state.filterQuery = event.target.value || "";
         clearTimeout(state.searchTimer);
+        state.listRequest++;
+        state.listLoading = true;
+        renderPagination();
         state.searchTimer = setTimeout(fetchFeedback, 240);
     });
+    $("#fb-prev-page").addEventListener("click", () => fetchFeedback(state.pageOffset - PAGE_SIZE));
+    $("#fb-next-page").addEventListener("click", () => fetchFeedback(state.pageOffset + PAGE_SIZE));
+    $("#fb-list-retry").addEventListener("click", () => fetchFeedback(state.failedOffset ?? 0));
 
     window.addEventListener("resize", updateThemeIndicator, { passive: true });
 })();

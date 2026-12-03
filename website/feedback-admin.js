@@ -40,8 +40,16 @@
         query: "",
         items: [],
         searchTimer: null,
-        toastTimer: null
+        toastTimer: null,
+        listRequest: 0,
+        listLoading: false,
+        pageOffset: 0,
+        filterKey: "",
+        hasMore: false,
+        replyDrafts: new Map(),
+        pendingReplies: new Set()
     };
+    const PAGE_SIZE = 100;
 
     const colorSchemeMedia = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
@@ -117,6 +125,17 @@
             requestAnimationFrame(updateThemeIndicator);
             loadItems();
         } else {
+            clearTimeout(state.searchTimer);
+            state.listRequest++;
+            state.listLoading = false;
+            state.pageOffset = 0;
+            state.filterKey = "";
+            state.hasMore = false;
+            state.items = [];
+            state.replyDrafts.clear();
+            state.pendingReplies.clear();
+            renderItems();
+            renderPagination();
             $("#login-password")?.focus();
         }
     }
@@ -176,7 +195,6 @@
         try {
             await fetch(`${ADMIN_API}/logout`, { method: "POST", credentials: "same-origin" });
         } catch (_) {}
-        state.items = [];
         setAuthenticatedView(false);
     }
 
@@ -193,7 +211,20 @@
         set("#kpi-hidden", stats.hidden);
     }
 
-    async function loadItems() {
+    function renderPagination() {
+        $("#adm-list").setAttribute("aria-busy", String(state.listLoading));
+        $("#adm-pagination").hidden = state.pageOffset === 0 && !state.hasMore;
+        $("#adm-prev-page").disabled = state.listLoading || state.pageOffset === 0;
+        $("#adm-next-page").disabled = state.listLoading || !state.hasMore;
+        $("#adm-page-number").textContent = `第 ${state.pageOffset / PAGE_SIZE + 1} 页`;
+    }
+
+    async function loadItems(offset = 0) {
+        if ($("#admin-app").hidden) return;
+        clearTimeout(state.searchTimer);
+        const request = ++state.listRequest;
+        state.listLoading = true;
+        renderPagination();
         const params = new URLSearchParams();
         if (state.platform !== "any") params.set("platform", state.platform);
         if (state.status !== "all") params.set("status", state.status);
@@ -202,25 +233,44 @@
         if (state.hasContact) params.set("has_contact", "1");
         params.set("sort", state.sort);
         if (state.query.trim()) params.set("q", state.query.trim());
-        params.set("limit", "100");
+        const filterKey = params.toString();
+        if (state.filterKey !== filterKey) offset = 0;
+        params.set("limit", String(PAGE_SIZE));
+        params.set("offset", String(offset));
 
         try {
             const res = await fetch(`${ADMIN_API}/items?${params.toString()}`, { credentials: "same-origin" });
+            if (request !== state.listRequest) return;
             if (res.status === 401) {
                 setAuthenticatedView(false);
                 return;
             }
             if (!res.ok) throw new Error("load_failed");
             const data = await res.json();
-            state.items = Array.isArray(data.items) ? data.items : [];
+            if (request !== state.listRequest) return;
+            const items = Array.isArray(data.items) ? data.items : [];
+            if (!items.length && offset > 0) return loadItems(Math.max(0, offset - PAGE_SIZE));
+            state.items = items;
+            state.pageOffset = offset;
+            state.filterKey = filterKey;
+            state.hasMore = data.has_more === true;
             updateKpis(data.stats);
             renderItems();
         } catch (_) {
-            showToast("加载反馈列表失败");
+            if (request === state.listRequest) showToast("加载反馈列表失败");
+        } finally {
+            if (request === state.listRequest) {
+                state.listLoading = false;
+                renderPagination();
+            }
         }
     }
 
     async function updateItem(itemId, patch, successMsg) {
+        const patchingReply = Object.prototype.hasOwnProperty.call(patch, "admin_reply");
+        if (patchingReply && state.pendingReplies.has(itemId)) return false;
+        const submittedDraft = state.replyDrafts.get(itemId);
+        if (patchingReply) state.pendingReplies.add(itemId);
         try {
             const res = await fetch(`${ADMIN_API}/items/${encodeURIComponent(itemId)}`, {
                 method: "PATCH",
@@ -233,12 +283,17 @@
                 return false;
             }
             if (!res.ok) throw new Error("update_failed");
+            if (patchingReply && state.replyDrafts.get(itemId) === submittedDraft) {
+                state.replyDrafts.delete(itemId);
+            }
             if (successMsg) showToast(successMsg);
-            await loadItems();
+            await loadItems(state.pageOffset);
             return true;
         } catch (_) {
             showToast("保存失败，请重试");
             return false;
+        } finally {
+            if (patchingReply) state.pendingReplies.delete(itemId);
         }
     }
 
@@ -253,8 +308,9 @@
                 return;
             }
             if (!res.ok) throw new Error("delete_failed");
+            state.replyDrafts.delete(itemId);
             showToast(`已永久删除反馈 #${itemId}`);
-            await loadItems();
+            await loadItems(state.pageOffset);
         } catch (_) {
             showToast("删除失败，请重试");
         }
@@ -277,6 +333,8 @@
     function renderItems() {
         const list = $("#adm-list");
         const empty = $("#adm-empty");
+        const focusedReply = list.contains(document.activeElement) && document.activeElement.matches(".adm-reply-textarea")
+            ? document.activeElement : null;
         list.replaceChildren();
 
         if (!state.items.length) {
@@ -420,7 +478,9 @@
             replyInput.className = "fb-textarea adm-reply-textarea";
             replyInput.maxLength = 2000;
             replyInput.placeholder = "输入官方回复内容，保存后用户将在公开页看到…";
-            replyInput.value = item.admin_reply || "";
+            replyInput.dataset.itemId = String(item.id);
+            replyInput.value = state.replyDrafts.get(item.id) ?? (item.admin_reply || "");
+            replyInput.addEventListener("input", () => state.replyDrafts.set(item.id, replyInput.value));
 
             QUICK_REPLIES.forEach((tpl, idx) => {
                 const chip = document.createElement("button");
@@ -430,6 +490,7 @@
                 chip.title = tpl;
                 chip.addEventListener("click", () => {
                     replyInput.value = tpl;
+                    state.replyDrafts.set(item.id, tpl);
                     replyInput.focus();
                 });
                 quickWrap.appendChild(chip);
@@ -476,6 +537,10 @@
             card.appendChild(replyBox);
 
             list.appendChild(card);
+            if (focusedReply?.dataset.itemId === replyInput.dataset.itemId) {
+                replyInput.focus({ preventScroll: true });
+                replyInput.setSelectionRange(focusedReply.selectionStart, focusedReply.selectionEnd);
+            }
         });
     }
 
@@ -559,7 +624,7 @@
     $("#login-form")?.addEventListener("submit", handleLogin);
     $("#btn-logout")?.addEventListener("click", handleLogout);
     $("#btn-refresh")?.addEventListener("click", () => {
-        loadItems();
+        loadItems(state.pageOffset);
         showToast("已刷新");
     });
 
@@ -615,8 +680,13 @@
     $("#adm-search")?.addEventListener("input", event => {
         state.query = event.target.value || "";
         clearTimeout(state.searchTimer);
+        state.listRequest++;
+        state.listLoading = true;
+        renderPagination();
         state.searchTimer = setTimeout(loadItems, 240);
     });
+    $("#adm-prev-page").addEventListener("click", () => loadItems(state.pageOffset - PAGE_SIZE));
+    $("#adm-next-page").addEventListener("click", () => loadItems(state.pageOffset + PAGE_SIZE));
 
     const pwdDialog = $("#password-dialog");
     $("#btn-open-password")?.addEventListener("click", () => {
