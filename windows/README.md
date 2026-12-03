@@ -1,14 +1,12 @@
 # T-Cube for Windows
 
-The `master` source builds `0.23.3`. It includes backup and library import fixes, Windows clipboard template and quick-paste fixes, and clearer display brightness and shortcut status.
-
-Version **0.23.2** targets Windows 10 22H2 / Windows 11, x64. This client uses Electron and Three.js; the repository's macOS client remains native Swift. Version `0.23.2` stabilizes expanded-face item labels (macOS-style static single-line captions beneath every icon without layout jitter), collapses settings slot actions into compact `添加… ▾` and `⋯` dropdown menus, and restricts rolling 10-backup pruning to auto-generated archives while preserving manual JSON exports in `Backups/`. See the [release verification record](../docs/verification/2026-12-01-0.23.2-release.md).
+Version **0.23.3** targets Windows 10 22H2 / Windows 11, x64. Both clients protect pre-restore snapshots and use consistent portable library limits. Windows merge imports preserve local entries with matching IDs, quick history supports `Ctrl+Enter`, and settings report brightness readback and the active summon shortcut. Clipboard capacity and timestamp handling are also fixed. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-03-0.23.3-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
 ## Installer
 
-Download [T-Cube 0.23.2 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.23.2/T-Cube-0.23.2-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.23.2). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
+Download [T-Cube 0.23.3 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.23.3/T-Cube-0.23.3-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.23.3). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
 
 ## Preview
 
@@ -38,7 +36,7 @@ Cube and expansion captures come from the installed source client on Windows CI 
 | Hold `Ctrl` over the cube | Temporarily restore resting size; reserve the press for cube controls |
 | `Ctrl` + left drag | Move at resting size, including after releasing `Ctrl` mid-drag |
 | Hold `Ctrl` alone for 1 second outside the cube | Open clipboard quick list; release, then click a record to copy |
-| `Ctrl+Alt+Space` (`Alt+Shift+Space` fallback) | Summon or hide the cube. Builds from current source show the registered shortcut in **交互与位置** and report when both bindings are unavailable |
+| `Ctrl+Alt+Space` (`Alt+Shift+Space` fallback) | Summon or hide the cube. Settings show the registered shortcut in **交互与位置** and report when both bindings are unavailable |
 | Click outside / `Esc` | Dismiss the expanded four-icon panel |
 | `Ctrl+Shift+Space` | Open reusable content |
 
@@ -109,7 +107,7 @@ Only compressed bytes and small thumbnails are retained; selected previews are b
 
 ### Quick clipboard panel
 
-Hold `Ctrl` alone outside the cube for the configured duration (**1 second** by default) to open a compact history list beside the pointer. Release `Ctrl`, then click a text or image entry once to copy and dismiss it. **编辑文字** opens a session draft with explicit **保存** / **取消**; deletion is available for both text and images. Editing preserves the entry ID, timestamp and order, does not write the system clipboard, and rejects changes exceeding the text limits without removing other entries. The quick list offers **启用记录** while paused. With a build from current source, select an entry and press `Ctrl+Enter`, then release `Ctrl` to paste to the verified original input. If the target is unavailable, the entry is copied for manual paste. Use the full history manager to paste with the published `0.23.2` installer.
+Hold `Ctrl` alone outside the cube for the configured duration (**1 second** by default) to open a compact history list beside the pointer. Release `Ctrl`, then click a text or image entry once to copy and dismiss it. **编辑文字** opens a session draft with explicit **保存** / **取消**; deletion is available for both text and images. Editing preserves the entry ID, timestamp and order, does not write the system clipboard, and rejects changes exceeding the text limits without removing other entries. The quick list offers **启用记录** while paused. Select an entry and press `Ctrl+Enter`, then release `Ctrl` to paste to the verified original input. If the target is unavailable, the entry is copied for manual paste.
 
 Start the hold outside the cube. Starting on or entering the cube, an active cube drag, another key, a mouse button or wheel input cancels history for that whole press; release `Ctrl` before trying again. Pointer movement outside the cube does not cancel. Each press opens the list at most once. Cube resizing, `Ctrl`-drag and existing `Ctrl` shortcuts retain priority. Startup with `Ctrl` already down and sleep/resume require a fresh release. Raw Input observes interruptions and pointer context without a global keyboard hook, key logging or an extra permission prompt. If registration is unavailable, open full history from the tray.
 
@@ -121,9 +119,9 @@ Open a text record's processing menu to preview plain text, whitespace cleanup, 
 
 ### Reusable content and templates
 
-Open **常用内容** from the tray or `Ctrl+Shift+Space`. Store reusable text and structured fields, group/favorite/search them, and copy or paste whole entries or individual fields. Template mode substitutes named placeholders, default values (`{{var:default}}`), and built-in dynamic values (`{{date}}`, `{{time}}`, `{{datetime}}`, `{{clipboard}}`) after previewing the result. Clipboard capture and dropped text open a draft for review. Paste uses the same focus checks described above. In current source, using a template with `{{clipboard}}` reads the clipboard once for that operation, and merging a library skips entries with IDs already present locally.
+Open **常用内容** from the tray or `Ctrl+Shift+Space`. Store reusable text and structured fields, group/favorite/search them, and copy or paste whole entries or individual fields. Template mode substitutes named placeholders, default values (`{{var:default}}`), and built-in dynamic values (`{{date}}`, `{{time}}`, `{{datetime}}`, `{{clipboard}}`) after previewing the result. Clipboard capture and dropped text open a draft for review. Paste uses the same focus checks described above. Using a template with `{{clipboard}}` reads the clipboard once for that operation, and merging a library skips entries with IDs already present locally.
 
-Portable library files are limited to 8 MiB, 2,000 entries and 64 fields per entry in current builds on both platforms.
+Portable library files are limited to 8 MiB, 2,000 entries and 64 fields per entry on both platforms.
 
 ## Settings, backup and startup
 

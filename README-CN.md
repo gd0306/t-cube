@@ -32,14 +32,13 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.23.2` | [T-Cube-0.23.2-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.23.2/T-Cube-0.23.2-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.23.2` | [T-Cube-0.23.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.23.2/T-Cube-0.23.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
+| **macOS** | `0.23.3` | [T-Cube-0.23.3-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.23.3/T-Cube-0.23.3-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.23.3` | [T-Cube-0.23.3-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.23.3/T-Cube-0.23.3-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.23.2)。
-> - `0.23.2` 修复 Windows 展开面名称抖动（改为与 macOS 一致的图标下方静态单行名称）、将 Windows 设置页每个槽位收拢为 macOS 风格下拉菜单（`添加… ▾` / `⋯`），并让双端滚动备份清理仅作用于自动生成的备份而不影响手动导出的 JSON。
-> - 详见[发布验证记录](docs/verification/2026-12-01-0.23.2-release.md)。
-> - `master` 源码构建为 `0.23.3`，包含备份与内容库导入、剪贴板处理及 Windows 显示器与快捷键修复。上表列出已发布的 `0.23.2` 安装包。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.23.3)。
+> - `0.23.3` 双端保护配置恢复前快照并统一便携内容库限制。Windows 合并导入保留同 ID 的本地内容，快捷剪贴板支持 `Ctrl+Enter`，亮度回读和召唤键状态更清楚。另修复双端剪贴板容量提示及时间戳转换。
+> - 详见[发布验证记录](docs/verification/2026-12-03-0.23.3-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。
@@ -124,9 +123,9 @@
 - **纯内存会话级剪贴板**：文字与图片历史仅保存在当前运行内存中，退出应用立即彻底销毁，绝不落盘、不进备份、不联网上传。
   - **文本历史**：上限 100 条（单条 64 KiB，总计 2 MiB 限制）。支持搜索、会话置顶、多选、按顺序合并、批量清理首尾空格、压缩连续空行，预览无误后复制或粘贴。
   - **图片历史**：保留最近 10 张图片（单张 8 MiB PNG，总计 32 MiB，最高支持 1600 万像素），提供缩略图、自适应预览与另存为 PNG。
-- **剪贴板快捷面板（macOS / Windows）**：鼠标移出立方体后，单独长按 `Ctrl`（默认 1 秒，双端均可调时长）在鼠标附近唤起玻璃历史列表；用 `↑/↓` 选择、`Enter` 复制。macOS 用 `⌘Enter` 粘贴，Windows 当前源码构建版用 `Ctrl+Enter` 粘贴。已发布的 Windows `0.23.2` 请从完整历史粘贴。也可置顶、编辑或删除会话记录。其他输入或移入立方体会取消本轮长按，立方体操作始终优先。启动自动记录，支持对称暂停／恢复，不导入启动前的旧剪贴板。macOS 使用原生磨砂，Windows 11 22H2+ 使用亚克力（旧系统或降透明时实色回退）。[预览与验证](docs/verification/2026-11-10-clipboard-quick-panel.md)。
+- **剪贴板快捷面板（macOS / Windows）**：鼠标移出立方体后，单独长按 `Ctrl`（默认 1 秒，双端均可调时长）在鼠标附近唤起玻璃历史列表；用 `↑/↓` 选择、`Enter` 复制。macOS 用 `⌘Enter` 粘贴，Windows 用 `Ctrl+Enter` 粘贴。也可置顶、编辑或删除会话记录。其他输入或移入立方体会取消本轮长按，立方体操作始终优先。启动自动记录，支持对称暂停／恢复，不导入启动前的旧剪贴板。macOS 使用原生磨砂，Windows 11 22H2+ 使用亚克力（旧系统或降透明时实色回退）。[预览与验证](docs/verification/2026-11-10-clipboard-quick-panel.md)。
 - **逐条文字处理**：从文字记录右侧菜单预览本地处理结果——空白整理、行去重／排序／合并、大小写转换、JSON 格式化／压缩、URL 编解码、链接提取、Base64 编解码及 Unix 时间戳转换；可直接复制或明确保存到本条会话记录，预览不会自动覆盖历史。[预览与验证](docs/verification/2026-11-13-clipboard-text-tools.md)。
-- **常用内容库与动态模板**：通过菜单栏／托盘或全局快捷键（macOS `⌘⇧Space`，Windows `Ctrl+Shift+Space`）调出。支持分组、收藏及独立内容库 JSON 导入／导出（合并或替换）；模板模式支持 `{{变量}}`、默认值（`{{变量:默认}}`）及内置动态变量（`{{date}}`、`{{time}}`、`{{datetime}}`、`{{clipboard}}`）。当前源码的双端合并导入会保留同 ID 的本地条目，Windows 在使用模板时读取 `{{clipboard}}`。
+- **常用内容库与动态模板**：通过菜单栏／托盘或全局快捷键（macOS `⌘⇧Space`，Windows `Ctrl+Shift+Space`）调出。支持分组、收藏及独立内容库 JSON 导入／导出（合并或替换）；模板模式支持 `{{变量}}`、默认值（`{{变量:默认}}`）及内置动态变量（`{{date}}`、`{{time}}`、`{{datetime}}`、`{{clipboard}}`）。双端合并导入会保留同 ID 的本地条目，Windows 在使用模板时读取 `{{clipboard}}`。
 - **焦点感知自动粘贴**：获得系统辅助功能授权后，可一键激活并自动粘贴至唤出前的工作窗口。
 
 ### ⚙️ 极佳性能与低功耗架构
