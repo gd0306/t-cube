@@ -120,6 +120,41 @@ struct ConfigurationArchiveTests {
         }
     }
 
+    @Test func clockRollbackKeepsNewRecoverySnapshotWithinRollingLimit() throws {
+        try withTemporaryStore { store in
+            try seedBackupsWithLaterTimestamps(store)
+            let original = SnippetLibrary(items: [TextSnippet(title: "Original", body: "Before restore")])
+            try SnippetStore(url: store.contentLibraryURL).save(original)
+            let manualBackup = try store.makeBackup()
+            #expect(try ConfigurationArchive.decode(Data(contentsOf: manualBackup)).contentLibrary == original)
+            let incoming = try ConfigurationArchive(configuration: CubeConfiguration(), contentLibrary: SnippetLibrary())
+
+            let backup = try store.restore(incoming)
+            #expect(try ConfigurationArchive.decode(Data(contentsOf: backup)).contentLibrary == original)
+            #expect(try SnippetStore(url: store.contentLibraryURL).load().items.isEmpty)
+            #expect(try store.backups().count == ConfigurationArchiveStore.defaultBackupRetentionLimit + 1)
+            #expect(FileManager.default.fileExists(atPath: store.backupsURL.appendingPathComponent("manual.json").path))
+        }
+    }
+
+    @Test func failedRestoreKeepsAllPriorBackupsAndTheRecoverySnapshot() throws {
+        try withTemporaryStore { store in
+            try seedBackupsWithLaterTimestamps(store)
+            let libraryURL = store.contentLibraryURL
+            let failing = ConfigurationArchiveStore(configurationURL: store.configurationURL,
+                contentLibraryURL: libraryURL, backupsURL: store.backupsURL,
+                writeFile: { data, url in
+                    if url == libraryURL { throw CocoaError(.fileWriteNoPermission) }
+                    try data.write(to: url, options: .atomic)
+                })
+            let incoming = try ConfigurationArchive(configuration: CubeConfiguration(), contentLibrary: SnippetLibrary())
+
+            #expect(throws: (any Error).self) { try failing.restore(incoming) }
+            #expect(try store.backups().count == ConfigurationArchiveStore.defaultBackupRetentionLimit + 2)
+            #expect(!FileManager.default.fileExists(atPath: store.configurationURL.path))
+        }
+    }
+
     @Test func corruptLibraryBlocksReplacementWithoutChangingValidConfiguration() throws {
         try withTemporaryStore { store in
             try ConfigurationStore(url: store.configurationURL).save(CubeConfiguration())
@@ -173,6 +208,16 @@ struct ConfigurationArchiveTests {
             #expect(try Data(contentsOf: store.contentLibraryURL) == libraryBytes)
             #expect(try store.backups().count == 1)
         }
+    }
+
+    private func seedBackupsWithLaterTimestamps(_ store: ConfigurationArchiveStore) throws {
+        try FileManager.default.createDirectory(at: store.backupsURL, withIntermediateDirectories: true)
+        let data = try store.currentArchive().encoded()
+        for index in 0..<ConfigurationArchiveStore.defaultBackupRetentionLimit {
+            let suffix = String(format: "%08x", index)
+            try data.write(to: store.backupsURL.appendingPathComponent("T-Cube-2099-01-01T00-00-00.000Z-\(suffix).json"))
+        }
+        try data.write(to: store.backupsURL.appendingPathComponent("manual.json"))
     }
 
     private func withTemporaryStore(_ body: (ConfigurationArchiveStore) throws -> Void) throws {

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { Configuration } from '../shared/contracts';
 import type { SnippetLibrary } from '../shared/productivity';
 import { defaultConfiguration, normalizeConfiguration } from './configuration';
-import { validateSnippetLibrary } from './snippet-library';
+import { encodeSnippetLibrary, validateSnippetLibrary } from './snippet-library';
 
 const locks = new Map<string, Promise<unknown>>();
 /** Shared with ordinary stores: reserve every path before awaiting to avoid lock inversion. */
@@ -76,10 +76,15 @@ export class ConfigurationArchiveStore {
         const path = join(this.backupsPath, `T-Cube-${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}.json`);
         for (const live of this.paths()) if (await aliases(path, live)) throw new Error('Backup path aliases live data');
         await atomicWrite(path, encode(archive));
-        await this.pruneBackups();
         return path;
     }
-    makeBackup(): Promise<string> { return serializeFileOperations(this.paths(), async () => this.saveBackup(await this.readCurrent())); }
+    makeBackup(): Promise<string> {
+        return serializeFileOperations(this.paths(), async () => {
+            const backup = await this.saveBackup(await this.readCurrent());
+            await this.pruneBackups(undefined, backup).catch(() => undefined);
+            return backup;
+        });
+    }
     async deleteBackup(targetPath: string): Promise<void> {
         const root = await identity(this.backupsPath);
         const resolved = await identity(targetPath);
@@ -89,13 +94,13 @@ export class ConfigurationArchiveStore {
         }
         await unlink(targetPath);
     }
-    async pruneBackups(keeping = ConfigurationArchiveStore.defaultRetentionLimit): Promise<number> {
+    async pruneBackups(keeping = ConfigurationArchiveStore.defaultRetentionLimit, preserving?: string): Promise<number> {
         const limit = Math.max(1, keeping);
         const managed = (await this.backups()).filter(filePath => isManagedBackupFilename(basename(filePath)));
+        const keepOthers = preserving !== undefined && managed.includes(preserving) ? limit - 1 : limit;
         let removed = 0;
-        for (const stale of managed.slice(limit)) {
-            await this.deleteBackup(stale).catch(() => undefined);
-            removed++;
+        for (const stale of managed.filter(filePath => filePath !== preserving).slice(keepOthers)) {
+            if (await this.deleteBackup(stale).then(() => true, () => false)) removed++;
         }
         return removed;
     }
@@ -112,8 +117,8 @@ export class ConfigurationArchiveStore {
             const originals = await Promise.all(this.paths().map(path => bytes(path)));
             const backup = await this.saveBackup(current);
             try {
-                for (const [path, data] of [[this.configurationPath, archive.configuration], [this.libraryPath, archive.contentLibrary]] as const) {
-                    await this.options.beforeWrite?.(path); await atomicWrite(path, encode(data));
+                for (const [path, data] of [[this.configurationPath, encode(archive.configuration)], [this.libraryPath, encodeSnippetLibrary(archive.contentLibrary)]] as const) {
+                    await this.options.beforeWrite?.(path); await atomicWrite(path, data);
                 }
             } catch (original) {
                 const failures: unknown[] = [];
@@ -124,6 +129,8 @@ export class ConfigurationArchiveStore {
                 if (failures.length) throw new AggregateError([original, ...failures], `Restore and rollback failed; pre-import backup retained at ${backup}`);
                 throw original;
             }
+            // Rotation is only safe after both files were restored. Preserve this snapshot even if the clock moved back.
+            await this.pruneBackups(undefined, backup).catch(() => undefined);
             return backup;
         });
     }

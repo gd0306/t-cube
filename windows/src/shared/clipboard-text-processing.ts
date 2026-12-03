@@ -137,31 +137,7 @@ export function processClipboardText(source: string, action: ClipboardTextAction
             break;
         }
         case 'timestampConvert': {
-            const trimmed = source.trim();
-            const pad2 = (n: number) => String(n).padStart(2, '0');
-            const pad3 = (n: number) => String(n).padStart(3, '0');
-            if (/^-?\d{10}$/.test(trimmed)) {
-                const d = new Date(Number(trimmed) * 1000);
-                result = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
-            } else if (/^-?\d{13}$/.test(trimmed)) {
-                const d = new Date(Number(trimmed));
-                result = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}.${pad3(d.getMilliseconds())}`;
-            } else {
-                const normalized = trimmed.replace(/\//g, '-');
-                const localMatch = normalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
-                let parsed: Date | null = null;
-                if (localMatch) {
-                    const [, y, m, d, hh = '0', mm = '0', ss = '0'] = localMatch;
-                    parsed = new Date(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss));
-                } else {
-                    const d = new Date(trimmed);
-                    if (!Number.isNaN(d.getTime())) parsed = d;
-                }
-                if (!parsed || Number.isNaN(parsed.getTime())) {
-                    throw new Error('无法识别为 Unix 时间戳（10/13 位）或常见日期格式（如 2026-12-01 10:30:00）。');
-                }
-                result = String(Math.floor(parsed.getTime() / 1000));
-            }
+            result = convertTimestamp(source.trim());
             break;
         }
         default: throw new Error('未知的文字处理操作。');
@@ -169,6 +145,48 @@ export function processClipboardText(source: string, action: ClipboardTextAction
     if (encoder.encode(result).length > limit) throw new Error('处理结果超过 64 KiB，请减少内容；原文保持不变。');
     if (!result.trim() || result.includes('\0')) throw new Error('处理结果为空或含空字符；原文保持不变。');
     return result;
+}
+
+function convertTimestamp(input: string): string {
+    const invalid = () => new Error('无法识别为 Unix 秒／13 位毫秒时间戳或有效日期（如 2026-12-01 10:30:00）。');
+    const pad = (value: number, width = 2) => String(value).padStart(width, '0');
+    const isMilliseconds = /^-?\d{13}$/.test(input);
+    if (isMilliseconds || /^-?\d{1,12}(?:\.\d{1,3})?$/.test(input)) {
+        const date = new Date(isMilliseconds ? Number(input) : Math.round(Number(input) * 1000));
+        const year = date.getFullYear();
+        if (year < 1 || year > 9999) throw invalid();
+        const day = `${pad(year, 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+        const time = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+        return `${day} ${time}${isMilliseconds || input.includes('.') ? `.${pad(date.getMilliseconds(), 3)}` : ''}`;
+    }
+
+    const parts = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:?\d{2})?)?$/.exec(input);
+    if (!parts) throw invalid();
+    const [, y, , m, d, h = '0', min = '0', s = '0', fraction, zone] = parts;
+    const [year, month, day, hours, minutes, seconds] = [y, m, d, h, min, s].map(Number);
+    if (year === 0) throw invalid();
+    const millis = Number((fraction ?? '').padEnd(3, '0'));
+    const date = new Date(0);
+    let components: number[];
+    if (zone) {
+        date.setUTCFullYear(year, month - 1, day);
+        date.setUTCHours(hours, minutes, seconds, millis);
+        components = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds()];
+    } else {
+        date.setFullYear(year, month - 1, day);
+        date.setHours(hours, minutes, seconds, millis);
+        components = [date.getFullYear(), date.getMonth() + 1, date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds()];
+    }
+    if ([year, month, day, hours, minutes, seconds].some((value, index) => value !== components[index])) throw invalid();
+    let time = date.getTime();
+    if (zone && zone !== 'Z') {
+        const offsetHours = Number(zone.slice(1, 3));
+        const offsetMinutes = Number(zone.slice(-2));
+        if (offsetHours > 23 || offsetMinutes > 59) throw invalid();
+        const direction = zone.startsWith('+') ? 1 : -1;
+        time -= direction * (offsetHours * 60 + offsetMinutes) * 60000;
+    }
+    return fraction ? (time / 1000).toFixed(3) : String(time / 1000);
 }
 
 export function clipboardTextNotice(source: string, action: ClipboardTextAction, result: string): string | undefined {

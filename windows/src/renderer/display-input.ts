@@ -33,7 +33,7 @@ function render(preserveFields = false) {
         brightnessInput.value = String(brightnessPercent);
         brightnessValue.textContent = `${brightnessPercent}%`;
     } else {
-        brightnessValue.textContent = display ? '不支持' : '—';
+        brightnessValue.textContent = display ? '无法读取' : '—';
     }
     select.disabled = busy || !displays.length; refreshButton.disabled = busy; saveButton.disabled = busy || !canConfigure;
     typeC.disabled = hdmi.disabled = busy || !canConfigure;
@@ -104,9 +104,19 @@ async function applyBrightness(percent: number) {
         const result = await bridge.brightness(display.identity, clamped);
         if (token !== generation) return;
         busy = false;
-        if (result.status === 'brightness-updated') display.brightness = result.brightness;
+        if (result.status === 'brightness-unconfirmed') {
+            display.brightness = null;
+            render(true);
+            status.textContent = '已发送调节指令，但无法确认亮度。请刷新显示器。';
+            return;
+        }
+        if (result.status !== 'brightness-confirmed' && result.status !== 'brightness-mismatch') throw new Error('显示器返回了意外结果');
+        display.brightness = result.brightness;
+        const actual = Math.round((result.brightness.current / result.brightness.maximum) * 100);
         render(true);
-        status.textContent = `已将亮度设为 ${clamped}%。`;
+        status.textContent = result.status === 'brightness-confirmed'
+            ? `已确认显示器亮度为 ${actual}%。`
+            : `目标亮度 ${clamped}%，显示器回读为 ${actual}%。`;
     } catch (error) {
         if (token === generation) { busy = false; render(true); status.textContent = message(error); }
     }

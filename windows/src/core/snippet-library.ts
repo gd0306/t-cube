@@ -1,4 +1,5 @@
 import type { SnippetLibrary, TextSnippet } from '../shared/productivity';
+// Keep these transfer limits aligned with the Swift SnippetLibrary portable codec.
 export const SNIPPET_LIMITS = { items: 2000, fields: 64, title: 256, group: 256, label: 256, text: 262144, payload: 8 * 1024 * 1024 } as const;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function validateSnippetId(value: unknown): asserts value is string {
@@ -32,9 +33,11 @@ export function validateSnippetLibrary(value: unknown): SnippetLibrary {
         if (!hasContent) throw new Error('请填写正文或至少一个字段的值。');
         if (fullSnippetText(item as unknown as TextSnippet).length > SNIPPET_LIMITS.text) throw new Error('单条内容过长，请拆分保存。');
     }
-    if (new TextEncoder().encode(JSON.stringify(value, null, 4)).byteLength > SNIPPET_LIMITS.payload) throw new Error('内容库文件过大。');
+    if (new TextEncoder().encode(encodeSnippetLibrary(value as unknown as SnippetLibrary)).byteLength > SNIPPET_LIMITS.payload) throw new Error('跨平台内容库文件不能超过 8 MiB。');
     return structuredClone(value) as unknown as SnippetLibrary;
 }
+/** Use the same bytes for validation, local storage and portable export. */
+export function encodeSnippetLibrary(library: SnippetLibrary): string { return JSON.stringify(library); }
 export function fullSnippetText(snippet: TextSnippet): string {
     return [...(snippet.body.trim() ? [snippet.body] : []), ...snippet.fields.filter(field => field.value.trim()).map(field => `${field.label}：${field.value}`)].join('\n');
 }

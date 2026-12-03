@@ -55,7 +55,7 @@ export class ClipboardHistoryPanel {
         this.render();
     }
     dispose(): void { this.unsubscribe(); this.previewVersion++; this.imagePreview = undefined; this.detail.replaceChildren(); }
-    private update(state: ClipboardHistoryState): void { if(state.imageNotice)this.status.textContent=state.imageNotice;else if(this.state.imageNotice)this.status.textContent=''; if (this.imagePreview && !state.images?.some(image => image.id === this.imagePreview!.id)) this.imagePreview = undefined; this.state = state; this.enabledBefore ||= state.isEnabled;
+    private update(state: ClipboardHistoryState): void { const notice = state.recordingNotice || state.imageNotice; if(notice)this.status.textContent=notice;else if(this.state.recordingNotice || this.state.imageNotice)this.status.textContent=''; if (this.imagePreview && !state.images?.some(image => image.id === this.imagePreview!.id)) this.imagePreview = undefined; this.state = state; this.enabledBefore ||= state.isEnabled;
         if (this.processing && state.entries.find(entry => entry.id === this.processing!.id)?.text !== this.processing.source) {
             this.processing = undefined; this.status.textContent = '原记录已修改或删除，请重新选择处理。';
         }

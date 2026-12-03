@@ -10,6 +10,7 @@ final class ClipboardHistoryModel: ObservableObject {
     @Published private(set) var isEnabled = false
     @Published var query = ""
     @Published var status = "应用启动后自动记录新复制的文本和图片；可随时暂停。"
+    @Published private(set) var recordingNotice: String?
     private var history = ClipboardHistory()
     private var recorder: ClipboardHistoryRecorder?
 
@@ -61,6 +62,7 @@ final class ClipboardHistoryModel: ObservableObject {
         guard history.togglePin(id) else { return false }
         entries = history.entries
         let pinned = entries.first(where: { $0.id == id })?.isPinned == true
+        if !pinned { recordingNotice = nil }
         status = pinned ? "已置顶该条文字（退出应用后仍会清除）。" : "已取消置顶。"
         return true
     }
@@ -70,6 +72,7 @@ final class ClipboardHistoryModel: ObservableObject {
         guard history.toggleImagePin(id) else { return false }
         images = history.images
         let pinned = images.first(where: { $0.id == id })?.isPinned == true
+        if !pinned { recordingNotice = nil }
         status = pinned ? "已置顶该张图片（退出应用后仍会清除）。" : "已取消置顶。"
         return true
     }
@@ -95,6 +98,7 @@ final class ClipboardHistoryModel: ObservableObject {
     func delete(_ id: UUID) -> Bool {
         guard history.delete(id) else { return false }
         entries = history.entries
+        recordingNotice = nil
         status = "已删除这条历史。"
         return true
     }
@@ -103,6 +107,7 @@ final class ClipboardHistoryModel: ObservableObject {
     func deleteImage(_ id: UUID) -> Bool {
         guard history.deleteImage(id) else { return false }
         images = history.images
+        recordingNotice = nil
         status = "已删除这张图片。"
         return true
     }
@@ -111,6 +116,7 @@ final class ClipboardHistoryModel: ObservableObject {
         recorder?.clearTextCapture()
         history.clearText()
         entries = []
+        recordingNotice = nil
         status = "文字历史已清空；图片历史保留。"
     }
 
@@ -118,6 +124,7 @@ final class ClipboardHistoryModel: ObservableObject {
         recorder?.clearImageCapture()
         history.clearImages()
         images = []
+        recordingNotice = nil
         status = "图片历史已清空；文字历史保留。"
     }
 
@@ -127,6 +134,7 @@ final class ClipboardHistoryModel: ObservableObject {
         history.clear()
         entries = []
         images = []
+        recordingNotice = nil
         status = "剪贴板历史已清空。"
     }
 
@@ -138,14 +146,28 @@ final class ClipboardHistoryModel: ObservableObject {
 
     private func receive(_ image: ClipboardHistoryImagePayload) {
         guard history.recordImage(pngData: image.pngData, thumbnailPNG: image.thumbnailPNG,
-            width: image.width, height: image.height) else { return }
+            width: image.width, height: image.height) else {
+            if history.recordingBlockedByPins { showPinCapacityNotice(for: "图片") }
+            return
+        }
+        recordingNotice = nil
         images = history.images
         status = "已记录新的图片，共 \(images.count) 张。"
     }
 
     private func receive(_ text: String) {
-        guard history.record(text) else { return }
+        guard history.record(text) else {
+            if history.recordingBlockedByPins { showPinCapacityNotice(for: "文字") }
+            return
+        }
+        recordingNotice = nil
         entries = history.entries
         status = "已记录新的文本，共 \(entries.count) 条。"
+    }
+
+    private func showPinCapacityNotice(for kind: String) {
+        let message = "本次\(kind)未记录：置顶记录占用过多容量，请先取消部分置顶。"
+        recordingNotice = message
+        status = message
     }
 }

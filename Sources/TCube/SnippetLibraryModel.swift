@@ -114,10 +114,7 @@ final class SnippetLibraryModel: ObservableObject {
     }
 
     func exportLibraryData() throws -> Data {
-        try library.validate()
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(library)
+        try library.portableData()
     }
 
     func exportLibrary() {
@@ -144,25 +141,24 @@ final class SnippetLibraryModel: ObservableObject {
     @discardableResult
     func importLibrary(from data: Data, replace: Bool) -> Bool {
         guard mutationsEnabled else { return false }
-        guard data.count <= 2 * 1024 * 1024 else {
-            error = "导入失败：文件超过 2 MiB 限制。"
-            return false
-        }
         do {
-            let incoming = try JSONDecoder().decode(SnippetLibrary.self, from: data)
-            try incoming.validate()
-            if replace {
-                guard persist(incoming, status: "已导入并替换为 \(incoming.items.count) 条常用内容。") else { return false }
-            } else {
-                let merged = try library.merging(incoming)
-                guard persist(merged.library, status: "已合并导入：新增 \(merged.added) 条，跳过重复 \(merged.skipped) 条。") else { return false }
-            }
-            selectedID = visibleItems.first?.id
-            return true
+            return try applyImport(SnippetLibrary.decodePortable(data), replace: replace)
         } catch {
             self.error = "导入失败：\(error.localizedDescription)"
             return false
         }
+    }
+
+    @discardableResult
+    private func applyImport(_ incoming: SnippetLibrary, replace: Bool) throws -> Bool {
+        if replace {
+            guard persist(incoming, status: "已导入并替换为 \(incoming.items.count) 条常用内容。") else { return false }
+        } else {
+            let merged = try library.merging(incoming)
+            guard persist(merged.library, status: "已合并导入：新增 \(merged.added) 条，跳过重复 \(merged.skipped) 条。") else { return false }
+        }
+        selectedID = visibleItems.first?.id
+        return true
     }
 
     func chooseImportLibrary() {
@@ -173,11 +169,11 @@ final class SnippetLibraryModel: ObservableObject {
         picker.allowsMultipleSelection = false
         NSApp.activate(ignoringOtherApps: true)
         guard picker.runModal() == .OK, let url = picker.url else { return }
-        let data: Data
         do {
-            data = try Data(contentsOf: url)
-            let preview = try JSONDecoder().decode(SnippetLibrary.self, from: data)
-            try preview.validate()
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            let data = try handle.read(upToCount: SnippetLibrary.portableFileLimit + 1) ?? Data()
+            let preview = try SnippetLibrary.decodePortable(data)
             let alert = NSAlert()
             alert.messageText = "导入 \(preview.items.count) 条常用内容"
             alert.informativeText = "文件：\(url.lastPathComponent)\n选择「合并新增」将保留现有内容并仅添加新条目；选择「替换全部」将覆盖当前内容库。"
@@ -187,9 +183,9 @@ final class SnippetLibraryModel: ObservableObject {
             NSApp.activate(ignoringOtherApps: true)
             let response = alert.runModal()
             if response == .alertFirstButtonReturn {
-                importLibrary(from: data, replace: false)
+                try applyImport(preview, replace: false)
             } else if response == .alertSecondButtonReturn {
-                importLibrary(from: data, replace: true)
+                try applyImport(preview, replace: true)
             }
         } catch {
             self.error = "无法读取内容库文件：\(error.localizedDescription)"

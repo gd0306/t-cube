@@ -31,8 +31,10 @@ try {
         await page.addInitScript(configuration => {
             const fixture = { configuration, saves: 0 };
             (window as any).fixture = fixture;
-            const state = () => ({ configuration: fixture.configuration });
+            let summonShortcut: 'Alt+Shift+Space' | 'unavailable' = 'Alt+Shift+Space';
+            const state = () => ({ configuration: fixture.configuration, summonShortcut });
             const listeners: Array<(value: unknown) => void> = [];
+            (window as any).setSummonUnavailable = () => { summonShortcut = 'unavailable'; for (const fn of listeners) fn(state()); };
             (window as any).tcube = {
                 onError: () => {}, onIcons: () => {}, onState: (fn: (value: unknown) => void) => listeners.push(fn),
                 getSnapshot: async () => ({ state: state(), icons: {} }),
@@ -62,7 +64,12 @@ try {
         await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
         await page.locator('nav [data-page="behavior"]').focus(); await page.keyboard.press('Enter');
         assert.equal(await page.locator('nav [data-page="behavior"]').getAttribute('aria-current'), 'page');
+        await page.getByText('当前绑定：Alt+Shift+Space', { exact: true }).waitFor();
+        await page.evaluate(() => (window as any).setSummonUnavailable());
+        await page.getByText('快捷键不可用。解除冲突后，关闭并重新启用以重试。', { exact: true }).waitFor();
+        await page.getByLabel('全局热键召唤立方体', { exact: true }).uncheck();
+        await page.getByText('快捷键已关闭。', { exact: true }).waitFor();
         assert.deepEqual(errors, []); await page.close();
     }
-    console.log('Settings: six pages × two sizes × light/dark; no overflow, keyboard navigation, forced colors, immediate save and scoped defaults passed.');
+    console.log('Settings: six pages × two sizes × light/dark; no overflow, keyboard navigation, forced colors, hotkey fallback/conflict/disabled feedback, immediate save and scoped defaults passed.');
 } finally { await browser.close(); server.close(); }

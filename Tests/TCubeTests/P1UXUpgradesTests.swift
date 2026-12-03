@@ -69,6 +69,36 @@ struct P1UXUpgradesTests {
         #expect(hw.written["unsupported"] == nil)
     }
 
+    @Test func portableLibraryCanImportItsOwnArchiveAboveTwoMiB() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let sourceStore = SnippetStore(url: dir.appendingPathComponent("source.json"))
+        let library = SnippetLibrary(items: (0..<9).map { index in
+            TextSnippet(title: "Item \(index)", body: String(repeating: "a", count: 250_000))
+        })
+        try sourceStore.save(library)
+        let exported = try SnippetLibraryModel(store: sourceStore).exportLibraryData()
+        #expect(exported.count > 2 * 1024 * 1024)
+        let destination = SnippetLibraryModel(store: SnippetStore(url: dir.appendingPathComponent("destination.json")))
+
+        #expect(destination.importLibrary(from: exported, replace: true))
+        #expect(destination.library == library)
+    }
+
+    @Test func oversizedLegacySnippetStaysEditableLocallyButCannotClaimPortableExport() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SnippetStore(url: dir.appendingPathComponent("content-library.json"))
+        var legacy = TextSnippet(title: "Legacy", body: String(repeating: "😀", count: 131_073))
+        try store.save(SnippetLibrary(items: [legacy]))
+        let model = SnippetLibraryModel(store: store)
+        legacy.title = "Edited locally"
+
+        #expect(model.save(legacy))
+        #expect(throws: (any Error).self) { try model.exportLibraryData() }
+        #expect(try store.load().items == [legacy])
+    }
+
     @Test func displayInputMenuRowAndSetupSupportThreeCustomPorts() throws {
         _ = NSApplication.shared
         let target = DisplayBrightnessTarget(id: 2, uuid: UUID().uuidString, name: "Studio", isBuiltIn: false)

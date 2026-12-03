@@ -5,6 +5,28 @@ import Testing
 
 @MainActor
 struct ClipboardQuickPanelTests {
+    @Test func quickPanelLeavesReturnToTheInputMethodDuringComposition() throws {
+        _ = NSApplication.shared
+        let frame = NSRect(x: 0, y: 0, width: 200, height: 100)
+        let panel = ClipboardQuickPanel(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        defer { panel.orderOut(nil) }
+        let editor = NSTextView(frame: frame)
+        panel.contentView = editor
+        #expect(panel.makeFirstResponder(editor))
+        var shortcutCalls = 0
+        panel.handleKeyDown = { _ in shortcutCalls += 1; return true }
+        let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+            isARepeat: false, keyCode: 36))
+        editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(editor.hasMarkedText())
+        panel.sendEvent(event)
+        #expect(shortcutCalls == 0)
+        editor.unmarkText()
+        panel.sendEvent(event)
+        #expect(shortcutCalls == 1)
+    }
+
     @Test func launchRecordsNewCopiesAndPreparesThePanelWithoutShowingIt() throws {
         _ = NSApplication.shared
         let board = NSPasteboard(name: .init("TCubeQuickTests-\(UUID().uuidString)"))

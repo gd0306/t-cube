@@ -27,13 +27,15 @@ export function runDisplayInputProcess(workerPath: string, job: InputJob, timeou
             catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') writeStarted = true; }
             try { rmSync(controlDir, { recursive: true, force: true }); } catch {}
             const interrupted = timedOut || !!spawnError || code !== 0;
+            const unconfirmed: InputResult | undefined = !writeStarted ? undefined : job.kind === 'switch'
+                ? { status: 'sent-unconfirmed' } : job.kind === 'brightness' ? { status: 'brightness-unconfirmed' } : undefined;
             if (interrupted) {
-                if (job.kind === 'switch' && writeStarted) resolve({ status: 'sent-unconfirmed' });
+                if (unconfirmed) resolve(unconfirmed);
                 else if (timedOut) reject(new Error('读取显示器超时，未开始切换。请检查连接。'));
                 else reject(spawnError ?? new Error(`显示器进程退出 (${code})`));
             } else if (response?.result) resolve(response.result);
             else if (response?.error && (response.error.kind === 'not-attempted' || response.error.kind === 'write-rejected')) reject(new Error(response.error.message));
-            else if (job.kind === 'switch' && writeStarted) resolve({ status: 'sent-unconfirmed' });
+            else if (unconfirmed) resolve(unconfirmed);
             else reject(new Error(response?.error?.message || `显示器进程退出 (${code})`));
         });
     });

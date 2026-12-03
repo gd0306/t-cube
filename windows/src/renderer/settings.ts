@@ -540,7 +540,13 @@ function renderBehavior(data: Snapshot) {
     row('全屏应用时隐藏', checkbox(config.hideWhenFullscreen, value => save(c => { c.hideWhenFullscreen = value; })));
     content.append(element('p', '靠近屏幕左右外侧边缘，移开鼠标后收起；悬停窄边条恢复。全屏隐藏只影响立方体所在屏幕。', 'hint'));
     content.append(element('h3', '快捷键与手势'));
-    row('全局热键召唤立方体 (Ctrl+Alt+Space)', checkbox(config.summonShortcutEnabled ?? true, value => save(c => { c.summonShortcutEnabled = value; })));
+    const shortcut = data.state.summonShortcut;
+    const shortcutStatus = element('p', !(config.summonShortcutEnabled ?? true) ? '快捷键已关闭。'
+        : shortcut === 'unavailable' ? '快捷键不可用。解除冲突后，关闭并重新启用以重试。'
+        : shortcut && shortcut !== 'disabled' ? `当前绑定：${shortcut}` : '正在检查快捷键…', 'hint');
+    shortcutStatus.setAttribute('role', 'status');
+    row('全局热键召唤立方体', checkbox(config.summonShortcutEnabled ?? true, value => save(c => { c.summonShortcutEnabled = value; })));
+    content.append(shortcutStatus);
     const nearPointer = checkbox(config.summonNearPointer ?? false, value => save(c => { c.summonNearPointer = value; }));
     nearPointer.disabled = !(config.summonShortcutEnabled ?? true);
     row('召唤时移到鼠标指针附近', nearPointer);
@@ -639,7 +645,7 @@ subscribe((data) => {
     } else preferences.update(data.state.configuration);
     for (const groupFace of FACES)
         nameDraft.observe(groupFace, data.state.configuration.groups[groupFace].name);
-    const key = JSON.stringify([data.state.configuration, data.icons]);
+    const key = JSON.stringify([data.state.configuration, data.icons, data.state.summonShortcut]);
     if (key !== renderedKey) {
         renderedKey = key;
         render();

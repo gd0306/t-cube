@@ -271,7 +271,8 @@ struct ClipboardQuickView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !controller.status.isEmpty { Text(controller.status).font(.system(size: 12)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true) }
+            let status = controller.status.isEmpty ? history.recordingNotice ?? "" : controller.status
+            if !status.isEmpty { Text(status).font(.system(size: 12)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true) }
             HStack(spacing: 10) {
                 Label(history.isEnabled ? "记录中 · 退出清除" : "已暂停 · 退出清除", systemImage: history.isEnabled ? "record.circle" : "pause.circle")
                     .font(.system(size: 11)).foregroundStyle(muted)

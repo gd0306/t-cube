@@ -17,6 +17,7 @@ export interface HostServices {
     displayPositions?: DisplayPositionPersistence;
     setFrame(frame: Rect): void;
     setVisible(visible: boolean): void;
+    summonShortcutStatus?(): ViewState['summonShortcut'];
     openPath(path: string): Promise<string>;
     openExternal(url: string): Promise<void>;
     runAction?(actionId: BuiltInActionId): Promise<void>;
@@ -105,7 +106,7 @@ export class LauncherHost {
             const x = (this.pointer.x - frame.x) / frame.width, y = (this.pointer.y - frame.y) / frame.height;
             if (x >= 0 && x < 1 && y >= 0 && y < 1) hoverPointer = { x, y };
         }
-        return { state: { idlePowerSaving: this.idlePowerSaving, configuration: structuredClone(this.configuration), displayedAppearance: resolved.appearance,
+        return { state: { idlePowerSaving: this.idlePowerSaving, summonShortcut: this.services.summonShortcutStatus?.(), configuration: structuredClone(this.configuration), displayedAppearance: resolved.appearance,
             activeTheme: resolved.theme, hovered: this.geometry.hovered, pointer, hoverPointer, controlHeld: this.controlHeld,
             interactionActive, rotationDrag: this.rotationDrag, reducedMotion: this.reducedMotion,
             visible: this.visible && !this.presentationHidden, expandedFace: this.expandedFace, platform: this.services.platform }, icons: { ...this.icons } };

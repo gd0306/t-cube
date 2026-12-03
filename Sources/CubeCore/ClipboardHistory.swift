@@ -42,6 +42,7 @@ public struct ClipboardHistory: Equatable, Sendable {
     public static let maximumTotalUTF8Bytes = 2 * 1024 * 1024
     public private(set) var entries: [ClipboardHistoryEntry] = []
     public private(set) var totalUTF8Bytes = 0
+    public private(set) var recordingBlockedByPins = false
 
     public static let maximumImageCount = 10
     public static let maximumImageBytes = 8 * 1024 * 1024
@@ -78,6 +79,7 @@ public struct ClipboardHistory: Equatable, Sendable {
 
     @discardableResult
     public mutating func recordImage(pngData: Data, thumbnailPNG: Data, width: Int, height: Int, at date: Date = Date()) -> Bool {
+        recordingBlockedByPins = false
         guard !pngData.isEmpty, pngData.count <= Self.maximumImageBytes,
               !thumbnailPNG.isEmpty, thumbnailPNG.count <= Self.maximumThumbnailBytes,
               width > 0, height > 0, width <= Self.maximumImagePixels / height else { return false }
@@ -89,6 +91,14 @@ public struct ClipboardHistory: Equatable, Sendable {
             id = previous.id
             pinned = previous.isPinned
         } else {
+            if images.count >= Self.maximumImageCount || totalImageBytes + pngData.count > Self.maximumTotalImageBytes {
+                let pinnedImages = images.filter(\.isPinned)
+                if pinnedImages.count >= Self.maximumImageCount ||
+                    pinnedImages.reduce(pngData.count, { $0 + $1.pngData.count }) > Self.maximumTotalImageBytes {
+                    recordingBlockedByPins = true
+                    return false
+                }
+            }
             id = UUID()
             pinned = false
         }
@@ -140,6 +150,7 @@ public struct ClipboardHistory: Equatable, Sendable {
 
     @discardableResult
     public mutating func record(_ text: String, at date: Date = Date()) -> Bool {
+        recordingBlockedByPins = false
         guard Self.accepts(text) else { return false }
         // Swift String equality normalizes Unicode. History deduplicates exact bytes.
         let duplicate = entries.firstIndex { $0.text.utf8.elementsEqual(text.utf8) }
@@ -151,6 +162,14 @@ public struct ClipboardHistory: Equatable, Sendable {
             id = previous.id
             pinned = previous.isPinned
         } else {
+            if entries.count >= Self.maximumEntryCount || totalUTF8Bytes + text.utf8.count > Self.maximumTotalUTF8Bytes {
+                let pinnedEntries = entries.filter(\.isPinned)
+                if pinnedEntries.count >= Self.maximumEntryCount ||
+                    pinnedEntries.reduce(text.utf8.count, { $0 + $1.text.utf8.count }) > Self.maximumTotalUTF8Bytes {
+                    recordingBlockedByPins = true
+                    return false
+                }
+            }
             id = UUID()
             pinned = false
         }

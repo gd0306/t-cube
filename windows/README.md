@@ -36,6 +36,7 @@ Cube and expansion captures come from the installed source client on Windows CI 
 | Hold `Ctrl` over the cube | Temporarily restore resting size; reserve the press for cube controls |
 | `Ctrl` + left drag | Move at resting size, including after releasing `Ctrl` mid-drag |
 | Hold `Ctrl` alone for 1 second outside the cube | Open clipboard quick list; release, then click a record to copy |
+| `Ctrl+Alt+Space` (`Alt+Shift+Space` fallback) | Summon or hide the cube. Builds from current source show the registered shortcut in **交互与位置** and report when both bindings are unavailable |
 | Click outside / `Esc` | Dismiss the expanded four-icon panel |
 | `Ctrl+Shift+Space` | Open reusable content |
 
@@ -43,7 +44,7 @@ Left-click the tray icon to show/hide the cube. Its context menu also offers set
 
 ## Cube entries and websites
 
-Each of six faces holds four shortcuts. Open **立方体入口** in settings; each slot offers five entry types:
+Each of six faces holds four shortcuts. Open **立方体入口** in settings. Use **添加… ▾** on an empty slot or **⋯** on an occupied slot. The latter also offers renaming, moving to an available slot on another face, and removing. Both menus provide these entry types:
 
 | Button | Target |
 | :--- | :--- |
@@ -52,6 +53,7 @@ Each of six faces holds four shortcuts. Open **立方体入口** in settings; ea
 | **选择文件** | Choose a file, opened with its associated application |
 | **添加网站** | Add an HTTP/HTTPS website, opened in the default browser |
 | **系统设置** | Choose from 13 built-in Windows settings pages |
+| **内置动作** | Open clipboard history or reusable content, or hide the cube |
 
 Drag applications, folders or files from Explorer onto a settings slot. The 3D cube accepts plain-text drops to open a reusable-content draft; add file targets through settings.
 
@@ -105,7 +107,7 @@ Only compressed bytes and small thumbnails are retained; selected previews are b
 
 ### Quick clipboard panel
 
-Hold `Ctrl` alone for **1 second** outside the cube to open a compact history list beside the pointer. Release `Ctrl`, then click a text or image entry once to copy and dismiss it. **编辑文字** opens a session draft with explicit **保存** / **取消**; deletion is available for both text and images. Editing preserves the entry ID, timestamp and order, does not write the system clipboard, and rejects changes exceeding the text limits without removing other entries. The quick list offers **启用记录** while paused.
+Hold `Ctrl` alone outside the cube for the configured duration (**1 second** by default) to open a compact history list beside the pointer. Release `Ctrl`, then click a text or image entry once to copy and dismiss it. **编辑文字** opens a session draft with explicit **保存** / **取消**; deletion is available for both text and images. Editing preserves the entry ID, timestamp and order, does not write the system clipboard, and rejects changes exceeding the text limits without removing other entries. The quick list offers **启用记录** while paused. With a build from current source, select an entry and press `Ctrl+Enter`, then release `Ctrl` to paste to the verified original input. If the target is unavailable, the entry is copied for manual paste. Use the full history manager to paste with the published `0.23.2` installer.
 
 Start the hold outside the cube. Starting on or entering the cube, an active cube drag, another key, a mouse button or wheel input cancels history for that whole press; release `Ctrl` before trying again. Pointer movement outside the cube does not cancel. Each press opens the list at most once. Cube resizing, `Ctrl`-drag and existing `Ctrl` shortcuts retain priority. Startup with `Ctrl` already down and sleep/resume require a fresh release. Raw Input observes interruptions and pointer context without a global keyboard hook, key logging or an extra permission prompt. If registration is unavailable, open full history from the tray.
 
@@ -117,7 +119,9 @@ Open a text record's processing menu to preview plain text, whitespace cleanup, 
 
 ### Reusable content and templates
 
-Open **常用内容** from the tray or `Ctrl+Shift+Space`. Store reusable text and structured fields, group/favorite/search them, and copy or paste whole entries or individual fields. Template mode substitutes named placeholders, default values (`{{var:default}}`), and built-in dynamic values (`{{date}}`, `{{time}}`, `{{datetime}}`, `{{clipboard}}`) after previewing the result. Clipboard capture and dropped text open a draft for review. Paste uses the same focus checks described above.
+Open **常用内容** from the tray or `Ctrl+Shift+Space`. Store reusable text and structured fields, group/favorite/search them, and copy or paste whole entries or individual fields. Template mode substitutes named placeholders, default values (`{{var:default}}`), and built-in dynamic values (`{{date}}`, `{{time}}`, `{{datetime}}`, `{{clipboard}}`) after previewing the result. Clipboard capture and dropped text open a draft for review. Paste uses the same focus checks described above. In current source, using a template with `{{clipboard}}` reads the clipboard once for that operation, and merging a library skips entries with IDs already present locally.
+
+Portable library files are limited to 8 MiB, 2,000 entries and 64 fields per entry in current builds on both platforms.
 
 ## Settings, backup and startup
 
@@ -220,16 +224,17 @@ Windows smoke includes `scripts/clipboard-quick-smoke.ts`, using real `SendInput
 
 ### Isolated clipboard UI checks
 
-Run from `windows/` after `npm ci` and `npm run build`. The two renderer checks require Playwright Chromium; install it first as shown below. Alternatively, set `TCUBE_CHROME_EXECUTABLE` to an installed Chromium browser. On macOS the renderer scripts default to `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`; set that variable to the installed Playwright Chromium executable if Chrome is unavailable. The Electron host check uses Electron directly and requires a desktop session.
+Run from `windows/` after `npm ci` and `npm run build`. The renderer checks use Playwright with Chromium. Install it as shown below or set `TCUBE_CHROME_EXECUTABLE` to an installed Chromium browser. On macOS the renderer scripts default to `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. Set that variable to the installed Playwright Chromium executable if Chrome is unavailable. The Electron host check uses Electron directly and requires a desktop session.
 
 ```powershell
 npx playwright install chromium
 npx tsx scripts/clipboard-quick-ui.ts
 npx tsx scripts/desktop-clipboard-ui.ts
 npx tsx scripts/clipboard-quick-electron.ts
+npx tsx scripts/content-library-template-ui.ts
 ```
 
-The quick-list renderer check covers enable, edit/save/cancel, rejected edits, copy, image deletion and failure recovery against an owned in-memory recorder. The history-manager check covers the full history UI. The Electron host check covers real window/IPC lifecycle with an isolated configuration and never reads or writes the system clipboard. macOS runs are previews and do not validate Win32 behavior.
+The quick-list renderer check covers enable, edit/save/cancel, rejected edits, copy, image deletion and failure recovery against an owned in-memory recorder. The history-manager check covers the full history UI. The Electron host check covers real window/IPC lifecycle with an isolated configuration and never reads or writes the system clipboard. The content-library check uses a simulated clipboard to verify that the template preview and final output use the same snapshot. macOS runs are previews and do not validate Win32 behavior.
 
 ### Source layout and platform references
 

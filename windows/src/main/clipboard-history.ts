@@ -12,6 +12,7 @@ export class ClipboardHistoryRecorder {
     private readonly history = new ClipboardHistory();
     private enabled = false;
     private imageNotice: string | undefined;
+    private recordingNotice: string | undefined;
     private disposed = false;
     private generation = 0;
     private lastSequence: number | null = null;
@@ -20,7 +21,7 @@ export class ClipboardHistoryRecorder {
     private stopTimer: (() => void) | undefined;
     constructor(private readonly reader: ClipboardHistoryReader, private readonly changed: (state: ClipboardHistoryState) => void,
                 private readonly schedule: HistoryScheduler = schedulePolling) {}
-    get state(): ClipboardHistoryState { return { isEnabled: this.enabled, entries: this.history.snapshot(), totalBytes: this.history.totalBytes, images: this.history.imageSnapshot(), totalImageBytes: this.history.totalImageBytes, imageNotice: this.imageNotice }; }
+    get state(): ClipboardHistoryState { return { isEnabled: this.enabled, entries: this.history.snapshot(), totalBytes: this.history.totalBytes, images: this.history.imageSnapshot(), totalImageBytes: this.history.totalImageBytes, imageNotice: this.imageNotice, recordingNotice: this.recordingNotice }; }
     setEnabled(enabled: boolean): void {
         if (this.disposed || this.enabled === enabled) return;
         this.generation++; this.enabled = enabled;
@@ -44,7 +45,17 @@ export class ClipboardHistoryRecorder {
             const text = await this.reader.read(isCurrent);
             if (!isCurrent()) return;
             if (text && typeof text === 'object' && 'skippedImage' in text) { this.imageNotice = text.skippedImage.slice(0,160); this.publish(); }
-            else if (text !== null && (typeof text === 'string' ? this.history.add(text) : this.history.addImage(text))) { this.imageNotice = undefined; this.publish(); }
+            else if (text !== null) {
+                const isText = typeof text === 'string';
+                if (isText ? this.history.add(text) : this.history.addImage(text)) {
+                    this.imageNotice = undefined;
+                    this.recordingNotice = undefined;
+                    this.publish();
+                } else if (this.history.recordingBlockedByPins) {
+                    this.recordingNotice = `本次${isText ? '文字' : '图片'}未记录：置顶记录占用过多容量，请先取消部分置顶。`;
+                    this.publish();
+                }
+            }
         } catch { /* A busy/unavailable clipboard is skipped without logging its content. */ }
         finally { this.reading = false; }
     }
@@ -54,9 +65,9 @@ export class ClipboardHistoryRecorder {
         finally { this.ownWrites--; this.lastSequence = this.sequence(); }
     }
     edit(id: string, text: string): void { this.history.edit(id, text); this.publish(); }
-    togglePin(id: string): boolean { const pinned = this.history.togglePin(id); this.publish(); return pinned; }
-    delete(id: string): void { this.history.delete(id); this.publish(); }
-    clear(): void { this.generation++; this.lastSequence = this.sequence(); this.history.clear(); this.imageNotice = undefined; this.publish(); }
+    togglePin(id: string): boolean { const pinned = this.history.togglePin(id); if (!pinned) this.recordingNotice = undefined; this.publish(); return pinned; }
+    delete(id: string): void { this.history.delete(id); this.recordingNotice = undefined; this.publish(); }
+    clear(): void { this.generation++; this.lastSequence = this.sequence(); this.history.clear(); this.imageNotice = undefined; this.recordingNotice = undefined; this.publish(); }
     text(id: string): string {
         const entry = this.history.snapshot().find(entry => entry.id === id);
         if (!entry) throw new Error('此历史记录已删除或过期。');

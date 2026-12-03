@@ -24,14 +24,15 @@ try {
         page.on('pageerror', error => errors.push(error.message));
         await page.addInitScript({ content: `
             const identity = 'preview-monitor';
-            window.fixture = { requests: [], result: null, complete: null, changed: null, displays: [{ identity, name: 'Studio monitor · DISPLAY1', reading: { current: 5, maximum: 14 } }] };
+            window.fixture = { requests: [], result: null, complete: null, changed: null, displays: [{ identity, name: 'Studio monitor · DISPLAY1', reading: { current: 5, maximum: 14 }, brightness: { current: 40, maximum: 100 } }] };
             window.displayInput = {
                 list: async () => ({ result: { status: 'listed', displays: structuredClone(window.fixture.displays) }, mappings: { [identity]: { typeC: 7, hdmi: 5 } } }),
                 save: async () => {}, close: async () => {}, onDisplaysChanged: callback => { window.fixture.changed = callback; },
                 switch: (id, target) => {
                     window.fixture.requests.push({id, target});
                     return new Promise(resolve => { window.fixture.complete = () => resolve(window.fixture.result); });
-                }
+                },
+                brightness: async () => window.fixture.result
             };` });
         for (const scenario of [
             { status: 'confirmed', reading: { current: 7, maximum: 14 }, text: '输入源已切换。', checked: 'typeC', disabled: false },
@@ -80,6 +81,23 @@ try {
             }
             if (scenario.status === 'sent-unconfirmed') await page.screenshot({ path: `.cache/display-input-preview/${theme}-unconfirmed.png`, fullPage: true, animations: 'disabled' });
         }
+        await page.goto(`http://127.0.0.1:${address.port}/display-input.html`);
+        const brightness = page.locator('#brightness');
+        const preset = page.locator('[data-brightness-preset="90"]');
+        for (const scenario of [
+            { result: { status: 'brightness-confirmed', brightness: { current: 90, maximum: 100 } }, text: '已确认显示器亮度为 90%。', value: '90%' },
+            { result: { status: 'brightness-mismatch', brightness: { current: 30, maximum: 100 } }, text: '目标亮度 90%，显示器回读为 30%。', value: '30%' },
+            { result: { status: 'brightness-unconfirmed' }, text: '已发送调节指令，但无法确认亮度。请刷新显示器。', value: '无法读取' },
+        ]) {
+            await page.evaluate(result => { (window as unknown as PreviewWindow).fixture.result = result; }, scenario.result);
+            await preset.click();
+            await page.getByText(scenario.text, { exact: true }).waitFor();
+            assert.equal(await page.locator('#brightness-value').textContent(), scenario.value);
+        }
+        assert.equal(await brightness.isDisabled(), true);
+        await page.getByRole('button', { name: '刷新', exact: true }).click();
+        await page.locator('#brightness:not([disabled])').waitFor();
+        assert.equal(await page.locator('#brightness-value').textContent(), '40%');
         // Hot-plug preserves an existing identity and never selects a different monitor on removal.
         await page.goto(`http://127.0.0.1:${address.port}/display-input.html`);
         await page.locator('#source:not([disabled])').waitFor();

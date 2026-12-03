@@ -220,7 +220,21 @@ export async function verifyClipboardQuickSmoke(app:ElectronApplication,widget:P
         },1100); // More than two 500 ms recorder intervals.
         assert.equal(readOwnedReceiver(),receiverBefore,'Quick copy must not paste or type into the owned receiver');
         await record('copied and hidden without self-recording');
-        return ['Native Windows SendInput: short Ctrl stayed hidden; hover Ctrl restored size without opening history, leaving or entering the cube kept that press cancelled, and a fresh outside one-second Ctrl hold opened quick history with release retention. Native title dragging moved the frosted panel; per-record processing preview and explicit editing preserved clipboard and timestamps. Actual quick UI edited/saved without clipboard writes, then copied/closed without duplicate recording or receiver input. Automated desktop input, not a manual check.'];
+
+        await stage('quick history: Ctrl+Enter pastes only to the captured owned receiver');
+        await activateOwnedReceiver();
+        await moveOutside();
+        native.control(true);
+        await until(async()=>(await quickState()).visible,'Quick history did not reopen for the paste check');
+        native.control(false);
+        await until(async()=>!(key(0x11)&0x8000),'Ctrl did not release before the paste check');
+        await quick.getByRole('searchbox').focus();
+        await quick.keyboard.press('Control+Enter');
+        const normalizeNewlines = (value: string) => value.replace(/\r\n/g, '\n');
+        await until(async()=>normalizeNewlines(readOwnedReceiver())===normalizeNewlines(receiverBefore+edited),'Quick paste did not reach the captured owned receiver');
+        await until(async()=>!(await quickState()).visible,'Successful quick paste did not close the panel');
+        await record('pasted with Ctrl+Enter into the owned receiver');
+        return ['Native Windows SendInput: short Ctrl stayed hidden; hover Ctrl restored size without opening history, leaving or entering the cube kept that press cancelled, and a fresh outside one-second Ctrl hold opened quick history with release retention. Native title dragging moved the frosted panel; per-record processing preview and explicit editing preserved clipboard and timestamps. The quick UI copied without receiver input and pasted with Ctrl+Enter into the captured owned receiver. Automated desktop input, not a manual check.'];
     }catch(error){
         failure=error;
         await record('failure').catch(()=>{});

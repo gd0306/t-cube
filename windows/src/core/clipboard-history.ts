@@ -6,6 +6,8 @@ export class ClipboardHistory {
     private entries: Array<ClipboardHistoryEntry & { bytes: number }> = [];
     private bytes = 0;
     private images: Array<ClipboardImageEntry & {png: Buffer; digest: string}> = [];
+    private blockedByPins = false;
+    get recordingBlockedByPins(): boolean { return this.blockedByPins; }
     get totalImageBytes(): number { return this.images.reduce((total, image) => total + image.png.length, 0); }
     imageSnapshot(): ClipboardImageEntry[] {
         return [...this.images]
@@ -15,10 +17,18 @@ export class ClipboardHistory {
     hasImage(id: string): boolean { return this.images.some(image => image.id === id); }
     image(id: string): HistoryImage | undefined { const image = this.images.find(entry => entry.id === id); return image ? {...image, png: Buffer.from(image.png)} : undefined; }
     addImage(image: HistoryImage): boolean {
+        this.blockedByPins = false;
         if (!image.png.length || image.png.length > IMAGES.itemBytes || !Number.isInteger(image.width) || !Number.isInteger(image.height)
             || image.width < 1 || image.height < 1 || image.width * image.height > IMAGES.pixels || image.thumbnail.length > 128 * 1024) return false;
         const digest = createHash('sha256').update(image.png).digest('hex');
         const existing = this.images.find(entry => entry.digest === digest);
+        if (!existing && (this.images.length >= IMAGES.entries || this.totalImageBytes + image.png.length > IMAGES.totalBytes)) {
+            const pinned = this.images.filter(entry => entry.pinned);
+            if (pinned.length >= IMAGES.entries || pinned.reduce((total, entry) => total + entry.png.length, image.png.length) > IMAGES.totalBytes) {
+                this.blockedByPins = true;
+                return false;
+            }
+        }
         if (existing) this.delete(existing.id);
         this.images.unshift({...image, png: Buffer.from(image.png), digest, id: existing?.id ?? randomUUID(), copiedAt: Date.now(), ...(existing?.pinned ? { pinned: true } : {})});
         while (this.images.length > IMAGES.entries || this.totalImageBytes > IMAGES.totalBytes) {
@@ -35,10 +45,18 @@ export class ClipboardHistory {
             .map(({ id, text, copiedAt, pinned }) => pinned ? { id, text, copiedAt, pinned } : { id, text, copiedAt });
     }
     add(text: string): boolean {
+        this.blockedByPins = false;
         if (!text.trim() || text.includes('\0')) return false;
         const bytes = Buffer.byteLength(text, 'utf8');
         if (bytes > LIMITS.itemBytes) return false;
         const existing = this.entries.find(entry => entry.text === text);
+        if (!existing && (this.entries.length >= LIMITS.entries || this.bytes + bytes > LIMITS.totalBytes)) {
+            const pinned = this.entries.filter(entry => entry.pinned);
+            if (pinned.length >= LIMITS.entries || pinned.reduce((total, entry) => total + entry.bytes, bytes) > LIMITS.totalBytes) {
+                this.blockedByPins = true;
+                return false;
+            }
+        }
         if (existing) this.delete(existing.id);
         this.entries.unshift({ id: existing?.id ?? randomUUID(), text, copiedAt: Date.now(), bytes, ...(existing?.pinned ? { pinned: true } : {}) });
         this.bytes += bytes;

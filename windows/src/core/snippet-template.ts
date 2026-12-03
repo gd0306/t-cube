@@ -57,6 +57,14 @@ export function templateVariables(text: string): string[] {
     return templateFields(text).map(field => field.name);
 }
 
+export function templateUsesClipboard(text: string): boolean {
+    for (const match of text.matchAll(pattern)) {
+        const token = parseToken(match[1]);
+        if (token && 'builtIn' in token && token.builtIn === 'clipboard') return true;
+    }
+    return false;
+}
+
 export function renderTemplate(text: string, values: Record<string, string>, options?: { now?: Date; clipboard?: string }): string {
     const now = options?.now ?? new Date();
     const clipboard = options?.clipboard ?? '';

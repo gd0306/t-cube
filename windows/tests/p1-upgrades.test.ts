@@ -55,7 +55,7 @@ test('Windows DDC/CI driver reads and writes VCP 0x10 brightness and validates I
     assert.deepEqual(listed.displays[0].brightness, { current: 40, maximum: 100 });
 
     const updated = await runDisplayInputJob(driver, { kind: 'brightness', identity: id, percent: 75 });
-    assert.equal(updated.status, 'brightness-updated');
+    assert.equal(updated.status, 'brightness-confirmed');
     assert.deepEqual(updated.brightness, { current: 75, maximum: 100 });
     assert.deepEqual(destroyed, [1, 1]);
 

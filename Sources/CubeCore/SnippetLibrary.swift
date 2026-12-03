@@ -59,6 +59,9 @@ public enum SnippetLibraryError: Error, Equatable, Sendable, LocalizedError {
     case emptyTitle
     case emptyContent
     case emptyFieldLabel
+    case portableFileTooLarge
+    case portableTooManyItems
+    case portableIncompatibleItem(String)
 
     public var errorDescription: String? {
         switch self {
@@ -68,11 +71,16 @@ public enum SnippetLibraryError: Error, Equatable, Sendable, LocalizedError {
         case .emptyTitle: "请填写内容标题。"
         case .emptyContent: "请填写正文或至少一个字段的值。"
         case .emptyFieldLabel: "有值的字段需要填写名称。"
+        case .portableFileTooLarge: "跨平台内容库文件不能超过 8 MiB。现有内容仍可使用，也可通过配置备份完整保存。"
+        case .portableTooManyItems: "跨平台内容库最多包含 2000 条。现有内容仍可使用，也可通过配置备份完整保存。"
+        case .portableIncompatibleItem(let title):
+            "「\(title)」超出跨平台格式限制：最多 64 个字段，标题、分组与字段名最多 256 个 UTF-16 码元，单条文字最多 262144 个 UTF-16 码元，且不能含空字符。可拆分或通过配置备份完整保存。"
         }
     }
 }
 
 public struct SnippetLibrary: Codable, Equatable, Sendable {
+    public static let portableFileLimit = 8 * 1024 * 1024
     public var version: Int = 1
     public var items: [TextSnippet]
 
@@ -134,6 +142,39 @@ public struct SnippetLibrary: Codable, Equatable, Sendable {
             for field in snippet.fields {
                 guard fieldIDs.insert(field.id).inserted else { throw SnippetLibraryError.duplicateFieldID(field.id) }
                 guard field.value.snippetIsBlank || !field.label.snippetIsBlank else { throw SnippetLibraryError.emptyFieldLabel }
+            }
+        }
+    }
+
+    public func portableData() throws -> Data {
+        try validatePortableItems()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(self)
+        guard data.count <= Self.portableFileLimit else { throw SnippetLibraryError.portableFileTooLarge }
+        return data
+    }
+
+    public static func decodePortable(_ data: Data) throws -> Self {
+        guard data.count <= portableFileLimit else { throw SnippetLibraryError.portableFileTooLarge }
+        let library = try JSONDecoder().decode(Self.self, from: data)
+        try library.validatePortableItems()
+        return library
+    }
+
+    private func validatePortableItems() throws {
+        // Keep these transfer limits aligned with windows/src/core/snippet-library.ts.
+        // The local Swift store still accepts existing libraries outside these limits.
+        try validate()
+        guard items.count <= 2000 else { throw SnippetLibraryError.portableTooManyItems }
+        func fits(_ text: String, within max: Int) -> Bool {
+            text.utf16.count <= max && !text.utf8.contains(0)
+        }
+        for item in items {
+            guard item.fields.count <= 64, fits(item.title, within: 256), fits(item.group, within: 256),
+                  fits(item.body, within: 262144), fits(item.fullText, within: 262144),
+                  item.fields.allSatisfy({ fits($0.label, within: 256) && fits($0.value, within: 262144) }) else {
+                throw SnippetLibraryError.portableIncompatibleItem(String(item.title.prefix(60)))
             }
         }
     }

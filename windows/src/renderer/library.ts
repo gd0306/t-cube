@@ -1,6 +1,6 @@
 import { ClipboardHistoryPanel } from './clipboard-history';
 import type {} from '../shared/contracts';
-import { templateFields, renderTemplate } from '../core/snippet-template';
+import { templateFields, renderTemplate, templateUsesClipboard } from '../core/snippet-template';
 import type { SnippetLibrary, TextSnippet, SnippetField } from '../shared/productivity';
 import { filteredSnippets, fullSnippetText, SNIPPET_LIMITS, validateSnippetText } from '../core/snippet-library';
 const bridge = window.tcube;
@@ -24,7 +24,7 @@ const list = document.querySelector<HTMLElement>('#list')!, detail = document.qu
 const search = document.querySelector<HTMLInputElement>('#search')!, favorites = document.querySelector<HTMLInputElement>('#favorites')!, group = document.querySelector<HTMLSelectElement>('#group')!;
 let displayedItems: TextSnippet[] = [];
 let capturePending: string | undefined;
-let templateFill: { text: string; paste: boolean; values: Record<string, string> } | undefined;
+let templateFill: { text: string; paste: boolean; values: Record<string, string>; snapshot: { now: Date; clipboard: string } } | undefined;
 let library: SnippetLibrary = { version: 1, items: [] }, selectedId: string | undefined, draft: TextSnippet | undefined, busy = false, blocked = false, reloadPending = false;
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
     const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node;
@@ -85,23 +85,30 @@ function useText(text: string, paste: boolean) { void run(async () => { const re
 function prepareText(text: string, paste: boolean, isTemplate: boolean) {
     if (!isTemplate) { useText(text, paste); return; }
     const fields = templateFields(text);
-    if (!fields.length) { useText(renderTemplate(text, {}), paste); return; }
-    const values = Object.create(null) as Record<string, string>;
-    for (const field of fields) {
-        if (field.defaultValue !== undefined) values[field.name] = field.defaultValue;
-    }
-    templateFill = { text, paste, values };
-    renderDetail();
-    detail.querySelector<HTMLInputElement>('input')?.focus();
+    const usesClipboard = templateUsesClipboard(text);
+    if (!fields.length && !usesClipboard) { useText(renderTemplate(text, {}), paste); return; }
+    void run(async () => {
+        const clipboard = usesClipboard ? await bridge.captureClipboard() : '';
+        if (document.hidden) return;
+        const values = Object.create(null) as Record<string, string>;
+        for (const field of fields) {
+            if (field.defaultValue !== undefined) values[field.name] = field.defaultValue;
+        }
+        templateFill = { text, paste, values, snapshot: { now: new Date(), clipboard } };
+        renderDetail();
+        updateBusyControls();
+    }).then(() => {
+        if (templateFill) (detail.querySelector<HTMLInputElement>('input') ?? detail.querySelector<HTMLButtonElement>('button[type="submit"]'))?.focus();
+    });
 }
 function renderTemplateFill(fill: NonNullable<typeof templateFill>) {
-    const { text, paste, values } = fill, fields = templateFields(text);
+    const { text, paste, values, snapshot } = fill, fields = templateFields(text);
     const form = element('form', undefined, 'editor');
     form.append(element('h2', '填写模板'));
     const preview = element('pre');
     const submit = button(paste ? '粘贴' : '复制', () => {}, 'primary'); submit.type = 'submit';
     function refresh() {
-        preview.textContent = renderTemplate(text, values);
+        preview.textContent = renderTemplate(text, values, snapshot);
         submit.disabled = fields.some(field => !field.optional && !values[field.name]?.trim());
     }
     for (const field of fields) {
@@ -116,7 +123,7 @@ function renderTemplateFill(fill: NonNullable<typeof templateFill>) {
         event.preventDefault();
         if (submit.disabled) return;
         void run(async () => {
-            const result = renderTemplate(text, values);
+            const result = renderTemplate(text, values, snapshot);
             validateSnippetText(result);
             const response = await bridge.useSnippetText({ text: result, paste });
             templateFill = undefined; render(); status.textContent = response.status;

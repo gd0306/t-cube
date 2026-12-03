@@ -10,7 +10,7 @@ public enum ClipboardTextProcessingError: Error, LocalizedError, Sendable {
         case .invalidJSON: "JSON 格式不正确或嵌套超过 128 层；原文保持不变。"
         case .invalidURL: "URL 编码不完整或不是有效的 UTF-8；原文保持不变。"
         case .invalidBase64: "不是有效的 Base64 或 UTF-8 文本；原文保持不变。"
-        case .invalidTimestamp: "无法识别为 Unix 时间戳（10/13 位）或常见日期格式（如 2026-12-01 10:30:00）。"
+        case .invalidTimestamp: "无法识别为 Unix 秒／13 位毫秒时间戳或有效日期（如 2026-12-01 10:30:00）。"
         case .noURLFound: "文本中未找到 HTTP 或 HTTPS 链接。"
         }
     }
@@ -115,34 +115,59 @@ public enum ClipboardTextAction: String, CaseIterable, Identifiable, Sendable {
 
     private static func convertTimestamp(_ source: String, timeZone: TimeZone = .current) throws -> String {
         let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        // 10-digit seconds or 13-digit milliseconds Unix timestamp
-        if trimmed.range(of: #"^-?\d{10}$"#, options: .regularExpression) != nil, let seconds = Double(trimmed) {
-            formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-            return formatter.string(from: Date(timeIntervalSince1970: seconds))
-        }
-        if trimmed.range(of: #"^-?\d{13}$"#, options: .regularExpression) != nil, let millis = Double(trimmed) {
-            formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
-            return formatter.string(from: Date(timeIntervalSince1970: millis / 1000))
-        }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = iso.date(from: trimmed) {
-            return String(Int64(date.timeIntervalSince1970))
-        }
-        iso.formatOptions = [.withInternetDateTime]
-        if let date = iso.date(from: trimmed) {
-            return String(Int64(date.timeIntervalSince1970))
-        }
-        for format in ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm:ss", "yyyy/MM/dd HH:mm", "yyyy-MM-dd", "yyyy/MM/dd"] {
-            formatter.dateFormat = format
-            if let date = formatter.date(from: trimmed) {
-                return String(Int64(date.timeIntervalSince1970))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let isMilliseconds = trimmed.range(of: #"^-?[0-9]{13}$"#, options: .regularExpression) != nil
+        let isSeconds = trimmed.range(of: #"^-?[0-9]{1,12}(?:\.[0-9]{1,3})?$"#, options: .regularExpression) != nil
+        if (isMilliseconds || isSeconds), let number = Double(trimmed) {
+            let date = Date(timeIntervalSince1970: isMilliseconds ? number / 1_000 : number)
+            let year = calendar.dateComponents([.era, .year], from: date)
+            guard year.era == 1, let value = year.year, (1...9999).contains(value) else {
+                throw ClipboardTextProcessingError.invalidTimestamp
             }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.calendar = calendar
+            formatter.timeZone = timeZone
+            formatter.dateFormat = isMilliseconds || trimmed.contains(".") ? "yyyy-MM-dd HH:mm:ss.SSS" : "yyyy-MM-dd HH:mm:ss"
+            return formatter.string(from: date)
         }
-        throw ClipboardTextProcessingError.invalidTimestamp
+
+        let pattern = #"^([0-9]{4})([-/])([0-9]{1,2})\2([0-9]{1,2})(?:[ T]([0-9]{1,2}):([0-9]{1,2})(?::([0-9]{1,2})(?:\.([0-9]{1,3}))?)?(Z|[+-][0-9]{2}:?[0-9]{2})?)?$"#
+        let regex = try NSRegularExpression(pattern: pattern)
+        guard let match = regex.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)) else {
+            throw ClipboardTextProcessingError.invalidTimestamp
+        }
+        func field(_ index: Int) -> String? {
+            Range(match.range(at: index), in: trimmed).map { String(trimmed[$0]) }
+        }
+        func number(_ index: Int) -> Int { field(index).flatMap(Int.init) ?? 0 }
+        let fraction = field(8)
+        let millis = fraction.map { Int($0.padding(toLength: 3, withPad: "0", startingAt: 0)) ?? 0 } ?? 0
+        let zone = field(9)
+        if zone != nil { calendar.timeZone = .gmt }
+        let requested = DateComponents(era: 1, year: number(1), month: number(3), day: number(4),
+                                       hour: number(5), minute: number(6), second: number(7))
+        let keys: [Calendar.Component] = [.era, .year, .month, .day, .hour, .minute, .second]
+        guard number(1) > 0, let date = calendar.date(from: requested) else {
+            throw ClipboardTextProcessingError.invalidTimestamp
+        }
+        let actual = calendar.dateComponents(Set(keys), from: date)
+        guard keys.allSatisfy({ actual.value(for: $0) == requested.value(for: $0) }) else {
+            throw ClipboardTextProcessingError.invalidTimestamp
+        }
+        var offsetSeconds = 0
+        if let zone, zone != "Z" {
+            guard let hours = Int(zone.dropFirst().prefix(2)), hours <= 23,
+                  let minutes = Int(zone.suffix(2)), minutes <= 59 else { throw ClipboardTextProcessingError.invalidTimestamp }
+            offsetSeconds = (zone.hasPrefix("+") ? 1 : -1) * (hours * 60 + minutes) * 60
+        }
+        let wholeSeconds = Int64(date.timeIntervalSince1970.rounded()) - Int64(offsetSeconds)
+        guard fraction != nil else { return String(wholeSeconds) }
+        let totalMilliseconds = wholeSeconds * 1_000 + Int64(millis)
+        let magnitude = abs(totalMilliseconds)
+        let sign = totalMilliseconds < 0 ? "-" : ""
+        return "\(sign)\(magnitude / 1_000).\(String(format: "%03lld", magnitude % 1_000))"
     }
 
     public func notice(source: String, result: String) -> String? {

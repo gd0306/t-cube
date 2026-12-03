@@ -10,6 +10,7 @@ export interface Rect extends Point, Size {}
 export type ThemeId = 'aurora' | 'ocean' | 'sunset' | 'starfield' | 'blossom' | 'forest' | 'prism' | 'moonstone' | 'auroraFlow';
 export type SurfaceStyle = 'clear' | 'iridescent' | 'moonstone' | 'aurora';
 export type Material = 'glass' | 'slime';
+export type SummonShortcutStatus = 'disabled' | 'unavailable' | 'Ctrl+Alt+Space' | 'Alt+Shift+Space';
 export interface Appearance { primaryHex: string; secondaryHex: string; glowIntensity: number; surfaceStyle: SurfaceStyle; material: Material }
 export interface LauncherItem { id: string; path: string; name: string; kind: 'application' | 'folder' | 'file' | 'website' | 'systemSettings' | 'action' }
 export type Slots = [LauncherItem | null, LauncherItem | null, LauncherItem | null, LauncherItem | null];
@@ -33,6 +34,7 @@ export interface Configuration {
 }
 export interface ViewState {
     idlePowerSaving?: boolean;
+    summonShortcut?: SummonShortcutStatus;
     configuration: Configuration;
     displayedAppearance: Appearance;
     activeTheme: ThemeId | null;

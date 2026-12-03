@@ -10,7 +10,9 @@ final class ClipboardQuickPanel: NSPanel {
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) { escape?() }
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, handleKeyDown?(event) == true { return }
+        if event.type == .keyDown,
+           (firstResponder as? NSTextInputClient)?.hasMarkedText() != true,
+           handleKeyDown?(event) == true { return }
         super.sendEvent(event)
     }
 }

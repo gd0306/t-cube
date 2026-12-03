@@ -48,6 +48,12 @@ test('normal child reports distinguish rejected writes and pre-Set cancellation 
     assert.equal((await runDisplayInputProcess(fixture, { ...base, mapping: { typeC: 12, hdmi: 5 } }, 5000, electron).result).status, 'sent-unconfirmed');
 });
 
+test('abnormal worker exit leaves brightness unconfirmed only after a write may have started', async () => {
+    const base = { kind: 'brightness' as const, identity: '' };
+    await assert.rejects(runDisplayInputProcess(fixture, { ...base, percent: 50 }, 5000, electron).result, /进程退出/);
+    assert.deepEqual(await runDisplayInputProcess(fixture, { ...base, percent: 75 }, 5000, electron).result, { status: 'brightness-unconfirmed' });
+});
+
 test('real job classifications survive the Electron child boundary', async () => {
     const cache = path.resolve('.cache'); await mkdir(cache, { recursive: true }); const dir = await mkdtemp(path.join(cache, 'classification-'));
     try {

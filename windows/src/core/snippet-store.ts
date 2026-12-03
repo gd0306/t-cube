@@ -2,7 +2,7 @@ import { mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { SnippetLibrary } from '../shared/productivity';
-import { SNIPPET_LIMITS, validateSnippetLibrary } from './snippet-library';
+import { encodeSnippetLibrary, SNIPPET_LIMITS, validateSnippetLibrary } from './snippet-library';
 import { serializeFileOperations } from './configuration-archive';
 export interface SnippetPersistence {
     load(): Promise<SnippetLibrary>;
@@ -46,7 +46,7 @@ export class SnippetStore implements SnippetPersistence {
         const temporary = `${this.filePath}.${randomUUID()}.tmp`;
         try {
             const file = await open(temporary, 'wx', 0o600);
-            try { await file.writeFile(`${JSON.stringify(library, null, 4)}\n`, 'utf8'); await file.sync(); }
+            try { await file.writeFile(encodeSnippetLibrary(library), 'utf8'); await file.sync(); }
             finally { await file.close(); }
             await rename(temporary, this.filePath);
         } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; }); }

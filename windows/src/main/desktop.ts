@@ -15,7 +15,7 @@ import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { ConfigurationStore } from '../core/store';
 import { applyWindowRoundedCorners, readInputState, readReducedMotion } from '../native/win32';
-import type { Face, Placement, Rect } from '../shared/contracts';
+import type { Face, Placement, Rect, SummonShortcutStatus } from '../shared/contracts';
 import { LauncherHost } from './application';
 import { IconCache } from './icons';
 import { CHANNELS, registerIPC } from './ipc';
@@ -63,7 +63,8 @@ export class DesktopApplication {
     private wasCollapsed = false;
     private edgeReady = false;
     private edgeShape: Rect | null = null;
-    private registeredSummonShortcut: string | null = null;
+    private registeredSummonShortcut: 'Control+Alt+Space' | 'Alt+Shift+Space' | null = null;
+    private summonShortcutEnabled: boolean | undefined;
     constructor(readonly directory = __dirname, private readonly officeOptions: Pick<OfficeOptions,'historyReader'> = {}) {}
     async start(): Promise<void> {
         const file = path.join(app.getPath('userData'), 'configuration.json');
@@ -94,6 +95,7 @@ export class DesktopApplication {
             displayPositions: new DisplayPositionStore(path.join(app.getPath('userData'),'display-positions.json')),
             setFrame: frame => this.widget.setBounds(this.roundFrame(frame), false),
             setVisible: visible => { if (visible) this.widget.show(); else this.widget.hide(); this.updateTray(); },
+            summonShortcutStatus: () => this.summonShortcutStatus(),
             openPath: target => shell.openPath(target),
             openExternal: url => shell.openExternal(url),
             runAction: async actionId => {
@@ -106,7 +108,7 @@ export class DesktopApplication {
             stateChanged: state => {
                 this.controlHold.setDurationSeconds(state.configuration.controlHoldDuration ?? 1);
                 this.syncSummonShortcut(state.configuration.summonShortcutEnabled ?? true);
-                this.broadcast(CHANNELS.state, state);
+                this.broadcast(CHANNELS.state, { ...state, summonShortcut: this.summonShortcutStatus() });
             },
             iconsChanged: icons => this.broadcast(CHANNELS.icons, icons), error: message => this.broadcast(CHANNELS.error, message),
             validateTarget,
@@ -370,7 +372,8 @@ export class DesktopApplication {
         } else { this.expanded.setBounds(bounds); this.expanded.show(); this.expanded.focus(); }
     }
     private syncSummonShortcut(enabled: boolean): void {
-        if (!app.isReady()) return;
+        if (!app.isReady() || this.summonShortcutEnabled === enabled) return;
+        this.summonShortcutEnabled = enabled;
         if (!enabled) {
             if (this.registeredSummonShortcut) {
                 globalShortcut.unregister(this.registeredSummonShortcut);
@@ -380,7 +383,7 @@ export class DesktopApplication {
             return;
         }
         if (this.registeredSummonShortcut) return;
-        for (const accelerator of ['Control+Alt+Space', 'Alt+Shift+Space']) {
+        for (const accelerator of ['Control+Alt+Space', 'Alt+Shift+Space'] as const) {
             try {
                 if (globalShortcut.register(accelerator, () => this.summonOrToggleCube())) {
                     this.registeredSummonShortcut = accelerator;
@@ -389,6 +392,12 @@ export class DesktopApplication {
                 }
             } catch { /* Try fallback accelerator. */ }
         }
+    }
+    private summonShortcutStatus(): SummonShortcutStatus | undefined {
+        if (this.registeredSummonShortcut === 'Control+Alt+Space') return 'Ctrl+Alt+Space';
+        if (this.registeredSummonShortcut) return this.registeredSummonShortcut;
+        if (this.summonShortcutEnabled === undefined) return undefined;
+        return this.summonShortcutEnabled ? 'unavailable' : 'disabled';
     }
     private summonOrToggleCube(): void {
         if (!this.host || this.quitting) return;

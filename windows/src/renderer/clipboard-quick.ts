@@ -1,7 +1,7 @@
 import { clipboardTextTools } from './clipboard-text-tools';
 import { CLIPBOARD_TEXT_ACTIONS, processClipboardText, clipboardTextNotice, type ClipboardTextAction } from '../shared/clipboard-text-processing';
 import type { ClipboardHistoryBridge, ClipboardHistoryState } from '../shared/clipboard-history';
-export type QuickHistoryBridge = Pick<ClipboardHistoryBridge, 'getClipboardHistory' | 'setClipboardHistoryEnabled' | 'onClipboardHistoryChanged' | 'editClipboardHistoryEntry' | 'deleteClipboardHistoryEntry' | 'copyClipboardQuickEntry' | 'dismissClipboardQuick' | 'showClipboardHistory'> & Partial<Pick<ClipboardHistoryBridge, 'togglePinClipboardEntry' | 'saveClipboardHistoryImage'>>;
+export type QuickHistoryBridge = Pick<ClipboardHistoryBridge, 'getClipboardHistory' | 'setClipboardHistoryEnabled' | 'onClipboardHistoryChanged' | 'editClipboardHistoryEntry' | 'deleteClipboardHistoryEntry' | 'copyClipboardQuickEntry' | 'dismissClipboardQuick' | 'showClipboardHistory'> & Partial<Pick<ClipboardHistoryBridge, 'togglePinClipboardEntry' | 'saveClipboardHistoryImage' | 'pasteClipboardQuickEntry'>>;
 /** Compact copy-first view; the recorder and all mutations remain in the main process. */
 export class ClipboardQuickPanel {
     private state: ClipboardHistoryState = {isEnabled:false,entries:[],totalBytes:0};
@@ -11,10 +11,13 @@ export class ClipboardQuickPanel {
     private query = '';
     private selectedIndex = 0;
     private visibleIds: string[] = [];
+    private pendingPaste: string | undefined;
     private message = '';
     private version = 0;
     private unsubscribe: () => void;
     private readonly onKeyDown = (event: KeyboardEvent) => {
+        if (event.isComposing || event.keyCode === 229) return;
+        if (event.key !== 'Control' && event.key !== 'Enter') this.pendingPaste = undefined;
         if (this.busy || this.editing || this.processing || !this.visibleIds.length) return;
         const active = document.activeElement;
         if (active && ['SELECT', 'TEXTAREA'].includes(active.tagName)) return;
@@ -26,21 +29,41 @@ export class ClipboardQuickPanel {
             event.preventDefault();
             this.selectedIndex = (this.selectedIndex - 1 + this.visibleIds.length) % this.visibleIds.length;
             this.syncSelection();
-        } else if (event.key === 'Enter' && (!active || active === document.body || active.classList.contains('quick-search'))) {
+        } else if (event.key === 'Enter' && !event.altKey && !event.metaKey && !event.shiftKey
+            && (!active || active === document.body || active.classList.contains('quick-search'))) {
             event.preventDefault();
             const id = this.visibleIds[this.selectedIndex];
-            if (id) void this.run(() => this.bridge.copyClipboardQuickEntry(id));
+            if (!id || event.repeat) return;
+            if (event.ctrlKey) this.pendingPaste = id;
+            else void this.run(() => this.bridge.copyClipboardQuickEntry(id));
         }
     };
+    private readonly onKeyUp = (event: KeyboardEvent) => {
+        // Native paste rejects held modifiers. Keep the destination unchanged
+        // until Ctrl is released rather than sending Ctrl+V while it is held.
+        if (event.key !== 'Control' || event.ctrlKey) return;
+        const id = this.pendingPaste;
+        this.pendingPaste = undefined;
+        if (!id || this.editing || this.processing || !this.visibleIds.includes(id) || !this.bridge.pasteClipboardQuickEntry) return;
+        void this.run(async () => { this.message = (await this.bridge.pasteClipboardQuickEntry!(id)).status; });
+    };
+    private readonly onBlur = () => { this.pendingPaste = undefined; };
     constructor(private readonly root: HTMLElement, private readonly bridge: QuickHistoryBridge) {
         root.className = 'quick-panel';
         document.addEventListener('keydown', this.onKeyDown);
+        document.addEventListener('keyup', this.onKeyUp);
+        window.addEventListener('blur', this.onBlur);
         this.unsubscribe = bridge.onClipboardHistoryChanged(state => { this.version++; this.update(state); });
         const version=this.version;
         void bridge.getClipboardHistory().then(state=>{if(version===this.version)this.update(state);}).catch(()=>{this.message='暂时无法读取历史，请关闭后重试。';this.render();});
         this.render();
     }
-    dispose(): void {document.removeEventListener('keydown', this.onKeyDown);this.unsubscribe();this.root.replaceChildren();}
+    dispose(): void {
+        document.removeEventListener('keydown', this.onKeyDown);
+        document.removeEventListener('keyup', this.onKeyUp);
+        window.removeEventListener('blur', this.onBlur);
+        this.unsubscribe();this.root.replaceChildren();
+    }
     private syncSelection(): void {
         const rows = this.root.querySelectorAll<HTMLElement>('.quick-row');
         rows.forEach((row, index) => {
@@ -73,7 +96,7 @@ export class ClipboardQuickPanel {
         this.root.replaceChildren();
         const header=document.createElement('header'),heading=document.createElement('h1');heading.textContent='剪贴板历史';
         const close=this.button('关闭',()=>{void this.bridge.dismissClipboardQuick();});header.append(heading,close);this.root.append(header);
-        const note=document.createElement('p');note.className='quick-note';note.textContent=this.state.isEnabled?'单击复制 · 拖动标题移动 · 退出清空':'记录已暂停 · 拖动标题移动 · 退出清空';this.root.append(note);
+        const note=document.createElement('p');note.className='quick-note';note.textContent=this.state.isEnabled?'单击复制 · Ctrl+Enter 粘贴 · 拖动标题移动':'记录已暂停 · Ctrl+Enter 粘贴 · 拖动标题移动';this.root.append(note);
         if(this.processing){this.renderProcessing();return;}
         if(this.editing){this.renderEditor();return;}
         const search = document.createElement('input');
@@ -130,7 +153,7 @@ export class ClipboardQuickPanel {
         this.render();
     }
     resetForShow(): void {
-        this.processing = undefined; this.editing = undefined; this.query = ''; this.selectedIndex = 0; this.message = ''; this.render();
+        this.pendingPaste = undefined; this.processing = undefined; this.editing = undefined; this.query = ''; this.selectedIndex = 0; this.message = ''; this.render();
     }
     handleEscape(): boolean {
         if (this.processing) { this.processing = undefined; this.message = ''; this.render(); return true; }
@@ -182,5 +205,5 @@ export class ClipboardQuickPanel {
         const actions=document.createElement('footer');actions.append(this.button('保存',()=>{void this.run(async()=>{await this.bridge.editClipboardHistoryEntry(draft);this.editing=undefined;});}),this.button('取消',()=>{this.editing=undefined;this.message='';this.render();}));
         this.root.append(actions);this.renderStatus();
     }
-    private renderStatus(): void {const status=document.createElement('p');status.className='quick-status';status.setAttribute('role','status');status.textContent=this.message||this.state.imageNotice||'';this.root.append(status);}
+    private renderStatus(): void {const status=document.createElement('p');status.className='quick-status';status.setAttribute('role','status');status.textContent=this.message||this.state.recordingNotice||this.state.imageNotice||'';this.root.append(status);}
 }

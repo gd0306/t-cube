@@ -4,12 +4,12 @@ import { ClipboardHistoryRecorder, clipboardHistoryOperations, type ClipboardHis
 import { readHistoryClipboardContent } from './history-clipboard-reader';
 import { clipboardHistoryFormatsAllowed, clipboardHistoryImageFormatsAllowed } from '../native/clipboard-history';
 import {app,BrowserWindow,clipboard,dialog,globalShortcut,ipcMain,screen,ClipboardItem} from 'electron';
-import { readFile, writeFile } from 'node:fs/promises';
+import { open, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {LauncherHost} from './application';
 import type {WindowRole} from './ipc';
 import {SnippetStore} from '../core/snippet-store';
-import {validateSnippetText} from '../core/snippet-library';
+import {encodeSnippetLibrary, SNIPPET_LIMITS, validateSnippetText} from '../core/snippet-library';
 import {ContentLibraryService} from './content-library';
 import {capturePasteTarget,pasteToTarget,clipboardSequenceNumber,type PasteTarget} from '../native/paste-target';
 import {MaintenanceService} from './maintenance';
@@ -28,6 +28,7 @@ export class OfficeServices {
     quickWindow:BrowserWindow|null=null;
     private quickLoad:Promise<void>|null=null;
     private quickGeneration=0;
+    private quickTarget: PasteTarget | null = null;
     readonly clipboardHistory: ClipboardHistoryRecorder;
     private readonly imageProcessor: ClipboardImageProcessor;
     readonly library:ContentLibraryService;
@@ -118,6 +119,8 @@ export class OfficeServices {
     async showClipboardQuick() {
         if(this.isRestoring)return;
         const generation=++this.quickGeneration;
+        this.pasteGeneration++;
+        const target = this.quickWindow?.isFocused() ? this.quickTarget : capturePasteTarget();
         await this.prepareClipboardQuick();
         if(generation!==this.quickGeneration||this.isRestoring||!this.quickWindow)return;
         const window=this.quickWindow,point=screen.getCursorScreenPoint(),area=screen.getDisplayNearestPoint(point).workArea;
@@ -125,9 +128,13 @@ export class OfficeServices {
         window.setBounds({x:Math.round(Math.max(area.x,Math.min(point.x+12,area.x+area.width-width))),y:Math.round(Math.max(area.y,Math.min(point.y+12,area.y+area.height-height))),width,height});
         window.webContents.send(C.clipboardQuickShown);
         window.webContents.send(C.clipboardHistoryChanged,this.clipboardHistory.state);
+        this.quickTarget = target;
         window.show();window.focus();
     }
-    private dismissClipboardQuick(){this.quickGeneration++;this.quickWindow?.hide();}
+    private dismissClipboardQuick(){this.quickGeneration++;this.quickTarget=null;this.quickWindow?.hide();}
+    private writeHistoryImage(image: HistoryImage) {
+        return this.clipboardHistory.performOwnWrite(() => clipboard.write([new ClipboardItem({'image/png': new Blob([Uint8Array.from(image.png)], {type: 'image/png'})})]));
+    }
     private async use(value:unknown){
         const request=record(value),text=string(request.text,262144),paste=boolean(request.paste);validateSnippetText(text);
         const generation=++this.pasteGeneration;
@@ -136,7 +143,7 @@ export class OfficeServices {
     }
     private async useImage(image: HistoryImage, paste: boolean) {
         const generation = ++this.pasteGeneration;
-        await this.clipboardHistory.performOwnWrite(() => clipboard.write([new ClipboardItem({'image/png': new Blob([Uint8Array.from(image.png)], {type: 'image/png'})})]));
+        await this.writeHistoryImage(image);
         return this.finishPaste(paste, generation);
     }
     private async finishPaste(paste: boolean, generation: number) {
@@ -146,6 +153,27 @@ export class OfficeServices {
         const completed = await pasteToTarget(this.target, () => generation === this.pasteGeneration && sequence !== null && clipboardSequenceNumber() === sequence);
         if (!completed) { this.libraryWindow?.show(); this.libraryWindow?.focus(); }
         return {status: completed ? '已粘贴到原输入位置。' : '已复制。原输入位置不可用，请手动粘贴；可先点中目标输入框，再用快捷键呼出。'};
+    }
+    private async pasteQuickEntry(value: unknown): Promise<{ status: string }> {
+        const window = this.quickWindow, target = this.quickTarget;
+        if (!window?.isFocused()) throw new Error('快捷面板已失去焦点。');
+        const id = string(value, 36);
+        const image = this.clipboardHistory.image(id);
+        const invocation = this.quickGeneration, generation = ++this.pasteGeneration;
+        if (image) await this.writeHistoryImage(image);
+        else {
+            const text = this.clipboardHistory.text(id);
+            await this.clipboardHistory.performOwnWrite(() => clipboard.writeText(text));
+        }
+        const sequence = clipboardSequenceNumber();
+        const canPaste = () => generation === this.pasteGeneration && !this.isRestoring && !window.isDestroyed()
+            && sequence !== null && clipboardSequenceNumber() === sequence;
+        // The Windows controller restores and verifies the captured window and
+        // child focus. Its foreground transition naturally blurs this panel.
+        const completed = invocation === this.quickGeneration && this.quickWindow === window && canPaste() && window.isFocused()
+            && await pasteToTarget(target, canPaste);
+        if (completed && invocation === this.quickGeneration) this.dismissClipboardQuick();
+        return { status: completed ? '已粘贴到原输入位置。' : '已复制。无法粘贴到原输入位置，请手动粘贴。' };
     }
     private registerIPC(){
         const historyOperations=clipboardHistoryOperations(this.clipboardHistory, request => this.use(request), (image, paste) => this.useImage(image, paste), (image, current) => this.imageProcessor.preview(image, current));
@@ -161,7 +189,8 @@ export class OfficeServices {
                 }
                 if(generation===this.quickGeneration)this.dismissClipboardQuick();
             },
-            dismissClipboardQuick: value=>{if(value!==undefined)throw new Error('Invalid quick history request');this.dismissClipboardQuick();},
+            pasteClipboardQuickEntry: value=>this.pasteQuickEntry(value),
+            dismissClipboardQuick: value=>{if(value!==undefined)throw new Error('Invalid quick history request');this.pasteGeneration++;this.dismissClipboardQuick();},
             saveClipboardHistoryImage: async value => {
                 const selectedId = string(value, 64);
                 const image = this.clipboardHistory.image(selectedId);
@@ -181,19 +210,36 @@ export class OfficeServices {
                 const current = await this.library.get();
                 const result = await dialog.showSaveDialog({ title: '导出常用内容库', defaultPath: 'T-Cube-content-library.json', filters: [{ name: 'T-Cube 内容库', extensions: ['json'] }] });
                 if (result.canceled || !result.filePath) return { status: '已取消导出。' };
-                await writeFile(result.filePath, `${JSON.stringify(current, null, 4)}\n`, 'utf8');
+                await writeFile(result.filePath, encodeSnippetLibrary(current), 'utf8');
                 return { status: `已导出 ${current.items.length} 条常用内容。` };
             },
             importContentLibrary: async value => {
                 if (value !== 'merge' && value !== 'replace') throw new Error('Invalid import mode');
                 const result = await dialog.showOpenDialog({ title: value === 'merge' ? '合并导入常用内容库' : '替换导入常用内容库', properties: ['openFile'], filters: [{ name: 'T-Cube 内容库', extensions: ['json'] }] });
                 if (result.canceled || !result.filePaths[0]) return { library: await this.library.get(), status: '已取消导入。' };
-                const raw = await readFile(result.filePaths[0]);
-                if (raw.length > 8 * 1024 * 1024) throw new Error('内容库文件过大。');
-                const parsed = JSON.parse(raw.toString('utf8'));
+                const file = await open(result.filePaths[0], 'r');
+                let raw: Buffer;
+                try {
+                    const stat = await file.stat();
+                    if (!stat.isFile()) throw new Error('请选择普通的内容库文件。');
+                    const { size } = stat;
+                    if (size > SNIPPET_LIMITS.payload) throw new Error('跨平台内容库文件不能超过 8 MiB。');
+                    raw = Buffer.alloc(size + 1);
+                    let total = 0;
+                    while (total < raw.length) {
+                        const { bytesRead } = await file.read(raw, total, raw.length - total, total);
+                        if (bytesRead === 0) break;
+                        total += bytesRead;
+                    }
+                    if (total !== size) throw new Error('内容库文件在读取时发生变化，请重新选择。');
+                    raw = raw.subarray(0, total);
+                } finally {
+                    await file.close();
+                }
+                const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw));
                 const imported = await this.library.importLibrary(parsed, value);
                 this.libraryWindow?.webContents.send(C.libraryChanged);
-                return { library: imported.library, status: value === 'replace' ? `已替换为 ${imported.added} 条常用内容。` : `已合并导入：新增 ${imported.added} 条，更新 ${imported.updated} 条。` };
+                return { library: imported.library, status: value === 'replace' ? `已替换为 ${imported.added} 条常用内容。` : `已合并导入：新增 ${imported.added} 条，跳过重复 ${imported.skipped} 条。` };
             },
             getMaintenanceState:()=>this.maintenance.getMaintenanceState(),exportBackup:()=>this.maintenance.exportBackup(),
             previewImportBackup:value=>this.maintenance.previewImportBackup(value===undefined?undefined:string(value)),

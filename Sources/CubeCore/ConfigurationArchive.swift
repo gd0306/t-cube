@@ -113,7 +113,11 @@ public struct ConfigurationArchiveStore: Sendable {
     }
 
     @discardableResult
-    public func makeBackup() throws -> URL { try saveBackup(currentArchive()) }
+    public func makeBackup() throws -> URL {
+        let backup = try saveBackup(currentArchive())
+        _ = try? pruneBackups(preserving: backup)
+        return backup
+    }
 
     public func backups() throws -> [URL] {
         guard FileManager.default.fileExists(atPath: backupsURL.path) else { return [] }
@@ -136,11 +140,17 @@ public struct ConfigurationArchiveStore: Sendable {
 
     @discardableResult
     public func pruneBackups(keeping limit: Int = ConfigurationArchiveStore.defaultBackupRetentionLimit) throws -> Int {
+        try pruneBackups(keeping: limit, preserving: nil)
+    }
+
+    private func pruneBackups(keeping limit: Int = ConfigurationArchiveStore.defaultBackupRetentionLimit,
+                              preserving backup: URL?) throws -> Int {
         let keep = max(1, limit)
         let managed = try backups().filter { Self.isManagedBackupFilename($0.lastPathComponent) }
-        guard managed.count > keep else { return 0 }
+        let protectedName = backup?.lastPathComponent
+        let keepOthers = managed.contains { $0.lastPathComponent == protectedName } ? keep - 1 : keep
         var removed = 0
-        for stale in managed.dropFirst(keep) {
+        for stale in managed.filter({ $0.lastPathComponent != protectedName }).dropFirst(keepOthers) {
             try deleteBackup(at: stale)
             removed += 1
         }
@@ -179,6 +189,9 @@ public struct ConfigurationArchiveStore: Sendable {
             }
             throw original
         }
+        // A failed restore leaves all recovery options intact. The new snapshot counts
+        // toward the limit even if its filename sorts earlier after a clock correction.
+        _ = try? pruneBackups(preserving: backup)
         return backup
     }
 
@@ -189,7 +202,6 @@ public struct ConfigurationArchiveStore: Sendable {
         let timestamp = formatter.string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let url = backupsURL.appendingPathComponent("T-Cube-\(timestamp)-\(UUID().uuidString.prefix(8)).json")
         try archive.encoded().write(to: url, options: .atomic)
-        _ = try? pruneBackups()
         return url
     }
 

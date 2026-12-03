@@ -10,6 +10,7 @@ function subscribe<T>(channel: string, callback: (value: T) => void): () => void
 }
 const bridge: DesktopBridge = {
     onClipboardQuickShown:callback=>subscribe(F.clipboardQuickShown,callback),
+    pasteClipboardQuickEntry:id=>ipcRenderer.invoke(F.pasteClipboardQuickEntry,id),
     useClipboardHistoryText:request=>ipcRenderer.invoke(F.useClipboardHistoryText,request),
     editClipboardHistoryEntry:request=>ipcRenderer.invoke(F.editClipboardHistoryEntry,request),copyClipboardQuickEntry:(id,action,preview)=>ipcRenderer.invoke(F.copyClipboardQuickEntry,action===undefined?id:{id,action,...(preview?{sourceText:preview.sourceText,...(preview.text===undefined?{}:{editedText:preview.text})}:{})}),dismissClipboardQuick:()=>ipcRenderer.invoke(F.dismissClipboardQuick),
     togglePinClipboardEntry:id=>ipcRenderer.invoke(F.togglePinClipboardEntry,id),saveClipboardHistoryImage:id=>ipcRenderer.invoke(F.saveClipboardHistoryImage,id),

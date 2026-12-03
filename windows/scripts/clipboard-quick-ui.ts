@@ -8,11 +8,13 @@ const bundled=await build({stdin:{contents:"export {ClipboardQuickPanel} from '.
 const browser=await chromium.launch({headless:true,executablePath:process.env.TCUBE_CHROME_EXECUTABLE??(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined)});
 const page=await browser.newPage({viewport:{width:380,height:520}});
 let sequence=1,content:any='Original text',copies=0,dismissals=0,failCopy=false;
+const pasted: string[] = [];
 const recorder=new ClipboardHistoryRecorder({sequence:()=>sequence,read:async()=>content},state=>{void page.evaluate(state=>(window as any).changed?.(state),state);},()=>()=>{});
 const operations=clipboardHistoryOperations(recorder,async()=>{if(failCopy)throw Error('owned failure');copies++;return {status:'copied'};},async()=>{copies++;return {status:'copied'};});
 await page.exposeFunction('operation',async(name:string,value:any)=>{
     if(name==='dismissClipboardQuick'){dismissals++;return;}
     if(name==='copyClipboardQuickEntry'){await operations.useClipboardHistoryEntry({id:value,paste:false});dismissals++;return;}
+    if(name==='pasteClipboardQuickEntry'){pasted.push(value);return {status:'已粘贴到原输入位置。'};}
     return operations[name](value);
 });
 try {
@@ -21,7 +23,7 @@ try {
     await page.addScriptTag({content:bundled.outputFiles[0].text});
     await page.evaluate(()=>{
         const g=window as any,bridge:any={onClipboardHistoryChanged:(callback:any)=>{g.changed=callback;return()=>{};}};
-        for(const name of ['getClipboardHistory','setClipboardHistoryEnabled','editClipboardHistoryEntry','deleteClipboardHistoryEntry','copyClipboardQuickEntry','dismissClipboardQuick','showClipboardHistory'])bridge[name]=(value:any)=>g.operation(name,value);
+        for(const name of ['getClipboardHistory','setClipboardHistoryEnabled','editClipboardHistoryEntry','deleteClipboardHistoryEntry','copyClipboardQuickEntry','pasteClipboardQuickEntry','dismissClipboardQuick','showClipboardHistory'])bridge[name]=(value:any)=>g.operation(name,value);
         g.panel=new g.Quick.ClipboardQuickPanel(document.querySelector('#root'),bridge);
     });
     await page.getByRole('button',{name:'启用记录',exact:true}).click(); assert.equal(recorder.state.isEnabled,true); assert.equal(recorder.state.entries.length,0);
@@ -41,6 +43,19 @@ try {
     await page.getByRole('button',{name:'保存',exact:true}).click();
     await page.waitForFunction(()=>!document.querySelector('textarea'));
     assert.deepEqual(recorder.state.entries.map(entry=>entry.text),['New arrival','Edited text']);assert.equal(copies,0);assert.equal(dismissals,0);
+    const search = page.getByRole('searchbox');
+    await search.focus();
+    await search.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, isComposing: true });
+    await search.dispatchEvent('keyup', { key: 'Control' });
+    await page.getByRole('button',{name:'复制文字：New arrival',exact:true}).waitFor();
+    assert.equal(pasted.length, 0);
+    await page.keyboard.down('Control');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(pasted, []);
+    await page.keyboard.up('Control');
+    await page.getByRole('status').filter({hasText:'已粘贴到原输入位置'}).waitFor();
+    assert.deepEqual(pasted, [recorder.state.entries[0].id]);
+    assert.equal(copies, 0);
     failCopy=true; await page.getByRole('button',{name:'复制文字：Edited text',exact:true}).click();
     await page.getByRole('status').filter({hasText:'未完成'}).waitFor(); assert.equal(dismissals,0);
     failCopy=false;await page.getByRole('button',{name:'复制文字：Edited text',exact:true}).click();
@@ -65,5 +80,5 @@ try {
     await page.getByRole('textbox',{name:'编辑历史文字',exact:true}).fill('Cleared draft');
     operations.clearClipboardHistory();await page.waitForFunction(()=>!document.querySelector('textarea'));
     assert.equal(recorder.state.entries.length,0);
-    console.log('Quick history production UI + recorder: opt-in, draft cancel/preservation/save, copy/error/dismiss, image copy/delete passed.');
+    console.log('Quick history production UI + recorder: opt-in, draft editing, copy/error/dismiss, Ctrl+Enter after release, composition guard, and image copy/delete passed.');
 }finally{recorder.dispose();await browser.close();}

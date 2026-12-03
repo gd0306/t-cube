@@ -26,7 +26,8 @@ export type InputResult =
     | { status: 'listed'; displays: InputDisplay[] }
     | { status: 'no-op' | 'confirmed' | 'not-applied'; reading: InputReading }
     | { status: 'sent-unconfirmed' }
-    | { status: 'brightness-updated'; brightness: InputReading };
+    | { status: 'brightness-confirmed' | 'brightness-mismatch'; brightness: InputReading }
+    | { status: 'brightness-unconfirmed' };
 function validReading(reading: InputReading | null): reading is InputReading {
     // Input Select is non-continuous: Win32 explicitly leaves maximum undefined.
     return reading !== null && Number.isInteger(reading.current) && reading.current >= 0 && reading.current <= 65535;
@@ -69,11 +70,21 @@ export async function runDisplayInputJob<H>(driver: DisplayInputDriver<H>, job: 
             if (!validBrightness(current)) throw new Error('Monitor does not support hardware brightness');
             const targetRaw = Math.round((job.percent / 100) * current.maximum);
             if (cancelled()) throw new Error('Display brightness operation cancelled');
+            beforeWrite();
+            if (cancelled()) throw new Error('Display brightness operation cancelled');
+            phase = 'uncertain';
             if (!driver.writeBrightness(handle, targetRaw)) throw new InputOperationError('write-rejected', 'Display brightness command failed');
             accepted = true;
-            let after: InputReading | null = null;
-            try { after = driver.readBrightness(handle); } catch {}
-            return { status: 'brightness-updated', brightness: validBrightness(after) ? after : { current: targetRaw, maximum: current.maximum } };
+            try {
+                await driver.delay();
+                if (cancelled()) return { status: 'brightness-unconfirmed' };
+                const after = driver.readBrightness(handle);
+                if (validBrightness(after)) {
+                    const confirmed = after.maximum === current.maximum && after.current === targetRaw;
+                    return { status: confirmed ? 'brightness-confirmed' : 'brightness-mismatch', brightness: after };
+                }
+            } catch { /* A failed read does not confirm the write. */ }
+            return { status: 'brightness-unconfirmed' };
         }
         const identity = normalizeIdentity(job.identity);
         if (job.target !== 'typeC' && job.target !== 'hdmi') throw new Error('Invalid input target');

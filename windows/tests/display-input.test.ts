@@ -6,6 +6,26 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 const id = '\\\\?\\DISPLAY#IOCFFFF#instance#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}';
+test('brightness reports the measured value and never substitutes an unverified request', async () => {
+    for (const [readback, expected] of [
+        [{ current: 75, maximum: 100 }, { status: 'brightness-confirmed', brightness: { current: 75, maximum: 100 } }],
+        [{ current: 30, maximum: 100 }, { status: 'brightness-mismatch', brightness: { current: 30, maximum: 100 } }],
+        [null, { status: 'brightness-unconfirmed' }],
+    ] as const) {
+        let reads = 0;
+        const calls: string[] = [];
+        const driver: DisplayInputDriver<number> = {
+            enumerate: () => [{ identity: id, name: 'monitor', handles: [1] }],
+            read: () => null, write: () => false,
+            readBrightness: () => reads++ ? readback : { current: 30, maximum: 100 },
+            writeBrightness: (_handle, value) => { calls.push(`write:${value}`); return true; },
+            delay: () => { calls.push('settle'); },
+            destroy: () => { calls.push('destroy'); },
+        };
+        assert.deepEqual(await runDisplayInputJob(driver, { kind: 'brightness', identity: id, percent: 75 }, () => false, () => { calls.push('mark'); }), expected);
+        assert.deepEqual(calls, ['mark', 'write:75', 'settle', 'destroy']);
+    }
+});
 test('fresh target preflight writes once and lost readback is unconfirmed; handles are closed', async () => {
     const calls: string[] = []; let reads = 0;
     const driver: DisplayInputDriver<number> = {

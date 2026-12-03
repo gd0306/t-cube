@@ -7,6 +7,7 @@ import { ClipboardHistory } from '../src/core/clipboard-history';
 import { ConfigurationArchiveStore } from '../src/core/configuration-archive';
 import { defaultConfiguration, moveTargetToFace, normalizeConfiguration, renameTarget } from '../src/core/configuration';
 import { ControlHoldGesture } from '../src/core/control-hold';
+import { SNIPPET_LIMITS } from '../src/core/snippet-library';
 import { SnippetStore } from '../src/core/snippet-store';
 import { ConfigurationStore } from '../src/core/store';
 import { LauncherHost } from '../src/main/application';
@@ -129,27 +130,91 @@ test('ClipboardHistory pinning sorts pinned entries first and protects them from
     assert.equal(history.snapshot().find(e => e.id === pinnedId)?.pinned, undefined);
 });
 
-test('ContentLibraryService supports standalone merge and replace imports', async () => {
+test('ContentLibraryService merge preserves local entries and rekeys colliding field IDs', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'tcube-win-lib-'));
     try {
         const service = new ContentLibraryService(new SnippetStore(path.join(dir, 'content-library.json')));
-        await service.save({ id: '00000000-0000-4000-8000-000000000001', title: 'Local', group: 'Work', body: 'Hello', fields: [], isFavorite: false });
+        const field = { id: '00000000-0000-4000-8000-000000000010', label: 'Field', value: 'Value' };
+        const local = { id: '00000000-0000-4000-8000-00000000000a', title: 'Local', group: 'Work', body: 'Hello', fields: [field], isFavorite: false };
+        await service.save(local);
         const incoming = {
             version: 1,
             items: [
-                { id: '00000000-0000-4000-8000-000000000001', title: 'Updated', group: 'Work', body: 'Hello 2', fields: [], isFavorite: true },
-                { id: '00000000-0000-4000-8000-000000000002', title: 'Imported', group: 'New', body: 'World', fields: [], isFavorite: false },
+                { ...local, id: local.id.toUpperCase(), title: 'Older export', fields: [] },
+                { id: '00000000-0000-4000-8000-000000000002', title: 'Imported', group: 'New', body: 'World', fields: [field], isFavorite: false },
             ],
         };
         const merged = await service.importLibrary(incoming, 'merge');
         assert.equal(merged.added, 1);
-        assert.equal(merged.updated, 1);
+        assert.equal(merged.skipped, 1);
         assert.equal(merged.library.items.length, 2);
+        assert.deepEqual(merged.library.items[0], local);
+        assert.notEqual(merged.library.items[1].fields[0].id, field.id);
+        assert.equal(merged.library.items[1].fields[0].value, field.value);
 
         const replaced = await service.importLibrary({ version: 1, items: [incoming.items[1]] }, 'replace');
         assert.equal(replaced.added, 1);
         assert.equal(replaced.library.items.length, 1);
         assert.equal(replaced.library.items[0].title, 'Imported');
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('restore keeps its recovery snapshot even after clock rollback', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-win-restore-clock-'));
+    try {
+        const config = path.join(dir, 'configuration.json'), library = path.join(dir, 'content-library.json');
+        const store = new ConfigurationArchiveStore(config, library);
+        const entry = { id: '00000000-0000-4000-8000-000000000001', title: 'Original', group: '', body: 'Original', fields: [], isFavorite: false };
+        await new SnippetStore(library).save({ version: 1, items: [entry] });
+        const archived = await store.currentArchive();
+        await mkdir(store.backupsPath);
+        for (let index = 0; index < ConfigurationArchiveStore.defaultRetentionLimit; index++) {
+            const suffix = String(index).padStart(8, '0');
+            await writeFile(path.join(store.backupsPath, `T-Cube-2099-01-01T00-00-00.000Z-${suffix}.json`), JSON.stringify(archived));
+        }
+        const manualPath = path.join(store.backupsPath, 'manual.json');
+        await store.export(manualPath);
+        const incoming = { ...archived, contentLibrary: { version: 1 as const, items: [] } };
+
+        const failing = new ConfigurationArchiveStore(config, library, { beforeWrite: async target => {
+            if (target === library) throw new Error('fake error');
+        }});
+        await assert.rejects(failing.restore(incoming), /fake error/);
+        assert.deepEqual((await new SnippetStore(library).load()).items, [entry]);
+        assert.equal((await store.backups()).length, ConfigurationArchiveStore.defaultRetentionLimit + 2);
+
+        const backup = await store.restore(incoming);
+        assert.deepEqual(JSON.parse(await readFile(backup, 'utf8')).contentLibrary.items, [entry]);
+        assert.deepEqual((await new SnippetStore(library).load()).items, []);
+        const manualBackup = await store.makeBackup();
+        assert.deepEqual(JSON.parse(await readFile(manualBackup, 'utf8')).contentLibrary.items, []);
+        assert.ok((await store.backups()).includes(manualPath));
+        assert.equal((await store.backups()).length, ConfigurationArchiveStore.defaultRetentionLimit + 1);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('the Windows store reopens a compact portable library at the file limit', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-win-max-library-'));
+    try {
+        const store = new SnippetStore(path.join(dir, 'content-library.json'));
+        const library = { version: 1 as const, items: Array.from({ length: 32 }, (_, index) => ({
+            id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`, title: `Item ${index}`,
+            group: '', body: 'a'.repeat(250_000), fields: [], isFavorite: false,
+        })) };
+        let remaining = SNIPPET_LIMITS.payload - Buffer.byteLength(JSON.stringify(library));
+        for (const item of library.items) {
+            const fill = Math.min(SNIPPET_LIMITS.text - item.body.length, remaining);
+            item.body += 'a'.repeat(fill);
+            remaining -= fill;
+        }
+        assert.equal(remaining, 0);
+        await store.save(library);
+        assert.equal((await readFile(store.filePath)).byteLength, SNIPPET_LIMITS.payload);
+        assert.equal((await new SnippetStore(store.filePath).load()).items.length, library.items.length);
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
