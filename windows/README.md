@@ -1,5 +1,7 @@
 # T-Cube for Windows
 
+The `master` source builds `0.24.0`. It adds the local LLM **AI 助手** (multi-provider presets + custom OpenAI-compatible/Anthropic/Gemini endpoints, DPAPI `safeStorage` write-only API key protection), optional 7-day local clipboard text archive, AI clipboard categorization, AI quick text actions (4 built-ins + up to 10 custom instructions), preview-confirmed snippet AI grouping, one-click AI snippet capture/autofill, and Weekly Digests (**每周汇总**).
+
 Version **0.23.3** targets Windows 10 22H2 / Windows 11, x64. Both clients protect pre-restore snapshots and use consistent portable library limits. Windows merge imports preserve local entries with matching IDs, quick history supports `Ctrl+Enter`, and settings report brightness readback and the active summon shortcut. Clipboard capacity and timestamp handling are also fixed. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-03-0.23.3-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
@@ -53,7 +55,7 @@ Each of six faces holds four shortcuts. Open **立方体入口** in settings. Us
 | **选择文件** | Choose a file, opened with its associated application |
 | **添加网站** | Add an HTTP/HTTPS website, opened in the default browser |
 | **系统设置** | Choose from 13 built-in Windows settings pages |
-| **内置动作** | Open clipboard history or reusable content, or hide the cube |
+| **内置动作** | Open clipboard history, reusable content, or weekly digest, or hide the cube |
 
 Drag applications, folders or files from Explorer onto a settings slot. The 3D cube accepts plain-text drops to open a reusable-content draft; add file targets through settings.
 
@@ -125,7 +127,7 @@ Portable library files are limited to 8 MiB, 2,000 entries and 64 fields per ent
 
 ## Settings, backup and startup
 
-Settings use a persistent sidebar with six pages:
+Settings use a persistent sidebar with seven pages:
 
 | UI label | Purpose |
 | :--- | :--- |
@@ -133,6 +135,7 @@ Settings use a persistent sidebar with six pages:
 | **外观与主题** | Material, colors, optical effects and theme cycling |
 | **交互与位置** | Hover, size, rotation, face expansion and desktop placement |
 | **性能** | Idle power saving |
+| **AI 助手** | Local LLM provider profiles (DPAPI write-only API keys), optional 7-day text archive, weekly digest schedule, and custom AI text actions |
 | **配置与备份** | Import, export, restore and launcher repair |
 | **启动与更新** | Login startup and release checks |
 
