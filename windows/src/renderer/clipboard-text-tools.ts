@@ -30,7 +30,7 @@ export function clipboardTextTools(
     if (localGroup) localGroup.label = '本地文字处理';
     for (const [action, title] of Object.entries(CLIPBOARD_TEXT_ACTIONS)) {
         const option = document.createElement('option');
-        option.value = `local:${action}`;
+        option.value = action;
         option.textContent = title;
         (localGroup ?? select).append(option);
     }
@@ -58,10 +58,6 @@ export function clipboardTextTools(
         const raw = select.value;
         select.value = '';
         if (!raw) return;
-        if (raw.startsWith('local:')) {
-            choose(raw.slice(6) as ClipboardTextAction);
-            return;
-        }
         if (ai && raw.startsWith('ai:builtin:')) {
             const id = raw.slice(11) as BuiltInAITextActionId;
             const title = BUILT_IN_AI_TEXT_ACTIONS.find(a => a.id === id)?.title ?? 'AI 处理';
@@ -72,6 +68,10 @@ export function clipboardTextTools(
             const id = raw.slice(10);
             const title = ai.customActions.find(a => a.id === id)?.title ?? 'AI 处理';
             ai.chooseAI({ kind: 'custom', id, title });
+            return;
+        }
+        if (Object.hasOwn(CLIPBOARD_TEXT_ACTIONS, raw)) {
+            choose(raw as ClipboardTextAction);
         }
     };
     return select;
