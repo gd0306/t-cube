@@ -4,11 +4,34 @@ struct StatusMenuActions {
     let toggleCube: Selector
     let contentLibrary: Selector
     let clipboardHistory: Selector
+    let weeklyDigest: Selector?
     let pauseClipboard: Selector
     let settings: Selector
     let checkUpdates: Selector
     let changeSize: Selector
     let quit: Selector
+
+    init(
+        toggleCube: Selector,
+        contentLibrary: Selector,
+        clipboardHistory: Selector,
+        weeklyDigest: Selector? = nil,
+        pauseClipboard: Selector,
+        settings: Selector,
+        checkUpdates: Selector,
+        changeSize: Selector,
+        quit: Selector
+    ) {
+        self.toggleCube = toggleCube
+        self.contentLibrary = contentLibrary
+        self.clipboardHistory = clipboardHistory
+        self.weeklyDigest = weeklyDigest
+        self.pauseClipboard = pauseClipboard
+        self.settings = settings
+        self.checkUpdates = checkUpdates
+        self.changeSize = changeSize
+        self.quit = quit
+    }
 }
 
 @MainActor
@@ -48,6 +71,9 @@ enum StatusMenuLayout {
         content.keyEquivalentModifierMask = [.command, .shift]
         menu.addItem(content)
         menu.addItem(command("剪贴板历史…", actions.clipboardHistory))
+        if let weeklyDigest = actions.weeklyDigest {
+            menu.addItem(command("每周汇总…", weeklyDigest))
+        }
         menu.addItem(command("暂停剪贴板记录", actions.pauseClipboard))
         menu.addItem(.separator())
 

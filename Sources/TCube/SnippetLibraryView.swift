@@ -4,9 +4,12 @@ import SwiftUI
 
 struct SnippetLibraryView: View {
     @ObservedObject var model: SnippetLibraryModel
+    var aiAssistant: AIAssistantModel? = nil
     var isActive = true
     let useText: (String, Bool) -> Void
     @State private var draft: TextSnippet?
+    @State private var draftAutoFillWithAI = false
+    @State private var showsAICategorizeSheet = false
     @State private var deleting: TextSnippet?
     @State private var templateRequest: TemplateRequest?
     @State private var isDropTarget = false
@@ -43,7 +46,12 @@ struct SnippetLibraryView: View {
             return createDraft(from: strings.joined(separator: "\n"))
         } isTargeted: { isDropTarget = $0 }
         .sheet(item: $draft) { snippet in
-            SnippetEditorSheet(model: model, snippet: snippet)
+            SnippetEditorSheet(model: model, aiAssistant: aiAssistant, snippet: snippet, autoFillOnAppear: draftAutoFillWithAI)
+        }
+        .sheet(isPresented: $showsAICategorizeSheet) {
+            if let aiAssistant {
+                SnippetAICategorizeSheet(library: model, aiAssistant: aiAssistant)
+            }
         }
         .sheet(item: $templateRequest) { request in
             TemplateFillSheet(request: request, useText: useText)
@@ -63,6 +71,7 @@ struct SnippetLibraryView: View {
         .onAppear {
             searchFocused = isActive
             consumePendingCapture()
+            consumePendingAICapture()
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("TCubeSnippetSearchFocus"))) { _ in
             templateRequest = nil
@@ -76,6 +85,9 @@ struct SnippetLibraryView: View {
         }
         .onChange(of: model.pendingCapture) { _, _ in
             consumePendingCapture()
+        }
+        .onChange(of: model.pendingAICapture) { _, _ in
+            consumePendingAICapture()
         }
         .onChange(of: model.visibleItems.map(\.id)) { _, _ in
             model.selectedID = model.selectedSnippet?.id
@@ -95,10 +107,15 @@ struct SnippetLibraryView: View {
             }
             .fixedSize()
             .help("独立导出或合并导入内容库 JSON（支持 Mac 与 Windows 互传）")
+            if aiAssistant != nil {
+                Button("AI 整理分组", systemImage: "sparkles") { showsAICategorizeSheet = true }
+                    .help("用大模型为未分组或全部常用内容生成分组建议，确认后再应用")
+                    .disabled(model.items.isEmpty)
+            }
             Button("从剪贴板新建", systemImage: "clipboard") { captureClipboard() }
                 .help("读取当前剪贴板文字，确认后再保存")
                 .accessibilityLabel("从剪贴板新建内容")
-            Button("新建内容", systemImage: "plus") { draft = TextSnippet() }
+            Button("新建内容", systemImage: "plus") { draftAutoFillWithAI = false; draft = TextSnippet() }
                 .keyboardShortcut("n", modifiers: .command)
                 .buttonStyle(.borderedProminent)
         }
@@ -336,6 +353,19 @@ struct SnippetLibraryView: View {
             model.status = "请先保存或取消当前编辑，再拖入新的文字。"
             return
         }
+        draftAutoFillWithAI = false
+        createDraft(from: text)
+    }
+
+    private func consumePendingAICapture() {
+        guard let text = model.pendingAICapture else { return }
+        defer { model.pendingAICapture = nil }
+        guard model.mutationsEnabled else { return }
+        guard draft == nil else {
+            model.status = "请先保存或取消当前编辑，再使用 AI 整理新建。"
+            return
+        }
+        draftAutoFillWithAI = true
         createDraft(from: text)
     }
 
@@ -350,9 +380,16 @@ struct SnippetLibraryView: View {
 
 private struct SnippetEditorSheet: View {
     @ObservedObject var model: SnippetLibraryModel
+    var aiAssistant: AIAssistantModel? = nil
     @State var snippet: TextSnippet
+    var autoFillOnAppear = false
     @Environment(\.dismiss) private var dismiss
     @FocusState private var titleFocused: Bool
+    @State private var isAutoFilling = false
+    @State private var aiNotice: String?
+    @State private var aiError: String?
+    @State private var aiTask: Task<Void, Never>?
+    @State private var confirmingSensitiveAutofill = false
 
     private var canSave: Bool {
         !snippet.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -362,10 +399,53 @@ private struct SnippetEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(model.items.contains(where: { $0.id == snippet.id }) ? "编辑内容" : "新建内容")
-                .font(InterfaceTypography.title)
-            Text("检查文字后保存。字段可单独复制或粘贴。")
-                .font(.callout).foregroundStyle(.secondary)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.items.contains(where: { $0.id == snippet.id }) ? "编辑内容" : "新建内容")
+                        .font(InterfaceTypography.title)
+                    Text("检查文字后保存。字段可单独复制或粘贴。")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if aiAssistant != nil {
+                    if isAutoFilling {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Button("取消") {
+                                aiTask?.cancel()
+                                aiTask = nil
+                                isAutoFilling = false
+                            }.controlSize(.small)
+                        }
+                    } else {
+                        Button("AI 智能填表", systemImage: "sparkles") {
+                            requestAIAutofill(confirmedSensitive: false)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(snippet.fullText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .help("根据正文自动提取标题、匹配分组、拆解字段或 {{变量}} 模板")
+                    }
+                }
+            }
+            if let aiNotice {
+                Label(aiNotice, systemImage: "sparkles")
+                    .font(InterfaceTypography.detail).foregroundStyle(Color.accentColor)
+            }
+            if let aiError {
+                HStack(spacing: 8) {
+                    Label(aiError, systemImage: "exclamationmark.triangle")
+                        .font(InterfaceTypography.detail).foregroundStyle(.red)
+                    Spacer()
+                    if aiAssistant?.isConfigured != true {
+                        Button("前往 AI 设置") {
+                            dismiss()
+                            aiAssistant?.openAISettings()
+                        }
+                        .buttonStyle(.link)
+                        .font(InterfaceTypography.detail)
+                    }
+                }
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     labeled("标题") {
@@ -427,15 +507,66 @@ private struct SnippetEditorSheet: View {
             HStack {
                 Text("仅保存在这台 Mac 上").font(InterfaceTypography.detail).foregroundStyle(.secondary)
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("取消") { aiTask?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存内容") {
-                    if model.save(snippet) { dismiss() }
+                    if model.save(snippet, stampUpdatedAt: true) { dismiss() }
                 }
-                .keyboardShortcut(.defaultAction).disabled(!canSave)
+                .keyboardShortcut(.defaultAction).disabled(!canSave || isAutoFilling)
             }
         }
-        .padding(24).frame(width: 620, height: 620)
-        .onAppear { titleFocused = true }
+        .padding(24).frame(width: 620, height: 640)
+        .onAppear {
+            titleFocused = true
+            if autoFillOnAppear {
+                requestAIAutofill(confirmedSensitive: true)
+            }
+        }
+        .onDisappear { aiTask?.cancel() }
+        .confirmationDialog("检测到疑似敏感内容", isPresented: $confirmingSensitiveAutofill, titleVisibility: .visible) {
+            Button("仍然发送给模型", role: .destructive) {
+                requestAIAutofill(confirmedSensitive: true)
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("正文疑似包含 API Key、私钥或令牌。确认要发送到当前大模型进行智能整理吗？")
+        }
+    }
+
+    private func requestAIAutofill(confirmedSensitive: Bool) {
+        guard let aiAssistant else { return }
+        let sourceText = snippet.fullText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sourceText.isEmpty else { return }
+        if !confirmedSensitive && SensitiveTextFilter.isSensitive(sourceText) {
+            confirmingSensitiveAutofill = true
+            return
+        }
+        guard aiAssistant.isConfigured else {
+            aiError = AIError.notConfigured.localizedDescription
+            return
+        }
+        aiTask?.cancel()
+        aiError = nil
+        aiNotice = nil
+        isAutoFilling = true
+        aiTask = Task {
+            let result = await aiAssistant.generateStructuredSnippet(from: sourceText)
+            guard !Task.isCancelled else { return }
+            isAutoFilling = false
+            aiTask = nil
+            switch result {
+            case .success(let filled):
+                snippet.title = filled.title
+                if !filled.group.isEmpty { snippet.group = filled.group }
+                snippet.body = filled.body
+                snippet.fields = filled.fields
+                snippet.isTemplate = filled.isTemplate
+                aiNotice = "已由 \(aiAssistant.activeProfileDisplayName) 预填，请核对后保存。"
+            case .failure(let error):
+                if error != .cancelled {
+                    aiError = error.localizedDescription
+                }
+            }
+        }
     }
 
     private func labeled<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

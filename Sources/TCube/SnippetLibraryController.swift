@@ -20,8 +20,10 @@ final class SnippetPanel: NSPanel {
 final class SnippetLibraryController {
     let model: SnippetLibraryModel
     let history: ClipboardHistoryModel
+    let aiAssistant: AIAssistantModel?
     private let pasteboard: NSPasteboard
     private let navigation = ClipboardPanelNavigation()
+    var currentNavigationMode: ClipboardPanelNavigation.Mode { navigation.mode }
     private var panel: SnippetPanel?
     private var target: NSRunningApplication?
     private var targetField: AXUIElement?
@@ -41,14 +43,20 @@ final class SnippetLibraryController {
         openManager: { [weak self] in self?.showHistory() },
         pasteText: { [weak self] text in self?.use(text, paste: true) ?? false },
         pasteImage: { [weak self] image in self?.useImage(image, paste: true) ?? false },
-        saveSnippet: { [weak self] text in self?.capture(text) })
+        saveSnippet: { [weak self] text in self?.capture(text) },
+        saveSnippetWithAI: { [weak self] text in self?.captureWithAI(text) },
+        aiAssistant: aiAssistant)
 
     init(pasteboard: NSPasteboard = .general, history: ClipboardHistoryModel? = nil, model: SnippetLibraryModel? = nil,
-         controlHoldSettings: ControlHoldSettings? = nil) {
+         controlHoldSettings: ControlHoldSettings? = nil, aiAssistant: AIAssistantModel? = nil) {
         self.pasteboard = pasteboard
         self.history = history ?? ClipboardHistoryModel(pasteboard: pasteboard)
         self.model = model ?? SnippetLibraryModel()
         self.controlHoldSettings = controlHoldSettings
+        self.aiAssistant = aiAssistant
+        if let aiAssistant {
+            aiAssistant.attach(history: self.history, library: self.model)
+        }
         rememberExternal()
         restoreObserver = NotificationCenter.default.addObserver(forName: .tCubeLibraryDidRestore, object: nil, queue: .main) { [weak self] notification in
             guard let url = notification.object as? URL else { return }
@@ -148,6 +156,12 @@ final class SnippetLibraryController {
         show()
     }
 
+    func captureWithAI(_ text: String) {
+        navigation.mode = .library
+        model.pendingAICapture = text
+        show()
+    }
+
     func showHistory() {
         if panel?.attachedSheet != nil {
             model.status = "请先完成或取消当前编辑，再打开剪贴板历史。"
@@ -155,6 +169,16 @@ final class SnippetLibraryController {
             return
         }
         navigation.mode = .history
+        show()
+    }
+
+    func showWeeklyDigest() {
+        if panel?.attachedSheet != nil {
+            model.status = "请先完成或取消当前编辑，再打开每周汇总。"
+            show(preservingSheet: true)
+            return
+        }
+        navigation.mode = .weeklyDigest
         show()
     }
 
@@ -173,7 +197,7 @@ final class SnippetLibraryController {
             window.level = .floating
             window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             window.contentView = NSHostingView(rootView: ClipboardPanelView(
-                navigation: navigation, library: model, history: history,
+                navigation: navigation, library: model, history: history, aiAssistant: aiAssistant,
                 useText: { [weak self] text, paste in self?.use(text, paste: paste) },
                 useImage: { [weak self] image, paste in self?.useImage(image, paste: paste) },
                 requestPasteAccess: { [weak self] in self?.requestPasteAccess() }))

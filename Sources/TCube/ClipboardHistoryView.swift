@@ -8,6 +8,7 @@ final class ClipboardPanelNavigation: ObservableObject {
     enum Mode: String, CaseIterable, Identifiable {
         case library = "常用内容"
         case history = "剪贴板历史"
+        case weeklyDigest = "每周汇总"
         var id: String { rawValue }
     }
     @Published var mode: Mode = .library
@@ -17,21 +18,30 @@ struct ClipboardPanelView: View {
     @ObservedObject var navigation: ClipboardPanelNavigation
     @ObservedObject var library: SnippetLibraryModel
     @ObservedObject var history: ClipboardHistoryModel
+    var aiAssistant: AIAssistantModel? = nil
     let useText: (String, Bool) -> Void
     let useImage: (ClipboardHistoryImage, Bool) -> Void
     var requestPasteAccess: (() -> Void)? = nil
     @State private var pasteTrusted = AXIsProcessTrusted()
 
+    private var availableModes: [ClipboardPanelNavigation.Mode] {
+        aiAssistant != nil ? ClipboardPanelNavigation.Mode.allCases : [.library, .history]
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
                 Picker("内容类型", selection: $navigation.mode) {
-                    ForEach(ClipboardPanelNavigation.Mode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
+                    ForEach(availableModes) { mode in
+                        if mode == .weeklyDigest, aiAssistant?.pendingReminderWeek != nil {
+                            Text("\(mode.rawValue) •").tag(mode)
+                        } else {
+                            Text(mode.rawValue).tag(mode)
+                        }
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 260)
+                .frame(width: aiAssistant != nil ? 360 : 260)
 
                 HStack {
                     Spacer()
@@ -50,19 +60,46 @@ struct ClipboardPanelView: View {
             .padding(.vertical, 10)
             Divider()
             ZStack {
-                SnippetLibraryView(model: library, isActive: navigation.mode == .library, useText: useText)
+                SnippetLibraryView(model: library, aiAssistant: aiAssistant, isActive: navigation.mode == .library, useText: useText)
                     .opacity(navigation.mode == .library ? 1 : 0)
                     .allowsHitTesting(navigation.mode == .library)
                     .disabled(navigation.mode != .library)
                     .accessibilityHidden(navigation.mode != .library)
-                ClipboardHistoryView(model: history, isActive: navigation.mode == .history, libraryStatus: library.status, canSave: library.mutationsEnabled, useText: useText, useImage: useImage) { text in
-                    navigation.mode = .library
-                    library.pendingCapture = text
-                }
+                ClipboardHistoryView(
+                    model: history,
+                    aiAssistant: aiAssistant,
+                    isActive: navigation.mode == .history,
+                    libraryStatus: library.status,
+                    canSave: library.mutationsEnabled,
+                    useText: useText,
+                    useImage: useImage,
+                    saveText: { text in
+                        navigation.mode = .library
+                        library.pendingCapture = text
+                    },
+                    saveTextWithAI: { text in
+                        navigation.mode = .library
+                        library.pendingAICapture = text
+                    }
+                )
                 .opacity(navigation.mode == .history ? 1 : 0)
                 .allowsHitTesting(navigation.mode == .history)
                 .disabled(navigation.mode != .history)
                 .accessibilityHidden(navigation.mode != .history)
+                if let aiAssistant {
+                    WeeklyDigestView(
+                        aiAssistant: aiAssistant,
+                        useText: useText,
+                        saveAsSnippet: { text in
+                            navigation.mode = .library
+                            library.pendingCapture = text
+                        }
+                    )
+                    .opacity(navigation.mode == .weeklyDigest ? 1 : 0)
+                    .allowsHitTesting(navigation.mode == .weeklyDigest)
+                    .disabled(navigation.mode != .weeklyDigest)
+                    .accessibilityHidden(navigation.mode != .weeklyDigest)
+                }
             }
         }
         .onAppear { pasteTrusted = AXIsProcessTrusted() }

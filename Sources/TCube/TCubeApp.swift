@@ -34,7 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var editor: NSWindow?
     private var screenObserver: NSObjectProtocol?
     private let controlHoldSettings = ControlHoldSettings()
-    private lazy var snippetLibrary = SnippetLibraryController(controlHoldSettings: controlHoldSettings)
+    private let aiAssistant = AIAssistantModel()
+    private lazy var snippetLibrary = SnippetLibraryController(controlHoldSettings: controlHoldSettings, aiAssistant: aiAssistant)
     private let lifecycle = LifecycleController()
     private let performanceSettings = PerformanceSettings()
     private let desktopSettings = DesktopAutoHideSettings()
@@ -80,10 +81,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switch action {
             case .contentLibrary: self.snippetLibrary.show()
             case .clipboardHistory: self.snippetLibrary.showHistory()
-            case .weeklyDigest: self.snippetLibrary.show()
+            case .weeklyDigest: self.snippetLibrary.showWeeklyDigest()
             case .settings: self.showEditor()
             case .hideCube: self.toggleCube()
             }
+        }
+        aiAssistant.openSettingsRequested = { [weak self] in
+            self?.showEditor(selectingPage: "aiAssistant")
         }
         model.onChange = { [weak self, weak surface] in
             self?.cubeView.refreshTextures()
@@ -194,7 +198,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.toolTip = "T-Cube · 桌面立方体启动器"
         let menu = StatusMenuLayout.make(target: self, actions: .init(
             toggleCube: #selector(toggleCube), contentLibrary: #selector(openContentLibrary),
-            clipboardHistory: #selector(openClipboardHistory), pauseClipboard: #selector(pauseClipboardHistory),
+            clipboardHistory: #selector(openClipboardHistory), weeklyDigest: #selector(openWeeklyDigest),
+            pauseClipboard: #selector(pauseClipboardHistory),
             settings: #selector(openEditor), checkUpdates: #selector(checkUpdates),
             changeSize: #selector(changeSize(_:)), quit: #selector(quit)),
             placementMenu: CubePlacementMenu { [weak self] in self?.placeCube(at: $0) })
@@ -268,6 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func openContentLibrary() { snippetLibrary.show() }
     @objc private func openClipboardHistory() { snippetLibrary.showHistory() }
+    @objc private func openWeeklyDigest() { snippetLibrary.showWeeklyDigest() }
     @objc private func pauseClipboardHistory() {
         if snippetLibrary.history.isEnabled { snippetLibrary.history.pause() }
         else { snippetLibrary.history.enable() }
@@ -360,6 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         inputMenu?.stop()
         lifecycle.stop()
         autoHide?.stop()
+        aiAssistant.stopSchedulers()
         snippetLibrary.stop()
         model.stopThemeCycle()
         cubeView.suspendAnimationUpdates()
@@ -369,7 +376,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let accessibilityObserver { NSWorkspace.shared.notificationCenter.removeObserver(accessibilityObserver) }
     }
 
-    private func showEditor() {
+    private func showEditor(selectingPage page: String? = nil) {
         faceExpansion?.close()
         if editor == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1020, height: 700), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -378,12 +385,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.titlebarAppearsTransparent = true
             window.isOpaque = false
             window.backgroundColor = .clear
-            window.contentView = NSHostingView(rootView: EditorView(model: model, lifecycle: lifecycle, performance: performanceSettings, desktop: desktopSettings, controlHold: controlHoldSettings))
+            window.contentView = NSHostingView(rootView: EditorView(model: model, lifecycle: lifecycle, performance: performanceSettings, desktop: desktopSettings, controlHold: controlHoldSettings, aiAssistant: aiAssistant))
             window.isReleasedWhenClosed = false
             window.center()
             editor = window
         }
         NSApp.activate(ignoringOtherApps: true)
         editor?.makeKeyAndOrderFront(nil)
+        if let page {
+            NotificationCenter.default.post(name: .tCubeSelectSettingsPage, object: page)
+        }
     }
 }
