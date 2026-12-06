@@ -11,7 +11,7 @@ Delegated to the frontend engineer by the user's request: buildless HTML, CSS an
 People evaluating T-Cube for their macOS or Windows desktop. Introduce all supported capabilities with real product illustrations and provide the latest published installer links. This audience is inferred from the requested software introduction page and current repository documentation.
 
 ## Capabilities and Constraints
-T-Cube is a six-face, 24-slot floating 3D launcher with glass/slime materials, hover zoom, rotation, theme cycling, edge collapse, fullscreen hiding, desktop placement, display control, clipboard history and text tools, and a reusable snippet/template library. Platform differences, limits, signing, local data and permissions follow current source and bilingual README files.
+T-Cube is a six-face, 24-slot floating 3D launcher with glass/slime materials, hover zoom, rotation, theme cycling, edge collapse, fullscreen hiding, desktop placement, display control, clipboard history and text tools, a reusable snippet/template library, and an optional local LLM AI Assistant (multi-provider API config, optional 7-day non-sensitive plain-text archive, smart categorization, AI quick text actions, structured snippet capture, and Weekly Digests). Platform differences, limits, signing, local data and permissions follow current source and bilingual README files.
 The website defaults to Chinese and includes an English switch, as requested. Host at https://tcube.gd306.cn/. Preserve the existing domain homepage and services. Use currently published installers, never a guessed future release.
 
 ## Brand Commitments
@@ -23,4 +23,4 @@ README.md, README-CN.md, windows/README.md, docs/verification, and real screensh
 ## Principles
 Show the real product; keep downloading straightforward; document platform differences honestly; keep core website reading and links usable without JavaScript; respect motion preferences and keyboard navigation.
 
-Version 0.23.2 stabilizes Windows expanded-face item labels (macOS-style static single-line captions beneath each icon), collapses Windows settings slot controls into compact dropdown menus, and restricts automatic rolling 10-backup pruning on both platforms to auto-generated archives so manual JSON exports in `Backups/` stay preserved.
+Version 0.24.0 adds the local LLM AI Assistant on both macOS and Windows (10 provider presets + custom OpenAI-compatible/Anthropic/Gemini endpoints, write-only local API key storage), an optional 7-day local clipboard plain-text archive, AI categorization for clipboard and snippets, AI quick text actions (4 built-ins + up to 10 custom instructions), one-click AI snippet capture/autofill, Weekly Digests, and cross-platform ISO-8601 `updatedAt` timestamps for portable snippet libraries.

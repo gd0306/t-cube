@@ -92,16 +92,16 @@
     "en": "Clipboard & reusable content"
   },
   "t23": {
-    "zh": "会话历史仅在内存中；启动后自动记录，可暂停，不导入启动前的剪贴板，退出即清除。",
-    "en": "Session history stays in memory, starts recording on launch and can be paused. Pre-launch clipboard content is not imported; quitting clears history."
+    "zh": "会话历史默认仅存内存，启动后自动记录、可暂停、不导入启动前剪贴板，退出即清除；如需跨重启 AI 分类与周报，可在 AI 助手中按需开启 7 天非敏感纯文本归档。",
+    "en": "Session history stays in memory by default, starts on launch, can be paused, skips pre-launch items and clears on quit. Optionally enable a 7-day non-sensitive plain-text archive in AI Assistant for cross-restart classification and weekly digests."
   },
   "t24": {
     "zh": "文字最多 100 条：单条 64 KiB、总计 2 MiB；图片最多 10 张：单张 8 MiB PNG、总计 32 MiB、1600 万像素上限。",
     "en": "Up to 100 text entries: 64 KiB each and 2 MiB total. Up to 10 images: 8 MiB PNG each, 32 MiB total and a 16-megapixel limit."
   },
   "t25": {
-    "zh": "立方体外长按 Ctrl（默认 1 秒）唤出快捷历史，支持键盘选择、置顶、复制、编辑、图片另存与删除；完整管理支持搜索与多选合并。",
-    "en": "Hold Ctrl outside the cube (1s default) for quick history: keyboard navigation, pinning, copy, edit, PNG save and delete. Open full history for search and merging."
+    "zh": "立方体外长按 Ctrl（默认 1 秒）唤出快捷历史，支持键盘选择、分类筛选、置顶、复制、编辑、图片另存与删除；完整管理支持搜索、多选合并与 AI 分类。",
+    "en": "Hold Ctrl outside the cube (1s default) for quick history: keyboard navigation, category filters, pinning, copy, edit, PNG save and delete. Open full history for search, merging and AI classification."
   },
   "t26": {
     "zh": "空白整理、行去重／排序／合并、大小写、JSON、URL、链接提取、Base64 与时间戳转换均在本地预览；复制或明确保存后才写入。图片不含 OCR。",
@@ -136,8 +136,8 @@
     "en": "Installed apps enable login startup by default on first launch. Opt out and the choice is remembered; system approvals and disabled states are respected."
   },
   "t34": {
-    "zh": "核心功能本地运行，无遥测、无云同步。网页图标直接从已配置站点匿名获取，不使用第三方服务；手动检查或启用默认关闭的 6 小时版本提醒时访问 GitHub。",
-    "en": "Core features run locally, with no telemetry or cloud sync. Website icons are fetched anonymously from configured sites without third-party services. Manual checks and optional six-hour release reminders contact GitHub; reminders default off."
+    "zh": "核心功能本地运行，无遥测、无云同步。网页图标直接从已配置站点匿名获取，不使用第三方服务；手动检查或启用默认关闭的 6 小时版本提醒时访问 GitHub；AI 助手仅在触发时直连你配置的本机或远程模型接口。",
+    "en": "Core features run locally, with no telemetry or cloud sync. Website icons are fetched anonymously from configured sites without third-party services. Manual checks and optional six-hour release reminders contact GitHub; AI Assistant only connects to your configured local or remote endpoint when triggered."
   },
   "t35": {
     "zh": "悬停 / 移开",
@@ -208,8 +208,8 @@
     "en": "Is clipboard history saved to disk?"
   },
   "t52": {
-    "zh": "会话历史不写磁盘、不云同步，退出即清除。你明确保存到常用内容的记录会本地持久化。部分隐私排除标记会被跳过，但未标记的敏感内容仍可能被会话历史记录，可随时暂停或清空。",
-    "en": "Session history is never written to disk or synced; quitting clears it. Records explicitly saved to the content library persist locally. Some privacy exclusion markers are respected, but unmarked sensitive content may be recorded; pause or clear history when needed."
+    "zh": "默认不写磁盘、不云同步，退出即清除。若在「设置 → AI 助手」主动开启本地 7 天归档，仅会保存非敏感纯文本（最多 7 天 / 500 条）用于跨重启分类与每周汇总，且绝不进入配置备份；图片始终仅存内存。主动保存到常用内容的记录会本地持久化。",
+    "en": "By default, session history is never written to disk or synced, and clears on quit. If you opt in to the local 7-day archive in Settings → AI Assistant, only non-sensitive plain text (up to 7 days / 500 items) is stored locally for classification and weekly digests, excluded from configuration backups. Images always stay in memory; items saved to the content library persist locally."
   },
   "t53": {
     "zh": "下载后如何升级？",
@@ -228,8 +228,8 @@
     "en": "Download"
   },
   "t59": {
-    "zh": "应用、文件、剪贴板与显示器。\n一个悬浮立方体，接起桌面日常。",
-    "en": "Apps, files, clipboard and displays.\nOne floating cube for your everyday work."
+    "zh": "应用、文件、剪贴板、显示器与本地 AI 助手。\n一个悬浮立方体，接起桌面日常。",
+    "en": "Apps, files, clipboard, displays and local AI.\nOne floating cube for your everyday work."
   },
   "t60": {
     "zh": "下载 T-Cube",
@@ -316,24 +316,24 @@
     "en": "Hold Ctrl for one second"
   },
   "t97": {
-    "zh": "在立方体外唤出快捷历史，支持键盘选择、置顶、复制、编辑与删除；完整管理提供搜索与合并。",
-    "en": "Open quick history outside the cube with keyboard navigation, pinning, copy, edit and delete. Search and merging live in full history."
+    "zh": "在立方体外唤出快捷历史，支持键盘选择、分类筛选、置顶、复制、编辑与删除；完整管理提供搜索、多选合并与 AI 分类。",
+    "en": "Open quick history outside the cube with keyboard navigation, category filters, pinning, copy, edit and delete. Full history adds search, merging and AI classification."
   },
   "t98": {
-    "zh": "本地文字处理",
-    "en": "Local text tools"
+    "zh": "文字处理与 AI 指令",
+    "en": "Text & AI tools"
   },
   "t99": {
-    "zh": "空白整理、去重排序、JSON、URL、Base64 与时间戳转换。本地预览后复制或保存。",
-    "en": "Whitespace, dedup/sort, JSON, URL, Base64 and timestamps. Preview locally, then copy or save."
+    "zh": "空白整理、去重排序、JSON、URL、Base64 与时间戳本地预览；配置模型后可一键翻译、提炼、润色或运行自定义指令。",
+    "en": "Preview whitespace, dedup/sort, JSON, URL, Base64 and timestamps locally; configure a model to translate, summarize, polish or run custom prompts."
   },
   "t100": {
-    "zh": "文案与模板",
-    "en": "Snippets and templates"
+    "zh": "文案模板与 AI 整理",
+    "en": "Snippets & AI grouping"
   },
   "t101": {
-    "zh": "分组、收藏、独立库导入导出，以及支持默认值与日期／剪贴板的 {{变量}} 模板。",
-    "en": "Groups, favorites, portable library export, and {{variable}} templates with defaults and dynamic values."
+    "zh": "分组、收藏、跨平台库迁移、{{变量}} 模板，以及预览确认式 AI 整理分组与智能填表入库。",
+    "en": "Groups, favorites, portable library transfer, {{variable}} templates, plus preview-before-apply AI grouping and smart form autofill."
   },
   "t106": {
     "zh": "留在本地，\n轻装运行。",
@@ -348,20 +348,20 @@
     "en": "GitHub"
   },
   "t109": {
-    "zh": "会话历史只在内存",
-    "en": "Session history stays in memory"
+    "zh": "默认纯内存，归档按需开启",
+    "en": "Memory-first, opt-in 7-day archive"
   },
   "t110": {
-    "zh": "退出即清除，不写入磁盘。主动保存到常用内容的记录会在本地保留。",
-    "en": "Cleared on quit, never written to disk. Items explicitly saved to the content library persist locally."
+    "zh": "剪贴板默认仅存内存、退出即清；开启 7 天归档后仅留非敏感纯文本且不进配置备份。图片始终纯内存。",
+    "en": "Clipboard stays in memory and clears on quit by default. Opt-in 7-day archive stores only non-sensitive plain text outside backups; images always stay in memory."
   },
   "t111": {
     "zh": "无遥测、无云同步",
     "en": "No telemetry or cloud sync"
   },
   "t112": {
-    "zh": "配置留在本地，支持导入导出和备份。网页图标直接访问已配置站点；检查更新和版本提醒访问 GitHub。",
-    "en": "Configuration stays local, with import, export and backups. Website icons contact configured sites directly; update checks and reminders contact GitHub."
+    "zh": "配置、API Key 与周报均保存在本机。AI 请求仅在触发时直连你配置的模型接口，批处理自动跳过密钥与私钥。",
+    "en": "Configuration, API keys and weekly digests stay on your machine. AI requests connect directly to your chosen endpoint only when triggered, and batch tasks skip secrets and private keys."
   },
   "t113": {
     "zh": "完整功能",
@@ -470,5 +470,81 @@
   "footerFeedback": {
     "zh": "意见与建议",
     "en": "Feedback & Ideas"
+  },
+  "aiTitle": {
+    "zh": "本机大模型，\n分类与周报随手完成。",
+    "en": "Bring your own model.\nClassify, transform and summarize."
+  },
+  "aiLead": {
+    "zh": "在设置中配置自有 API Key 或本地 Ollama，为剪贴板与常用内容带来智能分类、快捷处理与每周汇总。",
+    "en": "Configure your own API key or local Ollama in Settings for smart classification, quick text actions and weekly digests."
+  },
+  "aiMore": {
+    "zh": "协议与隐私边界",
+    "en": "Protocols & privacy"
+  },
+  "aiCard1Title": {
+    "zh": "多供应商与本机密钥",
+    "en": "Multi-provider & local keys"
+  },
+  "aiCard1Body": {
+    "zh": "内置 OpenAI、Claude、Gemini、DeepSeek、通义千问、智谱 GLM、Kimi、OpenRouter、Ollama 与自定义入口；API Key 只写不回显并仅留本机，绝不随备份导出。",
+    "en": "Built-in presets for OpenAI, Claude, Gemini, DeepSeek, Qwen, GLM, Kimi, OpenRouter, Ollama and custom endpoints. API keys are write-only, stored locally and excluded from backups."
+  },
+  "aiCard2Title": {
+    "zh": "智能分类与可选 7 天归档",
+    "en": "Smart categories & opt-in archive"
+  },
+  "aiCard2Body": {
+    "zh": "按需开启非敏感纯文本 7 天归档（默认关闭），剪贴板支持 6 类 AI 筛选与低频自动分类，常用内容支持预览确认式 AI 分组。",
+    "en": "Optional 7-day non-sensitive plain-text archive (off by default), 6-category clipboard filtering with low-frequency auto-classification, and preview-before-apply AI snippet grouping."
+  },
+  "aiCard3Title": {
+    "zh": "AI 快捷处理与智能入库",
+    "en": "Quick AI actions & smart autofill"
+  },
+  "aiCard3Body": {
+    "zh": "内置中英互译、提炼要点、润色改写、提取待办与最多 10 条自定义指令，不改动原记录；支持一键 AI 整理标题、分组、字段与模板入库。",
+    "en": "Translate, summarize, polish, extract tasks or run up to 10 custom prompts without altering originals; one-click AI autofill for snippet titles, groups, fields and templates."
+  },
+  "aiCard4Title": {
+    "zh": "每周汇总总结",
+    "en": "Weekly digest"
+  },
+  "aiCard4Body": {
+    "zh": "按自然周汇总非敏感剪贴板与常用内容变更，生成本机 Markdown 周报（保留近 52 周），支持导出 .md、定时提醒与立方体一键直达。",
+    "en": "Summarize non-sensitive clipboard activity and snippet updates by calendar week into local Markdown reports (retains 52 weeks) with .md export, scheduled reminders and a cube action."
+  },
+  "aiDetailSummary": {
+    "zh": "本地 AI 助手与每周汇总",
+    "en": "Local AI assistant & weekly digest"
+  },
+  "aiDetail1": {
+    "zh": "内置 10 个供应商预设与自定义配置，原生支持 OpenAI 兼容、Anthropic 与 Google Gemini 三种协议，强制 HTTPS 或本机 localhost，兼容深度思考模型。",
+    "en": "10 built-in provider presets plus custom profiles, natively supporting OpenAI-compatible, Anthropic and Google Gemini protocols over HTTPS or localhost, including reasoning models."
+  },
+  "aiDetail2": {
+    "zh": "API Key 只写不回显并仅留本机（macOS 采用 0600 权限受限文件，Windows 采用 DPAPI safeStorage 加密），与 AI 设置、归档和周报一样绝不随配置备份导出。",
+    "en": "API keys are write-only and stay local (0600 restricted file on macOS; DPAPI safeStorage on Windows), and are excluded from configuration backups along with AI settings, archives and digests."
+  },
+  "aiDetail3": {
+    "zh": "可选剪贴板本地 7 天纯文本归档（默认关闭，最多 7 天 / 500 条 / 4 MiB），支持固定 6 类 AI 分类筛选、手动调整与低频批量自动分类（5 条或 10 分钟）。",
+    "en": "Optional local 7-day plain-text clipboard archive (off by default, capped at 7 days / 500 items / 4 MiB), with 6 fixed AI categories, manual overrides and low-frequency batch classification (5 items or 10 min)."
+  },
+  "aiDetail4": {
+    "zh": "剪贴板文字菜单内置 4 项 AI 快捷处理（中英互译、提炼要点、润色改写、提取待办）与最多 10 条自定义指令，不改动原记录；常用内容支持预览确认式 AI 分组与 AI 智能填表入库。",
+    "en": "Four built-in clipboard AI actions (translate, summarize, polish, extract tasks) plus up to 10 custom prompts without mutating originals; reusable content adds preview-first AI grouping and smart form autofill."
+  },
+  "aiDetail5": {
+    "zh": "每周汇总按自然周聚合非敏感剪贴板与常用内容变更，生成结构化 Markdown 周报（本机保留近 52 周），支持导出 .md、存入常用内容、跨周定时提醒或自动生成，并可绑定为立方体内置动作。",
+    "en": "Weekly digests aggregate non-sensitive clipboard entries and snippet changes by calendar week into local Markdown reports (retains 52 weeks), with .md export, save-to-snippets, weekly reminders/auto-generation and a bindable cube action."
+  },
+  "aiFaqQ": {
+    "zh": "AI 助手会上传我的 API Key 或敏感信息吗？",
+    "en": "Does AI Assistant upload my API key or sensitive data?"
+  },
+  "aiFaqA": {
+    "zh": "不会。API Key 仅保存在你的本机受保护存储中（macOS 为 0600 文件，Windows 经 DPAPI 加密），不回显、不进备份、不经过任何第三方中转，仅在你触发 AI 功能时直连你配置的接口。批量分类、本地归档与每周汇总会自动跳过疑似密钥、私钥与 JWT；单条手动 AI 操作遇到敏感文本前也会二次确认。",
+    "en": "No. API keys stay in local protected storage (0600 file on macOS; DPAPI on Windows), are never displayed back or exported in backups, and go directly to your configured endpoint only when you trigger an AI action. Batch classification, local archiving and weekly digests automatically skip suspected keys, private keys and JWTs, and manual single-item actions ask for confirmation first."
   }
 }

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <title>T-Cube — 3D 桌面启动器</title>
-    <meta name="description" content="T-Cube 是一款适用于 macOS 和 Windows 的透明 3D 桌面启动器。六面快捷入口、剪贴板、常用内容、显示器控制，尽在一个立方体。">
+    <meta name="description" content="T-Cube 是一款适用于 macOS 和 Windows 的透明 3D 桌面启动器。六面快捷入口、剪贴板、常用内容、本地 AI 助手与显示器控制，尽在一个立方体。">
     <link rel="canonical" href="https://tcube.gd306.cn/">
     <meta property="og:type" content="website">
     <meta property="og:title" content="T-Cube — 3D 桌面启动器">
@@ -31,7 +31,7 @@
         })();
     </script>
     <link rel="stylesheet" href="style.css?v=20261201-fb1">
-    <script src="app.js?v=20261206-v0240" defer></script>
+    <script src="app.js?v=20261206-v0240-ai" defer></script>
 </head>
 <body>
     <a class="skip-link" href="#main"><span data-i18n="t55">跳到主要内容</span></a>
@@ -92,7 +92,7 @@
                     <h1 data-i18n="heroTitle">常用的一切，
 就在手边。</h1>
 
-                    <p data-i18n="t59" class="hero-description">应用、文件、剪贴板与显示器。
+                    <p data-i18n="t59" class="hero-description">应用、文件、剪贴板、显示器与本地 AI 助手。
 一个悬浮立方体，接起桌面日常。</p>
 
                     <div class="hero-actions">
@@ -221,15 +221,15 @@
                             <span>1s</span>
                         </div>
                         <h3 data-i18n="t96">Ctrl 长按一秒</h3>
-                        <p data-i18n="t97">在立方体外唤出快捷历史，支持键盘选择、置顶、复制、编辑与删除；完整管理提供搜索与合并。</p>
+                        <p data-i18n="t97">在立方体外唤出快捷历史，支持键盘选择、分类筛选、置顶、复制、编辑与删除；完整管理提供搜索、多选合并与 AI 分类。</p>
                         <div class="features-subgrid">
                             <div class="sub-feature-card">
-                                <h4 data-i18n="t98">本地文字处理</h4>
-                                <p data-i18n="t99">空白整理、去重排序、JSON、URL、Base64 与时间戳转换。本地预览后复制或保存。</p>
+                                <h4 data-i18n="t98">文字处理与 AI 指令</h4>
+                                <p data-i18n="t99">空白整理、去重排序、JSON、URL、Base64 与时间戳本地预览；配置模型后可一键翻译、提炼、润色或运行自定义指令。</p>
                             </div>
                             <div class="sub-feature-card">
-                                <h4 data-i18n="t100">文案与模板</h4>
-                                <p data-i18n="t101">分组、收藏、独立库导入导出，以及支持默认值与日期／剪贴板的 {{变量}} 模板。</p>
+                                <h4 data-i18n="t100">文案模板与 AI 整理</h4>
+                                <p data-i18n="t101">分组、收藏、跨平台库迁移、{{变量}} 模板，以及预览确认式 AI 整理分组与智能填表入库。</p>
                             </div>
                         </div>
                         <div class="tool-previews-row">
@@ -239,7 +239,7 @@
                                     <span class="zoom-mark" aria-hidden="true">+</span>
                                 </button>
                                 <figcaption>
-                                    <span data-i18n="t98">本地文字处理</span>
+                                    <span data-i18n="t98">文字处理与 AI 指令</span>
                                     <span>macOS</span>
                                 </figcaption>
                             </figure>
@@ -249,7 +249,7 @@
                                     <span class="zoom-mark" aria-hidden="true">+</span>
                                 </button>
                                 <figcaption>
-                                    <span data-i18n="t100">文案与模板</span>
+                                    <span data-i18n="t100">文案模板与 AI 整理</span>
                                     <span>Windows</span>
                                 </figcaption>
                             </figure>
@@ -257,7 +257,38 @@
                     </div>
                 </div>
 
-                <!-- Bento 5: Privacy & Local Performance (Span 12) -->
+                <!-- Bento 5: Local LLM AI Assistant (Span 12) -->
+                <div class="bento-card bento-col-12 privacy-bento reveal-item" id="ai">
+                    <div class="privacy-copy">
+                        <h3 data-i18n="aiTitle">本机大模型，
+分类与周报随手完成。</h3>
+                        <p data-i18n="aiLead">在设置中配置自有 API Key 或本地 Ollama，为剪贴板与常用内容带来智能分类、快捷处理与每周汇总。</p>
+                        <a class="text-link" href="#ai-details">
+                            <span data-i18n="aiMore">协议与隐私边界</span>
+                            <span aria-hidden="true">→</span>
+                        </a>
+                    </div>
+                    <div class="privacy-grid">
+                        <div class="privacy-card">
+                            <h4 data-i18n="aiCard1Title">多供应商与本机密钥</h4>
+                            <p data-i18n="aiCard1Body">内置 OpenAI、Claude、Gemini、DeepSeek、通义千问、智谱 GLM、Kimi、OpenRouter、Ollama 与自定义入口；API Key 只写不回显并仅留本机，绝不随备份导出。</p>
+                        </div>
+                        <div class="privacy-card">
+                            <h4 data-i18n="aiCard2Title">智能分类与可选 7 天归档</h4>
+                            <p data-i18n="aiCard2Body">按需开启非敏感纯文本 7 天归档（默认关闭），剪贴板支持 6 类 AI 筛选与低频自动分类，常用内容支持预览确认式 AI 分组。</p>
+                        </div>
+                        <div class="privacy-card">
+                            <h4 data-i18n="aiCard3Title">AI 快捷处理与智能入库</h4>
+                            <p data-i18n="aiCard3Body">内置中英互译、提炼要点、润色改写、提取待办与最多 10 条自定义指令，不改动原记录；支持一键 AI 整理标题、分组、字段与模板入库。</p>
+                        </div>
+                        <div class="privacy-card">
+                            <h4 data-i18n="aiCard4Title">每周汇总总结</h4>
+                            <p data-i18n="aiCard4Body">按自然周汇总非敏感剪贴板与常用内容变更，生成本机 Markdown 周报（保留近 52 周），支持导出 .md、定时提醒与立方体一键直达。</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Bento 6: Privacy & Local Performance (Span 12) -->
                 <div class="bento-card bento-col-12 privacy-bento reveal-item">
                     <div class="privacy-copy">
                         <h3 data-i18n="t106">留在本地，
@@ -270,12 +301,12 @@
                     </div>
                     <div class="privacy-grid">
                         <div class="privacy-card">
-                            <h4 data-i18n="t109">会话历史只在内存</h4>
-                            <p data-i18n="t110">退出即清除，不写入磁盘。主动保存到常用内容的记录会在本地保留。</p>
+                            <h4 data-i18n="t109">默认纯内存，归档按需开启</h4>
+                            <p data-i18n="t110">剪贴板默认仅存内存、退出即清；开启 7 天归档后仅留非敏感纯文本且不进配置备份。图片始终纯内存。</p>
                         </div>
                         <div class="privacy-card">
                             <h4 data-i18n="t111">无遥测、无云同步</h4>
-                            <p data-i18n="t112">配置留在本地，支持导入导出和备份。网页图标直接访问已配置站点；检查更新和版本提醒访问 GitHub。</p>
+                            <p data-i18n="t112">配置、API Key 与周报均保存在本机。AI 请求仅在触发时直连你配置的模型接口，批处理自动跳过密钥与私钥。</p>
                         </div>
                     </div>
                 </div>
@@ -388,12 +419,26 @@
                         <span class="detail-plus" aria-hidden="true"></span>
                     </summary>
                     <ul>
-                        <li data-i18n="t23">会话历史仅在内存中；启动后自动记录，可暂停，不导入启动前的剪贴板，退出即清除。</li>
+                        <li data-i18n="t23">会话历史默认仅存内存，启动后自动记录、可暂停、不导入启动前剪贴板，退出即清除；如需跨重启 AI 分类与周报，可在 AI 助手中按需开启 7 天非敏感纯文本归档。</li>
                         <li data-i18n="t24">文字最多 100 条：单条 64 KiB、总计 2 MiB；图片最多 10 张：单张 8 MiB PNG、总计 32 MiB、1600 万像素上限。</li>
-                        <li data-i18n="t25">立方体外长按 Ctrl（默认 1 秒）唤出快捷历史，支持键盘选择、置顶、复制、编辑、图片另存与删除；完整管理支持搜索与多选合并。</li>
+                        <li data-i18n="t25">立方体外长按 Ctrl（默认 1 秒）唤出快捷历史，支持键盘选择、分类筛选、置顶、复制、编辑、图片另存与删除；完整管理支持搜索、多选合并与 AI 分类。</li>
                         <li data-i18n="t26">空白整理、行去重／排序／合并、大小写、JSON、URL、链接提取、Base64 与时间戳转换均在本地预览；复制或明确保存后才写入。图片不含 OCR。</li>
                         <li data-i18n="t27">常用内容支持分组、收藏、独立库迁移，以及 {{变量}}、默认值与内置日期／剪贴板模板。macOS 用 ⌘⇧Space，Windows 用 Ctrl+Shift+Space 唤出。</li>
                         <li data-i18n="t28">粘贴前验证目标焦点；macOS 自动粘贴需要辅助功能授权。无法安全恢复焦点时保留复制内容，供手动粘贴。</li>
+                    </ul>
+                </details>
+
+                <details class="feature-detail" id="ai-details">
+                    <summary>
+                        <span data-i18n="aiDetailSummary">本地 AI 助手与每周汇总</span>
+                        <span class="detail-plus" aria-hidden="true"></span>
+                    </summary>
+                    <ul>
+                        <li data-i18n="aiDetail1">内置 10 个供应商预设与自定义配置，原生支持 OpenAI 兼容、Anthropic 与 Google Gemini 三种协议，强制 HTTPS 或本机 localhost，兼容深度思考模型。</li>
+                        <li data-i18n="aiDetail2">API Key 只写不回显并仅留本机（macOS 采用 0600 权限受限文件，Windows 采用 DPAPI safeStorage 加密），与 AI 设置、归档和周报一样绝不随配置备份导出。</li>
+                        <li data-i18n="aiDetail3">可选剪贴板本地 7 天纯文本归档（默认关闭，最多 7 天 / 500 条 / 4 MiB），支持固定 6 类 AI 分类筛选、手动调整与低频批量自动分类（5 条或 10 分钟）。</li>
+                        <li data-i18n="aiDetail4">剪贴板文字菜单内置 4 项 AI 快捷处理（中英互译、提炼要点、润色改写、提取待办）与最多 10 条自定义指令，不改动原记录；常用内容支持预览确认式 AI 分组与 AI 智能填表入库。</li>
+                        <li data-i18n="aiDetail5">每周汇总按自然周聚合非敏感剪贴板与常用内容变更，生成结构化 Markdown 周报（本机保留近 52 周），支持导出 .md、存入常用内容、跨周定时提醒或自动生成，并可绑定为立方体内置动作。</li>
                     </ul>
                 </details>
 
@@ -407,7 +452,7 @@
                         <li data-i18n="t31">复用纹理并限制缓存；修改外观即时保存，仅重置当前外观，不影响入口和位置。</li>
                         <li data-i18n="t32">配置导入／导出提供预览、自动滚动备份（保留近 10 份并支持删除）、恢复与失效入口重连；损坏配置保留。显示器映射独立保存。</li>
                         <li data-i18n="t33">安装版首次启动默认开启登录自启，可关闭并记住；尊重系统批准和禁用状态。</li>
-                        <li data-i18n="t34">核心功能本地运行，无遥测、无云同步。网页图标直接从已配置站点匿名获取，不使用第三方服务；手动检查或启用默认关闭的 6 小时版本提醒时访问 GitHub。</li>
+                        <li data-i18n="t34">核心功能本地运行，无遥测、无云同步。网页图标直接从已配置站点匿名获取，不使用第三方服务；手动检查或启用默认关闭的 6 小时版本提醒时访问 GitHub；AI 助手仅在触发时直连你配置的本机或远程模型接口。</li>
                     </ul>
                 </details>
             </div>
@@ -500,7 +545,15 @@
                         <span data-i18n="t51">剪贴板会保存到磁盘吗？</span>
                         <span class="detail-plus" aria-hidden="true"></span>
                     </summary>
-                    <p data-i18n="t52">会话历史不写磁盘、不云同步，退出即清除。你明确保存到常用内容的记录会本地持久化。部分隐私排除标记会被跳过，但未标记的敏感内容仍可能被会话历史记录，可随时暂停或清空。</p>
+                    <p data-i18n="t52">默认不写磁盘、不云同步，退出即清除。若在「设置 → AI 助手」主动开启本地 7 天归档，仅会保存非敏感纯文本（最多 7 天 / 500 条）用于跨重启分类与每周汇总，且绝不进入配置备份；图片始终仅存内存。主动保存到常用内容的记录会本地持久化。</p>
+                </details>
+
+                <details class="faq">
+                    <summary>
+                        <span data-i18n="aiFaqQ">AI 助手会上传我的 API Key 或敏感信息吗？</span>
+                        <span class="detail-plus" aria-hidden="true"></span>
+                    </summary>
+                    <p data-i18n="aiFaqA">不会。API Key 仅保存在你的本机受保护存储中（macOS 为 0600 文件，Windows 经 DPAPI 加密），不回显、不进备份、不经过任何第三方中转，仅在你触发 AI 功能时直连你配置的接口。批量分类、本地归档与每周汇总会自动跳过疑似密钥、私钥与 JWT；单条手动 AI 操作遇到敏感文本前也会二次确认。</p>
                 </details>
 
                 <details class="faq">
