@@ -323,3 +323,62 @@ test('FEATURE_ROLES restricts AI settings mutations to settings window and quick
     assert.equal(await handlers.get(C.runAITextAction)!(event), 'runAITextAction');
     await assert.rejects(handlers.get(C.saveAIProfile)!(event), /Not authorized/);
 });
+
+test('corrupt archive file is preserved on startup/clear and enabling archive does not desync settings', async () => {
+    const h = await makeHarness();
+    try {
+        await writeFile(h.archiveStore.filePath, '{corrupt-archive', 'utf8');
+        // Enabling archive while disk archive is corrupt must reject and leave settings false.
+        await assert.rejects(
+            h.service.setClipboardArchiveEnabled({ enabled: true, clearExistingArchive: false }),
+        );
+        assert.equal((await h.settingsStore.load()).clipboardArchiveEnabled, false);
+        assert.equal(h.recorder.state.archiveEnabled, false);
+        // Clearing session history must NOT delete the corrupt archive file on disk.
+        h.recorder.clear();
+        await h.recorder.whenArchiveIdle();
+        assert.equal(await readFile(h.archiveStore.filePath, 'utf8'), '{corrupt-archive');
+    } finally {
+        await h.cleanup();
+    }
+});
+
+test('validateAIProfile rejects prototype keys and trailing ?/# URLs, and concurrent settings mutations serialize cleanly', async () => {
+    const { validateAIProfile, WeeklyDigestPlanner, currentWeekRange } = await import('../src/core/ai-core');
+    assert.throws(() => validateAIProfile({ ...makeDefaultAIProfile('openai'), id: 'toString' }), /标识无效/);
+    assert.throws(() => validateAIProfile({ ...makeDefaultAIProfile('openai'), id: '__proto__' }), /标识无效/);
+    assert.throws(() => validateAIProfile({ ...makeDefaultAIProfile('openai'), baseURL: 'https://api.openai.com/v1?' }), /接口地址无效/);
+    assert.throws(() => validateAIProfile({ ...makeDefaultAIProfile('openai'), baseURL: 'https://api.openai.com/v1#' }), /接口地址无效/);
+
+    // Cross-platform updatedAt: ISO-8601 string and Swift Apple Reference Date seconds both match current week.
+    const now = Date.parse('2026-12-06T12:00:00Z');
+    const week = currentWeekRange(now);
+    const appleRefSeconds = now / 1000 - 978_307_200;
+    const bundle = WeeklyDigestPlanner.buildSourceBundle({
+        week,
+        sessionEntries: [],
+        archivedEntries: [],
+        snippets: [
+            { id: '00000000-0000-4000-8000-0000000000a1', title: 'ISO Snippet', group: 'Work', body: 'Hello ISO', fields: [], isFavorite: false, updatedAt: '2026-12-06T10:00:00.000Z' },
+            { id: '00000000-0000-4000-8000-0000000000a2', title: 'Mac Legacy RefDate', group: 'Work', body: 'Hello Mac', fields: [], isFavorite: false, updatedAt: appleRefSeconds },
+        ],
+    });
+    assert.equal(bundle.snippetItemCount, 2);
+
+    // Concurrent settings mutations must not clobber each other.
+    const h = await makeHarness();
+    try {
+        const p1 = makeDefaultAIProfile('ollama', '00000000-0000-4000-8000-0000000000b1');
+        const p2 = makeDefaultAIProfile('ollama', '00000000-0000-4000-8000-0000000000b2');
+        await Promise.all([
+            h.service.saveProfile({ profile: p1 }),
+            h.service.saveProfile({ profile: p2 }),
+            h.service.saveCustomAction({ id: 'act-1', title: '周报润色', instruction: '整理为周报要点' }),
+        ]);
+        const loaded = await h.settingsStore.load();
+        assert.equal(loaded.profiles.length, 2);
+        assert.equal(loaded.customTextActions.length, 1);
+    } finally {
+        await h.cleanup();
+    }
+});

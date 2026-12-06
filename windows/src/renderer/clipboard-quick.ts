@@ -55,6 +55,10 @@ export class ClipboardQuickPanel {
     private processing: { id: string; action: ClipboardTextAction; source: string; text: string; editing: boolean } | undefined;
     private aiProcessing: QuickAIProcessing | undefined;
     private aiGen = 0;
+    private categorizing = false;
+    private categorizeGen = 0;
+    private aiVersion = 0;
+    private disposed = false;
     private busy = false;
     private query = '';
     private selectedIndex = 0;
@@ -128,20 +132,34 @@ export class ClipboardQuickPanel {
         document.addEventListener('keyup', this.onKeyUp);
         window.addEventListener('blur', this.onBlur);
         this.unsubscribe = bridge.onClipboardHistoryChanged(state => { this.version++; this.update(state); });
-        this.unsubscribeAI = bridge.onAIStateChanged ? bridge.onAIStateChanged(ai => { this.aiState = ai; this.render(); }) : () => {};
+        this.unsubscribeAI = bridge.onAIStateChanged
+            ? bridge.onAIStateChanged(ai => {
+                if (this.disposed) return;
+                this.aiVersion++;
+                this.aiState = ai;
+                if (!this.editing && !this.processing?.editing && !this.aiProcessing) this.render();
+            })
+            : () => {};
         const version = this.version;
-        void bridge.getClipboardHistory().then(state => { if (version === this.version) this.update(state); }).catch(() => { this.message = '暂时无法读取历史，请关闭后重试。'; this.render(); });
+        void bridge.getClipboardHistory().then(state => { if (!this.disposed && version === this.version) this.update(state); }).catch(() => { if (!this.disposed) { this.message = '暂时无法读取历史，请关闭后重试。'; this.render(); } });
         if (bridge.getAIState) {
-            void bridge.getAIState().then(ai => { this.aiState = ai; this.render(); }).catch(() => {});
+            const aiVer = this.aiVersion;
+            void bridge.getAIState().then(ai => {
+                if (this.disposed || aiVer !== this.aiVersion) return;
+                this.aiState = ai;
+                if (!this.editing && !this.processing?.editing && !this.aiProcessing) this.render();
+            }).catch(() => {});
         }
         this.render();
     }
 
     dispose(): void {
+        this.disposed = true;
         document.removeEventListener('keydown', this.onKeyDown);
         document.removeEventListener('keyup', this.onKeyUp);
         window.removeEventListener('blur', this.onBlur);
         this.aiGen++;
+        this.categorizeGen++;
         this.unsubscribe();
         this.unsubscribeAI();
         this.root.replaceChildren();
@@ -357,7 +375,11 @@ export class ClipboardQuickPanel {
                     this.button('编辑文字', () => { this.editing = { id: entry.id, text: entry.text }; this.render(); this.root.querySelector('textarea')?.focus(); }),
                 );
                 if (this.bridge.showLibraryWithAI) {
-                    actions.append(this.button('✦ 存库', () => { void this.bridge.showLibraryWithAI!(entry.text); }));
+                    actions.append(this.button('✦ 存库', () => {
+                        void this.bridge.showLibraryWithAI!(entry.text).catch(err => {
+                            if (!this.disposed) { this.message = err instanceof Error ? err.message : String(err); this.render(); }
+                        });
+                    }));
                 }
             } else if (this.bridge.saveClipboardHistoryImage) {
                 actions.append(this.button('另存为 PNG…', () => { void this.run(async () => { const res = await this.bridge.saveClipboardHistoryImage!(entry.id); this.message = res.status; }); }));
@@ -380,18 +402,32 @@ export class ClipboardQuickPanel {
             void this.run(() => this.bridge.setClipboardHistoryEnabled(!this.state.isEnabled));
         }));
         if (this.bridge.categorizeClipboardEntries && this.state.entries.length) {
-            footer.append(this.button('✦ AI 分类', () => {
+            const catBtn = this.button(this.categorizing ? '✦ 分类中…' : '✦ AI 分类', () => {
+                if (this.categorizing) return;
                 if (this.aiState && !this.aiState.isConfigured) {
-                    void this.bridge.openAISettings?.();
+                    void this.bridge.openAISettings?.().catch(() => {});
                     return;
                 }
-                void this.run(async () => {
-                    const summary = await this.bridge.categorizeClipboardEntries!();
+                const gen = ++this.categorizeGen;
+                this.categorizing = true;
+                this.message = '正在调用 AI 分类…';
+                this.render();
+                void this.bridge.categorizeClipboardEntries!().then(summary => {
+                    if (this.disposed || gen !== this.categorizeGen) return;
                     this.message = summary.categorizedCount > 0
                         ? `已分类 ${summary.categorizedCount} 条。`
                         : '暂无需要分类的新记录。';
+                }).catch(err => {
+                    if (this.disposed || gen !== this.categorizeGen) return;
+                    this.message = err instanceof Error ? err.message : String(err);
+                }).finally(() => {
+                    if (this.disposed || gen !== this.categorizeGen) return;
+                    this.categorizing = false;
+                    this.render();
                 });
-            }));
+            });
+            catBtn.disabled = this.busy || this.categorizing;
+            footer.append(catBtn);
         }
         footer.append(this.button('完整历史管理', () => { void this.run(async () => { await this.bridge.showClipboardHistory(); await this.bridge.dismissClipboardQuick(); }); }));
         this.root.append(footer);
@@ -495,6 +531,9 @@ export class ClipboardQuickPanel {
     resetForShow(): void {
         this.pendingPaste = undefined;
         this.cancelAIProcessing();
+        this.categorizeGen++;
+        this.categorizing = false;
+        this.selectedAICategory = null;
         this.processing = undefined;
         this.editing = undefined;
         this.query = '';

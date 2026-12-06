@@ -105,11 +105,32 @@ export function isLoopbackHost(host: string): boolean {
     return lower === 'localhost' || lower === '127.0.0.1' || lower === '::1' || lower === '[::1]';
 }
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function assertSafeId(raw: unknown, label: string): string {
+    if (typeof raw !== 'string') throw new Error(`${label}标识无效。`);
+    const id = raw.trim();
+    if (!id || id.length > 64 || FORBIDDEN_KEYS.has(id) || id in Object.prototype || !/^[A-Za-z0-9._-]+$/.test(id)) {
+        throw new Error(`${label}标识无效。`);
+    }
+    return id;
+}
+
 export function validateAIProfile(profile: AIProviderProfile): AIProviderProfile {
+    if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
+        throw new Error('模型配置格式无效。');
+    }
+    const id = assertSafeId(profile.id, '模型配置');
+    if (typeof profile.name !== 'string') throw new Error('请填写模型配置名称。');
     const name = profile.name.trim();
-    if (!name) throw new Error('请填写模型配置名称。');
+    if (!name || name.length > 80) throw new Error('请填写有效的模型配置名称（1～80 字符）。');
+    if (typeof profile.baseURL !== 'string') {
+        throw new Error('接口地址无效：请填写完整的 HTTPS 地址（或本地 http://localhost 地址）。');
+    }
     const baseURL = normalizeBaseURL(profile.baseURL);
-    if (!baseURL) throw new Error('接口地址无效：请填写完整的 HTTPS 地址（或本地 http://localhost 地址）。');
+    if (!baseURL || baseURL.length > 512 || /[\s?#\\]/.test(baseURL)) {
+        throw new Error('接口地址无效：不能包含空白、查询参数、锚点或反斜杠。');
+    }
     let parsed: URL;
     try {
         parsed = new URL(baseURL);
@@ -128,8 +149,9 @@ export function validateAIProfile(profile: AIProviderProfile): AIProviderProfile
     } else {
         throw new Error('接口地址无效：仅支持 HTTPS 或本机 HTTP 地址。');
     }
+    if (typeof profile.model !== 'string') throw new Error('请填写模型名称。');
     const model = profile.model.trim();
-    if (!model) throw new Error('请填写模型名称。');
+    if (!model || model.length > 160 || /[\r\n\0]/.test(model)) throw new Error('请填写有效的模型名称。');
     if (!Number.isInteger(profile.timeoutSeconds) || profile.timeoutSeconds < AI_LIMITS.minTimeoutSeconds || profile.timeoutSeconds > AI_LIMITS.maxTimeoutSeconds) {
         throw new Error(`超时时间需在 ${AI_LIMITS.minTimeoutSeconds}～${AI_LIMITS.maxTimeoutSeconds} 秒之间。`);
     }
@@ -138,33 +160,44 @@ export function validateAIProfile(profile: AIProviderProfile): AIProviderProfile
         throw new Error('不支持的接口协议类型。');
     }
     return {
-        ...profile,
+        id,
         name,
         preset: validPreset,
+        protocolKind: profile.protocolKind,
         baseURL,
         model,
         requiresAPIKey: Boolean(profile.requiresAPIKey),
+        timeoutSeconds: profile.timeoutSeconds,
     };
 }
 
 export function validateWeeklySchedule(schedule: WeeklyDigestSchedule): WeeklyDigestSchedule {
+    if (!schedule || typeof schedule !== 'object' || Array.isArray(schedule)) throw new Error('每周汇总计划无效。');
     if (!['manual', 'reminder', 'autoGenerate'].includes(schedule.mode)) throw new Error('每周汇总模式无效。');
     if (!Number.isInteger(schedule.weekday) || schedule.weekday < 1 || schedule.weekday > 7) throw new Error('每周汇总日期无效。');
     if (!Number.isInteger(schedule.hour) || schedule.hour < 0 || schedule.hour > 23) throw new Error('每周汇总时间无效。');
+    const lastKey = typeof schedule.lastTriggeredWeekKey === 'string' && schedule.lastTriggeredWeekKey.trim().length <= 16
+        ? schedule.lastTriggeredWeekKey.trim()
+        : undefined;
     return {
         mode: schedule.mode,
         weekday: schedule.weekday,
         hour: schedule.hour,
-        ...(schedule.lastTriggeredWeekKey ? { lastTriggeredWeekKey: schedule.lastTriggeredWeekKey } : {}),
+        ...(lastKey ? { lastTriggeredWeekKey: lastKey } : {}),
     };
 }
 
 export function validateCustomAction(action: AICustomTextAction): AICustomTextAction {
+    if (!action || typeof action !== 'object' || Array.isArray(action)) throw new Error('快捷指令格式无效。');
+    const id = assertSafeId(action.id, '快捷指令');
+    if (typeof action.title !== 'string' || typeof action.instruction !== 'string') {
+        throw new Error('请填写快捷指令名称和提示词。');
+    }
     const title = action.title.trim();
     const instruction = action.instruction.trim();
     if (!title) throw new Error('请填写快捷指令名称。');
     if (!instruction) throw new Error('请填写快捷指令提示词。');
-    return { id: action.id, title: title.slice(0, 64), instruction: instruction.slice(0, 2000) };
+    return { id, title: title.slice(0, 64), instruction: instruction.slice(0, 2000) };
 }
 
 export function validateAISettings(raw: unknown): AISettings {
@@ -298,7 +331,10 @@ export function decodeAIResponse(
         } catch {
             snippet = rawBody.trim().slice(0, 160);
         }
-        throw new Error(snippet ? `模型服务返回错误（HTTP ${statusCode}）：${snippet}` : `模型服务返回错误（HTTP ${statusCode}）。`);
+        const redacted = snippet
+            .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,})\b/g, '[已脱敏]')
+            .replace(/Bearer\s+\S+/gi, 'Bearer [已脱敏]');
+        throw new Error(redacted ? `模型服务返回错误（HTTP ${statusCode}）：${redacted}` : `模型服务返回错误（HTTP ${statusCode}）。`);
     }
 
     let obj: Record<string, unknown>;
@@ -779,6 +815,15 @@ export function previousWeekRange(now = Date.now()): CalendarWeekRangeDTO {
     return makeWeekRangeDTO(prev.start, prev.end, prev.weekKey, now);
 }
 
+function parseSnippetUpdatedAtMs(value: string | number): number {
+    if (typeof value === 'string') return Date.parse(value);
+    if (!Number.isFinite(value)) return Number.NaN;
+    if (value > 1e12) return value; // Unix milliseconds
+    if (value > 1e9) return value * 1000; // Unix seconds
+    // Swift JSONEncoder default Date encoding: Apple Reference Date seconds since 2001-01-01T00:00:00Z
+    return (value + 978_307_200) * 1000;
+}
+
 export const WeeklyDigestPlanner = {
     buildSourceBundle(input: {
         week: CalendarWeekRangeDTO;
@@ -825,7 +870,7 @@ export const WeeklyDigestPlanner = {
         let snippetCount = 0;
         for (const snippet of snippets) {
             if (snippet.updatedAt === undefined) continue;
-            const ts = typeof snippet.updatedAt === 'number' ? snippet.updatedAt : Date.parse(snippet.updatedAt);
+            const ts = parseSnippetUpdatedAtMs(snippet.updatedAt);
             if (!Number.isFinite(ts) || ts < week.start || ts > week.end) continue;
             if (isSensitiveSnippet(snippet)) {
                 skippedSensitive++;

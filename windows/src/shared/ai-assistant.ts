@@ -158,6 +158,8 @@ export interface AIAssistantState {
     encryptionAvailable: boolean;
     settingsLoadError?: string;
     credentialsLoadError?: string;
+    archiveLoadError?: string;
+    digestsLoadError?: string;
 }
 
 export interface SaveAIProfileRequest {

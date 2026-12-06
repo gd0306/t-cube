@@ -91,6 +91,8 @@ export class WeeklyDigestPanel {
     private selectedId: string | null = null;
     private includeSnippetOverview = false;
     private busy = false;
+    private aiVersion = 0;
+    private disposed = false;
     private statusText = '';
     private statusIsError = false;
     private unsubscribe: () => void;
@@ -115,19 +117,24 @@ export class WeeklyDigestPanel {
         root.append(this.banners, this.controls, columns, this.statusBar);
 
         this.unsubscribe = bridge.onAIStateChanged(next => {
+            if (this.disposed) return;
+            this.aiVersion++;
             this.aiState = next;
             this.render();
         });
+        const aiVer = this.aiVersion;
         void bridge.getAIState().then(next => {
+            if (this.disposed || aiVer !== this.aiVersion) return;
             this.aiState = next;
             this.render();
         }).catch(err => {
-            this.setStatus(err instanceof Error ? err.message : String(err), true);
+            if (!this.disposed) this.setStatus(err instanceof Error ? err.message : String(err), true);
         });
         this.render();
     }
 
     dispose(): void {
+        this.disposed = true;
         this.unsubscribe();
         this.root.replaceChildren();
     }
@@ -188,18 +195,28 @@ export class WeeklyDigestPanel {
             return;
         }
 
+        if (state.digestsLoadError) {
+            const b = el('div', undefined, 'digest-banner warn');
+            b.append(el('span', `每周汇总存档读取异常（原文件已保留）：${state.digestsLoadError}`));
+            this.banners.append(b);
+        }
+        if (state.archiveLoadError) {
+            const b = el('div', undefined, 'digest-banner warn');
+            b.append(el('span', `本地剪贴板归档读取异常（原文件已保留）：${state.archiveLoadError}`));
+            this.banners.append(b);
+        }
         if (!state.isConfigured) {
             const b = el('div', undefined, 'digest-banner warn');
             b.append(
                 el('span', '尚未配置大模型 API，配置后即可一键生成每周剪贴板与常用内容汇总。'),
-                this.button('前往 AI 设置', () => { void this.bridge.openAISettings(); }),
+                this.button('前往 AI 设置', () => { void this.bridge.openAISettings().catch(() => {}); }),
             );
             this.banners.append(b);
         } else if (!state.settings.clipboardArchiveEnabled) {
             const b = el('div', undefined, 'digest-banner info');
             b.append(
                 el('span', '剪贴板本地 7 天归档当前未开启，每周汇总将仅覆盖本次运行的剪贴板及常用内容变更。'),
-                this.button('前往开启归档', () => { void this.bridge.openAISettings(); }),
+                this.button('前往开启归档', () => { void this.bridge.openAISettings().catch(() => {}); }),
             );
             this.banners.append(b);
         }
@@ -215,8 +232,11 @@ export class WeeklyDigestPanel {
                 }, 'primary'),
                 this.button('稍后', () => {
                     void this.bridge.dismissWeeklyReminder().then(next => {
+                        if (this.disposed) return;
                         this.aiState = next;
                         this.render();
+                    }).catch(err => {
+                        if (!this.disposed) this.setStatus(err instanceof Error ? err.message : String(err), true);
                     });
                 }),
             );
@@ -281,7 +301,9 @@ export class WeeklyDigestPanel {
         actions.append(
             this.button('复制 Markdown', () => {
                 void this.bridge.useSnippetText({ text: record.summaryMarkdown, paste: false }).then(res => {
-                    this.setStatus(res.status, false);
+                    if (!this.disposed) this.setStatus(res.status, false);
+                }).catch(err => {
+                    if (!this.disposed) this.setStatus(err instanceof Error ? err.message : String(err), true);
                 });
             }),
             this.button('存入常用内容', () => {

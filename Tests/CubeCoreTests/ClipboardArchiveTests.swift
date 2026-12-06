@@ -148,8 +148,30 @@ struct ClipboardArchiveTests {
             TextSnippet(title: "新版内容", group: "效率", body: "带时间戳", updatedAt: timestamp)
         ])
         let portable = try modern.portableData()
+        let portableText = String(decoding: portable, as: UTF8.self)
+        #expect(portableText.contains("\"updatedAt\":\"2027-"))
         let roundTripped = try SnippetLibrary.decodePortable(portable)
         #expect(roundTripped.items[0].updatedAt == timestamp)
+
+        // Legacy numeric Swift Apple-reference-date encoding still decodes cleanly
+        let numericJSON = Data("""
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": "22222222-2222-2222-2222-222222222222",
+              "title": "旧数字时间",
+              "group": "工作",
+              "body": "正文内容",
+              "fields": [],
+              "isFavorite": false,
+              "updatedAt": \(timestamp.timeIntervalSinceReferenceDate)
+            }
+          ]
+        }
+        """.utf8)
+        let decodedNumeric = try SnippetLibrary.decodePortable(numericJSON)
+        #expect(decodedNumeric.items[0].updatedAt == timestamp)
 
         let action = BuiltInActionTarget.weeklyDigest
         #expect(BuiltInActionTarget.match(action.url) == .weeklyDigest)

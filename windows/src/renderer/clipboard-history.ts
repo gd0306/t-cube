@@ -40,6 +40,8 @@ export class ClipboardHistoryPanel {
     private processing: { id: string; action: ClipboardTextAction; source: string; text: string; editing: boolean } | undefined;
     private aiProcessing: AIProcessingState | undefined;
     private aiGen = 0;
+    private aiVersion = 0;
+    private disposed = false;
     private busy = false;
     private editDraft: { id: string; text: string } | undefined;
     private enabledBefore = false;
@@ -95,16 +97,29 @@ export class ClipboardHistoryPanel {
         root.append(this.privacy, controls, tabs, columns, this.status);
 
         this.unsubscribe = bridge.onClipboardHistoryChanged(state => { this.version++; this.update(state); });
-        this.unsubscribeAI = bridge.onAIStateChanged ? bridge.onAIStateChanged(ai => { this.aiState = ai; this.render(); }) : () => {};
+        this.unsubscribeAI = bridge.onAIStateChanged
+            ? bridge.onAIStateChanged(ai => {
+                if (this.disposed) return;
+                this.aiVersion++;
+                this.aiState = ai;
+                if (!this.editDraft && !this.processing?.editing && !this.aiProcessing) this.render();
+            })
+            : () => {};
         const version = this.version;
-        void bridge.getClipboardHistory().then(state => { if (this.version === version) this.update(state); }).catch(() => { this.status.textContent = '暂时无法读取历史状态。'; });
+        void bridge.getClipboardHistory().then(state => { if (!this.disposed && this.version === version) this.update(state); }).catch(() => { if (!this.disposed) this.status.textContent = '暂时无法读取历史状态。'; });
         if (bridge.getAIState) {
-            void bridge.getAIState().then(ai => { this.aiState = ai; this.render(); }).catch(() => {});
+            const aiVer = this.aiVersion;
+            void bridge.getAIState().then(ai => {
+                if (this.disposed || aiVer !== this.aiVersion) return;
+                this.aiState = ai;
+                if (!this.editDraft && !this.processing?.editing && !this.aiProcessing) this.render();
+            }).catch(() => {});
         }
         this.render();
     }
 
     dispose(): void {
+        this.disposed = true;
         this.unsubscribe();
         this.unsubscribeAI();
         this.cancelAIProcessing();
@@ -336,10 +351,12 @@ export class ClipboardHistoryPanel {
             if (this.bridge.showLibraryWithAI) {
                 actions.append(this.button('✦ AI 整理存库', () => {
                     if (this.aiState && !this.aiState.isConfigured) {
-                        if (window.confirm('尚未配置大模型 API，是否前往「设置 → AI 助手」配置？')) void this.bridge.openAISettings();
+                        if (window.confirm('尚未配置大模型 API，是否前往「设置 → AI 助手」配置？')) void this.bridge.openAISettings().catch(() => {});
                         return;
                     }
-                    void this.bridge.showLibraryWithAI(selected.text);
+                    void this.bridge.showLibraryWithAI(selected.text).catch(err => {
+                        if (!this.disposed) this.status.textContent = err instanceof Error ? err.message : String(err);
+                    });
                 }));
             }
             const catSelect = document.createElement('select');

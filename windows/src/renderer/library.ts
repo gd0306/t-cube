@@ -69,7 +69,7 @@ function render() {
     if (!items.some(item => item.id === selectedId)) selectedId = items[0]?.id;
     list.replaceChildren(); document.querySelector('#count')!.textContent = `${items.length} 条内容`;
     for (const item of items) {
-        const row = button('', () => { if (!allowDiscard()) return; selectedId = item.id; draft = undefined; templateFill = undefined; render(); }, `item${item.id === selectedId && !draft ? ' active' : ''}`);
+        const row = button('', () => { if (!allowDiscard()) return; aiFillGen++; aiFillingDraftId = null; selectedId = item.id; draft = undefined; templateFill = undefined; render(); }, `item${item.id === selectedId && !draft ? ' active' : ''}`);
         row.setAttribute('aria-pressed', String(item.id === selectedId && !draft));
         row.append(element('strong', `${item.isFavorite ? '★ ' : ''}${item.title}`), element('span', `${item.group || '未分组'} · ${fullSnippetText(item).slice(0, 120).replace(/\n/g, ' ')}`)); list.append(row);
     }
@@ -99,15 +99,16 @@ async function runAIAutofillForDraft(targetDraft: TextSnippet, sourceText: strin
         setError('请先填写正文内容，再使用 AI 智能填表。');
         return;
     }
+    const gen = ++aiFillGen;
+    const targetId = targetDraft.id;
     const aiState = await bridge.getAIState().catch(() => null);
+    if (gen !== aiFillGen || !draft || draft.id !== targetId) return;
     if (aiState && !aiState.isConfigured) {
         if (window.confirm('尚未配置大模型 API，是否前往「设置 → AI 助手」配置？')) {
-            void bridge.openAISettings();
+            void bridge.openAISettings().catch(() => {});
         }
         return;
     }
-    const gen = ++aiFillGen;
-    const targetId = targetDraft.id;
     aiFillingDraftId = targetId;
     setError();
     status.textContent = '正在调用 AI 智能整理标题、分组与字段…';
@@ -208,7 +209,7 @@ function renderDetail() {
     const heading = element('div', undefined, 'detail-head'), title = element('div');
     title.append(element('div', snippet.group || '未分组', 'group-name'), element('h2', snippet.title));
     const favorite = button(snippet.isFavorite ? '★ 已收藏' : '☆ 收藏', () => void run(async () => update(await bridge.saveSnippet({ ...snippet, isFavorite: !snippet.isFavorite }))));
-    const edit = button('编辑', () => { draft = structuredClone(snippet); render(); }); favorite.disabled = edit.disabled = blocked;
+    const edit = button('编辑', () => { aiFillGen++; aiFillingDraftId = null; draft = structuredClone(snippet); render(); }); favorite.disabled = edit.disabled = blocked;
     heading.append(title, actions(favorite, edit)); detail.append(heading, actions(button('粘贴全部', () => prepareText(fullSnippetText(snippet), true, !!snippet.isTemplate), 'primary'), button('复制全部', () => prepareText(fullSnippetText(snippet), false, !!snippet.isTemplate))));
     if (snippet.body.trim()) detail.append(element('h3', '正文'), element('pre', snippet.body));
     if (snippet.fields.length) detail.append(element('h3', '独立字段'));
@@ -304,9 +305,10 @@ function openAIGroupModal() {
             modalMessage = '正在调用大模型生成分组建议…';
             renderModal();
             void bridge.getAIState().then(async aiState => {
+                if (gen !== modalGen) return;
                 if (!aiState.isConfigured) {
                     dialog.close();
-                    if (window.confirm('尚未配置大模型 API，是否前往「设置 → AI 助手」配置？')) void bridge.openAISettings();
+                    if (window.confirm('尚未配置大模型 API，是否前往「设置 → AI 助手」配置？')) void bridge.openAISettings().catch(() => {});
                     return;
                 }
                 const preview = await bridge.suggestSnippetGroups(onlyUngrouped);
@@ -358,6 +360,7 @@ function openAIGroupModal() {
         applyBtn.type = 'button';
         applyBtn.disabled = loading || selectedCount === 0;
         applyBtn.onclick = () => {
+            const gen = ++modalGen;
             const updates: Record<string, string> = {};
             for (const s of suggestions) {
                 if (s.checked && s.editedGroup.trim()) updates[s.id] = s.editedGroup.trim();
@@ -365,11 +368,14 @@ function openAIGroupModal() {
             loading = true;
             renderModal();
             void bridge.applySnippetGroups(updates).then(async res => {
+                if (gen !== modalGen) return;
                 const next = await bridge.getLibrary();
+                if (gen !== modalGen) return;
                 update(next);
                 status.textContent = `已更新 ${res.updated} 条常用内容的分组。`;
                 dialog.close();
             }).catch(err => {
+                if (gen !== modalGen) return;
                 loading = false;
                 modalMessage = err instanceof Error ? err.message : String(err);
                 renderModal();
@@ -377,6 +383,7 @@ function openAIGroupModal() {
         };
         const closeBtn = element('button', '关闭');
         closeBtn.type = 'button';
+        closeBtn.disabled = loading;
         closeBtn.onclick = () => { modalGen++; dialog.close(); };
         footer.append(applyBtn, closeBtn);
         dialog.append(footer);
@@ -405,12 +412,17 @@ document.querySelector<HTMLButtonElement>('#import-replace')?.addEventListener('
 document.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('text/plain')) { event.preventDefault(); document.body.classList.add('dragging'); } });
 document.addEventListener('dragleave', event => { if (!event.relatedTarget) document.body.classList.remove('dragging'); });
 document.addEventListener('drop', event => { event.preventDefault(); document.body.classList.remove('dragging'); if (busy) return; const text = event.dataTransfer?.getData('text/plain'); if (text?.trim()) { try { newDraft(text); } catch (reason) { setError(reason); } } });
-document.addEventListener('visibilitychange', () => { if (document.hidden && !busy && templateFill) { templateFill = undefined; render(); } });
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+        document.querySelectorAll<HTMLDialogElement>('dialog.ai-group-modal[open]').forEach(d => d.close());
+        if (!busy && templateFill) { templateFill = undefined; render(); }
+    }
+});
 window.addEventListener('beforeunload', event => { if (draft) { event.preventDefault(); event.returnValue = ''; } });
-async function reloadLibrary() { const next = await bridge.getLibrary(); draft = undefined; templateFill = undefined; blocked = false; search.value = ''; group.value = ''; favorites.checked = false; update(next); status.textContent = '内容库已从导入或备份更新。'; }
+async function reloadLibrary() { aiFillGen++; aiFillingDraftId = null; const next = await bridge.getLibrary(); draft = undefined; templateFill = undefined; blocked = false; search.value = ''; group.value = ''; favorites.checked = false; update(next); status.textContent = '内容库已从导入或备份更新。'; }
 function handleCapture(text: string, autoFillAI = false) {
     if (busy) { capturePending = { text, autoFillAI }; return; }
-    if (draft) { status.textContent = '请先保存或取消当前编辑，再收录新的文字。'; return; }
+    if (draft) { setMode('library'); status.textContent = '请先保存或取消当前编辑，再收录新的文字。'; return; }
     try {
         if (newDraft(text)) {
             setMode('library');

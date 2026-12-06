@@ -316,9 +316,11 @@ export class OfficeServices {
             getAIState:()=>this.ai.getState(),
             saveAIProfile:value=>{
                 const req = record(value);
+                const newAPIKey = req.newAPIKey === undefined ? undefined : string(req.newAPIKey, 4096);
+                if (newAPIKey?.includes('\0')) throw new Error('Invalid API key');
                 return this.ai.saveProfile({
                     profile: record(req.profile) as unknown as AIProviderProfile,
-                    ...(typeof req.newAPIKey === 'string' ? { newAPIKey: req.newAPIKey } : {}),
+                    ...(newAPIKey !== undefined ? { newAPIKey } : {}),
                     ...(typeof req.clearAPIKey === 'boolean' ? { clearAPIKey: req.clearAPIKey } : {}),
                 } as SaveAIProfileRequest);
             },
@@ -326,9 +328,11 @@ export class OfficeServices {
             setActiveAIProfile:value=>this.ai.setActiveProfile(string(value, 64)),
             testAIConnection:value=>{
                 const req = record(value);
+                const draftAPIKey = req.draftAPIKey === undefined ? undefined : string(req.draftAPIKey, 4096);
+                if (draftAPIKey?.includes('\0')) throw new Error('Invalid API key');
                 return this.ai.testConnection({
                     profile: record(req.profile) as unknown as AIProviderProfile,
-                    ...(typeof req.draftAPIKey === 'string' ? { draftAPIKey: req.draftAPIKey } : {}),
+                    ...(draftAPIKey !== undefined ? { draftAPIKey } : {}),
                     ...(typeof req.clearAPIKey === 'boolean' ? { clearAPIKey: req.clearAPIKey } : {}),
                 } as TestAIConnectionRequest);
             },

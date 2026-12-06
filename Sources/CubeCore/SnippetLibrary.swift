@@ -37,6 +37,21 @@ public struct TextSnippet: Identifiable, Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey { case id, title, group, body, fields, isFavorite, isTemplate, updatedAt }
 
+    private static func parseUpdatedAtString(_ raw: String) -> Date? {
+        let withFrac = ISO8601DateFormatter()
+        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = withFrac.date(from: raw) { return date }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: raw)
+    }
+
+    private static func formatUpdatedAtString(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: date)
+    }
+
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(UUID.self, forKey: .id)
@@ -46,7 +61,25 @@ public struct TextSnippet: Identifiable, Codable, Equatable, Sendable {
         fields = try values.decode([SnippetField].self, forKey: .fields)
         isFavorite = try values.decode(Bool.self, forKey: .isFavorite)
         isTemplate = try values.decodeIfPresent(Bool.self, forKey: .isTemplate) ?? false
-        updatedAt = try values.decodeIfPresent(Date.self, forKey: .updatedAt)
+        if let iso = try? values.decodeIfPresent(String.self, forKey: .updatedAt) {
+            updatedAt = Self.parseUpdatedAtString(iso)
+        } else {
+            updatedAt = try values.decodeIfPresent(Date.self, forKey: .updatedAt)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encode(group, forKey: .group)
+        try container.encode(body, forKey: .body)
+        try container.encode(fields, forKey: .fields)
+        try container.encode(isFavorite, forKey: .isFavorite)
+        try container.encode(isTemplate, forKey: .isTemplate)
+        if let updatedAt {
+            try container.encode(Self.formatUpdatedAtString(updatedAt), forKey: .updatedAt)
+        }
     }
 
     public var fullText: String {

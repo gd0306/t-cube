@@ -32,42 +32,55 @@ export class ClipboardHistoryRecorder {
     setNewTextListener(listener: ((entry: ClipboardHistoryEntry) => void) | undefined): void { this.onNewTextRecorded = listener; }
     async attachArchive(store: ClipboardArchiveStore, enabled: boolean): Promise<void> {
         this.archiveStore = store;
-        this.archiveEnabled = enabled;
         if (enabled) {
-            const loaded = await store.load(Date.now());
-            this.archive = new ClipboardArchive(loaded);
-            if (!this.history.snapshot().length) this.history.restoreArchived(this.archive.snapshot());
+            try {
+                const loaded = await store.load(Date.now());
+                this.archive = new ClipboardArchive(loaded);
+                this.archiveEnabled = true;
+                if (!this.history.snapshot().length) this.history.restoreArchived(this.archive.snapshot());
+            } catch (error) {
+                this.archiveEnabled = false;
+                this.archive = new ClipboardArchive();
+                this.publish();
+                throw error;
+            }
         } else {
+            this.archiveEnabled = false;
             this.archive = new ClipboardArchive();
         }
         this.publish();
     }
     async setArchiveEnabled(enabled: boolean, clearExisting: boolean): Promise<void> {
-        this.archiveEnabled = enabled;
         if (enabled) {
             const loaded = this.archiveStore ? await this.archiveStore.load(Date.now()) : [];
-            this.archive = new ClipboardArchive(loaded);
+            const nextArchive = new ClipboardArchive(loaded);
             const current = this.history.snapshot();
             for (let i = current.length - 1; i >= 0; i--) {
                 const e = current[i];
-                this.archive.record({ id: e.id, text: e.text, capturedAt: e.copiedAt, isPinned: Boolean(e.pinned), category: e.category, categorySource: e.categorySource });
+                nextArchive.record({ id: e.id, text: e.text, capturedAt: e.copiedAt, isPinned: Boolean(e.pinned), category: e.category, categorySource: e.categorySource });
             }
-            this.archive.pruneExpired(Date.now());
+            nextArchive.pruneExpired(Date.now());
+            this.archive = nextArchive;
+            this.archiveEnabled = true;
             if (!current.length) this.history.restoreArchived(this.archive.snapshot());
             await this.persistArchiveNow();
         } else {
+            this.archiveEnabled = false;
             this.archive = new ClipboardArchive();
             if (clearExisting && this.archiveStore) {
-                await this.whenArchiveIdle();
-                await this.archiveStore.removeFile();
+                await this.clearArchiveOnly();
             }
         }
         this.publish();
     }
     async clearArchiveOnly(): Promise<void> {
         this.archive.clear();
-        await this.whenArchiveIdle();
-        if (this.archiveStore) await this.archiveStore.removeFile();
+        const store = this.archiveStore;
+        const next = this.archiveWriteChain.catch(() => {}).then(async () => {
+            if (store) await store.removeFile();
+        });
+        this.archiveWriteChain = next.catch(() => {});
+        await next;
     }
     getArchivedEntries(now = Date.now()): ArchivedClipboardEntry[] {
         if (!this.archiveEnabled) return [];

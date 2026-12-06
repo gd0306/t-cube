@@ -76,11 +76,12 @@ export class AICredentialsStore {
     }
 
     async validateReadable(): Promise<void> {
-        await this.loadDocument();
+        await this.getAllMasks();
     }
 
     async getAPIKey(profileId: string): Promise<string | undefined> {
         const doc = await this.loadDocument();
+        if (!Object.hasOwn(doc.keys, profileId)) return undefined;
         const stored = doc.keys[profileId];
         if (!stored) return undefined;
         const value = doc.encrypted ? this.decryptValue(stored) : stored;
@@ -99,13 +100,13 @@ export class AICredentialsStore {
 
     async getAllMasks(): Promise<Record<string, string>> {
         const doc = await this.loadDocument();
-        const masks: Record<string, string> = {};
+        const masks: Record<string, string> = Object.create(null);
         for (const [id, stored] of Object.entries(doc.keys)) {
             if (!stored) continue;
             const raw = doc.encrypted ? this.decryptValue(stored) : stored;
             if (raw.trim()) masks[id] = maskAPIKey(raw);
         }
-        return masks;
+        return { ...masks };
     }
 
     async setAPIKey(profileId: string, apiKey: string): Promise<void> {
@@ -116,7 +117,7 @@ export class AICredentialsStore {
         }
         const doc = await this.loadDocument();
         // Normalize existing keys if encryption state changed.
-        const plainKeys: Record<string, string> = {};
+        const plainKeys: Record<string, string> = Object.create(null);
         for (const [id, stored] of Object.entries(doc.keys)) {
             plainKeys[id] = doc.encrypted ? this.decryptValue(stored) : stored;
         }
@@ -126,8 +127,8 @@ export class AICredentialsStore {
 
     async removeAPIKey(profileId: string): Promise<void> {
         const doc = await this.loadDocument();
-        if (!(profileId in doc.keys)) return;
-        const plainKeys: Record<string, string> = {};
+        if (!Object.hasOwn(doc.keys, profileId)) return;
+        const plainKeys: Record<string, string> = Object.create(null);
         for (const [id, stored] of Object.entries(doc.keys)) {
             if (id === profileId) continue;
             plainKeys[id] = doc.encrypted ? this.decryptValue(stored) : stored;
@@ -142,17 +143,17 @@ export class AICredentialsStore {
 
     private async savePlainKeys(plainKeys: Record<string, string>): Promise<void> {
         const encrypted = this.cipher !== null;
-        const keys: Record<string, string> = {};
+        const keys: Record<string, string> = Object.create(null);
         for (const [id, plain] of Object.entries(plainKeys)) {
             keys[id] = encrypted ? this.cipher!.encrypt(plain) : plain;
         }
-        const nextDoc: CredentialsDocument = { version: 1, encrypted, keys };
+        const nextDoc: CredentialsDocument = { version: 1, encrypted, keys: { ...keys } };
         await atomicWriteJSON(this.filePath, nextDoc);
     }
 
     private async loadDocument(): Promise<CredentialsDocument> {
         const parsed = await readJSONIfExists(this.filePath);
-        if (parsed === undefined) return { version: 1, encrypted: this.cipher !== null, keys: {} };
+        if (parsed === undefined) return { version: 1, encrypted: this.cipher !== null, keys: Object.create(null) };
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
             throw new Error('本地凭据文件格式损坏。');
         }
@@ -161,7 +162,7 @@ export class AICredentialsStore {
         if (!rec.keys || typeof rec.keys !== 'object' || Array.isArray(rec.keys)) {
             throw new Error('本地凭据文件结构无效。');
         }
-        const keys: Record<string, string> = {};
+        const keys: Record<string, string> = Object.create(null);
         for (const [k, v] of Object.entries(rec.keys as Record<string, unknown>)) {
             if (typeof v !== 'string') throw new Error('本地凭据条目无效。');
             keys[k] = v;

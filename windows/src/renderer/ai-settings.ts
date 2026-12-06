@@ -60,6 +60,7 @@ export function renderAISettings(content: HTMLElement): () => void {
     let clearAPIKey = false;
     let revealDraftKey = false;
     let testGeneration = 0;
+    let selectionEpoch = 0;
     let testing = false;
     let testResult: { ok: boolean; text: string } | null = null;
     let pendingDisableArchive = false;
@@ -80,6 +81,7 @@ export function renderAISettings(content: HTMLElement): () => void {
     }
 
     function selectProfile(profile: AIProviderProfile, asNew = false) {
+        selectionEpoch++;
         cancelInFlightTest();
         selectedId = profile.id;
         isNewDraft = asNew;
@@ -126,6 +128,12 @@ export function renderAISettings(content: HTMLElement): () => void {
         }
         if (state.credentialsLoadError) {
             warnings.append(el('div', `本地凭据读取异常（原文件已保留）：${state.credentialsLoadError}`, 'ai-banner error'));
+        }
+        if (state.archiveLoadError) {
+            warnings.append(el('div', `本地剪贴板归档读取异常（原文件已保留）：${state.archiveLoadError}`, 'ai-banner error'));
+        }
+        if (state.digestsLoadError) {
+            warnings.append(el('div', `每周汇总存档读取异常（原文件已保留）：${state.digestsLoadError}`, 'ai-banner error'));
         }
         if (!state.encryptionAvailable) {
             warnings.append(el('div', '当前系统安全加密服务不可用，API Key 将以本机受限文件方式保存。', 'ai-banner warn'));
@@ -251,7 +259,7 @@ export function renderAISettings(content: HTMLElement): () => void {
             nameInput.type = 'text';
             nameInput.value = d.name;
             nameInput.placeholder = '例如：Google Gemini';
-            nameInput.oninput = () => { d.name = nameInput.value; };
+            nameInput.oninput = () => { d.name = nameInput.value; cancelInFlightTest(); };
             nameField.append(nameInput);
 
             // Protocol
@@ -277,7 +285,7 @@ export function renderAISettings(content: HTMLElement): () => void {
             modelInput.type = 'text';
             modelInput.value = d.model;
             modelInput.placeholder = '例如：gemini-2.5-flash / gpt-4o-mini';
-            modelInput.oninput = () => { d.model = modelInput.value; };
+            modelInput.oninput = () => { d.model = modelInput.value; cancelInFlightTest(); };
             modelField.append(modelInput);
 
             grid.append(presetField, nameField, protoField, modelField);
@@ -289,7 +297,7 @@ export function renderAISettings(content: HTMLElement): () => void {
             urlInput.type = 'text';
             urlInput.value = d.baseURL;
             urlInput.placeholder = 'https://api.openai.com/v1';
-            urlInput.oninput = () => { d.baseURL = urlInput.value; };
+            urlInput.oninput = () => { d.baseURL = urlInput.value; cancelInFlightTest(); };
             urlField.append(urlInput);
             grid.append(urlField);
 
@@ -302,13 +310,13 @@ export function renderAISettings(content: HTMLElement): () => void {
                 keyStatus.append(el('span', `已保存：${savedMask}`, 'ai-mask'));
                 const clearBtn = el('button', '清除密钥', 'quiet ai-link-btn');
                 clearBtn.type = 'button';
-                clearBtn.onclick = () => { clearAPIKey = true; draftAPIKey = ''; renderBody(); };
+                clearBtn.onclick = () => { clearAPIKey = true; draftAPIKey = ''; cancelInFlightTest(); renderBody(); };
                 keyStatus.append(clearBtn);
             } else if (savedMask && clearAPIKey) {
                 keyStatus.append(el('span', '保存后将清除已存密钥', 'ai-mask warn'));
                 const undoBtn = el('button', '撤销', 'quiet ai-link-btn');
                 undoBtn.type = 'button';
-                undoBtn.onclick = () => { clearAPIKey = false; renderBody(); };
+                undoBtn.onclick = () => { clearAPIKey = false; cancelInFlightTest(); renderBody(); };
                 keyStatus.append(undoBtn);
             }
             keyHeader.append(keyStatus);
@@ -323,6 +331,7 @@ export function renderAISettings(content: HTMLElement): () => void {
             keyInput.oninput = () => {
                 draftAPIKey = keyInput.value;
                 if (draftAPIKey.trim()) clearAPIKey = false;
+                cancelInFlightTest();
             };
             const eyeBtn = el('button', revealDraftKey ? '隐藏' : '显示', 'ai-eye-btn');
             eyeBtn.type = 'button';
@@ -342,7 +351,7 @@ export function renderAISettings(content: HTMLElement): () => void {
             const authCheck = el('input');
             authCheck.type = 'checkbox';
             authCheck.checked = d.requiresAPIKey;
-            authCheck.onchange = () => { d.requiresAPIKey = authCheck.checked; };
+            authCheck.onchange = () => { d.requiresAPIKey = authCheck.checked; cancelInFlightTest(); };
             authLabel.append(authCheck, el('span', '需要 API Key 鉴权'));
 
             const timeoutWrap = el('label', undefined, 'ai-timeout-label');
@@ -356,6 +365,7 @@ export function renderAISettings(content: HTMLElement): () => void {
                 const v = Math.round(Number(timeoutInput.value));
                 d.timeoutSeconds = Number.isFinite(v) ? Math.max(15, Math.min(180, v)) : 45;
                 timeoutInput.value = String(d.timeoutSeconds);
+                cancelInFlightTest();
             };
             timeoutWrap.append(timeoutInput);
             optsRow.append(authLabel, timeoutWrap);
@@ -402,9 +412,10 @@ export function renderAISettings(content: HTMLElement): () => void {
                 useBtn.onclick = () => {
                     setFeedback('');
                     void window.tcube.setActiveAIProfile(d.id).then(next => {
+                        if (disposed) return;
                         setFeedback(`已切换当前模型为「${d.name}」。`, 'ok');
                         syncSelectionFromState(next);
-                    }).catch(err => setFeedback(err instanceof Error ? err.message : String(err), 'error'));
+                    }).catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
                 };
                 actions.append(useBtn);
             }
@@ -416,6 +427,7 @@ export function renderAISettings(content: HTMLElement): () => void {
                 const cancelBtn = el('button', '取消');
                 cancelBtn.type = 'button';
                 cancelBtn.onclick = () => {
+                    selectionEpoch++;
                     cancelInFlightTest();
                     isNewDraft = false;
                     draft = null;
@@ -427,14 +439,18 @@ export function renderAISettings(content: HTMLElement): () => void {
                 deleteBtn.type = 'button';
                 deleteBtn.onclick = () => {
                     if (!window.confirm(`确定删除模型配置「${d.name}」及其已保存的本地 API Key 吗？`)) return;
+                    const epoch = selectionEpoch;
                     cancelInFlightTest();
                     setFeedback('');
                     void window.tcube.deleteAIProfile(d.id).then(next => {
-                        draft = null;
-                        selectedId = null;
+                        if (disposed) return;
+                        if (epoch === selectionEpoch) {
+                            draft = null;
+                            selectedId = null;
+                        }
                         setFeedback(`已删除模型配置「${d.name}」。`, 'ok');
                         syncSelectionFromState(next);
-                    }).catch(err => setFeedback(err instanceof Error ? err.message : String(err), 'error'));
+                    }).catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
                 };
                 actions.append(deleteBtn);
             }
@@ -442,22 +458,29 @@ export function renderAISettings(content: HTMLElement): () => void {
             const saveBtn = el('button', '保存配置', 'primary');
             saveBtn.type = 'button';
             saveBtn.onclick = () => {
+                const epoch = selectionEpoch;
+                const savedProfile = { ...d };
+                const keyToSave = draftAPIKey.trim();
+                const shouldClear = clearAPIKey;
                 cancelInFlightTest();
                 setFeedback('');
                 void window.tcube.saveAIProfile({
-                    profile: { ...d },
-                    ...(draftAPIKey.trim() ? { newAPIKey: draftAPIKey.trim() } : {}),
-                    ...(clearAPIKey ? { clearAPIKey: true } : {}),
+                    profile: savedProfile,
+                    ...(keyToSave ? { newAPIKey: keyToSave } : {}),
+                    ...(shouldClear ? { clearAPIKey: true } : {}),
                 }).then(next => {
-                    isNewDraft = false;
-                    selectedId = d.id;
-                    draft = null;
-                    draftAPIKey = '';
-                    clearAPIKey = false;
-                    revealDraftKey = false;
-                    setFeedback(`已保存模型配置「${d.name}」。`, 'ok');
+                    if (disposed) return;
+                    if (epoch === selectionEpoch) {
+                        isNewDraft = false;
+                        selectedId = savedProfile.id;
+                        draft = null;
+                        draftAPIKey = '';
+                        clearAPIKey = false;
+                        revealDraftKey = false;
+                    }
+                    setFeedback(`已保存模型配置「${savedProfile.name}」。`, 'ok');
                     syncSelectionFromState(next);
-                }).catch(err => setFeedback(err instanceof Error ? err.message : String(err), 'error'));
+                }).catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
             };
             actions.append(saveBtn);
             form.append(actions);
@@ -483,8 +506,8 @@ export function renderAISettings(content: HTMLElement): () => void {
             if (archiveCheck.checked) {
                 pendingDisableArchive = false;
                 void window.tcube.setClipboardArchiveEnabled({ enabled: true, clearExistingArchive: false })
-                    .then(next => { setFeedback('已开启剪贴板本地 7 天归档。', 'ok'); syncSelectionFromState(next); })
-                    .catch(err => { archiveCheck.checked = false; setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
+                    .then(next => { if (disposed) return; setFeedback('已开启剪贴板本地 7 天归档。', 'ok'); syncSelectionFromState(next); })
+                    .catch(err => { if (disposed) return; archiveCheck.checked = false; setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
             } else {
                 // Ask user whether to keep or wipe existing archive file before disabling.
                 archiveCheck.checked = true;
@@ -504,8 +527,8 @@ export function renderAISettings(content: HTMLElement): () => void {
             if (!window.confirm('确定清空本地 7 天剪贴板归档文件吗？此操作不可撤销（不影响常用内容库）。')) return;
             setFeedback('');
             void window.tcube.clearClipboardArchive()
-                .then(next => { setFeedback('已清空本地 7 天剪贴板归档。', 'ok'); syncSelectionFromState(next); })
-                .catch(err => setFeedback(err instanceof Error ? err.message : String(err), 'error'));
+                .then(next => { if (disposed) return; setFeedback('已清空本地 7 天剪贴板归档。', 'ok'); syncSelectionFromState(next); })
+                .catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
         };
         archiveRow.append(archiveLeft, clearArchiveBtn);
         card.append(archiveRow);
@@ -518,16 +541,16 @@ export function renderAISettings(content: HTMLElement): () => void {
             keepBtn.onclick = () => {
                 pendingDisableArchive = false;
                 void window.tcube.setClipboardArchiveEnabled({ enabled: false, clearExistingArchive: false })
-                    .then(next => { setFeedback('已关闭本地归档（原归档文件已保留且不会参与汇总）。', 'ok'); syncSelectionFromState(next); })
-                    .catch(err => setFeedback(err instanceof Error ? err.message : String(err), 'error'));
+                    .then(next => { if (disposed) return; setFeedback('已关闭本地归档（原归档文件已保留且不会参与汇总）。', 'ok'); syncSelectionFromState(next); })
+                    .catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
             };
             const wipeBtn = el('button', '关闭并清空归档', 'danger');
             wipeBtn.type = 'button';
             wipeBtn.onclick = () => {
                 pendingDisableArchive = false;
                 void window.tcube.setClipboardArchiveEnabled({ enabled: false, clearExistingArchive: true })
-                    .then(next => { setFeedback('已关闭并清空本地 7 天归档。', 'ok'); syncSelectionFromState(next); })
-                    .catch(err => setFeedback(err instanceof Error ? err.message : String(err), 'error'));
+                    .then(next => { if (disposed) return; setFeedback('已关闭并清空本地 7 天归档。', 'ok'); syncSelectionFromState(next); })
+                    .catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
             };
             const cancelBtn = el('button', '取消', 'quiet');
             cancelBtn.type = 'button';
@@ -546,8 +569,8 @@ export function renderAISettings(content: HTMLElement): () => void {
         autoCheck.onchange = () => {
             setFeedback('');
             void window.tcube.setAutoCategorizeEnabled(autoCheck.checked)
-                .then(next => { setFeedback(autoCheck.checked ? '已开启低频批量自动分类。' : '已关闭自动分类。', 'ok'); syncSelectionFromState(next); })
-                .catch(err => { autoCheck.checked = !autoCheck.checked; setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
+                .then(next => { if (disposed) return; setFeedback(autoCheck.checked ? '已开启低频批量自动分类。' : '已关闭自动分类。', 'ok'); syncSelectionFromState(next); })
+                .catch(err => { if (disposed) return; autoCheck.checked = !autoCheck.checked; setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
         };
         autoLabel.append(autoCheck, el('strong', '新剪贴板内容低频批量自动分类'));
         autoLeft.append(
@@ -570,7 +593,11 @@ export function renderAISettings(content: HTMLElement): () => void {
         );
         const openDigestBtn = el('button', '打开每周汇总…');
         openDigestBtn.type = 'button';
-        openDigestBtn.onclick = () => { void window.tcube.showWeeklyDigest(); };
+        openDigestBtn.onclick = () => {
+            void window.tcube.showWeeklyDigest().catch(err => {
+                if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error');
+            });
+        };
         head.append(headText, openDigestBtn);
         card.append(head);
 
@@ -613,9 +640,10 @@ export function renderAISettings(content: HTMLElement): () => void {
                 weekday: Number(daySel.value),
                 hour: Number(hourSel.value),
             }).then(next => {
+                if (disposed) return;
                 setFeedback('已更新每周汇总计划。', 'ok');
                 syncSelectionFromState(next);
-            }).catch(err => setFeedback(err instanceof Error ? err.message : String(err), 'error'));
+            }).catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
         };
 
         modeSel.onchange = saveSchedule;
@@ -658,6 +686,7 @@ export function renderAISettings(content: HTMLElement): () => void {
             delBtn.onclick = () => {
                 setFeedback('');
                 void window.tcube.deleteAICustomAction(action.id).then(next => {
+                    if (disposed) return;
                     if (editingActionId === action.id) {
                         editingActionId = null;
                         actionTitleDraft = '';
@@ -665,7 +694,7 @@ export function renderAISettings(content: HTMLElement): () => void {
                     }
                     setFeedback(`已删除快捷指令「${action.title}」。`, 'ok');
                     syncSelectionFromState(next);
-                }).catch(err => setFeedback(err instanceof Error ? err.message : String(err), 'error'));
+                }).catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
             };
             row.append(info, editBtn, delBtn);
             list.append(row);
@@ -698,12 +727,13 @@ export function renderAISettings(content: HTMLElement): () => void {
                 };
                 setFeedback('');
                 void window.tcube.saveAICustomAction(payload).then(next => {
+                    if (disposed) return;
                     editingActionId = null;
                     actionTitleDraft = '';
                     actionInstructionDraft = '';
                     setFeedback(`已保存快捷指令「${payload.title.trim()}」。`, 'ok');
                     syncSelectionFromState(next);
-                }).catch(err => setFeedback(err instanceof Error ? err.message : String(err), 'error'));
+                }).catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
             };
             btnRow.append(saveBtn);
             if (editingActionId) {
