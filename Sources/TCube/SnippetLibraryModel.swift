@@ -12,6 +12,7 @@ final class SnippetLibraryModel: ObservableObject {
     @Published var favoritesOnly = false
     @Published var selectedID: UUID?
     @Published var pendingCapture: String?
+    @Published var pendingAICapture: String?
     @Published var status = "选择内容，复制或粘贴到原来的输入框。"
     @Published var error: String?
     @Published private(set) var mutationsEnabled = true
@@ -64,11 +65,14 @@ final class SnippetLibraryModel: ObservableObject {
     }
 
     @discardableResult
-    func save(_ snippet: TextSnippet) -> Bool {
+    func save(_ snippet: TextSnippet, stampUpdatedAt: Bool = false) -> Bool {
         var candidate = library
         var saved = snippet
         saved.title = saved.title.trimmingCharacters(in: .whitespacesAndNewlines)
         saved.group = saved.group.trimmingCharacters(in: .whitespacesAndNewlines)
+        if stampUpdatedAt {
+            saved.updatedAt = Date()
+        }
         if let index = candidate.items.firstIndex(where: { $0.id == saved.id }) {
             candidate.items[index] = saved
         } else {
@@ -80,6 +84,27 @@ final class SnippetLibraryModel: ObservableObject {
         if favoritesOnly && !saved.isFavorite { favoritesOnly = false }
         selectedID = saved.id
         return true
+    }
+
+    @discardableResult
+    func applyGroupUpdates(_ updates: [UUID: String]) -> Int {
+        guard mutationsEnabled, !updates.isEmpty else { return 0 }
+        var candidate = library
+        let now = Date()
+        var changed = 0
+        for index in candidate.items.indices {
+            let id = candidate.items[index].id
+            guard let rawGroup = updates[id] else { continue }
+            let trimmed = rawGroup.trimmingCharacters(in: .whitespacesAndNewlines)
+            if candidate.items[index].group != trimmed {
+                candidate.items[index].group = trimmed
+                candidate.items[index].updatedAt = now
+                changed += 1
+            }
+        }
+        guard changed > 0 else { return 0 }
+        guard persist(candidate, status: "已批量更新 \(changed) 条内容的分组。") else { return 0 }
+        return changed
     }
 
     @discardableResult

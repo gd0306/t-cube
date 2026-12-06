@@ -1,0 +1,660 @@
+import Combine
+import CubeCore
+import Foundation
+
+struct ClipboardCategorizeSummary: Equatable, Sendable {
+    let categorizedCount: Int
+    let skippedSensitiveCount: Int
+}
+
+struct SnippetGroupPreview: Equatable, Sendable {
+    let suggestions: [SnippetGroupSuggestion]
+    let skippedSensitiveCount: Int
+}
+
+@MainActor
+final class AIAssistantModel: ObservableObject {
+    @Published private(set) var settings = AISettings()
+    @Published private(set) var digests: [WeeklyDigestRecord] = []
+    @Published private(set) var pendingReminderWeek: CalendarWeekRange?
+    @Published private(set) var isWorking = false
+    @Published private(set) var activeTaskLabel = ""
+    @Published var status = ""
+    @Published var lastError: String?
+    @Published private(set) var settingsLoadError: String?
+    @Published private(set) var credentialsLoadError: String?
+
+    var openSettingsRequested: (() -> Void)?
+
+    private let settingsStore: AISettingsStore
+    private let credentialsStore: AICredentialsStore
+    private let archiveStore: ClipboardArchiveStore
+    private let digestStore: WeeklyDigestStore
+    private let transport: any AIChatTransport
+    private weak var history: ClipboardHistoryModel?
+    private weak var library: SnippetLibraryModel?
+
+    private var activeTask: Task<Void, Never>?
+    private var autoCategorizeTimer: Task<Void, Never>?
+    private var weeklyCheckTimer: Task<Void, Never>?
+    private var pendingAutoCategorizeCount = 0
+    private var isAutoCategorizing = false
+    private let schedulesTimers: Bool
+
+    init(
+        settingsStore: AISettingsStore = AISettingsStore(),
+        credentialsStore: AICredentialsStore = AICredentialsStore(),
+        archiveStore: ClipboardArchiveStore = ClipboardArchiveStore(),
+        digestStore: WeeklyDigestStore = WeeklyDigestStore(),
+        transport: any AIChatTransport = AIHTTPClient(),
+        history: ClipboardHistoryModel? = nil,
+        library: SnippetLibraryModel? = nil,
+        schedulesTimers: Bool = true
+    ) {
+        self.settingsStore = settingsStore
+        self.credentialsStore = credentialsStore
+        self.archiveStore = archiveStore
+        self.digestStore = digestStore
+        self.transport = transport
+        self.history = history
+        self.library = library
+        self.schedulesTimers = schedulesTimers
+
+        do {
+            settings = try settingsStore.load()
+        } catch {
+            settingsLoadError = "无法读取 AI 设置：\(error.localizedDescription)"
+            lastError = settingsLoadError
+        }
+
+        do {
+            digests = try digestStore.load()
+        } catch {
+            lastError = "无法读取周报存档：\(error.localizedDescription)"
+        }
+
+        if let history {
+            attach(history: history, library: library)
+        }
+        if schedulesTimers {
+            startSchedulers()
+        }
+    }
+
+    deinit {
+        activeTask?.cancel()
+        autoCategorizeTimer?.cancel()
+        weeklyCheckTimer?.cancel()
+    }
+
+    func attach(history: ClipboardHistoryModel, library: SnippetLibraryModel?) {
+        self.history = history
+        self.library = library
+        history.attachArchive(store: archiveStore, enabled: settings.clipboardArchiveEnabled)
+        history.onArchiveEntryRecorded = { [weak self] in
+            self?.handleNewArchivedEntry()
+        }
+    }
+
+    func startSchedulers() {
+        guard schedulesTimers else { return }
+        weeklyCheckTimer?.cancel()
+        weeklyCheckTimer = Task { [weak self] in
+            self?.checkWeeklySchedule()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1800)) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                self?.checkWeeklySchedule()
+            }
+        }
+    }
+
+    func stopSchedulers() {
+        activeTask?.cancel()
+        activeTask = nil
+        autoCategorizeTimer?.cancel()
+        autoCategorizeTimer = nil
+        weeklyCheckTimer?.cancel()
+        weeklyCheckTimer = nil
+    }
+
+    var isConfigured: Bool {
+        guard let active = settings.activeProfile else { return false }
+        if !active.requiresAPIKey { return true }
+        return (try? credentialsStore.hasKey(for: active.id)) == true
+    }
+
+    var activeProfileDisplayName: String {
+        settings.activeProfile?.name ?? "未配置模型"
+    }
+
+    func maskedKey(for profileID: UUID) -> String? {
+        try? credentialsStore.maskedKey(for: profileID)
+    }
+
+    func hasKey(for profileID: UUID) -> Bool {
+        (try? credentialsStore.hasKey(for: profileID)) == true
+    }
+
+    func openAISettings() {
+        openSettingsRequested?()
+    }
+
+    @discardableResult
+    func saveProfile(_ profile: AIProviderProfile, newAPIKey: String, clearAPIKey: Bool) -> Bool {
+        var cleaned = profile
+        cleaned.name = cleaned.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned.baseURL = cleaned.normalizedBaseURL
+        cleaned.model = cleaned.model.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        do {
+            try cleaned.validate()
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+
+        var candidate = settings
+        if let index = candidate.profiles.firstIndex(where: { $0.id == cleaned.id }) {
+            candidate.profiles[index] = cleaned
+        } else {
+            candidate.profiles.append(cleaned)
+        }
+        if candidate.activeProfileID == nil {
+            candidate.activeProfileID = cleaned.id
+        }
+
+        do {
+            try settingsStore.save(candidate)
+            let trimmedKey = newAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            if clearAPIKey {
+                try credentialsStore.removeAPIKey(for: cleaned.id)
+            } else if !trimmedKey.isEmpty {
+                try credentialsStore.setAPIKey(trimmedKey, for: cleaned.id)
+            }
+            settings = candidate
+            settingsLoadError = nil
+            credentialsLoadError = nil
+            lastError = nil
+            status = "已保存模型配置「\(cleaned.name)」。"
+            objectWillChange.send()
+            return true
+        } catch {
+            lastError = "保存配置失败：\(error.localizedDescription)"
+            return false
+        }
+    }
+
+    @discardableResult
+    func deleteProfile(_ id: UUID) -> Bool {
+        var candidate = settings
+        candidate.profiles.removeAll { $0.id == id }
+        if candidate.activeProfileID == id {
+            candidate.activeProfileID = candidate.profiles.first?.id
+        }
+        do {
+            try settingsStore.save(candidate)
+            try? credentialsStore.removeAPIKey(for: id)
+            settings = candidate
+            lastError = nil
+            status = "已删除模型配置。"
+            return true
+        } catch {
+            lastError = "删除配置失败：\(error.localizedDescription)"
+            return false
+        }
+    }
+
+    @discardableResult
+    func setActiveProfile(_ id: UUID) -> Bool {
+        guard settings.profiles.contains(where: { $0.id == id }) else { return false }
+        var candidate = settings
+        candidate.activeProfileID = id
+        return persistSettings(candidate, status: "已切换当前生效模型。")
+    }
+
+    func testConnection(profile: AIProviderProfile, draftAPIKey: String, clearAPIKey: Bool) async -> Result<Int, AIError> {
+        var cleaned = profile
+        cleaned.name = cleaned.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned.baseURL = cleaned.normalizedBaseURL
+        cleaned.model = cleaned.model.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let resolvedKey: String?
+        let trimmedDraft = draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedDraft.isEmpty {
+            resolvedKey = trimmedDraft
+        } else if clearAPIKey {
+            resolvedKey = nil
+        } else {
+            resolvedKey = try? credentialsStore.apiKey(for: cleaned.id)
+        }
+
+        if cleaned.requiresAPIKey, (resolvedKey == nil || resolvedKey!.isEmpty) {
+            return .failure(.missingAPIKey)
+        }
+
+        let start = Date()
+        do {
+            _ = try await transport.send(profile: cleaned, apiKey: resolvedKey, request: AIPromptBuilder.connectionTestRequest())
+            let elapsed = max(0, Int(Date().timeIntervalSince(start) * 1000))
+            return .success(elapsed)
+        } catch let error as AIError {
+            return .failure(error)
+        } catch {
+            return .failure(.networkUnavailable)
+        }
+    }
+
+    func setClipboardArchiveEnabled(_ enabled: Bool, clearExistingArchive: Bool) {
+        var candidate = settings
+        candidate.clipboardArchiveEnabled = enabled
+        if !enabled {
+            candidate.autoCategorizeEnabled = false
+        }
+        guard persistSettings(candidate, status: enabled ? "已开启剪贴板本地 7 天归档。" : "已关闭剪贴板本地 7 天归档。") else { return }
+        history?.setArchiveEnabled(enabled, clearExisting: clearExistingArchive)
+        if !enabled {
+            autoCategorizeTimer?.cancel()
+            autoCategorizeTimer = nil
+            pendingAutoCategorizeCount = 0
+        }
+    }
+
+    func clearClipboardArchive() {
+        history?.clearArchiveOnly()
+        status = "已清空剪贴板本地 7 天归档。"
+    }
+
+    func setAutoCategorizeEnabled(_ enabled: Bool) {
+        var candidate = settings
+        candidate.autoCategorizeEnabled = enabled && candidate.clipboardArchiveEnabled
+        _ = persistSettings(candidate, status: candidate.autoCategorizeEnabled ? "已开启低频批量自动分类。" : "已关闭自动分类。")
+        if !candidate.autoCategorizeEnabled {
+            autoCategorizeTimer?.cancel()
+            autoCategorizeTimer = nil
+            pendingAutoCategorizeCount = 0
+        }
+    }
+
+    func updateWeeklySchedule(_ schedule: WeeklyDigestSchedule) {
+        var candidate = settings
+        candidate.weeklyDigestSchedule = schedule
+        if persistSettings(candidate, status: "已更新每周汇总设置。") {
+            if schedule.mode == .manual {
+                pendingReminderWeek = nil
+            } else {
+                checkWeeklySchedule()
+            }
+        }
+    }
+
+    @discardableResult
+    func saveCustomAction(_ action: AICustomTextAction) -> Bool {
+        var cleaned = action
+        cleaned.title = cleaned.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned.instruction = cleaned.instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        var candidate = settings
+        if let idx = candidate.customTextActions.firstIndex(where: { $0.id == cleaned.id }) {
+            candidate.customTextActions[idx] = cleaned
+        } else {
+            candidate.customTextActions.append(cleaned)
+        }
+        return persistSettings(candidate, status: "已保存快捷指令「\(cleaned.title)」。")
+    }
+
+    @discardableResult
+    func deleteCustomAction(_ id: UUID) -> Bool {
+        var candidate = settings
+        candidate.customTextActions.removeAll { $0.id == id }
+        return persistSettings(candidate, status: "已删除自定义快捷指令。")
+    }
+
+    func cancelActiveTask() {
+        activeTask?.cancel()
+        activeTask = nil
+        isWorking = false
+        activeTaskLabel = ""
+        status = "已取消当前 AI 任务。"
+    }
+
+    func categorizeUncategorizedClipboardEntries(limit: Int = AIPromptBuilder.maxClipboardCategorizeBatchSize) async -> Result<ClipboardCategorizeSummary, AIError> {
+        guard let history else { return .success(ClipboardCategorizeSummary(categorizedCount: 0, skippedSensitiveCount: 0)) }
+        let uncategorized = history.entries.filter { $0.category == nil }
+        var candidates: [(id: UUID, text: String)] = []
+        var skippedSensitive = 0
+        for entry in uncategorized {
+            if SensitiveTextFilter.isSensitive(entry.text) {
+                skippedSensitive += 1
+                continue
+            }
+            candidates.append((id: entry.id, text: entry.text))
+            if candidates.count >= limit { break }
+        }
+        guard !candidates.isEmpty else {
+            let summary = ClipboardCategorizeSummary(categorizedCount: 0, skippedSensitiveCount: skippedSensitive)
+            status = skippedSensitive > 0 ? "没有可分类的普通记录（已跳过 \(skippedSensitive) 条疑似敏感内容）。" : "当前列表中的记录已全部分类。"
+            return .success(summary)
+        }
+
+        let request = AIPromptBuilder.clipboardCategorizeRequest(items: candidates)
+        let responseResult = await sendWithActiveProfile(request: request, taskLabel: "正在 AI 分类剪贴板…")
+        switch responseResult {
+        case .failure(let error):
+            return .failure(error)
+        case .success(let response):
+            do {
+                let validIDs = Set(candidates.map(\.id))
+                let assignments = try AIPromptBuilder.parseCategoryAssignments(response.text, validIDs: validIDs)
+                for (id, category) in assignments {
+                    history.setCategory(category, source: .ai, for: id)
+                }
+                let summary = ClipboardCategorizeSummary(categorizedCount: assignments.count, skippedSensitiveCount: skippedSensitive)
+                status = skippedSensitive > 0
+                    ? "已分类 \(assignments.count) 条（跳过 \(skippedSensitive) 条疑似敏感内容）。"
+                    : "已完成 \(assignments.count) 条剪贴板 AI 分类。"
+                return .success(summary)
+            } catch let error as AIError {
+                lastError = error.localizedDescription
+                return .failure(error)
+            } catch {
+                let mapped = AIError.invalidResponse(error.localizedDescription)
+                lastError = mapped.localizedDescription
+                return .failure(mapped)
+            }
+        }
+    }
+
+    func suggestSnippetGroups(onlyUngrouped: Bool) async -> Result<SnippetGroupPreview, AIError> {
+        guard let library else { return .success(SnippetGroupPreview(suggestions: [], skippedSensitiveCount: 0)) }
+        let targetPool = onlyUngrouped
+            ? library.items.filter { $0.group.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            : library.items
+        var candidates: [TextSnippet] = []
+        var skippedSensitive = 0
+        for snippet in targetPool {
+            if SensitiveTextFilter.isSensitive(snippet) {
+                skippedSensitive += 1
+            } else {
+                candidates.append(snippet)
+            }
+        }
+        guard !candidates.isEmpty else {
+            return .success(SnippetGroupPreview(suggestions: [], skippedSensitiveCount: skippedSensitive))
+        }
+
+        let request = AIPromptBuilder.snippetGroupRequest(snippets: candidates, existingGroups: library.groups)
+        let responseResult = await sendWithActiveProfile(request: request, taskLabel: "正在生成分组建议…")
+        switch responseResult {
+        case .failure(let error):
+            return .failure(error)
+        case .success(let response):
+            do {
+                let suggestions = try AIPromptBuilder.parseSnippetGroupSuggestions(response.text, snippets: candidates)
+                return .success(SnippetGroupPreview(suggestions: suggestions, skippedSensitiveCount: skippedSensitive))
+            } catch let error as AIError {
+                lastError = error.localizedDescription
+                return .failure(error)
+            } catch {
+                let mapped = AIError.invalidResponse(error.localizedDescription)
+                lastError = mapped.localizedDescription
+                return .failure(mapped)
+            }
+        }
+    }
+
+    @discardableResult
+    func applySnippetGroupSuggestions(_ updates: [UUID: String]) -> Int {
+        guard let library else { return 0 }
+        let count = library.applyGroupUpdates(updates)
+        if count > 0 {
+            status = "已更新 \(count) 条常用内容的分组。"
+        }
+        return count
+    }
+
+    func generateStructuredSnippet(from text: String) async -> Result<AISnippetDraft, AIError> {
+        let existingGroups = library?.groups ?? []
+        let request = AIPromptBuilder.structuredSnippetRequest(text: text, existingGroups: existingGroups)
+        let responseResult = await sendWithActiveProfile(request: request, taskLabel: "正在 AI 整理常用内容…")
+        switch responseResult {
+        case .failure(let error):
+            return .failure(error)
+        case .success(let response):
+            do {
+                let draft = try AIPromptBuilder.parseStructuredSnippet(response.text, fallbackText: text)
+                return .success(draft)
+            } catch let error as AIError {
+                lastError = error.localizedDescription
+                return .failure(error)
+            } catch {
+                let mapped = AIError.invalidResponse(error.localizedDescription)
+                lastError = mapped.localizedDescription
+                return .failure(mapped)
+            }
+        }
+    }
+
+    func runTextAction(_ action: BuiltInAITextAction, on text: String) async -> Result<String, AIError> {
+        let request = AIPromptBuilder.textActionRequest(text: text, builtIn: action)
+        return await sendTextTransform(request: request, label: "正在执行「\(action.title)」…")
+    }
+
+    func runCustomTextAction(_ action: AICustomTextAction, on text: String) async -> Result<String, AIError> {
+        let request = AIPromptBuilder.customTextActionRequest(text: text, action: action)
+        return await sendTextTransform(request: request, label: "正在执行「\(action.title)」…")
+    }
+
+    func sourceBundle(for week: CalendarWeekRange, includeSnippetOverview: Bool = false) -> WeeklyDigestSourceBundle {
+        let sessionEntries = history?.entries ?? []
+        let archivedEntries = (try? archiveStore.load(pruningAt: Date()).entries) ?? []
+        let snippets = library?.items ?? []
+        return WeeklyDigestPlanner.buildSourceBundle(
+            week: week,
+            sessionEntries: sessionEntries,
+            archivedEntries: archivedEntries,
+            snippets: snippets,
+            includeSnippetOverviewIfEmpty: includeSnippetOverview
+        )
+    }
+
+    func generateWeeklyDigest(for week: CalendarWeekRange, includeSnippetOverview: Bool = false) async -> Result<WeeklyDigestRecord, AIError> {
+        guard let active = settings.activeProfile else {
+            return .failure(.notConfigured)
+        }
+        let bundle = sourceBundle(for: week, includeSnippetOverview: includeSnippetOverview)
+        guard !bundle.isEmpty else {
+            return .failure(.invalidResponse("该周暂无可汇总的剪贴板或常用内容。"))
+        }
+
+        let request = AIPromptBuilder.weeklyDigestRequest(
+            weekLabel: week.displayLabel,
+            clipboardContext: bundle.clipboardContext,
+            snippetContext: bundle.snippetContext
+        )
+        let responseResult = await sendWithActiveProfile(request: request, taskLabel: "正在生成 \(week.shortLabel) 每周汇总…")
+        switch responseResult {
+        case .failure(let error):
+            return .failure(error)
+        case .success(let response):
+            let record = WeeklyDigestRecord(
+                weekKey: week.weekKey,
+                weekStart: week.start,
+                weekEnd: week.end,
+                generatedAt: Date(),
+                profileName: active.name,
+                model: response.model,
+                clipboardItemCount: bundle.clipboardItemCount,
+                snippetItemCount: bundle.snippetItemCount,
+                skippedSensitiveCount: bundle.skippedSensitiveCount,
+                summaryMarkdown: response.text
+            )
+            do {
+                try digestStore.upsert(record)
+                digests = try digestStore.load()
+                if pendingReminderWeek?.weekKey == week.weekKey {
+                    pendingReminderWeek = nil
+                }
+                markWeekTriggered(week.weekKey)
+                status = "已生成 \(week.shortLabel) 每周汇总。"
+                return .success(record)
+            } catch {
+                let err = AIError.invalidResponse("保存周报失败：\(error.localizedDescription)")
+                lastError = err.localizedDescription
+                return .failure(err)
+            }
+        }
+    }
+
+    func deleteDigest(_ id: UUID) {
+        do {
+            try digestStore.delete(id: id)
+            digests = try digestStore.load()
+            status = "已删除该份周报。"
+        } catch {
+            lastError = "删除周报失败：\(error.localizedDescription)"
+        }
+    }
+
+    func dismissReminder() {
+        if let week = pendingReminderWeek {
+            markWeekTriggered(week.weekKey)
+        }
+        pendingReminderWeek = nil
+    }
+
+    func checkWeeklySchedule(now: Date = Date(), calendar: Calendar = .current) {
+        let existingKeys = Set(digests.map(\.weekKey))
+        guard let targetWeek = WeeklyDigestPlanner.scheduledTargetWeek(
+            schedule: settings.weeklyDigestSchedule,
+            existingWeekKeys: existingKeys,
+            hasContentForWeek: { [weak self] week in
+                guard let self else { return false }
+                let bundle = self.sourceBundle(for: week, includeSnippetOverview: false)
+                return bundle.clipboardItemCount + bundle.snippetItemCount >= 3
+            },
+            now: now,
+            calendar: calendar
+        ) else {
+            return
+        }
+
+        switch settings.weeklyDigestSchedule.mode {
+        case .manual:
+            return
+        case .reminder:
+            pendingReminderWeek = targetWeek
+        case .autoGenerate:
+            guard isConfigured else {
+                pendingReminderWeek = targetWeek
+                return
+            }
+            markWeekTriggered(targetWeek.weekKey)
+            Task { [weak self] in
+                _ = await self?.generateWeeklyDigest(for: targetWeek, includeSnippetOverview: false)
+            }
+        }
+    }
+
+    private func handleNewArchivedEntry() {
+        guard settings.clipboardArchiveEnabled, settings.autoCategorizeEnabled, isConfigured else { return }
+        pendingAutoCategorizeCount += 1
+        if pendingAutoCategorizeCount >= 5 {
+            triggerAutoCategorizeNow()
+        } else if autoCategorizeTimer == nil {
+            autoCategorizeTimer = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(600)) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                self?.triggerAutoCategorizeNow()
+            }
+        }
+    }
+
+    private func triggerAutoCategorizeNow() {
+        autoCategorizeTimer?.cancel()
+        autoCategorizeTimer = nil
+        guard !isAutoCategorizing, !isWorking, pendingAutoCategorizeCount > 0 else { return }
+        pendingAutoCategorizeCount = 0
+        isAutoCategorizing = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.isAutoCategorizing = false }
+            _ = await self.categorizeUncategorizedClipboardEntries()
+        }
+    }
+
+    private func markWeekTriggered(_ weekKey: String) {
+        guard settings.weeklyDigestSchedule.lastTriggeredWeekKey != weekKey else { return }
+        var candidate = settings
+        candidate.weeklyDigestSchedule.lastTriggeredWeekKey = weekKey
+        _ = persistSettings(candidate, status: status)
+    }
+
+    private func sendTextTransform(request: AIChatRequest, label: String) async -> Result<String, AIError> {
+        let responseResult = await sendWithActiveProfile(request: request, taskLabel: label)
+        switch responseResult {
+        case .success(let response):
+            return .success(response.text)
+        case .failure(let error):
+            return .failure(error)
+        }
+    }
+
+    private func sendWithActiveProfile(request: AIChatRequest, taskLabel: String) async -> Result<AIChatResponse, AIError> {
+        guard let profile = settings.activeProfile else {
+            lastError = AIError.notConfigured.localizedDescription
+            return .failure(.notConfigured)
+        }
+        let apiKey: String?
+        do {
+            apiKey = try credentialsStore.apiKey(for: profile.id)
+        } catch {
+            credentialsLoadError = error.localizedDescription
+            lastError = "无法读取本机 API 密钥：\(error.localizedDescription)"
+            return .failure(.invalidResponse(error.localizedDescription))
+        }
+        if profile.requiresAPIKey, (apiKey == nil || apiKey!.isEmpty) {
+            lastError = AIError.missingAPIKey.localizedDescription
+            return .failure(.missingAPIKey)
+        }
+
+        isWorking = true
+        activeTaskLabel = taskLabel
+        lastError = nil
+        defer {
+            isWorking = false
+            activeTaskLabel = ""
+        }
+
+        do {
+            let response = try await transport.send(profile: profile, apiKey: apiKey, request: request)
+            return .success(response)
+        } catch let error as AIError {
+            if error != .cancelled {
+                lastError = error.localizedDescription
+            }
+            return .failure(error)
+        } catch is CancellationError {
+            return .failure(.cancelled)
+        } catch {
+            lastError = AIError.networkUnavailable.localizedDescription
+            return .failure(.networkUnavailable)
+        }
+    }
+
+    @discardableResult
+    private func persistSettings(_ candidate: AISettings, status newStatus: String) -> Bool {
+        do {
+            try settingsStore.save(candidate)
+            settings = candidate
+            settingsLoadError = nil
+            lastError = nil
+            if !newStatus.isEmpty { status = newStatus }
+            return true
+        } catch {
+            lastError = "保存 AI 设置失败：\(error.localizedDescription)"
+            return false
+        }
+    }
+}

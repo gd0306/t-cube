@@ -1,0 +1,226 @@
+import AppKit
+import CubeCore
+import Foundation
+import Testing
+@testable import TCube
+
+private final class MockAIChatTransport: AIChatTransport, @unchecked Sendable {
+    struct Call: Sendable {
+        let profile: AIProviderProfile
+        let apiKey: String?
+        let request: AIChatRequest
+    }
+
+    private let lock = NSLock()
+    private var _calls: [Call] = []
+    var calls: [Call] { lock.withLock { _calls } }
+    private let handler: @Sendable (AIProviderProfile, String?, AIChatRequest) async throws -> AIChatResponse
+
+    init(handler: @escaping @Sendable (AIProviderProfile, String?, AIChatRequest) async throws -> AIChatResponse) {
+        self.handler = handler
+    }
+
+    func send(profile: AIProviderProfile, apiKey: String?, request: AIChatRequest) async throws -> AIChatResponse {
+        lock.withLock { _calls.append(Call(profile: profile, apiKey: apiKey, request: request)) }
+        return try await handler(profile, apiKey, request)
+    }
+}
+
+@MainActor
+struct AIAssistantModelTests {
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TCubeAIAssistantModelTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func makeFixture(
+        dir: URL,
+        handler: @escaping @Sendable (AIProviderProfile, String?, AIChatRequest) async throws -> AIChatResponse
+    ) -> (AIAssistantModel, ClipboardHistoryModel, SnippetLibraryModel, MockAIChatTransport) {
+        let settingsStore = AISettingsStore(url: dir.appendingPathComponent("ai-settings.json"))
+        let credStore = AICredentialsStore(url: dir.appendingPathComponent("ai-credentials.json"))
+        let archiveStore = ClipboardArchiveStore(url: dir.appendingPathComponent("clipboard-archive.json"))
+        let digestStore = WeeklyDigestStore(url: dir.appendingPathComponent("weekly-digests.json"))
+        let snippetStore = SnippetStore(url: dir.appendingPathComponent("content-library.json"))
+
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("tcube-ai-test-\(UUID().uuidString)"))
+        let history = ClipboardHistoryModel(pasteboard: pasteboard, schedulesPolling: false)
+        let library = SnippetLibraryModel(store: snippetStore)
+        let transport = MockAIChatTransport(handler: handler)
+        let assistant = AIAssistantModel(
+            settingsStore: settingsStore,
+            credentialsStore: credStore,
+            archiveStore: archiveStore,
+            digestStore: digestStore,
+            transport: transport,
+            history: history,
+            library: library,
+            schedulesTimers: false
+        )
+        return (assistant, history, library, transport)
+    }
+
+    @Test func profileSaveMasksKeyAndDraftConnectionTestReusesStoredKey() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (assistant, _, _, transport) = makeFixture(dir: dir) { profile, _, _ in
+            AIChatResponse(text: "OK", model: profile.model)
+        }
+
+        let profile = AIProviderPreset.deepseek.makeDefaultProfile()
+        #expect(assistant.saveProfile(profile, newAPIKey: "sk-deepseek-test-4321", clearAPIKey: false))
+        #expect(assistant.settings.activeProfileID == profile.id)
+        #expect(assistant.maskedKey(for: profile.id) == "••••4321")
+
+        // Edit draft model/URL without re-entering API key -> testConnection reuses saved key
+        var editedDraft = profile
+        editedDraft.model = "deepseek-reasoner"
+        let result = await assistant.testConnection(profile: editedDraft, draftAPIKey: "", clearAPIKey: false)
+        switch result {
+        case .success(let latencyMs):
+            #expect(latencyMs >= 0)
+        case .failure(let error):
+            Issue.record("Expected connection test success, got \(error)")
+        }
+        #expect(transport.calls.count == 1)
+        #expect(transport.calls[0].profile.model == "deepseek-reasoner")
+        #expect(transport.calls[0].apiKey == "sk-deepseek-test-4321")
+    }
+
+    @Test func archiveSyncRestoresAcrossShutdownRemovesEditedSecretsAndClearsWithUserClear() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (assistant, history, _, _) = makeFixture(dir: dir) { profile, _, _ in
+            AIChatResponse(text: "OK", model: profile.model)
+        }
+
+        assistant.setClipboardArchiveEnabled(true, clearExistingArchive: false)
+        history.recordTextForTesting("第一条工作记录")
+        history.recordTextForTesting("sk-proj-1234567890abcdef1234567890")
+        #expect(history.entries.count == 2)
+
+        let normalID = try #require(history.entries.first(where: { $0.text == "第一条工作记录" })?.id)
+        #expect(history.setCategory("沟通与文档", source: .manual, for: normalID))
+
+        // App shutdown must clear memory ONLY, keeping 7-day disk archive intact
+        history.shutdown()
+        #expect(history.entries.isEmpty)
+
+        // Recreate models to simulate restart -> normal record & category restored, secret absent
+        let (assistant2, history2, _, _) = makeFixture(dir: dir) { profile, _, _ in
+            AIChatResponse(text: "OK", model: profile.model)
+        }
+        _ = assistant2
+        #expect(history2.entries.count == 1)
+        #expect(history2.entries[0].text == "第一条工作记录")
+        #expect(history2.entries[0].category == "沟通与文档")
+
+        // Editing to sensitive text removes it from disk archive
+        let restoredID = history2.entries[0].id
+        #expect(history2.updateText(id: restoredID, text: "ghp_1234567890abcdefghij1234567890abcd"))
+        let archiveStore = ClipboardArchiveStore(url: dir.appendingPathComponent("clipboard-archive.json"))
+        #expect(try archiveStore.load().entries.isEmpty)
+
+        // Explicit user clearText clears both memory and disk archive
+        history2.recordTextForTesting("另一条普通内容")
+        #expect(try archiveStore.load().entries.count == 1)
+        history2.clearText()
+        #expect(history2.entries.isEmpty)
+        #expect(try archiveStore.load().entries.isEmpty)
+    }
+
+    @Test func categorizeClipboardAndSnippetGroupsAndStructuredDraftAndTextActions() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (assistant, history, library, transport) = makeFixture(dir: dir) { profile, _, request in
+            if request.systemPrompt.contains("剪贴板文本分类") {
+                // Extract UUIDs from prompt and assign categories
+                let regex = try NSRegularExpression(pattern: #"[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}"#, options: .caseInsensitive)
+                let range = NSRange(request.userPrompt.startIndex..., in: request.userPrompt)
+                let ids = regex.matches(in: request.userPrompt, range: range).compactMap {
+                    Range($0.range, in: request.userPrompt).map { String(request.userPrompt[$0]) }
+                }
+                let items = ids.map { "{\"id\":\"\($0)\",\"category\":\"开发与代码\"}" }.joined(separator: ",")
+                return AIChatResponse(text: "[\(items)]", model: profile.model)
+            }
+            if request.systemPrompt.contains("常用内容库整理") {
+                let regex = try NSRegularExpression(pattern: #"[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}"#, options: .caseInsensitive)
+                let range = NSRange(request.userPrompt.startIndex..., in: request.userPrompt)
+                let ids = regex.matches(in: request.userPrompt, range: range).compactMap {
+                    Range($0.range, in: request.userPrompt).map { String(request.userPrompt[$0]) }
+                }
+                let items = ids.map { "{\"id\":\"\($0)\",\"group\":\"研发常用\"}" }.joined(separator: ",")
+                return AIChatResponse(text: "[\(items)]", model: profile.model)
+            }
+            if request.systemPrompt.contains("常用内容入库助手") {
+                return AIChatResponse(text: #"{"title":"部署命令","group":"研发常用","body":"ssh {{主机}}","fields":[],"isTemplate":true}"#, model: profile.model)
+            }
+            return AIChatResponse(text: "Translated result", model: profile.model)
+        }
+
+        let profile = AIProviderPreset.openai.makeDefaultProfile()
+        #expect(assistant.saveProfile(profile, newAPIKey: "sk-openai-valid-1234", clearAPIKey: false))
+
+        // Clipboard categorize skips secrets and updates normal entries
+        history.recordTextForTesting("git status && swift test")
+        history.recordTextForTesting("sk-proj-1234567890abcdef1234567890")
+        let catResult = await assistant.categorizeUncategorizedClipboardEntries()
+        let summary = try catResult.get()
+        #expect(summary.categorizedCount == 1)
+        #expect(summary.skippedSensitiveCount == 1)
+        #expect(history.entries.first(where: { $0.text == "git status && swift test" })?.category == "开发与代码")
+
+        // Snippet grouping returns preview without mutating library until applied
+        let normalSnippet = TextSnippet(title: "Git 清理脚本", group: "", body: "git clean -fd")
+        let secretSnippet = TextSnippet(title: "生产 Token", group: "", body: "ghp_1234567890abcdefghij1234567890abcd")
+        #expect(library.save(normalSnippet))
+        #expect(library.save(secretSnippet))
+
+        let preview = try await assistant.suggestSnippetGroups(onlyUngrouped: true).get()
+        #expect(preview.skippedSensitiveCount == 1)
+        #expect(preview.suggestions.count == 1)
+        #expect(preview.suggestions[0].suggestedGroup == "研发常用")
+        #expect(library.items.first(where: { $0.id == normalSnippet.id })?.group == "")
+
+        let appliedCount = assistant.applySnippetGroupSuggestions([normalSnippet.id: "研发常用"])
+        #expect(appliedCount == 1)
+        #expect(library.items.first(where: { $0.id == normalSnippet.id })?.group == "研发常用")
+
+        // AI structured snippet & text action
+        let draft = try await assistant.generateStructuredSnippet(from: "ssh prod-server").get()
+        #expect(draft.title == "部署命令")
+        #expect(draft.isTemplate == true)
+
+        let processed = try await assistant.runTextAction(.translate, on: "你好世界").get()
+        #expect(processed == "Translated result")
+        #expect(transport.calls.count == 4)
+    }
+
+    @Test func weeklyDigestGenerationAndAutoScheduleWorkEndToEnd() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (assistant, history, _, _) = makeFixture(dir: dir) { profile, _, _ in
+            AIChatResponse(text: "## 本周概览\n本周重点完成 AI 助手设计。", model: profile.model)
+        }
+
+        let profile = AIProviderPreset.deepseek.makeDefaultProfile()
+        #expect(assistant.saveProfile(profile, newAPIKey: "sk-deepseek-valid-9999", clearAPIKey: false))
+        assistant.setClipboardArchiveEnabled(true, clearExistingArchive: false)
+        history.recordTextForTesting("https://swift.org")
+        history.recordTextForTesting("周报事项：完成本地大模型配置")
+        history.recordTextForTesting("设计评审通过")
+
+        let currentWeek = CalendarWeekRange.current()
+        let record = try await assistant.generateWeeklyDigest(for: currentWeek, includeSnippetOverview: false).get()
+        #expect(record.weekKey == currentWeek.weekKey)
+        #expect(record.clipboardItemCount == 3)
+        #expect(record.summaryMarkdown.contains("本周概览"))
+        #expect(assistant.digests.count == 1)
+
+        // Reminder check when digest already exists for current week should not trigger reminder
+        assistant.checkWeeklySchedule(now: currentWeek.end)
+        #expect(assistant.pendingReminderWeek == nil)
+    }
+}

@@ -8,11 +8,16 @@ final class ClipboardHistoryModel: ObservableObject {
     @Published private(set) var entries: [ClipboardHistoryEntry] = []
     @Published private(set) var images: [ClipboardHistoryImage] = []
     @Published private(set) var isEnabled = false
+    @Published private(set) var archiveEnabled = false
     @Published var query = ""
+    @Published var selectedCategory: String? = nil
     @Published var status = "应用启动后自动记录新复制的文本和图片；可随时暂停。"
     @Published private(set) var recordingNotice: String?
+    var onArchiveEntryRecorded: (() -> Void)?
     private var history = ClipboardHistory()
     private var recorder: ClipboardHistoryRecorder?
+    private var archiveStore: ClipboardArchiveStore?
+    private var archive = ClipboardArchive()
 
     init(pasteboard: NSPasteboard = .general, schedulesPolling: Bool = true) {
         recorder = ClipboardHistoryRecorder(reader: PasteboardHistoryReader(pasteboard: pasteboard),
@@ -22,9 +27,66 @@ final class ClipboardHistoryModel: ObservableObject {
             receivedText: { [weak self] text in self?.receive(text) })
     }
 
-    var visibleEntries: [ClipboardHistoryEntry] { history.filtered(query: query) }
+    var visibleEntries: [ClipboardHistoryEntry] { history.filtered(query: query, category: selectedCategory) }
+    var availableCategories: [String] {
+        let present = Set(entries.compactMap(\.category))
+        return ClipboardCategory.defaults.filter { present.contains($0) }
+    }
+    var hasUncategorizedEntries: Bool { entries.contains { $0.category == nil } }
     var totalUTF8Bytes: Int { history.totalUTF8Bytes }
     var totalImageBytes: Int { history.totalImageBytes }
+
+    func attachArchive(store: ClipboardArchiveStore, enabled: Bool) {
+        archiveStore = store
+        archiveEnabled = enabled
+        guard enabled else { return }
+        loadAndRestoreArchive()
+    }
+
+    func setArchiveEnabled(_ enabled: Bool, clearExisting: Bool) {
+        archiveEnabled = enabled
+        if enabled {
+            loadAndRestoreArchive()
+            // Persist current non-sensitive session entries into archive as well
+            for entry in history.entries.reversed() {
+                archive.record(
+                    id: entry.id,
+                    text: entry.text,
+                    at: entry.capturedAt,
+                    isPinned: entry.isPinned,
+                    category: entry.category,
+                    categorySource: entry.categorySource
+                )
+            }
+            persistArchive()
+        } else if clearExisting {
+            clearArchiveOnly()
+        }
+    }
+
+    func clearArchiveOnly() {
+        archive.clear()
+        try? archiveStore?.removeFile()
+    }
+
+    private func loadAndRestoreArchive() {
+        guard let archiveStore else { return }
+        do {
+            archive = try archiveStore.load(pruningAt: Date())
+            if history.entries.isEmpty && !archive.entries.isEmpty {
+                history.restoreArchived(archive.entries)
+                entries = history.entries
+            }
+        } catch {
+            status = "无法读取本地 7 天剪贴板归档：\(error.localizedDescription)"
+        }
+    }
+
+    private func persistArchive() {
+        guard archiveEnabled, let archiveStore else { return }
+        archive.pruneExpired(now: Date())
+        try? archiveStore.save(archive)
+    }
 
     func mergedText(selectedIDs: Set<UUID>, trimLines: Bool, collapseBlankLines: Bool) -> String? {
         history.mergedText(selectedIDs: selectedIDs, query: query, trimLines: trimLines, collapseBlankLines: collapseBlankLines)
@@ -34,13 +96,17 @@ final class ClipboardHistoryModel: ObservableObject {
         guard !isEnabled else { return }
         recorder?.start()
         isEnabled = true
-        status = "正在记录新复制的文本和图片，仅在本次运行的内存中保留。"
+        status = archiveEnabled
+            ? "正在记录新复制的文本和图片（非敏感文本将本地保留 7 天）。"
+            : "正在记录新复制的文本和图片，仅在本次运行的内存中保留。"
     }
 
     func pause() {
         recorder?.stop()
         isEnabled = false
-        status = "已暂停记录；已有历史保留在本次运行的内存中。"
+        status = archiveEnabled
+            ? "已暂停记录；已有 7 天本地归档保持不变。"
+            : "已暂停记录；已有历史保留在本次运行的内存中。"
     }
 
     func poll() { recorder?.poll() }
@@ -53,7 +119,22 @@ final class ClipboardHistoryModel: ObservableObject {
             return false
         }
         entries = history.entries
+        if archiveEnabled {
+            _ = archive.updateText(id: id, text: text)
+            persistArchive()
+        }
         status = "已保存修改；系统剪贴板保持原样。"
+        return true
+    }
+
+    @discardableResult
+    func setCategory(_ category: String?, source: ClipboardCategorySource?, for id: UUID) -> Bool {
+        guard history.setCategory(category, source: source, for: id) else { return false }
+        entries = history.entries
+        if archiveEnabled {
+            _ = archive.setCategory(category, source: source, for: id)
+            persistArchive()
+        }
         return true
     }
 
@@ -62,8 +143,14 @@ final class ClipboardHistoryModel: ObservableObject {
         guard history.togglePin(id) else { return false }
         entries = history.entries
         let pinned = entries.first(where: { $0.id == id })?.isPinned == true
+        if archiveEnabled {
+            _ = archive.setPinned(pinned, for: id)
+            persistArchive()
+        }
         if !pinned { recordingNotice = nil }
-        status = pinned ? "已置顶该条文字（退出应用后仍会清除）。" : "已取消置顶。"
+        status = pinned
+            ? (archiveEnabled ? "已置顶该条文字。" : "已置顶该条文字（退出应用后仍会清除）。")
+            : "已取消置顶。"
         return true
     }
 
@@ -98,6 +185,10 @@ final class ClipboardHistoryModel: ObservableObject {
     func delete(_ id: UUID) -> Bool {
         guard history.delete(id) else { return false }
         entries = history.entries
+        if archiveEnabled {
+            _ = archive.delete(id)
+            persistArchive()
+        }
         recordingNotice = nil
         status = "已删除这条历史。"
         return true
@@ -116,8 +207,12 @@ final class ClipboardHistoryModel: ObservableObject {
         recorder?.clearTextCapture()
         history.clearText()
         entries = []
+        if archiveEnabled {
+            archive.clear()
+            persistArchive()
+        }
         recordingNotice = nil
-        status = "文字历史已清空；图片历史保留。"
+        status = archiveEnabled ? "文字历史及本地 7 天归档已清空；图片历史保留。" : "文字历史已清空；图片历史保留。"
     }
 
     func clearImages() {
@@ -134,14 +229,28 @@ final class ClipboardHistoryModel: ObservableObject {
         history.clear()
         entries = []
         images = []
+        if archiveEnabled {
+            archive.clear()
+            persistArchive()
+        }
         recordingNotice = nil
-        status = "剪贴板历史已清空。"
+        status = archiveEnabled ? "剪贴板历史及本地 7 天归档已清空。" : "剪贴板历史已清空。"
     }
 
     func shutdown() {
         pause()
-        clear()
+        // On app termination, clear in-memory session only; preserve opt-in 7-day archive on disk.
+        recorder?.markSelfWrite()
+        history.clear()
+        entries = []
+        images = []
+        recordingNotice = nil
         query = ""
+        selectedCategory = nil
+    }
+
+    func recordTextForTesting(_ text: String) {
+        receive(text)
     }
 
     private func receive(_ image: ClipboardHistoryImagePayload) {
@@ -162,6 +271,19 @@ final class ClipboardHistoryModel: ObservableObject {
         }
         recordingNotice = nil
         entries = history.entries
+        if archiveEnabled, let recorded = entries.first(where: { $0.text.utf8.elementsEqual(text.utf8) }) {
+            if archive.record(
+                id: recorded.id,
+                text: recorded.text,
+                at: recorded.capturedAt,
+                isPinned: recorded.isPinned,
+                category: recorded.category,
+                categorySource: recorded.categorySource
+            ) {
+                persistArchive()
+                onArchiveEntryRecorded?()
+            }
+        }
         status = "已记录新的文本，共 \(entries.count) 条。"
     }
 
