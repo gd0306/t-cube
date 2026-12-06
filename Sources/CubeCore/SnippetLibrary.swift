@@ -20,9 +20,11 @@ public struct TextSnippet: Identifiable, Codable, Equatable, Sendable {
     public var fields: [SnippetField]
     public var isFavorite: Bool
     public var isTemplate: Bool
+    public var updatedAt: Date?
 
     public init(id: UUID = UUID(), title: String = "", group: String = "", body: String = "",
-                fields: [SnippetField] = [], isFavorite: Bool = false, isTemplate: Bool = false) {
+                fields: [SnippetField] = [], isFavorite: Bool = false, isTemplate: Bool = false,
+                updatedAt: Date? = nil) {
         self.id = id
         self.title = title
         self.group = group
@@ -30,9 +32,10 @@ public struct TextSnippet: Identifiable, Codable, Equatable, Sendable {
         self.fields = fields
         self.isFavorite = isFavorite
         self.isTemplate = isTemplate
+        self.updatedAt = updatedAt
     }
 
-    private enum CodingKeys: String, CodingKey { case id, title, group, body, fields, isFavorite, isTemplate }
+    private enum CodingKeys: String, CodingKey { case id, title, group, body, fields, isFavorite, isTemplate, updatedAt }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -43,6 +46,7 @@ public struct TextSnippet: Identifiable, Codable, Equatable, Sendable {
         fields = try values.decode([SnippetField].self, forKey: .fields)
         isFavorite = try values.decode(Bool.self, forKey: .isFavorite)
         isTemplate = try values.decodeIfPresent(Bool.self, forKey: .isTemplate) ?? false
+        updatedAt = try values.decodeIfPresent(Date.self, forKey: .updatedAt)
     }
 
     public var fullText: String {

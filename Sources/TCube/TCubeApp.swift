@@ -80,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switch action {
             case .contentLibrary: self.snippetLibrary.show()
             case .clipboardHistory: self.snippetLibrary.showHistory()
+            case .weeklyDigest: self.snippetLibrary.show()
             case .settings: self.showEditor()
             case .hideCube: self.toggleCube()
             }

@@ -33,12 +33,13 @@ public enum WebsiteTarget {
 
 /// Built-in T-Cube actions that can be pinned directly onto a cube slot.
 public enum BuiltInActionTarget: String, CaseIterable, Identifiable, Sendable {
-    case contentLibrary, clipboardHistory, settings, hideCube
+    case contentLibrary, clipboardHistory, weeklyDigest, settings, hideCube
     public var id: String { rawValue }
     public var title: String {
         switch self {
         case .contentLibrary: "常用内容"
         case .clipboardHistory: "剪贴板历史"
+        case .weeklyDigest: "每周汇总"
         case .settings: "T-Cube 设置"
         case .hideCube: "隐藏立方体"
         }
@@ -47,6 +48,7 @@ public enum BuiltInActionTarget: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .contentLibrary: "text.bubble.fill"
         case .clipboardHistory: "clipboard.fill"
+        case .weeklyDigest: "doc.text.magnifyingglass"
         case .settings: "slider.horizontal.3"
         case .hideCube: "eye.slash.fill"
         }

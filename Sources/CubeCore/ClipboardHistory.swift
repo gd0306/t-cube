@@ -5,12 +5,17 @@ public struct ClipboardHistoryEntry: Identifiable, Equatable, Sendable {
     public let text: String
     public let capturedAt: Date
     public let isPinned: Bool
+    public let category: String?
+    public let categorySource: ClipboardCategorySource?
 
-    public init(id: UUID = UUID(), text: String, capturedAt: Date = Date(), isPinned: Bool = false) {
+    public init(id: UUID = UUID(), text: String, capturedAt: Date = Date(), isPinned: Bool = false,
+                category: String? = nil, categorySource: ClipboardCategorySource? = nil) {
         self.id = id
         self.text = text
         self.capturedAt = capturedAt
         self.isPinned = isPinned
+        self.category = category
+        self.categorySource = categorySource
     }
 }
 
@@ -156,11 +161,15 @@ public struct ClipboardHistory: Equatable, Sendable {
         let duplicate = entries.firstIndex { $0.text.utf8.elementsEqual(text.utf8) }
         let id: UUID
         let pinned: Bool
+        let category: String?
+        let categorySource: ClipboardCategorySource?
         if let duplicate {
             let previous = entries.remove(at: duplicate)
             totalUTF8Bytes -= previous.text.utf8.count
             id = previous.id
             pinned = previous.isPinned
+            category = previous.category
+            categorySource = previous.categorySource
         } else {
             if entries.count >= Self.maximumEntryCount || totalUTF8Bytes + text.utf8.count > Self.maximumTotalUTF8Bytes {
                 let pinnedEntries = entries.filter(\.isPinned)
@@ -172,9 +181,12 @@ public struct ClipboardHistory: Equatable, Sendable {
             }
             id = UUID()
             pinned = false
+            category = nil
+            categorySource = nil
         }
         let insertionIndex = pinned ? 0 : (entries.firstIndex(where: { !$0.isPinned }) ?? entries.count)
-        entries.insert(ClipboardHistoryEntry(id: id, text: text, capturedAt: date, isPinned: pinned), at: insertionIndex)
+        entries.insert(ClipboardHistoryEntry(id: id, text: text, capturedAt: date, isPinned: pinned,
+                                             category: category, categorySource: categorySource), at: insertionIndex)
         totalUTF8Bytes += text.utf8.count
         while entries.count > Self.maximumEntryCount || totalUTF8Bytes > Self.maximumTotalUTF8Bytes {
             let victimIndex = entries.lastIndex(where: { !$0.isPinned }) ?? (entries.count - 1)
@@ -187,7 +199,9 @@ public struct ClipboardHistory: Equatable, Sendable {
     public mutating func togglePin(_ id: UUID) -> Bool {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return false }
         let old = entries[index]
-        entries[index] = ClipboardHistoryEntry(id: old.id, text: old.text, capturedAt: old.capturedAt, isPinned: !old.isPinned)
+        entries[index] = ClipboardHistoryEntry(id: old.id, text: old.text, capturedAt: old.capturedAt,
+                                               isPinned: !old.isPinned, category: old.category,
+                                               categorySource: old.categorySource)
         entries.sort { lhs, rhs in
             if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
             return lhs.capturedAt > rhs.capturedAt
@@ -195,10 +209,61 @@ public struct ClipboardHistory: Equatable, Sendable {
         return true
     }
 
-    public func filtered(query: String) -> [ClipboardHistoryEntry] {
+    @discardableResult
+    public mutating func setCategory(_ category: String?, source: ClipboardCategorySource?, for id: UUID) -> Bool {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return false }
+        let old = entries[index]
+        let normalized = category.map(ClipboardCategory.normalized)
+        entries[index] = ClipboardHistoryEntry(
+            id: old.id,
+            text: old.text,
+            capturedAt: old.capturedAt,
+            isPinned: old.isPinned,
+            category: normalized,
+            categorySource: normalized == nil ? nil : (source ?? .manual)
+        )
+        return true
+    }
+
+    public mutating func restoreArchived(_ archived: [ArchivedClipboardEntry]) {
+        clearText()
+        let ordered = archived
+            .filter { Self.accepts($0.text) }
+            .sorted { lhs, rhs in
+                if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+                return lhs.capturedAt > rhs.capturedAt
+            }
+        var seenIDs = Set<UUID>()
+        for item in ordered {
+            guard entries.count < Self.maximumEntryCount else { break }
+            let byteCount = item.text.utf8.count
+            guard totalUTF8Bytes + byteCount <= Self.maximumTotalUTF8Bytes else { continue }
+            guard seenIDs.insert(item.id).inserted else { continue }
+            entries.append(ClipboardHistoryEntry(
+                id: item.id,
+                text: item.text,
+                capturedAt: item.capturedAt,
+                isPinned: item.isPinned,
+                category: item.category,
+                categorySource: item.categorySource
+            ))
+            totalUTF8Bytes += byteCount
+        }
+    }
+
+    public func filtered(query: String, category: String? = nil) -> [ClipboardHistoryEntry] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return entries }
-        return entries.filter { $0.text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        return entries.filter { entry in
+            if let category {
+                if category.isEmpty {
+                    guard entry.category == nil else { return false }
+                } else {
+                    guard entry.category == category else { return false }
+                }
+            }
+            guard !query.isEmpty else { return true }
+            return entry.text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
     }
 
     /// Editing is session-only and never evicts an unrelated record to make room.
@@ -208,7 +273,8 @@ public struct ClipboardHistory: Equatable, Sendable {
         let previous = entries[index]
         let bytes = totalUTF8Bytes - previous.text.utf8.count + text.utf8.count
         guard bytes <= Self.maximumTotalUTF8Bytes else { return false }
-        entries[index] = ClipboardHistoryEntry(id: id, text: text, capturedAt: previous.capturedAt, isPinned: previous.isPinned)
+        entries[index] = ClipboardHistoryEntry(id: id, text: text, capturedAt: previous.capturedAt,
+                                               isPinned: previous.isPinned, category: nil, categorySource: nil)
         totalUTF8Bytes = bytes
         return true
     }
