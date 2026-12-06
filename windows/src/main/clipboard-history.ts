@@ -1,6 +1,8 @@
 import { CLIPBOARD_TEXT_ACTIONS, processClipboardText, type ClipboardTextAction } from '../shared/clipboard-text-processing';
 import { ClipboardHistory, type HistoryImage } from '../core/clipboard-history';
-import { mergeHistoryText, type ClipboardMergeRequest, type ClipboardHistoryState } from '../shared/clipboard-history';
+import { ClipboardArchive, type ArchivedClipboardEntry } from '../core/ai-core';
+import type { ClipboardArchiveStore } from '../core/ai-stores';
+import { mergeHistoryText, type ClipboardCategorySource, type ClipboardHistoryEntry, type ClipboardMergeRequest, type ClipboardHistoryState } from '../shared/clipboard-history';
 export interface ClipboardHistoryReader { sequence(): number | null; read(isCurrent: () => boolean): Promise<string | HistoryImage | {skippedImage:string} | null> }
 export type HistoryScheduler = (callback: () => void, milliseconds: number) => () => void;
 const schedulePolling: HistoryScheduler = (callback, milliseconds) => {
@@ -19,9 +21,79 @@ export class ClipboardHistoryRecorder {
     private reading = false;
     private ownWrites = 0;
     private stopTimer: (() => void) | undefined;
+    private archiveStore: ClipboardArchiveStore | null = null;
+    private archiveEnabled = false;
+    private archive = new ClipboardArchive();
+    private archiveWriteChain: Promise<void> = Promise.resolve();
+    private onNewTextRecorded: ((entry: ClipboardHistoryEntry) => void) | undefined;
     constructor(private readonly reader: ClipboardHistoryReader, private readonly changed: (state: ClipboardHistoryState) => void,
                 private readonly schedule: HistoryScheduler = schedulePolling) {}
-    get state(): ClipboardHistoryState { return { isEnabled: this.enabled, entries: this.history.snapshot(), totalBytes: this.history.totalBytes, images: this.history.imageSnapshot(), totalImageBytes: this.history.totalImageBytes, imageNotice: this.imageNotice, recordingNotice: this.recordingNotice }; }
+    get state(): ClipboardHistoryState { return { isEnabled: this.enabled, entries: this.history.snapshot(), totalBytes: this.history.totalBytes, images: this.history.imageSnapshot(), totalImageBytes: this.history.totalImageBytes, imageNotice: this.imageNotice, recordingNotice: this.recordingNotice, archiveEnabled: this.archiveEnabled }; }
+    setNewTextListener(listener: ((entry: ClipboardHistoryEntry) => void) | undefined): void { this.onNewTextRecorded = listener; }
+    async attachArchive(store: ClipboardArchiveStore, enabled: boolean): Promise<void> {
+        this.archiveStore = store;
+        this.archiveEnabled = enabled;
+        if (enabled) {
+            const loaded = await store.load(Date.now());
+            this.archive = new ClipboardArchive(loaded);
+            if (!this.history.snapshot().length) this.history.restoreArchived(this.archive.snapshot());
+        } else {
+            this.archive = new ClipboardArchive();
+        }
+        this.publish();
+    }
+    async setArchiveEnabled(enabled: boolean, clearExisting: boolean): Promise<void> {
+        this.archiveEnabled = enabled;
+        if (enabled) {
+            const loaded = this.archiveStore ? await this.archiveStore.load(Date.now()) : [];
+            this.archive = new ClipboardArchive(loaded);
+            const current = this.history.snapshot();
+            for (let i = current.length - 1; i >= 0; i--) {
+                const e = current[i];
+                this.archive.record({ id: e.id, text: e.text, capturedAt: e.copiedAt, isPinned: Boolean(e.pinned), category: e.category, categorySource: e.categorySource });
+            }
+            this.archive.pruneExpired(Date.now());
+            if (!current.length) this.history.restoreArchived(this.archive.snapshot());
+            await this.persistArchiveNow();
+        } else {
+            this.archive = new ClipboardArchive();
+            if (clearExisting && this.archiveStore) {
+                await this.whenArchiveIdle();
+                await this.archiveStore.removeFile();
+            }
+        }
+        this.publish();
+    }
+    async clearArchiveOnly(): Promise<void> {
+        this.archive.clear();
+        await this.whenArchiveIdle();
+        if (this.archiveStore) await this.archiveStore.removeFile();
+    }
+    getArchivedEntries(now = Date.now()): ArchivedClipboardEntry[] {
+        if (!this.archiveEnabled) return [];
+        this.archive.pruneExpired(now);
+        return this.archive.snapshot();
+    }
+    async whenArchiveIdle(): Promise<void> {
+        await this.archiveWriteChain.catch(() => {});
+    }
+    private queueArchiveSave(): void {
+        if (!this.archiveEnabled || !this.archiveStore) return;
+        const snapshot = this.archive.snapshot();
+        const store = this.archiveStore;
+        this.archiveWriteChain = this.archiveWriteChain
+            .catch(() => {})
+            .then(() => store.save(snapshot))
+            .catch(() => { /* Keep memory state intact if archive disk save fails. */ });
+    }
+    private async persistArchiveNow(): Promise<void> {
+        if (!this.archiveStore) return;
+        const snapshot = this.archive.snapshot();
+        const store = this.archiveStore;
+        const next = this.archiveWriteChain.catch(() => {}).then(() => store.save(snapshot));
+        this.archiveWriteChain = next.catch(() => {});
+        await next;
+    }
     setEnabled(enabled: boolean): void {
         if (this.disposed || this.enabled === enabled) return;
         this.generation++; this.enabled = enabled;
@@ -50,6 +122,16 @@ export class ClipboardHistoryRecorder {
                 if (isText ? this.history.add(text) : this.history.addImage(text)) {
                     this.imageNotice = undefined;
                     this.recordingNotice = undefined;
+                    if (isText) {
+                        const recorded = this.history.snapshot().find(entry => entry.text === text);
+                        if (recorded) {
+                            if (this.archiveEnabled) {
+                                this.archive.record({ id: recorded.id, text: recorded.text, capturedAt: recorded.copiedAt, isPinned: Boolean(recorded.pinned), category: recorded.category, categorySource: recorded.categorySource });
+                                this.queueArchiveSave();
+                            }
+                            this.onNewTextRecorded?.(recorded);
+                        }
+                    }
                     this.publish();
                 } else if (this.history.recordingBlockedByPins) {
                     this.recordingNotice = `本次${isText ? '文字' : '图片'}未记录：置顶记录占用过多容量，请先取消部分置顶。`;
@@ -64,10 +146,46 @@ export class ClipboardHistoryRecorder {
         try { return await write(); }
         finally { this.ownWrites--; this.lastSequence = this.sequence(); }
     }
-    edit(id: string, text: string): void { this.history.edit(id, text); this.publish(); }
-    togglePin(id: string): boolean { const pinned = this.history.togglePin(id); if (!pinned) this.recordingNotice = undefined; this.publish(); return pinned; }
-    delete(id: string): void { this.history.delete(id); this.recordingNotice = undefined; this.publish(); }
-    clear(): void { this.generation++; this.lastSequence = this.sequence(); this.history.clear(); this.imageNotice = undefined; this.recordingNotice = undefined; this.publish(); }
+    edit(id: string, text: string): void {
+        this.history.edit(id, text);
+        if (this.archiveEnabled) { this.archive.updateText(id, text); this.queueArchiveSave(); }
+        this.publish();
+    }
+    togglePin(id: string): boolean {
+        const pinned = this.history.togglePin(id);
+        if (!pinned) this.recordingNotice = undefined;
+        if (this.archiveEnabled) { this.archive.setPinned(id, pinned); this.queueArchiveSave(); }
+        this.publish();
+        return pinned;
+    }
+    setCategory(id: string, category: string | null, source: ClipboardCategorySource | null): void {
+        const updated = this.history.setCategory(id, category, source);
+        let archiveUpdated = false;
+        if (this.archiveEnabled) {
+            archiveUpdated = this.archive.setCategory(id, category, source);
+            if (archiveUpdated) this.queueArchiveSave();
+        }
+        if (updated || archiveUpdated) this.publish();
+    }
+    delete(id: string): void {
+        this.history.delete(id);
+        this.recordingNotice = undefined;
+        if (this.archiveEnabled) { this.archive.delete(id); this.queueArchiveSave(); }
+        this.publish();
+    }
+    clear(): void {
+        this.generation++; this.lastSequence = this.sequence();
+        this.history.clear();
+        if (this.archiveEnabled) {
+            this.archive.clear();
+            const store = this.archiveStore;
+            if (store) {
+                this.archiveWriteChain = this.archiveWriteChain.catch(() => {}).then(() => store.removeFile()).catch(() => {});
+            }
+        }
+        this.imageNotice = undefined; this.recordingNotice = undefined;
+        this.publish();
+    }
     text(id: string): string {
         const entry = this.history.snapshot().find(entry => entry.id === id);
         if (!entry) throw new Error('此历史记录已删除或过期。');

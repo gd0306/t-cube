@@ -1,0 +1,761 @@
+import { randomUUID } from 'node:crypto';
+import {
+    BUILT_IN_AI_TEXT_ACTIONS,
+    defaultAISettings,
+    type AIAssistantState,
+    type AICustomTextAction,
+    type AIProviderProfile,
+    type AISettings,
+    type AISnippetDraft,
+    type CalendarWeekRangeDTO,
+    type ClipboardCategorizeSummary,
+    type RunAITextActionRequest,
+    type SaveAIProfileRequest,
+    type SnippetGroupPreview,
+    type TestAIConnectionRequest,
+    type WeeklyDigestRecord,
+    type WeeklyDigestSchedule,
+} from '../shared/ai-assistant';
+import type { ClipboardHistoryEntry } from '../shared/clipboard-history';
+import {
+    AI_LIMITS,
+    AIPromptBuilder,
+    buildAIRequest,
+    currentWeekRange,
+    decodeAIResponse,
+    isSensitiveSnippet,
+    isSensitiveText,
+    makeWeekRangeDTO,
+    previousWeekRange,
+    validateAIProfile,
+    validateCustomAction,
+    validateWeeklySchedule,
+    WeeklyDigestPlanner,
+    type AIChatRequest,
+    type AIChatResponse,
+} from '../core/ai-core';
+import type {
+    AICredentialsStore,
+    AISettingsStore,
+    ClipboardArchiveStore,
+    WeeklyDigestStore,
+} from '../core/ai-stores';
+import type { ClipboardHistoryRecorder } from './clipboard-history';
+import type { ContentLibraryService } from './content-library';
+
+export const SENSITIVE_CONFIRM_PREFIX = 'SENSITIVE_CONFIRM_REQUIRED:';
+
+export interface AIChatTransport {
+    send(
+        profile: AIProviderProfile,
+        apiKey: string | undefined,
+        request: AIChatRequest,
+        options?: { signal?: AbortSignal; timeoutOverrideMs?: number },
+    ): Promise<AIChatResponse>;
+}
+
+export class NodeFetchAITransport implements AIChatTransport {
+    async send(
+        profile: AIProviderProfile,
+        apiKey: string | undefined,
+        request: AIChatRequest,
+        options?: { signal?: AbortSignal; timeoutOverrideMs?: number },
+    ): Promise<AIChatResponse> {
+        const built = buildAIRequest(profile, apiKey, request, options?.timeoutOverrideMs);
+        const controller = new AbortController();
+        let timedOut = false;
+
+        const onExternalAbort = () => controller.abort();
+        if (options?.signal) {
+            if (options.signal.aborted) throw new Error('请求已取消。');
+            options.signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+
+        const timer = setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+        }, built.timeoutMs);
+        timer.unref?.();
+
+        try {
+            const response = await fetch(built.url, {
+                method: built.method,
+                headers: built.headers,
+                body: built.body,
+                redirect: 'error',
+                signal: controller.signal,
+            });
+            const rawBody = await readBoundedBody(response, AI_LIMITS.maxResponseBytes, controller);
+            return decodeAIResponse(profile.protocolKind, response.status, rawBody, profile.model);
+        } catch (error) {
+            if (timedOut) {
+                throw new Error('请求超时，请检查网络或适当调大超时时间。');
+            }
+            if (options?.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+                throw new Error('请求已取消。');
+            }
+            if (error instanceof Error) {
+                if (/redirect/i.test(error.message)) {
+                    throw new Error('接口返回了重定向响应，出于安全考虑已拦截。请检查 Base URL。');
+                }
+                if (error.message.includes('模型') || error.message.includes('API Key') || error.message.includes('无法解析') || error.message.includes('请求过于频繁') || error.message.includes('接口地址')) {
+                    throw error;
+                }
+                throw new Error(`网络请求失败：${error.message.slice(0, 140)}`);
+            }
+            throw new Error('网络请求失败，请检查网络连接与接口地址。');
+        } finally {
+            clearTimeout(timer);
+            options?.signal?.removeEventListener('abort', onExternalAbort);
+        }
+    }
+}
+
+async function readBoundedBody(response: Response, maxBytes: number, controller: AbortController): Promise<string> {
+    if (!response.body) return '';
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            total += value.byteLength;
+            if (total > maxBytes) {
+                controller.abort();
+                throw new Error('模型返回内容超过大小限制（2 MiB）。');
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    const combined = Buffer.concat(chunks.map(c => Buffer.from(c.buffer, c.byteOffset, c.byteLength)), total);
+    return combined.toString('utf8');
+}
+
+export interface AIAssistantServiceOptions {
+    settingsStore: AISettingsStore;
+    credentialsStore: AICredentialsStore;
+    archiveStore: ClipboardArchiveStore;
+    digestStore: WeeklyDigestStore;
+    clipboardHistory: ClipboardHistoryRecorder;
+    library: ContentLibraryService;
+    transport?: AIChatTransport;
+    now?: () => number;
+    onStateChanged?: (state: AIAssistantState) => void;
+    onLibraryChanged?: () => void;
+    scheduleInterval?: (callback: () => void, ms: number) => () => void;
+}
+
+const defaultIntervalScheduler = (callback: () => void, ms: number): (() => void) => {
+    const timer = setInterval(callback, ms);
+    timer.unref();
+    return () => clearInterval(timer);
+};
+
+export class AIAssistantService {
+    private settings: AISettings = defaultAISettings();
+    private keyMasks: Record<string, string> = {};
+    private digests: WeeklyDigestRecord[] = [];
+    private pendingReminderWeek: CalendarWeekRangeDTO | null = null;
+    private settingsLoadError: string | undefined;
+    private credentialsLoadError: string | undefined;
+
+    private autoCategorizeBuffer = new Set<string>();
+    private autoCategorizeTimer: NodeJS.Timeout | null = null;
+    private autoCategorizeInFlight = false;
+    private weeklyScheduleStop: (() => void) | null = null;
+    private weeklyAutoGenerating = false;
+    private disposed = false;
+
+    private readonly transport: AIChatTransport;
+    private readonly now: () => number;
+    private readonly scheduleInterval: (callback: () => void, ms: number) => () => void;
+
+    constructor(private readonly options: AIAssistantServiceOptions) {
+        this.transport = options.transport ?? new NodeFetchAITransport();
+        this.now = options.now ?? (() => Date.now());
+        this.scheduleInterval = options.scheduleInterval ?? defaultIntervalScheduler;
+    }
+
+    async start(): Promise<void> {
+        try {
+            this.settings = await this.options.settingsStore.load();
+            this.settingsLoadError = undefined;
+        } catch (error) {
+            this.settings = defaultAISettings();
+            this.settingsLoadError = error instanceof Error ? error.message : String(error);
+        }
+
+        try {
+            this.keyMasks = await this.options.credentialsStore.getAllMasks();
+            this.credentialsLoadError = undefined;
+        } catch (error) {
+            this.keyMasks = {};
+            this.credentialsLoadError = error instanceof Error ? error.message : String(error);
+        }
+
+        try {
+            this.digests = await this.options.digestStore.load();
+        } catch {
+            this.digests = [];
+        }
+
+        try {
+            await this.options.clipboardHistory.attachArchive(
+                this.options.archiveStore,
+                this.settings.clipboardArchiveEnabled,
+            );
+        } catch {
+            // Keep session-only clipboard history running if archive file cannot be loaded.
+        }
+
+        this.options.clipboardHistory.setNewTextListener(entry => this.notifyNewClipboardEntry(entry));
+
+        this.weeklyScheduleStop?.();
+        this.weeklyScheduleStop = this.scheduleInterval(() => {
+            void this.evaluateWeeklySchedule();
+        }, 30 * 60 * 1000);
+
+        await this.evaluateWeeklySchedule();
+        this.publish();
+    }
+
+    getState(): AIAssistantState {
+        const now = this.now();
+        const active = this.activeProfile();
+        const isConfigured = active !== undefined && (!active.requiresAPIKey || Boolean(this.keyMasks[active.id]));
+        return {
+            settings: structuredClone(this.settings),
+            keyMasks: { ...this.keyMasks },
+            isConfigured,
+            activeProfileName: active?.name ?? '',
+            digests: structuredClone(this.digests),
+            pendingReminderWeek: this.pendingReminderWeek ? { ...this.pendingReminderWeek } : null,
+            currentWeek: currentWeekRange(now),
+            previousWeek: previousWeekRange(now),
+            encryptionAvailable: this.options.credentialsStore.isEncrypted,
+            ...(this.settingsLoadError ? { settingsLoadError: this.settingsLoadError } : {}),
+            ...(this.credentialsLoadError ? { credentialsLoadError: this.credentialsLoadError } : {}),
+        };
+    }
+
+    getDigestById(id: string): WeeklyDigestRecord | undefined {
+        return this.digests.find(item => item.id === id);
+    }
+
+    async saveProfile(request: SaveAIProfileRequest): Promise<AIAssistantState> {
+        const validated = validateAIProfile(request.profile);
+        const wantsKeyChange = Boolean(request.clearAPIKey) || Boolean(request.newAPIKey?.trim());
+        if (wantsKeyChange) {
+            await this.options.credentialsStore.validateReadable();
+        }
+
+        const previousSettings = structuredClone(this.settings);
+        const nextSettings = structuredClone(this.settings);
+        const idx = nextSettings.profiles.findIndex(p => p.id === validated.id);
+        if (idx >= 0) nextSettings.profiles[idx] = validated;
+        else nextSettings.profiles.push(validated);
+        if (!nextSettings.activeProfileID) nextSettings.activeProfileID = validated.id;
+
+        await this.options.settingsStore.save(nextSettings);
+
+        if (wantsKeyChange) {
+            try {
+                if (request.clearAPIKey) {
+                    await this.options.credentialsStore.removeAPIKey(validated.id);
+                } else if (request.newAPIKey?.trim()) {
+                    await this.options.credentialsStore.setAPIKey(validated.id, request.newAPIKey.trim());
+                }
+            } catch (error) {
+                await this.options.settingsStore.save(previousSettings).catch(() => {});
+                throw error;
+            }
+        }
+
+        this.settings = nextSettings;
+        this.settingsLoadError = undefined;
+        await this.refreshKeyMasks();
+        this.publish();
+        return this.getState();
+    }
+
+    async deleteProfile(id: string): Promise<AIAssistantState> {
+        const nextSettings = structuredClone(this.settings);
+        nextSettings.profiles = nextSettings.profiles.filter(p => p.id !== id);
+        if (nextSettings.activeProfileID === id) {
+            nextSettings.activeProfileID = nextSettings.profiles[0]?.id;
+        }
+        await this.options.settingsStore.save(nextSettings);
+        await this.options.credentialsStore.removeAPIKey(id).catch(() => {});
+        this.settings = nextSettings;
+        this.settingsLoadError = undefined;
+        await this.refreshKeyMasks();
+        this.publish();
+        return this.getState();
+    }
+
+    async setActiveProfile(id: string): Promise<AIAssistantState> {
+        if (!this.settings.profiles.some(p => p.id === id)) {
+            throw new Error('所选模型配置不存在。');
+        }
+        const nextSettings: AISettings = { ...structuredClone(this.settings), activeProfileID: id };
+        await this.options.settingsStore.save(nextSettings);
+        this.settings = nextSettings;
+        this.settingsLoadError = undefined;
+        this.publish();
+        return this.getState();
+    }
+
+    async testConnection(request: TestAIConnectionRequest): Promise<{ ok: true; latencyMs: number } | { ok: false; error: string }> {
+        const start = Date.now();
+        try {
+            const validated = validateAIProfile(request.profile);
+            let apiKey: string | undefined;
+            if (request.clearAPIKey) {
+                apiKey = undefined;
+            } else if (request.draftAPIKey?.trim()) {
+                apiKey = request.draftAPIKey.trim();
+            } else {
+                apiKey = await this.options.credentialsStore.getAPIKey(validated.id);
+            }
+            await this.transport.send(validated, apiKey, AIPromptBuilder.connectionTestRequest(), {
+                timeoutOverrideMs: validated.timeoutSeconds * 1000,
+            });
+            return { ok: true, latencyMs: Math.max(1, Date.now() - start) };
+        } catch (error) {
+            return { ok: false, error: error instanceof Error ? error.message : String(error) };
+        }
+    }
+
+    async setClipboardArchiveEnabled(request: { enabled: boolean; clearExistingArchive: boolean }): Promise<AIAssistantState> {
+        const nextSettings = structuredClone(this.settings);
+        nextSettings.clipboardArchiveEnabled = Boolean(request.enabled);
+        if (!nextSettings.clipboardArchiveEnabled) {
+            nextSettings.autoCategorizeEnabled = false;
+            this.clearAutoCategorizeQueue();
+        }
+        await this.options.settingsStore.save(nextSettings);
+        await this.options.clipboardHistory.setArchiveEnabled(
+            nextSettings.clipboardArchiveEnabled,
+            !nextSettings.clipboardArchiveEnabled && Boolean(request.clearExistingArchive),
+        );
+        this.settings = nextSettings;
+        this.settingsLoadError = undefined;
+        this.publish();
+        return this.getState();
+    }
+
+    async clearClipboardArchive(): Promise<AIAssistantState> {
+        await this.options.clipboardHistory.clearArchiveOnly();
+        this.publish();
+        return this.getState();
+    }
+
+    async setAutoCategorizeEnabled(enabled: boolean): Promise<AIAssistantState> {
+        if (enabled && !this.settings.clipboardArchiveEnabled) {
+            throw new Error('请先开启「剪贴板本地 7 天归档」，再启用后台低频自动分类。');
+        }
+        const nextSettings = structuredClone(this.settings);
+        nextSettings.autoCategorizeEnabled = Boolean(enabled);
+        await this.options.settingsStore.save(nextSettings);
+        this.settings = nextSettings;
+        if (!enabled) this.clearAutoCategorizeQueue();
+        this.publish();
+        return this.getState();
+    }
+
+    async updateWeeklyDigestSchedule(schedule: WeeklyDigestSchedule): Promise<AIAssistantState> {
+        const validated = validateWeeklySchedule(schedule);
+        const nextSettings = structuredClone(this.settings);
+        nextSettings.weeklyDigestSchedule = {
+            ...validated,
+            ...(validated.lastTriggeredWeekKey
+                ? { lastTriggeredWeekKey: validated.lastTriggeredWeekKey }
+                : nextSettings.weeklyDigestSchedule.lastTriggeredWeekKey
+                    ? { lastTriggeredWeekKey: nextSettings.weeklyDigestSchedule.lastTriggeredWeekKey }
+                    : {}),
+        };
+        await this.options.settingsStore.save(nextSettings);
+        this.settings = nextSettings;
+        await this.evaluateWeeklySchedule();
+        this.publish();
+        return this.getState();
+    }
+
+    async saveCustomAction(action: AICustomTextAction): Promise<AIAssistantState> {
+        const validated = validateCustomAction(action);
+        const nextSettings = structuredClone(this.settings);
+        const idx = nextSettings.customTextActions.findIndex(item => item.id === validated.id);
+        if (idx >= 0) {
+            nextSettings.customTextActions[idx] = validated;
+        } else {
+            if (nextSettings.customTextActions.length >= AI_LIMITS.maxCustomActions) {
+                throw new Error(`自定义 AI 快捷指令最多保存 ${AI_LIMITS.maxCustomActions} 条。`);
+            }
+            nextSettings.customTextActions.push(validated);
+        }
+        await this.options.settingsStore.save(nextSettings);
+        this.settings = nextSettings;
+        this.publish();
+        return this.getState();
+    }
+
+    async deleteCustomAction(id: string): Promise<AIAssistantState> {
+        const nextSettings = structuredClone(this.settings);
+        nextSettings.customTextActions = nextSettings.customTextActions.filter(item => item.id !== id);
+        await this.options.settingsStore.save(nextSettings);
+        this.settings = nextSettings;
+        this.publish();
+        return this.getState();
+    }
+
+    async categorizeClipboardEntries(targetIds?: Set<string>): Promise<ClipboardCategorizeSummary> {
+        const { profile, apiKey } = await this.requireActiveCredentials();
+        const entries = this.options.clipboardHistory.state.entries;
+        const candidates: Array<{ id: string; text: string }> = [];
+        let skippedSensitiveCount = 0;
+
+        for (const entry of entries) {
+            if (targetIds && !targetIds.has(entry.id)) continue;
+            if (entry.category) continue;
+            if (isSensitiveText(entry.text)) {
+                skippedSensitiveCount++;
+                continue;
+            }
+            candidates.push({ id: entry.id, text: entry.text });
+            if (candidates.length >= AI_LIMITS.maxBatchCategorize) break;
+        }
+
+        if (!candidates.length) {
+            return { categorizedCount: 0, skippedSensitiveCount };
+        }
+
+        const request = AIPromptBuilder.clipboardCategorizeRequest(candidates);
+        const response = await this.transport.send(profile, apiKey, request);
+        const validIds = new Set(candidates.map(c => c.id));
+        const assignments = AIPromptBuilder.parseCategoryAssignments(response.text, validIds);
+        for (const [entryId, category] of assignments) {
+            this.options.clipboardHistory.setCategory(entryId, category, 'ai');
+        }
+        return { categorizedCount: assignments.size, skippedSensitiveCount };
+    }
+
+    setClipboardEntryCategory(request: { id: string; category: string | null }): void {
+        this.options.clipboardHistory.setCategory(
+            request.id,
+            request.category,
+            request.category ? 'manual' : null,
+        );
+    }
+
+    async suggestSnippetGroups(onlyUngrouped: boolean): Promise<SnippetGroupPreview> {
+        const { profile, apiKey } = await this.requireActiveCredentials();
+        const library = await this.options.library.get();
+        const existingGroups = [...new Set(library.items.map(item => item.group.trim()).filter(Boolean))];
+        const targets = onlyUngrouped
+            ? library.items.filter(item => !item.group.trim())
+            : library.items;
+
+        const candidates = [];
+        let skippedSensitiveCount = 0;
+        for (const snippet of targets) {
+            if (isSensitiveSnippet(snippet)) {
+                skippedSensitiveCount++;
+                continue;
+            }
+            candidates.push(snippet);
+        }
+
+        if (!candidates.length) {
+            return { suggestions: [], skippedSensitiveCount };
+        }
+
+        const request = AIPromptBuilder.snippetGroupRequest(candidates, existingGroups);
+        const response = await this.transport.send(profile, apiKey, request);
+        const suggestions = AIPromptBuilder.parseSnippetGroupSuggestions(response.text, candidates);
+        return { suggestions, skippedSensitiveCount };
+    }
+
+    async applySnippetGroups(updates: Record<string, string>): Promise<{ updated: number }> {
+        const result = await this.options.library.applyGroupUpdates(updates);
+        if (result.updated > 0) this.options.onLibraryChanged?.();
+        return { updated: result.updated };
+    }
+
+    async generateStructuredSnippet(request: { text: string; confirmedSensitive?: boolean }): Promise<AISnippetDraft> {
+        const text = request.text ?? '';
+        if (!text.trim()) throw new Error('请先提供需要整理的文本内容。');
+        if (isSensitiveText(text) && !request.confirmedSensitive) {
+            throw new Error(`${SENSITIVE_CONFIRM_PREFIX}检测到可能包含密钥、令牌或敏感凭证。确定要发送到当前配置的 AI 模型吗？`);
+        }
+        const { profile, apiKey } = await this.requireActiveCredentials();
+        const library = await this.options.library.get();
+        const existingGroups = [...new Set(library.items.map(item => item.group.trim()).filter(Boolean))];
+        const prompt = AIPromptBuilder.structuredSnippetRequest(text, existingGroups);
+        const response = await this.transport.send(profile, apiKey, prompt);
+        return AIPromptBuilder.parseStructuredSnippet(response.text, text);
+    }
+
+    async runAITextAction(request: RunAITextActionRequest): Promise<{ output: string }> {
+        const text = this.options.clipboardHistory.text(request.id);
+        if (isSensitiveText(text) && !request.confirmedSensitive) {
+            throw new Error(`${SENSITIVE_CONFIRM_PREFIX}检测到可能包含密钥、令牌或敏感凭证。确定要发送到当前配置的 AI 模型吗？`);
+        }
+        const { profile, apiKey } = await this.requireActiveCredentials();
+        let prompt: AIChatRequest;
+        if (request.builtInAction) {
+            if (!BUILT_IN_AI_TEXT_ACTIONS.some(a => a.id === request.builtInAction)) {
+                throw new Error('不支持的内置 AI 快捷处理操作。');
+            }
+            prompt = AIPromptBuilder.textActionRequest(text, request.builtInAction);
+        } else if (request.customActionId) {
+            const custom = this.settings.customTextActions.find(a => a.id === request.customActionId);
+            if (!custom) throw new Error('该自定义 AI 快捷指令不存在或已删除。');
+            prompt = AIPromptBuilder.customTextActionRequest(text, custom);
+        } else {
+            throw new Error('未指定 AI 快捷处理操作。');
+        }
+        const response = await this.transport.send(profile, apiKey, prompt);
+        return { output: response.text };
+    }
+
+    async generateWeeklyDigest(request: { target: 'current' | 'previous' | string; includeSnippetOverview: boolean }): Promise<WeeklyDigestRecord> {
+        const { profile, apiKey } = await this.requireActiveCredentials();
+        const now = this.now();
+        let week: CalendarWeekRangeDTO;
+        if (request.target === 'current') {
+            week = currentWeekRange(now);
+        } else if (request.target === 'previous') {
+            week = previousWeekRange(now);
+        } else {
+            const existing = this.digests.find(d => d.weekKey === request.target);
+            if (!existing) throw new Error('未找到对应的历史周期。');
+            week = makeWeekRangeDTO(existing.weekStart, existing.weekEnd, existing.weekKey, now);
+            if (week.archiveExpired) {
+                throw new Error('该周已超出 7 天本地归档保留期，无法重新生成。');
+            }
+        }
+
+        const sessionEntries = this.options.clipboardHistory.state.entries;
+        // Never read disk archive when clipboardArchiveEnabled is false.
+        const archivedEntries = this.settings.clipboardArchiveEnabled
+            ? this.options.clipboardHistory.getArchivedEntries(now)
+            : [];
+        const snippets = (await this.options.library.get()).items;
+
+        const bundle = WeeklyDigestPlanner.buildSourceBundle({
+            week,
+            sessionEntries,
+            archivedEntries,
+            snippets,
+            includeSnippetOverviewIfEmpty: Boolean(request.includeSnippetOverview),
+        });
+
+        if (bundle.clipboardItemCount === 0 && bundle.snippetItemCount === 0) {
+            throw new Error('该周期内暂无可汇总的剪贴板归档或常用内容变更。');
+        }
+
+        const prompt = AIPromptBuilder.weeklyDigestRequest(
+            week.displayLabel,
+            bundle.clipboardContext,
+            bundle.snippetContext,
+        );
+        const response = await this.transport.send(profile, apiKey, prompt);
+
+        const record: WeeklyDigestRecord = {
+            id: randomUUID(),
+            weekKey: week.weekKey,
+            weekStart: week.start,
+            weekEnd: week.end,
+            generatedAt: this.now(),
+            profileName: profile.name,
+            model: response.model || profile.model,
+            clipboardItemCount: bundle.clipboardItemCount,
+            snippetItemCount: bundle.snippetItemCount,
+            skippedSensitiveCount: bundle.skippedSensitiveCount,
+            summaryMarkdown: response.text,
+        };
+
+        this.digests = await this.options.digestStore.upsert(record);
+        if (this.pendingReminderWeek?.weekKey === week.weekKey) {
+            this.pendingReminderWeek = null;
+        }
+        if (this.settings.weeklyDigestSchedule.lastTriggeredWeekKey !== week.weekKey) {
+            const nextSettings = structuredClone(this.settings);
+            nextSettings.weeklyDigestSchedule.lastTriggeredWeekKey = week.weekKey;
+            await this.options.settingsStore.save(nextSettings).catch(() => {});
+            this.settings = nextSettings;
+        }
+        this.publish();
+        return record;
+    }
+
+    async deleteWeeklyDigest(id: string): Promise<AIAssistantState> {
+        this.digests = await this.options.digestStore.delete(id);
+        this.publish();
+        return this.getState();
+    }
+
+    async dismissWeeklyReminder(): Promise<AIAssistantState> {
+        if (this.pendingReminderWeek) {
+            const dismissedKey = this.pendingReminderWeek.weekKey;
+            this.pendingReminderWeek = null;
+            const nextSettings = structuredClone(this.settings);
+            nextSettings.weeklyDigestSchedule.lastTriggeredWeekKey = dismissedKey;
+            await this.options.settingsStore.save(nextSettings).catch(() => {});
+            this.settings = nextSettings;
+            this.publish();
+        }
+        return this.getState();
+    }
+
+    async evaluateWeeklySchedule(): Promise<void> {
+        if (this.disposed) return;
+        const state = this.getState();
+        if (!state.isConfigured) {
+            this.pendingReminderWeek = null;
+            return;
+        }
+        const now = this.now();
+        const existingKeys = new Set(this.digests.map(d => d.weekKey));
+        const sessionEntries = this.options.clipboardHistory.state.entries;
+        const archivedEntries = this.settings.clipboardArchiveEnabled
+            ? this.options.clipboardHistory.getArchivedEntries(now)
+            : [];
+        const snippets = await this.options.library.get().then(l => l.items).catch(() => []);
+
+        const hasContentForWeek = (week: CalendarWeekRangeDTO) => {
+            const bundle = WeeklyDigestPlanner.buildSourceBundle({
+                week,
+                sessionEntries,
+                archivedEntries,
+                snippets,
+                includeSnippetOverviewIfEmpty: false,
+            });
+            return bundle.clipboardItemCount > 0 || bundle.snippetItemCount > 0;
+        };
+
+        const target = WeeklyDigestPlanner.scheduledTargetWeek(
+            this.settings.weeklyDigestSchedule,
+            existingKeys,
+            hasContentForWeek,
+            now,
+        );
+
+        if (!target) {
+            if (this.pendingReminderWeek) {
+                this.pendingReminderWeek = null;
+                this.publish();
+            }
+            return;
+        }
+
+        if (this.settings.weeklyDigestSchedule.mode === 'reminder') {
+            if (this.pendingReminderWeek?.weekKey !== target.weekKey) {
+                this.pendingReminderWeek = target;
+                this.publish();
+            }
+        } else if (this.settings.weeklyDigestSchedule.mode === 'autoGenerate' && !this.weeklyAutoGenerating) {
+            this.weeklyAutoGenerating = true;
+            try {
+                const current = currentWeekRange(now);
+                const targetArg = target.weekKey === current.weekKey ? 'current' : 'previous';
+                await this.generateWeeklyDigest({ target: targetArg, includeSnippetOverview: false });
+            } catch {
+                // Fall back to reminder banner if automatic generation fails.
+                this.pendingReminderWeek = target;
+                this.publish();
+            } finally {
+                this.weeklyAutoGenerating = false;
+            }
+        }
+    }
+
+    notifyNewClipboardEntry(entry: ClipboardHistoryEntry): void {
+        if (this.disposed) return;
+        if (!this.settings.clipboardArchiveEnabled || !this.settings.autoCategorizeEnabled) return;
+        if (!this.getState().isConfigured) return;
+        if (entry.category || isSensitiveText(entry.text)) return;
+
+        this.autoCategorizeBuffer.add(entry.id);
+        if (this.autoCategorizeBuffer.size >= 5) {
+            void this.flushAutoCategorize();
+        } else if (!this.autoCategorizeTimer) {
+            this.autoCategorizeTimer = setTimeout(() => {
+                this.autoCategorizeTimer = null;
+                void this.flushAutoCategorize();
+            }, 10 * 60 * 1000);
+            this.autoCategorizeTimer.unref?.();
+        }
+    }
+
+    dispose(): void {
+        this.disposed = true;
+        this.options.clipboardHistory.setNewTextListener(undefined);
+        this.clearAutoCategorizeQueue();
+        this.weeklyScheduleStop?.();
+        this.weeklyScheduleStop = null;
+    }
+
+    private clearAutoCategorizeQueue(): void {
+        this.autoCategorizeBuffer.clear();
+        if (this.autoCategorizeTimer) {
+            clearTimeout(this.autoCategorizeTimer);
+            this.autoCategorizeTimer = null;
+        }
+    }
+
+    private async flushAutoCategorize(): Promise<void> {
+        if (this.disposed || this.autoCategorizeInFlight || !this.autoCategorizeBuffer.size) return;
+        if (this.autoCategorizeTimer) {
+            clearTimeout(this.autoCategorizeTimer);
+            this.autoCategorizeTimer = null;
+        }
+        const batch = new Set(this.autoCategorizeBuffer);
+        this.autoCategorizeBuffer.clear();
+        this.autoCategorizeInFlight = true;
+        try {
+            await this.categorizeClipboardEntries(batch);
+        } catch {
+            // Silent background failure; user can still trigger categorization manually.
+        } finally {
+            this.autoCategorizeInFlight = false;
+        }
+    }
+
+    private activeProfile(): AIProviderProfile | undefined {
+        if (this.settings.activeProfileID) {
+            const match = this.settings.profiles.find(p => p.id === this.settings.activeProfileID);
+            if (match) return match;
+        }
+        return this.settings.profiles[0];
+    }
+
+    private async requireActiveCredentials(): Promise<{ profile: AIProviderProfile; apiKey: string | undefined }> {
+        const profile = this.activeProfile();
+        if (!profile) {
+            throw new Error('尚未配置大模型，请前往「设置 → AI 助手」添加模型配置。');
+        }
+        const apiKey = await this.options.credentialsStore.getAPIKey(profile.id);
+        if (profile.requiresAPIKey && !apiKey) {
+            throw new Error(`模型「${profile.name}」尚未保存 API Key，请前往「设置 → AI 助手」填写。`);
+        }
+        return { profile, apiKey };
+    }
+
+    private async refreshKeyMasks(): Promise<void> {
+        try {
+            this.keyMasks = await this.options.credentialsStore.getAllMasks();
+            this.credentialsLoadError = undefined;
+        } catch (error) {
+            this.credentialsLoadError = error instanceof Error ? error.message : String(error);
+        }
+    }
+
+    private publish(): void {
+        if (!this.disposed) this.options.onStateChanged?.(this.getState());
+    }
+}

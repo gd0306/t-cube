@@ -26,6 +26,28 @@ export class ContentLibraryService {
             [library.items[source], library.items[destination]] = [library.items[destination], library.items[source]];
         });
     }
+    async applyGroupUpdates(updates: Record<string, string>): Promise<{ library: SnippetLibrary; updated: number }> {
+        const normalized = new Map<string, string>();
+        for (const [id, rawGroup] of Object.entries(updates)) {
+            validateSnippetId(id);
+            const trimmed = rawGroup.trim().slice(0, 32);
+            if (trimmed) normalized.set(id.toLowerCase(), trimmed);
+        }
+        if (!normalized.size) return { library: await this.store.load(), updated: 0 };
+        let updated = 0;
+        const nowISO = new Date().toISOString();
+        const library = await this.store.update(lib => {
+            for (const item of lib.items) {
+                const nextGroup = normalized.get(item.id.toLowerCase());
+                if (nextGroup && item.group !== nextGroup) {
+                    item.group = nextGroup;
+                    item.updatedAt = nowISO;
+                    updated++;
+                }
+            }
+        });
+        return { library, updated };
+    }
     importLibrary(raw: unknown, mode: 'merge' | 'replace'): Promise<{ library: SnippetLibrary; added: number; skipped: number }> {
         const incoming = validateSnippetLibrary(raw);
         let added = 0, skipped = 0;

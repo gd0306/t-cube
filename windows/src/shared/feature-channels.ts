@@ -12,5 +12,14 @@ export const FEATURE_CHANNELS = {
     libraryCapture:'tcube:library-capture',libraryChanged:'tcube:library-changed',
     getMaintenanceState:'tcube:maintenance-state',exportBackup:'tcube:backup-export',previewImportBackup:'tcube:backup-preview',confirmImportBackup:'tcube:backup-confirm',createBackup:'tcube:backup-create',deleteBackup:'tcube:backup-delete',repairLauncher:'tcube:launcher-repair',revealBackups:'tcube:backup-reveal',
     getLifecycleState:'tcube:lifecycle-state',setLoginEnabled:'tcube:login-set',setAutomaticUpdates:'tcube:updates-set',checkForUpdates:'tcube:updates-check',installUpdate:'tcube:updates-install',openReleasePage:'tcube:releases-open',
-    getPerformanceSettings:'tcube:performance-get',setPerformanceSettings:'tcube:performance-set'
+    getPerformanceSettings:'tcube:performance-get',setPerformanceSettings:'tcube:performance-set',
+    getAIState:'tcube:ai-state',saveAIProfile:'tcube:ai-profile-save',deleteAIProfile:'tcube:ai-profile-delete',setActiveAIProfile:'tcube:ai-profile-active',testAIConnection:'tcube:ai-test',
+    setClipboardArchiveEnabled:'tcube:ai-archive-enable',clearClipboardArchive:'tcube:ai-archive-clear',setAutoCategorizeEnabled:'tcube:ai-autocat-enable',
+    updateWeeklyDigestSchedule:'tcube:ai-digest-schedule',saveAICustomAction:'tcube:ai-action-save',deleteAICustomAction:'tcube:ai-action-delete',
+    categorizeClipboardEntries:'tcube:ai-clipboard-categorize',setClipboardEntryCategory:'tcube:ai-clipboard-category',
+    suggestSnippetGroups:'tcube:ai-snippet-groups-suggest',applySnippetGroups:'tcube:ai-snippet-groups-apply',generateStructuredSnippet:'tcube:ai-snippet-generate',
+    runAITextAction:'tcube:ai-text-action',generateWeeklyDigest:'tcube:ai-digest-generate',deleteWeeklyDigest:'tcube:ai-digest-delete',
+    exportWeeklyDigest:'tcube:ai-digest-export',dismissWeeklyReminder:'tcube:ai-digest-dismiss',
+    showWeeklyDigest:'tcube:ai-digest-show',openAISettings:'tcube:ai-settings-open',showLibraryWithAI:'tcube:ai-library-capture',useClipboardQuickText:'tcube:history-quick-text-use',
+    aiStateChanged:'tcube:ai-state-changed',showWeeklyDigestMode:'tcube:ai-digest-mode',libraryAICapture:'tcube:ai-library-capture-event',selectSettingsPage:'tcube:settings-select-page'
 } as const;

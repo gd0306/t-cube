@@ -204,6 +204,7 @@ export interface AIAssistantBridge {
     showWeeklyDigest(): Promise<void>;
     openAISettings(): Promise<void>;
     showLibraryWithAI(text: string): Promise<void>;
+    useClipboardQuickText(request: { text: string; paste: boolean }): Promise<{ status: string }>;
     onAIStateChanged(callback: (state: AIAssistantState) => void): () => void;
     onShowWeeklyDigest(callback: () => void): () => void;
     onLibraryAICapture(callback: (text: string) => void): () => void;

@@ -3,7 +3,7 @@ import type { HistoryImage } from '../core/clipboard-history';
 import { ClipboardHistoryRecorder, clipboardHistoryOperations, type ClipboardHistoryReader } from './clipboard-history';
 import { readHistoryClipboardContent } from './history-clipboard-reader';
 import { clipboardHistoryFormatsAllowed, clipboardHistoryImageFormatsAllowed } from '../native/clipboard-history';
-import {app,BrowserWindow,clipboard,dialog,globalShortcut,ipcMain,screen,ClipboardItem} from 'electron';
+import {app,BrowserWindow,clipboard,dialog,globalShortcut,ipcMain,safeStorage,screen,ClipboardItem} from 'electron';
 import { open, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {LauncherHost} from './application';
@@ -19,10 +19,13 @@ import {FEATURE_CHANNELS as C} from '../shared/feature-channels';
 import {registerFeatureIPC} from './feature-ipc';
 import type {TextSnippet} from '../shared/productivity';
 import {FACES,type Face} from '../shared/contracts';
+import {AIAssistantService} from './ai-service';
+import {AICredentialsStore,AISettingsStore,ClipboardArchiveStore,WeeklyDigestStore,type SecretCipher} from '../core/ai-stores';
+import type {AIAssistantState,AICustomTextAction,AIProviderProfile,RunAITextActionRequest,SaveAIProfileRequest,TestAIConnectionRequest,WeeklyDigestSchedule} from '../shared/ai-assistant';
 const record=(value:unknown):Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Invalid request');return value as Record<string,unknown>;};
 const string=(value:unknown,max=128):string=>{if(typeof value!=='string'||!value.length||value.length>max)throw new Error('Invalid text');return value;};
 const boolean=(value:unknown):boolean=>{if(typeof value!=='boolean')throw new Error('Invalid preference');return value;};
-export interface OfficeOptions {whenLauncherOperationsIdle:()=>Promise<void>;host:LauncherHost;directory:string;rendererPath:string;createLibraryWindow:()=>BrowserWindow;createQuickWindow:()=>BrowserWindow;role:(id:number)=>WindowRole|null;historyChanged?:()=>void;historyReader?:ClipboardHistoryReader}
+export interface OfficeOptions {whenLauncherOperationsIdle:()=>Promise<void>;host:LauncherHost;directory:string;rendererPath:string;createLibraryWindow:()=>BrowserWindow;createQuickWindow:()=>BrowserWindow;role:(id:number)=>WindowRole|null;historyChanged?:()=>void;historyReader?:ClipboardHistoryReader;openAISettings?:()=>void;broadcastAIState?:(state:AIAssistantState)=>void}
 export class OfficeServices {
     libraryWindow:BrowserWindow|null=null;
     quickWindow:BrowserWindow|null=null;
@@ -32,6 +35,7 @@ export class OfficeServices {
     readonly clipboardHistory: ClipboardHistoryRecorder;
     private readonly imageProcessor: ClipboardImageProcessor;
     readonly library:ContentLibraryService;
+    readonly ai:AIAssistantService;
     readonly maintenance:MaintenanceService;
     readonly performance:PerformanceStore;
     lifecycle!:LifecycleService;
@@ -43,7 +47,7 @@ export class OfficeServices {
     private pasteGeneration=0;
     private shortcutRegistered=false;
     private pending = new Set<Promise<unknown>>();
-    async whenIdle():Promise<void>{while(this.pending.size)await Promise.allSettled([...this.pending]);}
+    async whenIdle():Promise<void>{while(this.pending.size)await Promise.allSettled([...this.pending]);await this.clipboardHistory.whenArchiveIdle();}
     get isRestoring(){return this.quitting||this.restoreGate||this.maintenance.isRestoring;}
     constructor(private readonly options:OfficeOptions){
         this.imageProcessor = new ClipboardImageProcessor(path.dirname(options.rendererPath));
@@ -66,6 +70,28 @@ export class OfficeServices {
         });
         const configurationPath=path.join(options.directory,'configuration.json'),libraryPath=path.join(options.directory,'content-library.json');
         this.library=new ContentLibraryService(new SnippetStore(libraryPath));
+        const cipher: SecretCipher | null = safeStorage.isEncryptionAvailable()
+            ? {
+                encrypt: plain => safeStorage.encryptString(plain).toString('base64'),
+                decrypt: encoded => safeStorage.decryptString(Buffer.from(encoded, 'base64')),
+            }
+            : null;
+        this.ai = new AIAssistantService({
+            settingsStore: new AISettingsStore(path.join(options.directory, 'ai-settings.json')),
+            credentialsStore: new AICredentialsStore(path.join(options.directory, 'ai-credentials.json'), cipher),
+            archiveStore: new ClipboardArchiveStore(path.join(options.directory, 'clipboard-archive.json')),
+            digestStore: new WeeklyDigestStore(path.join(options.directory, 'weekly-digests.json')),
+            clipboardHistory: this.clipboardHistory,
+            library: this.library,
+            onStateChanged: state => {
+                this.libraryWindow?.webContents.send(C.aiStateChanged, state);
+                this.quickWindow?.webContents.send(C.aiStateChanged, state);
+                this.options.broadcastAIState?.(state);
+            },
+            onLibraryChanged: () => {
+                this.libraryWindow?.webContents.send(C.libraryChanged);
+            },
+        });
         this.performance=new PerformanceStore(path.join(options.directory,'performance-preferences.json'));
         this.maintenance=new MaintenanceService({configurationPath,libraryPath,getConfiguration:()=>options.host.snapshot.state.configuration,
             afterRestore:async configuration=>{await options.host.applyImportedConfiguration(configuration);await this.library.reload();this.libraryWindow?.webContents.send(C.libraryChanged);},
@@ -82,6 +108,7 @@ export class OfficeServices {
         this.shortcutRegistered=globalShortcut.register('CommandOrControl+Shift+Space',()=>{void this.showLibrary().catch(error=>this.options.host.reportError(error));});
         if(!this.shortcutRegistered)this.options.host.reportError('常用内容快捷键已被占用，可从托盘或立方体打开。');
         this.registerIPC();
+        await this.ai.start();
         this.clipboardHistory.setEnabled(true);
         await this.prepareClipboardQuick().catch(error=>this.options.host.reportError(error));
     }
@@ -104,6 +131,21 @@ export class OfficeServices {
     async showClipboardHistory() {
         await this.showLibrary();
         this.libraryWindow?.webContents.send(C.showClipboardHistoryMode);
+    }
+    async showWeeklyDigest() {
+        await this.showLibrary();
+        this.libraryWindow?.webContents.send(C.showWeeklyDigestMode);
+    }
+    async showLibraryWithAI(text: string) {
+        validateSnippetText(text);
+        this.dismissClipboardQuick();
+        await this.showLibrary();
+        this.libraryWindow?.webContents.send(C.libraryAICapture, text);
+    }
+    openAISettings() {
+        this.dismissClipboardQuick();
+        this.libraryWindow?.hide();
+        this.options.openAISettings?.();
     }
     private prepareClipboardQuick(): Promise<void> {
         if(this.quickWindow)return this.quickLoad!;
@@ -170,6 +212,27 @@ export class OfficeServices {
             && sequence !== null && clipboardSequenceNumber() === sequence;
         // The Windows controller restores and verifies the captured window and
         // child focus. Its foreground transition naturally blurs this panel.
+        const completed = invocation === this.quickGeneration && this.quickWindow === window && canPaste() && window.isFocused()
+            && await pasteToTarget(target, canPaste);
+        if (completed && invocation === this.quickGeneration) this.dismissClipboardQuick();
+        return { status: completed ? '已粘贴到原输入位置。' : '已复制。无法粘贴到原输入位置，请手动粘贴。' };
+    }
+    private async useQuickText(value: unknown): Promise<{ status: string }> {
+        const request = record(value);
+        const text = string(request.text, 262144);
+        const paste = boolean(request.paste);
+        validateSnippetText(text);
+        const window = this.quickWindow, target = this.quickTarget;
+        const invocation = this.quickGeneration, generation = ++this.pasteGeneration;
+        await this.clipboardHistory.performOwnWrite(() => clipboard.writeText(text));
+        if (!paste) {
+            if (invocation === this.quickGeneration) this.dismissClipboardQuick();
+            return { status: '已复制。' };
+        }
+        if (!window?.isFocused()) return { status: '已复制。无法粘贴到原输入位置，请手动粘贴。' };
+        const sequence = clipboardSequenceNumber();
+        const canPaste = () => generation === this.pasteGeneration && !this.isRestoring && !window.isDestroyed()
+            && sequence !== null && clipboardSequenceNumber() === sequence;
         const completed = invocation === this.quickGeneration && this.quickWindow === window && canPaste() && window.isFocused()
             && await pasteToTarget(target, canPaste);
         if (completed && invocation === this.quickGeneration) this.dismissClipboardQuick();
@@ -249,7 +312,95 @@ export class OfficeServices {
                 try{await this.options.whenLauncherOperationsIdle();await this.options.host.whenIdle({includeLaunches:false});return await this.maintenance.confirmImportBackup(token);}finally{this.restoreGate=false;}
             },createBackup:()=>this.maintenance.createBackup(),deleteBackup:value=>this.maintenance.deleteBackup(string(value, 100)),repairLauncher:value=>{const v=record(value);if(!FACES.includes(v.face as Face)||!Number.isInteger(v.slot)||(v.slot as number)<0||(v.slot as number)>3)throw new Error('Invalid launcher');return this.maintenance.repairLauncher({face:v.face as Face,slot:v.slot as number});},revealBackups:()=>this.maintenance.revealBackups(),
             getLifecycleState:()=>this.lifecycle.getLifecycleState(),setLoginEnabled:value=>this.lifecycle.setLoginEnabled(boolean(value)),setAutomaticUpdates:value=>this.lifecycle.setAutomaticUpdates(boolean(value)),checkForUpdates:()=>this.lifecycle.checkForUpdates(),installUpdate:()=>this.lifecycle.installUpdate(),openReleasePage:()=>this.lifecycle.openReleasePage(),
-            getPerformanceSettings:()=>this.performance.load(),setPerformanceSettings:async value=>{const enabled=boolean(value);await this.performance.save(enabled);this.options.host.setIdlePowerSaving(enabled);}
+            getPerformanceSettings:()=>this.performance.load(),setPerformanceSettings:async value=>{const enabled=boolean(value);await this.performance.save(enabled);this.options.host.setIdlePowerSaving(enabled);},
+            getAIState:()=>this.ai.getState(),
+            saveAIProfile:value=>{
+                const req = record(value);
+                return this.ai.saveProfile({
+                    profile: record(req.profile) as unknown as AIProviderProfile,
+                    ...(typeof req.newAPIKey === 'string' ? { newAPIKey: req.newAPIKey } : {}),
+                    ...(typeof req.clearAPIKey === 'boolean' ? { clearAPIKey: req.clearAPIKey } : {}),
+                } as SaveAIProfileRequest);
+            },
+            deleteAIProfile:value=>this.ai.deleteProfile(string(value, 64)),
+            setActiveAIProfile:value=>this.ai.setActiveProfile(string(value, 64)),
+            testAIConnection:value=>{
+                const req = record(value);
+                return this.ai.testConnection({
+                    profile: record(req.profile) as unknown as AIProviderProfile,
+                    ...(typeof req.draftAPIKey === 'string' ? { draftAPIKey: req.draftAPIKey } : {}),
+                    ...(typeof req.clearAPIKey === 'boolean' ? { clearAPIKey: req.clearAPIKey } : {}),
+                } as TestAIConnectionRequest);
+            },
+            setClipboardArchiveEnabled:value=>{
+                const req = record(value);
+                return this.ai.setClipboardArchiveEnabled({
+                    enabled: boolean(req.enabled),
+                    clearExistingArchive: boolean(req.clearExistingArchive),
+                });
+            },
+            clearClipboardArchive:()=>this.ai.clearClipboardArchive(),
+            setAutoCategorizeEnabled:value=>this.ai.setAutoCategorizeEnabled(boolean(value)),
+            updateWeeklyDigestSchedule:value=>this.ai.updateWeeklyDigestSchedule(record(value) as unknown as WeeklyDigestSchedule),
+            saveAICustomAction:value=>this.ai.saveCustomAction(record(value) as unknown as AICustomTextAction),
+            deleteAICustomAction:value=>this.ai.deleteCustomAction(string(value, 64)),
+            categorizeClipboardEntries:()=>this.ai.categorizeClipboardEntries(),
+            setClipboardEntryCategory:value=>{
+                const req = record(value);
+                const category = req.category === null ? null : string(req.category, 32);
+                this.ai.setClipboardEntryCategory({ id: string(req.id, 64), category });
+            },
+            suggestSnippetGroups:value=>this.ai.suggestSnippetGroups(boolean(value)),
+            applySnippetGroups:value=>{
+                const req = record(value);
+                const updates: Record<string, string> = {};
+                for (const [k, v] of Object.entries(req)) {
+                    updates[string(k, 64)] = string(v, 64);
+                }
+                return this.ai.applySnippetGroups(updates);
+            },
+            generateStructuredSnippet:value=>{
+                const req = record(value);
+                return this.ai.generateStructuredSnippet({
+                    text: string(req.text, 262144),
+                    ...(typeof req.confirmedSensitive === 'boolean' ? { confirmedSensitive: req.confirmedSensitive } : {}),
+                });
+            },
+            runAITextAction:value=>{
+                const req = record(value);
+                return this.ai.runAITextAction({
+                    id: string(req.id, 64),
+                    ...(typeof req.builtInAction === 'string' ? { builtInAction: req.builtInAction as RunAITextActionRequest['builtInAction'] } : {}),
+                    ...(typeof req.customActionId === 'string' ? { customActionId: req.customActionId } : {}),
+                    ...(typeof req.confirmedSensitive === 'boolean' ? { confirmedSensitive: req.confirmedSensitive } : {}),
+                });
+            },
+            generateWeeklyDigest:value=>{
+                const req = record(value);
+                return this.ai.generateWeeklyDigest({
+                    target: string(req.target, 32),
+                    includeSnippetOverview: boolean(req.includeSnippetOverview),
+                });
+            },
+            deleteWeeklyDigest:value=>this.ai.deleteWeeklyDigest(string(value, 64)),
+            exportWeeklyDigest:async value=>{
+                const digest = this.ai.getDigestById(string(value, 64));
+                if (!digest) throw new Error('周报记录不存在或已删除。');
+                const result = await dialog.showSaveDialog({
+                    title: '导出每周汇总（Markdown）',
+                    defaultPath: `T-Cube-Weekly-${digest.weekKey}.md`,
+                    filters: [{ name: 'Markdown 文档', extensions: ['md'] }],
+                });
+                if (result.canceled || !result.filePath) return { status: '已取消导出。' };
+                const header = `# T-Cube 每周汇总（${digest.weekKey}）\n\n> 生成模型：${digest.profileName}（${digest.model}）\n> 涵盖剪贴板 ${digest.clipboardItemCount} 条 · 常用内容 ${digest.snippetItemCount} 条\n\n`;
+                await writeFile(result.filePath, `${header}${digest.summaryMarkdown}\n`, 'utf8');
+                return { status: `已导出 ${path.basename(result.filePath)}。` };
+            },
+            dismissWeeklyReminder:()=>this.ai.dismissWeeklyReminder(),
+            showWeeklyDigest:value=>{ if (value !== undefined) throw new Error('Invalid digest request'); return this.showWeeklyDigest(); },
+            openAISettings:value=>{ if (value !== undefined) throw new Error('Invalid settings request'); this.openAISettings(); },
+            showLibraryWithAI:value=>this.showLibraryWithAI(string(value, 262144)),
+            useClipboardQuickText:value=>this.useQuickText(value),
         };
         const tracked = Object.fromEntries(Object.entries(operations).map(([name,operation]) => [name,(value:unknown) => {
             const pending = Promise.resolve().then(() => operation(value));
@@ -259,5 +410,5 @@ export class OfficeServices {
         }]));
         registerFeatureIPC(ipcMain,this.options.role,tracked,()=>this.isRestoring,error=>this.options.host.reportError(error));
     }
-    dispose(){this.quickGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.imageProcessor.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
+    dispose(){this.quickGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.imageProcessor.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
 }

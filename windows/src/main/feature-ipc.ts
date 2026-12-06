@@ -13,7 +13,17 @@ export const FEATURE_ROLES:Partial<Record<keyof DesktopBridge,WindowRole[]>>={
     showLibrary:['widget','settings','expanded','library'],getLibrary:['library'],saveSnippet:['library'],deleteSnippet:['library'],moveSnippet:['library'],useSnippetText:['library'],captureClipboard:['library'],
     exportContentLibrary:['library'],importContentLibrary:['library'],
     getMaintenanceState:['settings'],exportBackup:['settings'],previewImportBackup:['settings'],confirmImportBackup:['settings'],createBackup:['settings'],deleteBackup:['settings'],repairLauncher:['settings'],revealBackups:['settings'],
-    getLifecycleState:['settings'],setLoginEnabled:['settings'],setAutomaticUpdates:['settings'],checkForUpdates:['settings'],installUpdate:['settings'],openReleasePage:['settings'],getPerformanceSettings:['settings','widget'],setPerformanceSettings:['settings']
+    getLifecycleState:['settings'],setLoginEnabled:['settings'],setAutomaticUpdates:['settings'],checkForUpdates:['settings'],installUpdate:['settings'],openReleasePage:['settings'],getPerformanceSettings:['settings','widget'],setPerformanceSettings:['settings'],
+    getAIState:['settings','library','clipboard-quick'],
+    saveAIProfile:['settings'],deleteAIProfile:['settings'],setActiveAIProfile:['settings'],testAIConnection:['settings'],
+    setClipboardArchiveEnabled:['settings'],clearClipboardArchive:['settings'],setAutoCategorizeEnabled:['settings'],
+    updateWeeklyDigestSchedule:['settings'],saveAICustomAction:['settings'],deleteAICustomAction:['settings'],
+    categorizeClipboardEntries:['library','clipboard-quick'],setClipboardEntryCategory:['library','clipboard-quick'],
+    runAITextAction:['library','clipboard-quick'],openAISettings:['library','clipboard-quick'],showLibraryWithAI:['library','clipboard-quick'],
+    useClipboardQuickText:['clipboard-quick'],
+    suggestSnippetGroups:['library'],applySnippetGroups:['library'],generateStructuredSnippet:['library'],
+    generateWeeklyDigest:['library'],deleteWeeklyDigest:['library'],exportWeeklyDigest:['library'],dismissWeeklyReminder:['library'],
+    showWeeklyDigest:['widget','settings','expanded','library','clipboard-quick']
 };
 export function registerFeatureIPC(ipc:FeatureIPC,roles:(id:number)=>WindowRole|null,operations:Record<string,(value:unknown)=>unknown>,restoring:()=>boolean,report:(error:unknown)=>void):void{
     for(const[name,allowed]of Object.entries(FEATURE_ROLES)){

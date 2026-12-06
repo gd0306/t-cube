@@ -57,7 +57,7 @@ test('built-in actions validate, render distinct SVG icons, and dispatch through
         const icons = await new IconCache().forConfiguration(host.snapshot.state.configuration);
         const item0 = host.snapshot.state.configuration.groups.front.slots[0]!;
         const item1 = host.snapshot.state.configuration.groups.front.slots[1]!;
-        assert.equal(BUILT_IN_ACTIONS.length, 3);
+        assert.equal(BUILT_IN_ACTIONS.length, 4);
         assert.match(icons[item0.id], /^data:image\/svg\+xml/);
         assert.notEqual(icons[item0.id], icons[item1.id]);
 

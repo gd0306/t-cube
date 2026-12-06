@@ -83,6 +83,9 @@ function shortcutIcon(kind: string, path = ''): string {
         } else if (path.includes('hide-cube')) {
             fill = '#516075';
             drawing = '<path d="M14 32s7-12 18-12 18 12 18 12-7 12-18 12-18-12-18-12Z"/><circle cx="32" cy="32" r="5"/><path d="M16 16l32 32"/>';
+        } else if (path.includes('weekly-digest')) {
+            fill = '#6D4AC9';
+            drawing = '<rect x="16" y="18" width="32" height="30" rx="5"/><path d="M24 14v8M40 14v8M16 28h32M24 36h10M24 42h16"/>';
         }
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="14" fill="${fill}"/><g fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${drawing}</g></svg>`;
         return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

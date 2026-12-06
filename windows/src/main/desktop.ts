@@ -20,6 +20,7 @@ import { LauncherHost } from './application';
 import { IconCache } from './icons';
 import { CHANNELS, registerIPC } from './ipc';
 import type { WindowRole } from './ipc';
+import { FEATURE_CHANNELS } from '../shared/feature-channels';
 import { validateTarget } from './targets';
 import { createApplicationCatalog } from './application-discovery';
 
@@ -65,6 +66,7 @@ export class DesktopApplication {
     private edgeShape: Rect | null = null;
     private registeredSummonShortcut: 'Control+Alt+Space' | 'Alt+Shift+Space' | null = null;
     private summonShortcutEnabled: boolean | undefined;
+    private pendingSettingsPage: string | null = null;
     constructor(readonly directory = __dirname, private readonly officeOptions: Pick<OfficeOptions,'historyReader'> = {}) {}
     async start(): Promise<void> {
         const file = path.join(app.getPath('userData'), 'configuration.json');
@@ -101,6 +103,7 @@ export class DesktopApplication {
             runAction: async actionId => {
                 if (actionId === 'clipboardHistory') await this.office?.showClipboardHistory();
                 else if (actionId === 'snippetLibrary') await this.office?.showLibrary();
+                else if (actionId === 'weeklyDigest') await this.office?.showWeeklyDigest();
                 else if (actionId === 'hideCube' && this.host.snapshot.state.visible) this.toggleWidget();
             },
             showSettings: () => this.showSettings(), showExpanded: face => this.showExpanded(face),
@@ -127,6 +130,8 @@ export class DesktopApplication {
         });
         this.office = new OfficeServices({...this.officeOptions,host:this.host,directory:app.getPath('userData'),rendererPath:this.html('library'),
             whenLauncherOperationsIdle:()=>this.whenLauncherOperationsIdle(),historyChanged:()=>this.updateTray(),
+            openAISettings:()=>this.showSettings('ai'),
+            broadcastAIState:state=>{if(this.settings&&!this.settings.isDestroyed())this.settings.webContents.send(FEATURE_CHANNELS.aiStateChanged,state);},
             createQuickWindow:()=>{
                 const supportsAcrylic=process.platform==='win32'&&Number(release().split('.')[2])>=22621;
                 const window=this.createWindow('clipboard-quick',{title:'T-Cube · 剪贴板历史',width:380,height:520,frame:false,transparent:false,backgroundMaterial:supportsAcrylic?'acrylic':undefined,backgroundColor:nativeTheme.shouldUseDarkColors?'#1b222d':'#f8fafd',resizable:false,movable:true,hasShadow:true,skipTaskbar:true,alwaysOnTop:true,thickFrame:false});
@@ -336,7 +341,8 @@ export class DesktopApplication {
     private revealManually(): void {
         this.presentation.reveal(); this.wasCollapsed = false; this.edgeWindow?.hide(); this.host.setPresentationHidden(false); this.host.setVisible(true);
     }
-    showSettings(): void {
+    showSettings(page?: string): void {
+        if (page) this.pendingSettingsPage = page;
         if (!this.settings) {
             const supportsAcrylic = process.platform === 'win32' && Number(release().split('.')[2]) >= 22621;
             this.settings = this.createWindow('settings', { title: 'T-Cube · 设置', width: 1060, height: 780, minWidth: 800, minHeight: 580,
@@ -351,9 +357,22 @@ export class DesktopApplication {
             updateMaterial();
             nativeTheme.on('updated', updateMaterial);
             window.once('closed', () => nativeTheme.removeListener('updated', updateMaterial));
-            void this.settings.loadFile(this.html('settings')).then(() => { this.settings?.show(); this.settings?.focus(); })
-                .catch(error => this.host.reportError(error));
-        } else { this.settings.show(); this.settings.focus(); }
+            void this.settings.loadFile(this.html('settings')).then(() => {
+                this.settings?.show(); this.settings?.focus();
+                if (this.pendingSettingsPage && this.settings && !this.settings.isDestroyed()) {
+                    const targetPage = this.pendingSettingsPage;
+                    this.pendingSettingsPage = null;
+                    this.settings.webContents.send(FEATURE_CHANNELS.selectSettingsPage, targetPage);
+                }
+            }).catch(error => this.host.reportError(error));
+        } else {
+            this.settings.show(); this.settings.focus();
+            if (this.pendingSettingsPage && !this.settings.isDestroyed()) {
+                const targetPage = this.pendingSettingsPage;
+                this.pendingSettingsPage = null;
+                this.settings.webContents.send(FEATURE_CHANNELS.selectSettingsPage, targetPage);
+            }
+        }
         this.host?.closeExpanded();
         if (this.host) { this.presentation.reset(); this.wasCollapsed = false; this.edgeWindow?.hide(); this.host.setPresentationHidden(false); }
     }
@@ -436,6 +455,7 @@ export class DesktopApplication {
             { label: '显示器亮度与输入源…', click: () => { if (this.tray) this.displayInput?.show(this.tray); } },
             { label: '常用内容…    Ctrl+Shift+Space', click: run(() => this.office?.showLibrary()) },
             { label: `剪贴板历史…（${historyEnabled ? '正在记录' : '已暂停'}）`, click: run(() => this.office?.showClipboardHistory()) },
+            { label: '每周汇总…', click: run(() => this.office?.showWeeklyDigest()) },
             { label: historyEnabled ? '暂停剪贴板记录' : '恢复剪贴板记录', click: run(() => this.office?.clipboardHistory.setEnabled(!historyEnabled)) },
             { label: '快捷位置', submenu: placements.map(([label, placement]) => ({ label, click: run(() => this.host.place(placement)) })) },
             { label: '立方体尺寸', submenu: [0.65, 0.85, 1, 1.25, 1.6].map(scale => ({ label: `${Math.round(scale * 100)}%`,
