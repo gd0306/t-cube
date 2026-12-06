@@ -56,8 +56,9 @@ struct P0CoreUpgradesTests {
 
     @Test func builtInActionsValidateAndSurviveRoundTrips() throws {
         var config = CubeConfiguration()
-        for action in BuiltInActionTarget.allCases {
-            try config.add(action.item, to: .bottom)
+        let faces: [CubeFace] = [.bottom, .top, .front, .back, .left, .right]
+        for (index, action) in BuiltInActionTarget.allCases.enumerated() {
+            try config.add(action.item, to: faces[index / 4])
         }
         let encoded = try JSONEncoder().encode(config)
         let decoded = try JSONDecoder().decode(CubeConfiguration.self, from: encoded)
@@ -65,7 +66,7 @@ struct P0CoreUpgradesTests {
 
         let unknown = LauncherItem(url: URL(string: "tcube://action/unknown")!, name: "未知", kind: .action)
         #expect(throws: ConfigurationError.invalidItem) {
-            try config.add(unknown, to: .top)
+            try config.add(unknown, to: .right)
         }
     }
 

@@ -32,6 +32,10 @@ public struct AICredentialsStore: Sendable {
             .appendingPathComponent("ai-credentials.json")
     }
 
+    public func validateReadable() throws {
+        _ = try loadDocument()
+    }
+
     public func apiKey(for profileID: UUID) throws -> String? {
         let document = try loadDocument()
         let value = document.keys[profileID.uuidString]?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -90,7 +94,20 @@ public struct AICredentialsStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(document)
-        try data.write(to: url, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        let tempURL = directory.appendingPathComponent(".ai-credentials-\(UUID().uuidString).tmp")
+        guard FileManager.default.createFile(
+            atPath: tempURL.path,
+            contents: data,
+            attributes: [.posixPermissions: 0o600]
+        ) else {
+            throw CocoaError(.fileWriteNoPermission, userInfo: [NSLocalizedDescriptionKey: "无法创建受保护的本地凭据文件。"])
+        }
+        do {
+            _ = try FileManager.default.replaceItemAt(url, withItemAt: tempURL)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        } catch {
+            try? FileManager.default.removeItem(at: tempURL)
+            throw error
+        }
     }
 }

@@ -223,4 +223,43 @@ struct AIAssistantModelTests {
         assistant.checkWeeklySchedule(now: currentWeek.end)
         #expect(assistant.pendingReminderWeek == nil)
     }
+
+    @Test func disabledArchiveKeepingFileIsNeverSentInWeeklyDigestSourceBundle() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (assistant, history, _, _) = makeFixture(dir: dir) { profile, _, _ in
+            AIChatResponse(text: "OK", model: profile.model)
+        }
+
+        assistant.setClipboardArchiveEnabled(true, clearExistingArchive: false)
+        history.recordTextForTesting("仅存在于磁盘归档的历史内容")
+        history.shutdown()
+        #expect(history.entries.isEmpty)
+
+        // Disable archive while keeping the file on disk
+        assistant.setClipboardArchiveEnabled(false, clearExistingArchive: false)
+
+        let bundle = assistant.sourceBundle(for: CalendarWeekRange.current(), includeSnippetOverview: false)
+        #expect(bundle.clipboardItemCount == 0)
+        #expect(!bundle.clipboardContext.contains("仅存在于磁盘归档的历史内容"))
+    }
+
+    @Test func corruptCredentialsReportsLoadErrorOnInitAndSaveProfileDoesNotSplitState() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let credURL = dir.appendingPathComponent("ai-credentials.json")
+        try Data("{corrupt-creds".utf8).write(to: credURL)
+
+        let (assistant, _, _, _) = makeFixture(dir: dir) { profile, _, _ in
+            AIChatResponse(text: "OK", model: profile.model)
+        }
+        #expect(assistant.credentialsLoadError != nil)
+
+        let profile = AIProviderPreset.deepseek.makeDefaultProfile()
+        #expect(!assistant.saveProfile(profile, newAPIKey: "sk-new-1234", clearAPIKey: false))
+        // Settings file must NOT have been mutated when credentials save failed
+        let persistedSettings = try AISettingsStore(url: dir.appendingPathComponent("ai-settings.json")).load()
+        #expect(persistedSettings.profiles.isEmpty)
+        #expect(assistant.settings.profiles.isEmpty)
+    }
 }

@@ -35,6 +35,7 @@ final class AIAssistantModel: ObservableObject {
     private weak var library: SnippetLibraryModel?
 
     private var activeTask: Task<Void, Never>?
+    private var activeRequestCount = 0
     private var autoCategorizeTimer: Task<Void, Never>?
     private var weeklyCheckTimer: Task<Void, Never>?
     private var pendingAutoCategorizeCount = 0
@@ -65,6 +66,13 @@ final class AIAssistantModel: ObservableObject {
         } catch {
             settingsLoadError = "无法读取 AI 设置：\(error.localizedDescription)"
             lastError = settingsLoadError
+        }
+
+        do {
+            try credentialsStore.validateReadable()
+        } catch {
+            credentialsLoadError = "无法读取本机 API 密钥文件：\(error.localizedDescription)"
+            lastError = lastError ?? credentialsLoadError
         }
 
         do {
@@ -165,13 +173,22 @@ final class AIAssistantModel: ObservableObject {
             candidate.activeProfileID = cleaned.id
         }
 
+        let previousSettings = settings
         do {
-            try settingsStore.save(candidate)
             let trimmedKey = newAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            if clearAPIKey {
-                try credentialsStore.removeAPIKey(for: cleaned.id)
-            } else if !trimmedKey.isEmpty {
-                try credentialsStore.setAPIKey(trimmedKey, for: cleaned.id)
+            if clearAPIKey || !trimmedKey.isEmpty {
+                try credentialsStore.validateReadable()
+            }
+            try settingsStore.save(candidate)
+            do {
+                if clearAPIKey {
+                    try credentialsStore.removeAPIKey(for: cleaned.id)
+                } else if !trimmedKey.isEmpty {
+                    try credentialsStore.setAPIKey(trimmedKey, for: cleaned.id)
+                }
+            } catch {
+                try? settingsStore.save(previousSettings)
+                throw error
             }
             settings = candidate
             settingsLoadError = nil
@@ -447,7 +464,9 @@ final class AIAssistantModel: ObservableObject {
 
     func sourceBundle(for week: CalendarWeekRange, includeSnippetOverview: Bool = false) -> WeeklyDigestSourceBundle {
         let sessionEntries = history?.entries ?? []
-        let archivedEntries = (try? archiveStore.load(pruningAt: Date()).entries) ?? []
+        let archivedEntries = settings.clipboardArchiveEnabled
+            ? ((try? archiveStore.load(pruningAt: Date()).entries) ?? [])
+            : []
         let snippets = library?.items ?? []
         return WeeklyDigestPlanner.buildSourceBundle(
             week: week,
@@ -619,12 +638,14 @@ final class AIAssistantModel: ObservableObject {
             return .failure(.missingAPIKey)
         }
 
-        isWorking = true
+        activeRequestCount += 1
+        isWorking = activeRequestCount > 0
         activeTaskLabel = taskLabel
         lastError = nil
         defer {
-            isWorking = false
-            activeTaskLabel = ""
+            activeRequestCount = max(0, activeRequestCount - 1)
+            isWorking = activeRequestCount > 0
+            if !isWorking { activeTaskLabel = "" }
         }
 
         do {

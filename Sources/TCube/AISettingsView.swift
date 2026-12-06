@@ -10,6 +10,8 @@ struct AISettingsView: View {
     @State private var revealDraftKey = false
     @State private var pendingClearAPIKey = false
     @State private var isTesting = false
+    @State private var testTask: Task<Void, Never>?
+    @State private var testGeneration = 0
     @State private var testFeedback: (ok: Bool, message: String)?
     @State private var confirmingDisableArchive = false
     @State private var confirmingClearArchive = false
@@ -56,6 +58,7 @@ struct AISettingsView: View {
             .padding(.bottom, 28)
         }
         .onAppear { syncSelectionFromModel() }
+        .onDisappear { cancelConnectionTest() }
         .onChange(of: model.settings.profiles) { _, _ in syncSelectionFromModel() }
         .confirmationDialog("关闭本地 7 天归档？", isPresented: $confirmingDisableArchive, titleVisibility: .visible) {
             Button("关闭并清空本地归档", role: .destructive) {
@@ -345,6 +348,7 @@ struct AISettingsView: View {
                     }
 
                     Button("保存配置") {
+                        cancelConnectionTest()
                         if model.saveProfile(profile, newAPIKey: draftAPIKey, clearAPIKey: pendingClearAPIKey) {
                             selectedProfileID = profile.id
                             draftAPIKey = ""
@@ -535,7 +539,15 @@ struct AISettingsView: View {
         }
     }
 
+    private func cancelConnectionTest() {
+        testGeneration += 1
+        testTask?.cancel()
+        testTask = nil
+        isTesting = false
+    }
+
     private func selectProfile(_ profile: AIProviderProfile) {
+        cancelConnectionTest()
         selectedProfileID = profile.id
         draftProfile = profile
         draftAPIKey = ""
@@ -545,6 +557,7 @@ struct AISettingsView: View {
     }
 
     private func addDraft(for preset: AIProviderPreset) {
+        cancelConnectionTest()
         let created = preset.makeDefaultProfile()
         selectedProfileID = created.id
         draftProfile = created
@@ -555,6 +568,7 @@ struct AISettingsView: View {
     }
 
     private func applyPreset(_ preset: AIProviderPreset) {
+        cancelConnectionTest()
         guard var current = draftProfile else { return }
         let previousDefaultName = current.preset.displayName
         current.preset = preset
@@ -572,13 +586,18 @@ struct AISettingsView: View {
     }
 
     private func runConnectionTest(_ profile: AIProviderProfile) {
+        cancelConnectionTest()
         isTesting = true
         testFeedback = nil
+        let generation = testGeneration
+        let targetID = profile.id
         let keyDraft = draftAPIKey
         let clearFlag = pendingClearAPIKey
-        Task {
+        testTask = Task {
             let result = await model.testConnection(profile: profile, draftAPIKey: keyDraft, clearAPIKey: clearFlag)
+            guard !Task.isCancelled, testGeneration == generation, selectedProfileID == targetID else { return }
             isTesting = false
+            testTask = nil
             switch result {
             case .success(let latencyMs):
                 testFeedback = (true, "连接成功 · 响应耗时 \(latencyMs) ms")

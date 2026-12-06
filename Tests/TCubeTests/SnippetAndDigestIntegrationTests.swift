@@ -98,4 +98,19 @@ struct SnippetAndDigestIntegrationTests {
         #expect(!recentRecord.weekRange.isArchiveExpired(relativeTo: now))
         #expect(expiredRecord.weekRange.isArchiveExpired(relativeTo: now))
     }
+
+    @Test func editorDraftIsolatesAutoFillFlagAndSettingsNavigationRoutesDirectly() {
+        let secretSnippet = TextSnippet(title: "Prod", body: "sk-proj-1234567890abcdef1234567890")
+        let aiDraft = SnippetEditorDraft(snippet: secretSnippet, autoFillWithAI: true, sensitivePreConfirmed: true)
+        let normalDraft = SnippetEditorDraft(snippet: secretSnippet)
+        #expect(aiDraft.autoFillWithAI == true)
+        #expect(aiDraft.sensitivePreConfirmed == true)
+        #expect(normalDraft.autoFillWithAI == false)
+        #expect(normalDraft.sensitivePreConfirmed == false)
+
+        let nav = SettingsNavigation()
+        #expect(nav.selection == .launchers)
+        nav.select(.aiAssistant)
+        #expect(nav.selection == .aiAssistant)
+    }
 }

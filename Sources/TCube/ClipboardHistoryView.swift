@@ -302,7 +302,7 @@ struct ClipboardHistoryView: View {
                 TextField("搜索文字历史", text: $model.query)
                     .textFieldStyle(.roundedBorder).focused($searchFocused).accessibilityLabel("搜索文字历史")
                     .padding(.horizontal, 14)
-                if !model.availableCategories.isEmpty {
+                if !model.availableCategories.isEmpty || model.selectedCategory != nil {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             historyCategoryChip("全部", value: nil)

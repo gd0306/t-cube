@@ -2,13 +2,25 @@ import AppKit
 import CubeCore
 import SwiftUI
 
+struct SnippetEditorDraft: Identifiable {
+    let id = UUID()
+    let snippet: TextSnippet
+    let autoFillWithAI: Bool
+    let sensitivePreConfirmed: Bool
+
+    init(snippet: TextSnippet, autoFillWithAI: Bool = false, sensitivePreConfirmed: Bool = false) {
+        self.snippet = snippet
+        self.autoFillWithAI = autoFillWithAI
+        self.sensitivePreConfirmed = sensitivePreConfirmed
+    }
+}
+
 struct SnippetLibraryView: View {
     @ObservedObject var model: SnippetLibraryModel
     var aiAssistant: AIAssistantModel? = nil
     var isActive = true
     let useText: (String, Bool) -> Void
-    @State private var draft: TextSnippet?
-    @State private var draftAutoFillWithAI = false
+    @State private var draft: SnippetEditorDraft?
     @State private var showsAICategorizeSheet = false
     @State private var deleting: TextSnippet?
     @State private var templateRequest: TemplateRequest?
@@ -45,8 +57,14 @@ struct SnippetLibraryView: View {
             guard model.mutationsEnabled else { return false }
             return createDraft(from: strings.joined(separator: "\n"))
         } isTargeted: { isDropTarget = $0 }
-        .sheet(item: $draft) { snippet in
-            SnippetEditorSheet(model: model, aiAssistant: aiAssistant, snippet: snippet, autoFillOnAppear: draftAutoFillWithAI)
+        .sheet(item: $draft) { item in
+            SnippetEditorSheet(
+                model: model,
+                aiAssistant: aiAssistant,
+                snippet: item.snippet,
+                autoFillOnAppear: item.autoFillWithAI,
+                sensitivePreConfirmed: item.sensitivePreConfirmed
+            )
         }
         .sheet(isPresented: $showsAICategorizeSheet) {
             if let aiAssistant {
@@ -115,7 +133,7 @@ struct SnippetLibraryView: View {
             Button("从剪贴板新建", systemImage: "clipboard") { captureClipboard() }
                 .help("读取当前剪贴板文字，确认后再保存")
                 .accessibilityLabel("从剪贴板新建内容")
-            Button("新建内容", systemImage: "plus") { draftAutoFillWithAI = false; draft = TextSnippet() }
+            Button("新建内容", systemImage: "plus") { draft = SnippetEditorDraft(snippet: TextSnippet()) }
                 .keyboardShortcut("n", modifiers: .command)
                 .buttonStyle(.borderedProminent)
         }
@@ -203,7 +221,7 @@ struct SnippetLibraryView: View {
             Button("复制全部") { prepareText(snippet.fullText, false, snippet.isTemplate) }
             Button(snippet.isFavorite ? "取消收藏" : "加入收藏") { model.toggleFavorite(snippet.id) }
                 .disabled(!model.mutationsEnabled)
-            Button("编辑内容") { draft = snippet }.disabled(!model.mutationsEnabled)
+            Button("编辑内容") { draft = SnippetEditorDraft(snippet: snippet) }.disabled(!model.mutationsEnabled)
             Divider()
             Button("删除内容", role: .destructive) { deleting = snippet }.disabled(!model.mutationsEnabled)
         }
@@ -227,7 +245,7 @@ struct SnippetLibraryView: View {
                     .help(snippet.isFavorite ? "取消收藏" : "加入收藏")
                     .accessibilityLabel(snippet.isFavorite ? "取消收藏内容" : "收藏内容")
                     .disabled(!model.mutationsEnabled)
-                    Button("编辑", systemImage: "pencil") { draft = snippet }
+                    Button("编辑", systemImage: "pencil") { draft = SnippetEditorDraft(snippet: snippet) }
                         .accessibilityLabel("编辑所选内容").disabled(!model.mutationsEnabled)
                 }
                 HStack(spacing: 10) {
@@ -305,7 +323,7 @@ struct SnippetLibraryView: View {
             Text(model.items.isEmpty ? "保存地址、开票信息或常用回复。\n也可以拖入文字，检查后保存。" : "可按标题、分组、正文和字段搜索。")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center).lineSpacing(5)
             if model.items.isEmpty {
-                Button("新建第一条内容", systemImage: "plus") { draft = TextSnippet() }
+                Button("新建第一条内容", systemImage: "plus") { draft = SnippetEditorDraft(snippet: TextSnippet()) }
                     .disabled(!model.mutationsEnabled)
             }
         }
@@ -353,8 +371,7 @@ struct SnippetLibraryView: View {
             model.status = "请先保存或取消当前编辑，再拖入新的文字。"
             return
         }
-        draftAutoFillWithAI = false
-        createDraft(from: text)
+        createDraft(from: text, autoFillWithAI: false, sensitivePreConfirmed: false)
     }
 
     private func consumePendingAICapture() {
@@ -365,15 +382,18 @@ struct SnippetLibraryView: View {
             model.status = "请先保存或取消当前编辑，再使用 AI 整理新建。"
             return
         }
-        draftAutoFillWithAI = true
-        createDraft(from: text)
+        createDraft(from: text, autoFillWithAI: true, sensitivePreConfirmed: true)
     }
 
     @discardableResult
-    private func createDraft(from text: String) -> Bool {
+    private func createDraft(from text: String, autoFillWithAI: Bool = false, sensitivePreConfirmed: Bool = false) -> Bool {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         let title = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-        draft = TextSnippet(title: String(title.prefix(40)), group: model.selectedGroup ?? "", body: text)
+        draft = SnippetEditorDraft(
+            snippet: TextSnippet(title: String(title.prefix(40)), group: model.selectedGroup ?? "", body: text),
+            autoFillWithAI: autoFillWithAI,
+            sensitivePreConfirmed: sensitivePreConfirmed
+        )
         return true
     }
 }
@@ -383,6 +403,7 @@ private struct SnippetEditorSheet: View {
     var aiAssistant: AIAssistantModel? = nil
     @State var snippet: TextSnippet
     var autoFillOnAppear = false
+    var sensitivePreConfirmed = false
     @Environment(\.dismiss) private var dismiss
     @FocusState private var titleFocused: Bool
     @State private var isAutoFilling = false
@@ -518,7 +539,7 @@ private struct SnippetEditorSheet: View {
         .onAppear {
             titleFocused = true
             if autoFillOnAppear {
-                requestAIAutofill(confirmedSensitive: true)
+                requestAIAutofill(confirmedSensitive: sensitivePreConfirmed)
             }
         }
         .onDisappear { aiTask?.cancel() }

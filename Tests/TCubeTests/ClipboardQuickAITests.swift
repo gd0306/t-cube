@@ -148,4 +148,25 @@ struct ClipboardQuickAITests {
         #expect(transport.callCount == 1)
         #expect(controller.processingDraft == "Summary")
     }
+
+    @Test func clearingLastCategoryResetsSelectedCategorySoListNeverLocksEmpty() throws {
+        let (dir, controller, history, _, _) = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        history.recordTextForTesting("swift build")
+        history.recordTextForTesting("普通笔记")
+        let codeID = try #require(history.entries.first(where: { $0.text == "swift build" })?.id)
+        #expect(history.setCategory("开发与代码", source: .manual, for: codeID))
+
+        controller.selectedCategory = "开发与代码"
+        history.selectedCategory = "开发与代码"
+        #expect(controller.orderedRowIDs() == [codeID])
+        #expect(history.visibleEntries.map(\.id) == [codeID])
+
+        // Removing the category from the last categorized entry must auto-reset filters back to nil ("全部")
+        #expect(history.setCategory(nil, source: nil, for: codeID))
+        #expect(history.selectedCategory == nil)
+        #expect(controller.selectedCategory == nil)
+        #expect(controller.orderedRowIDs().count == 2)
+    }
 }

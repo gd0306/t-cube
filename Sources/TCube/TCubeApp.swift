@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var brightnessMenu: DisplayBrightnessMenu?
     private var inputMenu: DisplayInputMenu?
     private var editor: NSWindow?
+    private let settingsNavigation = SettingsNavigation()
     private var screenObserver: NSObjectProtocol?
     private let controlHoldSettings = ControlHoldSettings()
     private let aiAssistant = AIAssistantModel()
@@ -87,7 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         aiAssistant.openSettingsRequested = { [weak self] in
-            self?.showEditor(selectingPage: "aiAssistant")
+            self?.snippetLibrary.dismiss()
+            self?.showEditor(selectingPage: .aiAssistant)
         }
         model.onChange = { [weak self, weak surface] in
             self?.cubeView.refreshTextures()
@@ -376,8 +378,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let accessibilityObserver { NSWorkspace.shared.notificationCenter.removeObserver(accessibilityObserver) }
     }
 
-    private func showEditor(selectingPage page: String? = nil) {
+    private func showEditor(selectingPage page: SettingsPage? = nil) {
         faceExpansion?.close()
+        if let page {
+            settingsNavigation.select(page)
+        }
         if editor == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1020, height: 700), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             window.title = "T-Cube · 设置"
@@ -385,15 +390,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.titlebarAppearsTransparent = true
             window.isOpaque = false
             window.backgroundColor = .clear
-            window.contentView = NSHostingView(rootView: EditorView(model: model, lifecycle: lifecycle, performance: performanceSettings, desktop: desktopSettings, controlHold: controlHoldSettings, aiAssistant: aiAssistant))
+            window.contentView = NSHostingView(rootView: EditorView(model: model, lifecycle: lifecycle, performance: performanceSettings, desktop: desktopSettings, controlHold: controlHoldSettings, aiAssistant: aiAssistant, navigation: settingsNavigation))
             window.isReleasedWhenClosed = false
             window.center()
             editor = window
         }
         NSApp.activate(ignoringOtherApps: true)
         editor?.makeKeyAndOrderFront(nil)
-        if let page {
-            NotificationCenter.default.post(name: .tCubeSelectSettingsPage, object: page)
-        }
     }
 }

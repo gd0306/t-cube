@@ -106,13 +106,14 @@ struct ClipboardQuickView: View {
                 }
             }.padding(10).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
                 .padding(.horizontal, 18).padding(.top, 14)
-            if !history.availableCategories.isEmpty {
+            if !history.availableCategories.isEmpty || controller.selectedCategory != nil {
                 categoryFilterBar
             }
             if rows.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "doc.on.clipboard").font(.system(size: 28)).foregroundStyle(muted)
-                    Text(controller.query.isEmpty ? (history.isEnabled ? "等待下一次复制" : "剪贴板记录已暂停")
+                    Text((controller.query.isEmpty && controller.selectedCategory == nil)
+                         ? (history.isEnabled ? "等待下一次复制" : "剪贴板记录已暂停")
                          : "没有匹配的历史内容").font(.headline)
                     Text(history.isEnabled ? "复制新的文字或图片后，会出现在这里。" : "启用后记录新复制的文字与图片，仅在本次运行中保留。")
                         .font(.system(size: 13)).foregroundStyle(muted).multilineTextAlignment(.center)

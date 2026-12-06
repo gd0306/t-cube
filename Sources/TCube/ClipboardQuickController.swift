@@ -103,6 +103,18 @@ final class ClipboardQuickController: ObservableObject {
         saveSnippetAction = saveSnippet; saveSnippetWithAIAction = saveSnippetWithAI
         entriesSubscription = history.$entries.sink { [weak self] entries in
             guard let self else { return }
+            if let selected = self.selectedCategory {
+                let present = Set(entries.compactMap(\.category))
+                if present.isEmpty {
+                    self.selectedCategory = nil
+                } else if selected.isEmpty {
+                    if !entries.contains(where: { $0.category == nil }) {
+                        self.selectedCategory = nil
+                    }
+                } else if !present.contains(selected) {
+                    self.selectedCategory = nil
+                }
+            }
             if let editingID = self.editingID, !entries.contains(where: { $0.id == editingID }) {
                 self.cancelEditing(); self.status = "正在编辑的记录已删除。"
             }

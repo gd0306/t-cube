@@ -2,8 +2,13 @@ import AppKit
 import SwiftUI
 import CubeCore
 
-extension Notification.Name {
-    static let tCubeSelectSettingsPage = Notification.Name("TCubeSelectSettingsPage")
+@MainActor
+final class SettingsNavigation: ObservableObject {
+    @Published var selection: SettingsPage = .launchers
+
+    func select(_ page: SettingsPage) {
+        selection = page
+    }
 }
 
 struct EditorView: View {
@@ -13,8 +18,11 @@ struct EditorView: View {
     var desktop: DesktopAutoHideSettings? = nil
     var controlHold: ControlHoldSettings? = nil
     var aiAssistant: AIAssistantModel? = nil
+    @ObservedObject var navigation: SettingsNavigation = SettingsNavigation()
 
-    @State private var selection: SettingsPage = .launchers
+    private var selection: SettingsPage {
+        isAvailable(navigation.selection) ? navigation.selection : .launchers
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -48,13 +56,6 @@ struct EditorView: View {
         }
         .background(SettingsGlass(material: .sidebar).ignoresSafeArea())
         .frame(minWidth: 960, idealWidth: 1020, minHeight: 600, idealHeight: 700)
-        .onReceive(NotificationCenter.default.publisher(for: .tCubeSelectSettingsPage)) { notification in
-            if let raw = notification.object as? String,
-               let target = SettingsPage(rawValue: raw),
-               isAvailable(target) {
-                selection = target
-            }
-        }
     }
 
     private var sidebar: some View {
@@ -71,7 +72,7 @@ struct EditorView: View {
             VStack(spacing: 5) {
                 ForEach(SettingsPage.allCases) { item in
                     if isAvailable(item) {
-                        Button { selection = item } label: {
+                        Button { navigation.select(item) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: item.symbol)
                                     .font(.system(size: 17, weight: .medium)).frame(width: 24)
@@ -121,7 +122,7 @@ struct EditorView: View {
     }
 }
 
-private enum SettingsPage: String, CaseIterable, Identifiable {
+enum SettingsPage: String, CaseIterable, Identifiable {
     case launchers, appearance, desktop, aiAssistant, maintenance, lifecycle
     var id: Self { self }
     var title: String {

@@ -119,6 +119,7 @@ final class ClipboardHistoryModel: ObservableObject {
             return false
         }
         entries = history.entries
+        reconcileSelectedCategory()
         if archiveEnabled {
             _ = archive.updateText(id: id, text: text)
             persistArchive()
@@ -131,11 +132,25 @@ final class ClipboardHistoryModel: ObservableObject {
     func setCategory(_ category: String?, source: ClipboardCategorySource?, for id: UUID) -> Bool {
         guard history.setCategory(category, source: source, for: id) else { return false }
         entries = history.entries
+        reconcileSelectedCategory()
         if archiveEnabled {
             _ = archive.setCategory(category, source: source, for: id)
             persistArchive()
         }
         return true
+    }
+
+    private func reconcileSelectedCategory() {
+        guard let selected = selectedCategory else { return }
+        if availableCategories.isEmpty {
+            selectedCategory = nil
+            return
+        }
+        if selected.isEmpty {
+            if !hasUncategorizedEntries { selectedCategory = nil }
+        } else if !availableCategories.contains(selected) {
+            selectedCategory = nil
+        }
     }
 
     @discardableResult
@@ -185,6 +200,7 @@ final class ClipboardHistoryModel: ObservableObject {
     func delete(_ id: UUID) -> Bool {
         guard history.delete(id) else { return false }
         entries = history.entries
+        reconcileSelectedCategory()
         if archiveEnabled {
             _ = archive.delete(id)
             persistArchive()
@@ -207,6 +223,7 @@ final class ClipboardHistoryModel: ObservableObject {
         recorder?.clearTextCapture()
         history.clearText()
         entries = []
+        selectedCategory = nil
         if archiveEnabled {
             archive.clear()
             persistArchive()
