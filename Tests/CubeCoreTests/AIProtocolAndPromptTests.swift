@@ -133,4 +133,71 @@ struct AIProtocolAndPromptTests {
         #expect(draft.fields[0].value == "张三")
         #expect(draft.isTemplate == true)
     }
+
+    @Test func thinkingModelsDoNotGetTruncatedBySmallLimitsAndSkipThoughtParts() throws {
+        let geminiProfile = AIProviderProfile(
+            name: "Google Gemini",
+            preset: .gemini,
+            protocolKind: .gemini,
+            baseURL: "https://generativelanguage.googleapis.com/v1beta",
+            model: "gemini-4-hydrogen"
+        )
+        let connReq = AIPromptBuilder.connectionTestRequest()
+        let urlReq = try AIProtocolCodec.buildRequest(profile: geminiProfile, apiKey: "test-key", request: connReq)
+        let rawBody = try #require(urlReq.httpBody)
+        let bodyDict = try #require(try JSONSerialization.jsonObject(with: rawBody) as? [String: Any])
+        let genConfig = bodyDict["generationConfig"] as? [String: Any]
+        // Must not cap Gemini thinking models with a tiny maxOutputTokens like 16
+        if let maxOut = genConfig?["maxOutputTokens"] as? Int {
+            #expect(maxOut >= 1024)
+        }
+
+        // Gemini response containing thought part + final answer part must return only final answer
+        let thinkingPayload = Data("""
+        {
+          "candidates": [{
+            "content": {
+              "role": "model",
+              "parts": [
+                {"thought": true, "text": "Let me think step by step..."},
+                {"text": "OK"}
+              ]
+            },
+            "finishReason": "STOP"
+          }]
+        }
+        """.utf8)
+        let decoded = try AIProtocolCodec.decodeResponse(
+            protocolKind: .gemini,
+            statusCode: 200,
+            data: thinkingPayload,
+            fallbackModel: "gemini-4-hydrogen"
+        )
+        #expect(decoded.text == "OK")
+
+        // Empty candidate with finishReason MAX_TOKENS should report diagnostic reason
+        let truncatedPayload = Data("""
+        {
+          "candidates": [{
+            "content": { "role": "model" },
+            "finishReason": "MAX_TOKENS"
+          }]
+        }
+        """.utf8)
+        do {
+            _ = try AIProtocolCodec.decodeResponse(
+                protocolKind: .gemini,
+                statusCode: 200,
+                data: truncatedPayload,
+                fallbackModel: "gemini-4-hydrogen"
+            )
+            Issue.record("Expected invalidResponse error")
+        } catch let error as AIError {
+            if case .invalidResponse(let detail) = error {
+                #expect(detail.contains("MAX_TOKENS"))
+            } else {
+                Issue.record("Unexpected error: \(error)")
+            }
+        }
+    }
 }

@@ -3,15 +3,15 @@ import Foundation
 public struct AIChatRequest: Equatable, Sendable {
     public var systemPrompt: String
     public var userPrompt: String
-    public var temperature: Double
-    public var maxTokens: Int
+    public var temperature: Double?
+    public var maxTokens: Int?
     public var expectJSON: Bool
 
     public init(
         systemPrompt: String,
         userPrompt: String,
-        temperature: Double = 0.2,
-        maxTokens: Int = 1024,
+        temperature: Double? = nil,
+        maxTokens: Int? = nil,
         expectJSON: Bool = false
     ) {
         self.systemPrompt = systemPrompt
@@ -94,20 +94,27 @@ public enum AIProtocolCodec {
                 messages.append(["role": "system", "content": request.systemPrompt])
             }
             messages.append(["role": "user", "content": request.userPrompt])
-            payload = [
+            var body: [String: Any] = [
                 "model": model,
-                "messages": messages,
-                "temperature": request.temperature,
-                "max_tokens": request.maxTokens
+                "messages": messages
             ]
+            if let temperature = request.temperature {
+                body["temperature"] = temperature
+            }
+            if let maxTokens = request.maxTokens {
+                body["max_tokens"] = maxTokens
+            }
+            payload = body
         case .anthropic:
             endpointString = "\(base)/messages"
             var body: [String: Any] = [
                 "model": model,
-                "max_tokens": request.maxTokens,
-                "temperature": request.temperature,
+                "max_tokens": request.maxTokens ?? 4096,
                 "messages": [["role": "user", "content": request.userPrompt]]
             ]
+            if let temperature = request.temperature {
+                body["temperature"] = temperature
+            }
             if !request.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 body["system"] = request.systemPrompt
             }
@@ -118,12 +125,18 @@ public enum AIProtocolCodec {
             var body: [String: Any] = [
                 "contents": [
                     ["role": "user", "parts": [["text": request.userPrompt]]]
-                ],
-                "generationConfig": [
-                    "temperature": request.temperature,
-                    "maxOutputTokens": request.maxTokens
                 ]
             ]
+            var generationConfig: [String: Any] = [:]
+            if let temperature = request.temperature {
+                generationConfig["temperature"] = temperature
+            }
+            if let maxTokens = request.maxTokens {
+                generationConfig["maxOutputTokens"] = maxTokens
+            }
+            if !generationConfig.isEmpty {
+                body["generationConfig"] = generationConfig
+            }
             if !request.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 body["system_instruction"] = [
                     "parts": [["text": request.systemPrompt]]
@@ -198,7 +211,8 @@ public enum AIProtocolCodec {
         }
 
         guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-            throw AIError.invalidResponse("模型返回内容为空。")
+            let reason = extractEmptyDiagnostic(protocolKind: protocolKind, from: object)
+            throw AIError.invalidResponse(reason)
         }
         return AIChatResponse(text: text, model: resolvedModel)
     }
@@ -296,8 +310,44 @@ public enum AIProtocolCodec {
               let first = candidates.first,
               let content = first["content"] as? [String: Any],
               let parts = content["parts"] as? [[String: Any]] else { return nil }
-        let texts = parts.compactMap { $0["text"] as? String }
-        return texts.isEmpty ? nil : texts.joined()
+        // Exclude thinking/reasoning parts (`thought: true`) so model thoughts never pollute answers or JSON.
+        let answerTexts = parts.compactMap { part -> String? in
+            if (part["thought"] as? Bool) == true { return nil }
+            return part["text"] as? String
+        }
+        let joined = answerTexts.joined()
+        return joined.isEmpty ? nil : joined
+    }
+
+    private static func extractEmptyDiagnostic(protocolKind: AIProtocolKind, from object: [String: Any]) -> String {
+        switch protocolKind {
+        case .gemini:
+            if let promptFeedback = object["promptFeedback"] as? [String: Any],
+               let blockReason = promptFeedback["blockReason"] as? String, !blockReason.isEmpty {
+                return "请求被模型拦截（blockReason: \(blockReason)）。"
+            }
+            if let candidates = object["candidates"] as? [[String: Any]],
+               let first = candidates.first,
+               let finishReason = first["finishReason"] as? String, !finishReason.isEmpty {
+                if finishReason == "MAX_TOKENS" {
+                    return "模型返回内容为空（finishReason: MAX_TOKENS，输出上限可能被思考过程耗尽）。"
+                }
+                return "模型返回内容为空（finishReason: \(finishReason)）。"
+            }
+            return "模型返回内容为空。"
+        case .openAICompatible:
+            if let choices = object["choices"] as? [[String: Any]],
+               let first = choices.first,
+               let finishReason = first["finish_reason"] as? String, !finishReason.isEmpty {
+                return "模型返回内容为空（finish_reason: \(finishReason)）。"
+            }
+            return "模型返回内容为空。"
+        case .anthropic:
+            if let stopReason = object["stop_reason"] as? String, !stopReason.isEmpty {
+                return "模型返回内容为空（stop_reason: \(stopReason)）。"
+            }
+            return "模型返回内容为空。"
+        }
     }
 
     private static func extractErrorSnippet(from data: Data) -> String {

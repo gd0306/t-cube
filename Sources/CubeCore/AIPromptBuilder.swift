@@ -97,8 +97,8 @@ public enum AIPromptBuilder {
         AIChatRequest(
             systemPrompt: "You are a connectivity check endpoint.",
             userPrompt: "Reply with OK",
-            temperature: 0.0,
-            maxTokens: 16,
+            temperature: nil,
+            maxTokens: nil,
             expectJSON: false
         )
     }
@@ -122,7 +122,7 @@ public enum AIPromptBuilder {
             systemPrompt: system,
             userPrompt: "请为以下剪贴板记录分类：\n\(jsonText)",
             temperature: 0.1,
-            maxTokens: min(2048, max(512, items.count * 64)),
+            maxTokens: nil,
             expectJSON: true
         )
     }
@@ -172,7 +172,7 @@ public enum AIPromptBuilder {
             systemPrompt: system,
             userPrompt: "请为以下常用内容建议分组：\n\(jsonText)",
             temperature: 0.15,
-            maxTokens: min(2048, max(512, snippets.count * 64)),
+            maxTokens: nil,
             expectJSON: true
         )
     }
@@ -229,7 +229,7 @@ public enum AIPromptBuilder {
             systemPrompt: system,
             userPrompt: truncate(text, maxChars: 6000),
             temperature: 0.2,
-            maxTokens: 1536,
+            maxTokens: nil,
             expectJSON: true
         )
     }
@@ -278,7 +278,7 @@ public enum AIPromptBuilder {
             systemPrompt: builtIn.systemPrompt,
             userPrompt: text,
             temperature: builtIn == .translate ? 0.2 : 0.35,
-            maxTokens: 2048,
+            maxTokens: nil,
             expectJSON: false
         )
     }
@@ -292,7 +292,7 @@ public enum AIPromptBuilder {
             systemPrompt: system,
             userPrompt: text,
             temperature: 0.35,
-            maxTokens: 2048,
+            maxTokens: nil,
             expectJSON: false
         )
     }
@@ -318,7 +318,7 @@ public enum AIPromptBuilder {
             systemPrompt: system,
             userPrompt: sections.joined(separator: "\n\n"),
             temperature: 0.35,
-            maxTokens: 2500,
+            maxTokens: nil,
             expectJSON: false
         )
     }
