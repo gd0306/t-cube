@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { CLIPBOARD_HISTORY_LIMITS as LIMITS, CLIPBOARD_IMAGE_LIMITS as IMAGES, type ClipboardImageEntry, type ClipboardHistoryEntry } from '../shared/clipboard-history';
+import { CLIPBOARD_HISTORY_LIMITS as LIMITS, CLIPBOARD_IMAGE_LIMITS as IMAGES, type ClipboardCategorySource, type ClipboardImageEntry, type ClipboardHistoryEntry } from '../shared/clipboard-history';
+import { normalizeClipboardCategory, type ArchivedClipboardEntry } from './ai-core';
 
 /** Session-only clipboard ownership. No persistence or clipboard access belongs in this model. */
 export class ClipboardHistory {
@@ -42,7 +43,11 @@ export class ClipboardHistory {
     snapshot(): ClipboardHistoryEntry[] {
         return [...this.entries]
             .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
-            .map(({ id, text, copiedAt, pinned }) => pinned ? { id, text, copiedAt, pinned } : { id, text, copiedAt });
+            .map(({ id, text, copiedAt, pinned, category, categorySource }) => ({
+                id, text, copiedAt,
+                ...(pinned ? { pinned } : {}),
+                ...(category ? { category, ...(categorySource ? { categorySource } : {}) } : {}),
+            }));
     }
     add(text: string): boolean {
         this.blockedByPins = false;
@@ -58,7 +63,11 @@ export class ClipboardHistory {
             }
         }
         if (existing) this.delete(existing.id);
-        this.entries.unshift({ id: existing?.id ?? randomUUID(), text, copiedAt: Date.now(), bytes, ...(existing?.pinned ? { pinned: true } : {}) });
+        this.entries.unshift({
+            id: existing?.id ?? randomUUID(), text, copiedAt: Date.now(), bytes,
+            ...(existing?.pinned ? { pinned: true } : {}),
+            ...(existing?.category ? { category: existing.category, categorySource: existing.categorySource } : {}),
+        });
         this.bytes += bytes;
         while (this.entries.length > LIMITS.entries || this.bytes > LIMITS.totalBytes) {
             const unpinned = this.entries.map((item, index) => item.pinned ? -1 : index).filter(index => index >= 0).pop();
@@ -66,6 +75,44 @@ export class ClipboardHistory {
             this.bytes -= removed.bytes;
         }
         return true;
+    }
+    setCategory(id: string, category: string | null, source: ClipboardCategorySource | null): boolean {
+        const entry = this.entries.find(item => item.id === id);
+        if (!entry) return false;
+        if (category) {
+            entry.category = normalizeClipboardCategory(category);
+            entry.categorySource = source ?? 'manual';
+        } else {
+            delete entry.category;
+            delete entry.categorySource;
+        }
+        return true;
+    }
+    restoreArchived(archived: ArchivedClipboardEntry[]): void {
+        this.entries = [];
+        this.bytes = 0;
+        const ordered = [...archived].sort((a, b) => {
+            if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+            return b.capturedAt - a.capturedAt;
+        });
+        const seenIds = new Set<string>();
+        for (const item of ordered) {
+            if (this.entries.length >= LIMITS.entries) break;
+            if (!item.text.trim() || item.text.includes('\0')) continue;
+            const bytes = Buffer.byteLength(item.text, 'utf8');
+            if (bytes > LIMITS.itemBytes || this.bytes + bytes > LIMITS.totalBytes) continue;
+            if (seenIds.has(item.id)) continue;
+            seenIds.add(item.id);
+            this.entries.push({
+                id: item.id,
+                text: item.text,
+                copiedAt: item.capturedAt,
+                bytes,
+                ...(item.isPinned ? { pinned: true } : {}),
+                ...(item.category ? { category: item.category, categorySource: item.categorySource } : {}),
+            });
+            this.bytes += bytes;
+        }
     }
     togglePin(id: string): boolean {
         const textEntry = this.entries.find(entry => entry.id === id);
@@ -82,6 +129,7 @@ export class ClipboardHistory {
         if (this.bytes - entry.bytes + bytes > LIMITS.totalBytes) throw new Error('历史文字合计不能超过 2 MiB，请缩短文字或删除其他记录。');
         this.bytes += bytes - entry.bytes;
         entry.text = text; entry.bytes = bytes;
+        delete entry.category; delete entry.categorySource;
     }
     delete(id: string): void {
         this.images = this.images.filter(image => image.id !== id);

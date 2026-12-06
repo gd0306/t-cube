@@ -18,6 +18,7 @@ export const SYSTEM_SETTINGS = [
 export const BUILT_IN_ACTIONS = [
     { id: 'clipboardHistory', name: '剪贴板历史', uri: 'tcube-action:clipboard-history' },
     { id: 'snippetLibrary', name: '常用内容库', uri: 'tcube-action:snippet-library' },
+    { id: 'weeklyDigest', name: '每周汇总', uri: 'tcube-action:weekly-digest' },
     { id: 'hideCube', name: '隐藏立方体', uri: 'tcube-action:hide-cube' },
 ] as const;
 export type BuiltInActionId = typeof BUILT_IN_ACTIONS[number]['id'];

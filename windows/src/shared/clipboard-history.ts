@@ -1,7 +1,8 @@
 import type { ClipboardTextAction } from './clipboard-text-processing';
 export const CLIPBOARD_HISTORY_LIMITS = { entries: 100, itemBytes: 64 * 1024, totalBytes: 2 * 1024 * 1024 } as const;
-export interface ClipboardHistoryEntry { id: string; text: string; copiedAt: number; pinned?: boolean }
-export interface ClipboardHistoryState { isEnabled: boolean; entries: ClipboardHistoryEntry[]; totalBytes: number; images?: ClipboardImageEntry[]; totalImageBytes?: number; imageNotice?: string; recordingNotice?: string }
+export type ClipboardCategorySource = 'ai' | 'manual';
+export interface ClipboardHistoryEntry { id: string; text: string; copiedAt: number; pinned?: boolean; category?: string; categorySource?: ClipboardCategorySource }
+export interface ClipboardHistoryState { isEnabled: boolean; archiveEnabled?: boolean; entries: ClipboardHistoryEntry[]; totalBytes: number; images?: ClipboardImageEntry[]; totalImageBytes?: number; imageNotice?: string; recordingNotice?: string }
 export interface ClipboardHistoryBridge {
     editClipboardHistoryEntry(request: {id: string; text: string; expectedText?: string}): Promise<void>;
     copyClipboardQuickEntry(id: string, action?: ClipboardTextAction, preview?: {text?: string; sourceText: string}): Promise<void>;
