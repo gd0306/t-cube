@@ -79,12 +79,14 @@ struct ClipboardHistoryView: View {
     private enum ClearScope { case text, images, all }
 
     @ObservedObject var model: ClipboardHistoryModel
+    var aiAssistant: AIAssistantModel? = nil
     let isActive: Bool
     let libraryStatus: String
     let canSave: Bool
     let useText: (String, Bool) -> Void
     let useImage: (ClipboardHistoryImage, Bool) -> Void
     let saveText: (String) -> Void
+    var saveTextWithAI: ((String) -> Void)? = nil
     @State var category: Category = .text
     @State var selectedIDs: Set<UUID> = []
     @State var selectedImageID: UUID?
@@ -93,6 +95,14 @@ struct ClipboardHistoryView: View {
     @State private var processingDraft = ""
     @State private var processingSource = ""
     @State private var isEditingProcessing = false
+    @State private var isAIProcessing = false
+    @State private var aiProcessingTitle: String?
+    @State private var aiProcessingError: String?
+    @State private var aiProcessingGeneration = 0
+    @State private var aiProcessingTask: Task<Void, Never>?
+    @State private var isCategorizing = false
+    @State private var categorizeTask: Task<Void, Never>?
+    @State private var pendingSensitiveAction: PendingSensitiveHistoryAction?
     @State private var editingEntryID: UUID?
     @State private var editingDraft = ""
     @State var trimLines = false
@@ -102,6 +112,12 @@ struct ClipboardHistoryView: View {
     @State private var clearScope: ClearScope = .text
     @State private var confirmingClear = false
     @FocusState private var searchFocused: Bool
+
+    private enum PendingSensitiveHistoryAction {
+        case builtInAI(UUID, BuiltInAITextAction)
+        case customAI(UUID, AICustomTextAction)
+        case saveWithAI(String)
+    }
 
     private var mergedText: String? {
         model.mergedText(selectedIDs: selectedIDs, trimLines: trimLines, collapseBlankLines: collapseBlankLines)
@@ -132,14 +148,18 @@ struct ClipboardHistoryView: View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label(model.isEnabled ? "正在记录 · 仅本次运行，退出清除" : "记录已暂停 · 本次内容退出清除",
+                    Label(model.isEnabled
+                          ? (model.archiveEnabled ? "正在记录 · 非敏感文字本地保留 7 天" : "正在记录 · 仅本次运行，退出清除")
+                          : (model.archiveEnabled ? "记录已暂停 · 已有 7 天本地归档保留" : "记录已暂停 · 本次内容退出清除"),
                           systemImage: model.isEnabled ? "record.circle" : "pause.circle")
                         .font(.callout.weight(.medium))
                     DisclosureGroup("隐私与容量说明", isExpanded: $showsRecordingDetails) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("仅在内存中保留新复制内容，退出即清除，不包含在备份中。")
-                            Text("文字上限 100 条 / 2 MiB（单条及合并 64 KiB）；图片上限 10 张 / 32 MiB；置顶项优先保留。")
-                            Text("自动跳过敏感、临时与文件拖放内容，无法保证识别所有敏感信息。")
+                            Text(model.archiveEnabled
+                                 ? "已开启本地 7 天归档：非敏感文本保存在本机（最多 500 条 / 4 MiB，不随配置备份导出）；图片仍仅内存保留。"
+                                 : "仅在内存中保留新复制内容，退出即清除，不包含在备份中。可在「设置 → AI 助手」开启 7 天归档。")
+                            Text("列表上限 100 条 / 2 MiB（单条及合并 64 KiB）；图片上限 10 张 / 32 MiB；置顶项优先保留。")
+                            Text("自动跳过敏感、临时与文件拖放内容，并在归档与批量 AI 分析前过滤疑似密钥与令牌。")
                         }
                         .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -147,6 +167,25 @@ struct ClipboardHistoryView: View {
                     .font(InterfaceTypography.detail)
                 }
                 Spacer()
+                if let aiAssistant {
+                    if isCategorizing {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Button("取消分类") {
+                                categorizeTask?.cancel()
+                                categorizeTask = nil
+                                isCategorizing = false
+                            }.buttonStyle(.bordered)
+                        }
+                    } else {
+                        Button("AI 分类", systemImage: "sparkles") {
+                            runAICategorize(using: aiAssistant)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(model.entries.isEmpty)
+                        .help("对尚未分类的非敏感剪贴板记录进行批量 AI 分类（每次最多 30 条）")
+                    }
+                }
                 Button(model.isEnabled ? "暂停记录" : "启用记录") {
                     if model.isEnabled { model.pause() } else { model.enable() }
                 }.buttonStyle(.bordered)
@@ -197,7 +236,22 @@ struct ClipboardHistoryView: View {
                 }
             }
             Button("取消", role: .cancel) {}
-        } message: { Text("仅清除所选类别在本次运行中的记录，无法撤销；系统剪贴板保持原样。") }
+        } message: {
+            Text(model.archiveEnabled && (clearScope == .text || clearScope == .all)
+                 ? "此操作会同时清空本地 7 天剪贴板文字归档，无法撤销；系统剪贴板保持原样。"
+                 : "仅清除所选类别在本次运行中的记录，无法撤销；系统剪贴板保持原样。")
+        }
+        .confirmationDialog("检测到疑似敏感内容", isPresented: Binding(
+            get: { pendingSensitiveAction != nil },
+            set: { if !$0 { pendingSensitiveAction = nil } }
+        ), titleVisibility: .visible) {
+            Button("仍然发送给模型", role: .destructive) {
+                confirmPendingSensitiveAction()
+            }
+            Button("取消", role: .cancel) { pendingSensitiveAction = nil }
+        } message: {
+            Text("该条文本疑似包含 API Key、私钥或令牌。确认要将其发送到当前配置的大模型吗？")
+        }
     }
 
     private var sidebar: some View {
@@ -211,6 +265,20 @@ struct ClipboardHistoryView: View {
                 TextField("搜索文字历史", text: $model.query)
                     .textFieldStyle(.roundedBorder).focused($searchFocused).accessibilityLabel("搜索文字历史")
                     .padding(.horizontal, 14)
+                if !model.availableCategories.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            historyCategoryChip("全部", value: nil)
+                            if model.hasUncategorizedEntries {
+                                historyCategoryChip("未分类", value: "")
+                            }
+                            ForEach(model.availableCategories, id: \.self) { cat in
+                                historyCategoryChip(cat, value: cat)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                    }
+                }
                 Text("按住 ⌘ 或 ⇧ 多选，按列表顺序合并。")
                     .font(InterfaceTypography.detail).foregroundStyle(.secondary).padding(.horizontal, 14)
                 if model.visibleEntries.isEmpty {
@@ -224,14 +292,50 @@ struct ClipboardHistoryView: View {
                                         .font(.system(size: 10))
                                         .foregroundStyle(.orange)
                                 }
-                                Text(String(entry.text.prefix(160)).replacingOccurrences(of: "\n", with: " "))
-                                    .lineLimit(2).foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(String(entry.text.prefix(160)).replacingOccurrences(of: "\n", with: " "))
+                                        .lineLimit(2).foregroundStyle(.primary)
+                                    if let cat = entry.category {
+                                        Text(cat)
+                                            .font(.system(size: 10, weight: .medium))
+                                            .padding(.horizontal, 6).padding(.vertical, 1)
+                                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 Menu {
                                     ForEach(ClipboardTextAction.allCases) { action in
                                         Button(action.title) { processEntry(entry.id, action: action) }
                                     }
+                                    if let aiAssistant {
+                                        Divider()
+                                        ForEach(BuiltInAITextAction.allCases) { aiAction in
+                                            Button("AI · \(aiAction.title)") {
+                                                requestAIProcess(entry.id, builtIn: aiAction)
+                                            }
+                                        }
+                                        if !aiAssistant.settings.customTextActions.isEmpty {
+                                            Divider()
+                                            ForEach(aiAssistant.settings.customTextActions) { custom in
+                                                Button("AI · \(custom.title)") {
+                                                    requestAIProcess(entry.id, custom: custom)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Divider()
+                                    Menu("设置分类") {
+                                        ForEach(ClipboardCategory.defaults, id: \.self) { cat in
+                                            Button(cat) { model.setCategory(cat, source: .manual, for: entry.id) }
+                                        }
+                                        if entry.category != nil {
+                                            Divider()
+                                            Button("清除分类") { model.setCategory(nil, source: nil, for: entry.id) }
+                                        }
+                                    }
                                 } label: { Image(systemName: "text.badge.checkmark") }
-                                .menuStyle(.borderlessButton).fixedSize().help("快捷处理文字").accessibilityLabel("快捷处理文字")
+                                .menuStyle(.borderlessButton).fixedSize().help("快捷处理文字与分类").accessibilityLabel("快捷处理文字")
                             }
                             .padding(.vertical, 5).tag(entry.id)
                         }
@@ -314,24 +418,33 @@ struct ClipboardHistoryView: View {
             } else {
                 HStack {
                     Button("粘贴", systemImage: "arrow.up.doc.on.clipboard") { if let output { useText(output, true) } }
-                        .buttonStyle(.borderedProminent).disabled(output == nil)
-                    Button("复制", systemImage: "doc.on.doc") { if let output { useText(output, false) } }.disabled(output == nil)
-                    Button("存为常用内容", systemImage: "plus") { if let output { saveText(output) } }.disabled(!canSave || output == nil)
+                        .buttonStyle(.borderedProminent).disabled(output == nil || isAIProcessing)
+                    Button("复制", systemImage: "doc.on.doc") { if let output { useText(output, false) } }.disabled(output == nil || isAIProcessing)
+                    Button("存为常用内容", systemImage: "plus") { if let output { saveText(output) } }.disabled(!canSave || output == nil || isAIProcessing)
+                    if saveTextWithAI != nil, aiAssistant != nil {
+                        Button("AI 存为常用", systemImage: "sparkles") {
+                            if let output { requestSaveWithAI(output) }
+                        }.disabled(!canSave || output == nil || isAIProcessing)
+                    }
                 }
                 if let processingEntryID {
                     HStack {
-                        Text(textAction.title + " · 预览").font(.callout.weight(.medium))
+                        Text((aiProcessingTitle ?? textAction.title) + " · 预览").font(.callout.weight(.medium))
                         Spacer()
-                        if isEditingProcessing {
-                            Button("保存到本条记录") {
-                                if let output, model.updateText(id: processingEntryID, text: output) { cancelProcessing() }
-                            }.disabled(output == nil)
-                        } else {
-                            Button("编辑结果") { isEditingProcessing = true }
+                        if !isAIProcessing && aiProcessingError == nil {
+                            if isEditingProcessing {
+                                Button("保存到本条记录") {
+                                    if let output, model.updateText(id: processingEntryID, text: output) { cancelProcessing() }
+                                }.disabled(output == nil)
+                            } else {
+                                Button("编辑结果") { isEditingProcessing = true }
+                            }
                         }
-                        Button("取消处理") { cancelProcessing() }
+                        Button(isAIProcessing ? "取消请求" : "取消处理") { cancelProcessing() }
                     }
-                    Text("复制不改动历史；修改记录不写入剪贴板。URL 编码用于单个参数值，解码保留 +。")
+                    Text(aiProcessingTitle != nil
+                         ? "AI 快捷处理不改动原始历史记录；可直接编辑、复制、粘贴或存为常用内容。"
+                         : "复制不改动历史；修改记录不写入剪贴板。URL 编码用于单个参数值，解码保留 +。")
                         .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                 }
                 DisclosureGroup("整理文字", isExpanded: $showsTextCleanup) {
@@ -344,7 +457,24 @@ struct ClipboardHistoryView: View {
                 }
                 .disabled(processingEntryID != nil)
                 Divider()
-                if processingEntryID != nil && isEditingProcessing {
+                if isAIProcessing {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("正在通过 \(aiAssistant?.activeProfileDisplayName ?? "大模型") 处理…")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let aiProcessingError {
+                    VStack(spacing: 12) {
+                        Label(aiProcessingError, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red).multilineTextAlignment(.center)
+                        if aiAssistant?.isConfigured != true {
+                            Button("前往设置 → AI 助手") { aiAssistant?.openAISettings() }
+                                .buttonStyle(.borderedProminent)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).padding()
+                } else if processingEntryID != nil && isEditingProcessing {
                     TextEditor(text: $processingDraft).font(InterfaceTypography.body)
                         .accessibilityLabel("编辑处理结果")
                 } else if let output {
@@ -388,7 +518,140 @@ struct ClipboardHistoryView: View {
         } catch { model.status = error.localizedDescription }
     }
 
+    private func historyCategoryChip(_ title: String, value: String?) -> some View {
+        let selected = model.selectedCategory == value
+        return Button(title) {
+            model.selectedCategory = value
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 11, weight: selected ? .semibold : .regular))
+        .padding(.horizontal, 8).padding(.vertical, 3.5)
+        .background(selected ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12), in: Capsule())
+        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+    }
+
+    private func runAICategorize(using ai: AIAssistantModel) {
+        if !ai.isConfigured {
+            model.status = AIError.notConfigured.localizedDescription
+            ai.openAISettings()
+            return
+        }
+        categorizeTask?.cancel()
+        isCategorizing = true
+        model.status = "正在通过 \(ai.activeProfileDisplayName) 批量分类…"
+        categorizeTask = Task {
+            let result = await ai.categorizeUncategorizedClipboardEntries()
+            guard !Task.isCancelled else { return }
+            isCategorizing = false
+            categorizeTask = nil
+            switch result {
+            case .success:
+                model.status = ai.status
+            case .failure(let error):
+                model.status = error.localizedDescription
+            }
+        }
+    }
+
+    private func requestSaveWithAI(_ text: String) {
+        if SensitiveTextFilter.isSensitive(text) {
+            pendingSensitiveAction = .saveWithAI(text)
+            return
+        }
+        saveTextWithAI?(text)
+    }
+
+    private func requestAIProcess(_ id: UUID, builtIn: BuiltInAITextAction) {
+        guard let entry = model.entries.first(where: { $0.id == id }) else { return }
+        if SensitiveTextFilter.isSensitive(entry.text) {
+            pendingSensitiveAction = .builtInAI(id, builtIn)
+            return
+        }
+        executeAIProcess(id: id, title: builtIn.title) { ai, text in
+            await ai.runTextAction(builtIn, on: text)
+        }
+    }
+
+    private func requestAIProcess(_ id: UUID, custom: AICustomTextAction) {
+        guard let entry = model.entries.first(where: { $0.id == id }) else { return }
+        if SensitiveTextFilter.isSensitive(entry.text) {
+            pendingSensitiveAction = .customAI(id, custom)
+            return
+        }
+        executeAIProcess(id: id, title: custom.title) { ai, text in
+            await ai.runCustomTextAction(custom, on: text)
+        }
+    }
+
+    private func confirmPendingSensitiveAction() {
+        guard let action = pendingSensitiveAction else { return }
+        pendingSensitiveAction = nil
+        switch action {
+        case .builtInAI(let id, let builtIn):
+            executeAIProcess(id: id, title: builtIn.title) { ai, text in
+                await ai.runTextAction(builtIn, on: text)
+            }
+        case .customAI(let id, let custom):
+            executeAIProcess(id: id, title: custom.title) { ai, text in
+                await ai.runCustomTextAction(custom, on: text)
+            }
+        case .saveWithAI(let text):
+            saveTextWithAI?(text)
+        }
+    }
+
+    private func executeAIProcess(
+        id: UUID,
+        title: String,
+        work: @escaping (AIAssistantModel, String) async -> Result<String, AIError>
+    ) {
+        guard let entry = model.entries.first(where: { $0.id == id }) else { model.status = "这条记录已删除。"; return }
+        cancelDirectEditing()
+        cancelProcessing()
+        selectedIDs = [id]
+        processingEntryID = id
+        processingSource = entry.text
+        aiProcessingTitle = title
+        aiProcessingError = nil
+        processingDraft = ""
+        isEditingProcessing = false
+
+        guard let aiAssistant else {
+            aiProcessingError = AIError.notConfigured.localizedDescription
+            return
+        }
+
+        aiProcessingGeneration += 1
+        let generation = aiProcessingGeneration
+        isAIProcessing = true
+        model.status = "正在执行「\(title)」…"
+
+        aiProcessingTask = Task {
+            let result = await work(aiAssistant, entry.text)
+            guard !Task.isCancelled, aiProcessingGeneration == generation else { return }
+            isAIProcessing = false
+            aiProcessingTask = nil
+            switch result {
+            case .success(let output):
+                processingDraft = output
+                aiProcessingError = nil
+                model.status = "已完成「\(title)」，原记录保持不变。"
+            case .failure(let error):
+                if error != .cancelled {
+                    aiProcessingError = error.localizedDescription
+                    model.status = error.localizedDescription
+                }
+            }
+        }
+    }
+
     private func cancelProcessing() {
+        aiProcessingGeneration += 1
+        aiProcessingTask?.cancel()
+        aiProcessingTask = nil
+        isAIProcessing = false
+        aiProcessingTitle = nil
+        aiProcessingError = nil
         processingEntryID = nil; textAction = .original; processingDraft = ""; processingSource = ""
         isEditingProcessing = false
     }

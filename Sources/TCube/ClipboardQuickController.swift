@@ -26,15 +26,45 @@ private final class ClipboardQuickHostingView: NSHostingView<ClipboardQuickView>
 
 @MainActor
 final class ClipboardQuickController: ObservableObject {
+    enum QuickAIAction: Equatable {
+        case builtIn(BuiltInAITextAction)
+        case custom(AICustomTextAction)
+
+        var title: String {
+            switch self {
+            case .builtIn(let action): action.title
+            case .custom(let action): action.title
+            }
+        }
+    }
+
+    struct SensitiveActionConfirmation: Identifiable, Equatable {
+        enum Kind: Equatable {
+            case textAction(UUID, QuickAIAction)
+            case saveSnippetWithAI(UUID)
+        }
+        let id = UUID()
+        let kind: Kind
+    }
+
     let history: ClipboardHistoryModel
+    let aiAssistant: AIAssistantModel?
     @Published var query = ""
+    @Published var selectedCategory: String? = nil
     @Published var selectedID: UUID?
     @Published private(set) var showCount = 0
     @Published var draft = ""
     @Published private(set) var textAction: ClipboardTextAction = .original
     @Published var processingDraft = ""
     @Published var isEditingProcessing = false
+    @Published private(set) var isAIProcessing = false
+    @Published private(set) var aiProcessingTitle: String?
+    @Published private(set) var aiProcessingError: String?
+    @Published var pendingSensitiveConfirmation: SensitiveActionConfirmation?
     private var processingSource = ""
+    private var lastAIAction: QuickAIAction?
+    private var aiProcessingGeneration = 0
+    private var aiProcessingTask: Task<Void, Never>?
     @Published private(set) var processingID: UUID?
     @Published var isDark = false
     @Published private(set) var editingID: UUID?
@@ -46,6 +76,7 @@ final class ClipboardQuickController: ObservableObject {
     private let pasteTextAction: ((String) -> Bool)?
     private let pasteImageAction: ((ClipboardHistoryImage) -> Bool)?
     private let saveSnippetAction: ((String) -> Void)?
+    private let saveSnippetWithAIAction: ((String) -> Void)?
     private let openManager: () -> Void
     private var localClicks: Any?
     private var globalClicks: Any?
@@ -54,15 +85,22 @@ final class ClipboardQuickController: ObservableObject {
     var isVisible: Bool { panel?.isVisible == true }
     var canDirectPaste: Bool { pasteTextAction != nil }
     var canSaveSnippet: Bool { saveSnippetAction != nil }
+    var canSaveSnippetWithAI: Bool { saveSnippetWithAIAction != nil && aiAssistant != nil }
+    var isAIActionMode: Bool { aiProcessingTitle != nil }
+    var processingHeaderTitle: String { (aiProcessingTitle ?? textAction.title) + " · 预览" }
 
     init(history: ClipboardHistoryModel, copyText: @escaping (String) -> Bool,
          copyImage: @escaping (ClipboardHistoryImage) -> Bool, openManager: @escaping () -> Void,
          pasteText: ((String) -> Bool)? = nil,
          pasteImage: ((ClipboardHistoryImage) -> Bool)? = nil,
-         saveSnippet: ((String) -> Void)? = nil) {
+         saveSnippet: ((String) -> Void)? = nil,
+         saveSnippetWithAI: ((String) -> Void)? = nil,
+         aiAssistant: AIAssistantModel? = nil) {
         self.history = history
+        self.aiAssistant = aiAssistant
         writeText = copyText; writeImage = copyImage; self.openManager = openManager
-        pasteTextAction = pasteText; pasteImageAction = pasteImage; saveSnippetAction = saveSnippet
+        pasteTextAction = pasteText; pasteImageAction = pasteImage
+        saveSnippetAction = saveSnippet; saveSnippetWithAIAction = saveSnippetWithAI
         entriesSubscription = history.$entries.sink { [weak self] entries in
             guard let self else { return }
             if let editingID = self.editingID, !entries.contains(where: { $0.id == editingID }) {
@@ -111,7 +149,7 @@ final class ClipboardQuickController: ObservableObject {
     }
 
     func show(at point: NSPoint = NSEvent.mouseLocation, visibleScreens: [NSRect] = NSScreen.screens.map(\.visibleFrame)) {
-        cancelProcessing(); cancelEditing(); query = ""; status = ""
+        cancelProcessing(); cancelEditing(); pendingSensitiveConfirmation = nil; query = ""; selectedCategory = nil; status = ""
         selectedID = orderedRowIDs().first
         showCount += 1
         guard !isVisible else { return }
@@ -127,6 +165,11 @@ final class ClipboardQuickController: ObservableObject {
     }
 
     func dismiss() {
+        aiProcessingGeneration += 1
+        aiProcessingTask?.cancel()
+        aiProcessingTask = nil
+        isAIProcessing = false
+        pendingSensitiveConfirmation = nil
         panel?.orderOut(nil)
         if let localClicks { NSEvent.removeMonitor(localClicks) }
         if let globalClicks { NSEvent.removeMonitor(globalClicks) }
@@ -183,14 +226,40 @@ final class ClipboardQuickController: ObservableObject {
         saveSnippetAction(entry.text)
     }
 
+    func saveToSnippetsWithAI(_ id: UUID, confirmedSensitive: Bool = false) {
+        guard let entry = history.entries.first(where: { $0.id == id }), let saveSnippetWithAIAction else { return }
+        if !confirmedSensitive && SensitiveTextFilter.isSensitive(entry.text) {
+            pendingSensitiveConfirmation = SensitiveActionConfirmation(kind: .saveSnippetWithAI(id))
+            return
+        }
+        dismiss()
+        saveSnippetWithAIAction(entry.text)
+    }
+
+    func saveProcessedToSnippets() {
+        guard let result = processingResult, let output = try? result.get(), let saveSnippetAction else { return }
+        cancelProcessing()
+        dismiss()
+        saveSnippetAction(output)
+    }
+
     func orderedRowIDs() -> [UUID] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let textRows: [(UUID, Bool, Date)] = history.entries
-            .filter { trimmed.isEmpty || $0.text.range(of: trimmed, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+            .filter { entry in
+                if let selectedCategory {
+                    if selectedCategory.isEmpty {
+                        guard entry.category == nil else { return false }
+                    } else {
+                        guard entry.category == selectedCategory else { return false }
+                    }
+                }
+                return trimmed.isEmpty || entry.text.range(of: trimmed, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+            }
             .map { ($0.id, $0.isPinned, $0.capturedAt) }
-        let imageRows: [(UUID, Bool, Date)] = history.images
+        let imageRows: [(UUID, Bool, Date)] = selectedCategory == nil ? history.images
             .filter { trimmed.isEmpty || "图片 \($0.width) × \($0.height)".contains(trimmed) }
-            .map { ($0.id, $0.isPinned, $0.capturedAt) }
+            .map { ($0.id, $0.isPinned, $0.capturedAt) } : []
         return (textRows + imageRows)
             .sorted { lhs, rhs in
                 if lhs.1 != rhs.1 { return lhs.1 }
@@ -259,8 +328,99 @@ final class ClipboardQuickController: ObservableObject {
         } catch { status = error.localizedDescription; return false }
     }
 
+    func beginAIProcessing(_ id: UUID, action: BuiltInAITextAction, confirmedSensitive: Bool = false) {
+        startAIProcessing(id, action: .builtIn(action), confirmedSensitive: confirmedSensitive)
+    }
+
+    func beginCustomAIProcessing(_ id: UUID, action: AICustomTextAction, confirmedSensitive: Bool = false) {
+        startAIProcessing(id, action: .custom(action), confirmedSensitive: confirmedSensitive)
+    }
+
+    func retryAIProcessing() {
+        guard let processingID, let lastAIAction else { return }
+        startAIProcessing(processingID, action: lastAIAction, confirmedSensitive: true)
+    }
+
+    func confirmPendingSensitiveAction() {
+        guard let pending = pendingSensitiveConfirmation else { return }
+        pendingSensitiveConfirmation = nil
+        switch pending.kind {
+        case .textAction(let id, let action):
+            startAIProcessing(id, action: action, confirmedSensitive: true)
+        case .saveSnippetWithAI(let id):
+            saveToSnippetsWithAI(id, confirmedSensitive: true)
+        }
+    }
+
+    func cancelPendingSensitiveAction() {
+        pendingSensitiveConfirmation = nil
+    }
+
+    private func startAIProcessing(_ id: UUID, action: QuickAIAction, confirmedSensitive: Bool) {
+        guard let entry = history.entries.first(where: { $0.id == id }) else { return }
+        if !confirmedSensitive && SensitiveTextFilter.isSensitive(entry.text) {
+            pendingSensitiveConfirmation = SensitiveActionConfirmation(kind: .textAction(id, action))
+            return
+        }
+        cancelEditing(); cancelProcessing()
+        processingID = id
+        processingSource = entry.text
+        aiProcessingTitle = action.title
+        lastAIAction = action
+        isEditingProcessing = false
+        processingDraft = ""
+        aiProcessingError = nil
+
+        guard let aiAssistant else {
+            aiProcessingError = AIError.notConfigured.localizedDescription
+            return
+        }
+
+        aiProcessingGeneration += 1
+        let generation = aiProcessingGeneration
+        isAIProcessing = true
+        status = "正在通过 \(aiAssistant.activeProfileDisplayName) 处理…"
+
+        aiProcessingTask = Task { [weak self] in
+            let result: Result<String, AIError>
+            switch action {
+            case .builtIn(let builtIn):
+                result = await aiAssistant.runTextAction(builtIn, on: entry.text)
+            case .custom(let custom):
+                result = await aiAssistant.runCustomTextAction(custom, on: entry.text)
+            }
+            guard let self, self.aiProcessingGeneration == generation, !Task.isCancelled else { return }
+            self.isAIProcessing = false
+            self.aiProcessingTask = nil
+            switch result {
+            case .success(let output):
+                self.processingDraft = output
+                self.aiProcessingError = nil
+                self.status = "处理完成，原记录保持不变。"
+            case .failure(let error):
+                if error != .cancelled {
+                    self.aiProcessingError = error.localizedDescription
+                    self.status = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    @discardableResult func pasteProcessed() -> Bool {
+        guard !isAIProcessing, let result = processingResult else { status = "这条记录已删除，请选择其他内容。"; return false }
+        do {
+            let output = try result.get()
+            cancelProcessing()
+            dismiss()
+            if let pasteTextAction {
+                return pasteTextAction(output)
+            }
+            return writeText(output)
+        } catch { status = error.localizedDescription; return false }
+    }
+
     @discardableResult func copyProcessed() -> Bool {
-        guard let result = processingResult else { status = "这条记录已删除，请选择其他内容。"; return false }
+        guard !isAIProcessing, let result = processingResult else { status = "这条记录已删除，请选择其他内容。"; return false }
         do {
             let output = try result.get()
             guard writeText(output) else { status = "复制失败，请重试。"; return false }
@@ -269,7 +429,7 @@ final class ClipboardQuickController: ObservableObject {
     }
 
     @discardableResult func saveProcessed() -> Bool {
-        guard let processingID, let result = processingResult else { status = "这条记录已删除，请选择其他内容。"; return false }
+        guard !isAIProcessing, let processingID, let result = processingResult else { status = "这条记录已删除，请选择其他内容。"; return false }
         do {
             guard history.updateText(id: processingID, text: try result.get()) else { status = history.status; return false }
             cancelProcessing(); status = "已修改本条记录；系统剪贴板保持原样。"; return true
@@ -277,6 +437,13 @@ final class ClipboardQuickController: ObservableObject {
     }
 
     func cancelProcessing() {
+        aiProcessingGeneration += 1
+        aiProcessingTask?.cancel()
+        aiProcessingTask = nil
+        isAIProcessing = false
+        aiProcessingTitle = nil
+        aiProcessingError = nil
+        lastAIAction = nil
         processingID = nil; textAction = .original; processingDraft = ""; processingSource = ""
         isEditingProcessing = false; status = ""
     }

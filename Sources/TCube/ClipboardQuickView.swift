@@ -18,8 +18,17 @@ struct ClipboardQuickView: View {
 
     private var rows: [Row] {
         let query = controller.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let texts = history.entries.filter { query.isEmpty || $0.text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }.map(Row.text)
-        let images = history.images.filter { query.isEmpty || "图片 \($0.width) × \($0.height)".contains(query) }.map(Row.image)
+        let texts = history.entries.filter { entry in
+            if let selectedCategory = controller.selectedCategory {
+                if selectedCategory.isEmpty {
+                    guard entry.category == nil else { return false }
+                } else {
+                    guard entry.category == selectedCategory else { return false }
+                }
+            }
+            return query.isEmpty || entry.text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }.map(Row.text)
+        let images = controller.selectedCategory == nil ? history.images.filter { query.isEmpty || "图片 \($0.width) × \($0.height)".contains(query) }.map(Row.image) : []
         return (texts + images).sorted { lhs, rhs in
             if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
             return lhs.date > rhs.date
@@ -47,6 +56,22 @@ struct ClipboardQuickView: View {
         }
         .onChange(of: controller.query) { _, _ in
             controller.selectedID = rows.first?.id
+        }
+        .onChange(of: controller.selectedCategory) { _, _ in
+            controller.selectedID = rows.first?.id
+        }
+        .confirmationDialog("检测到疑似敏感内容", isPresented: Binding(
+            get: { controller.pendingSensitiveConfirmation != nil },
+            set: { if !$0 { controller.cancelPendingSensitiveAction() } }
+        ), titleVisibility: .visible) {
+            Button("仍然发送给模型", role: .destructive) {
+                controller.confirmPendingSensitiveAction()
+            }
+            Button("取消", role: .cancel) {
+                controller.cancelPendingSensitiveAction()
+            }
+        } message: {
+            Text("该条文本疑似包含 API Key、私钥或令牌。确认要将其发送到当前配置的大模型吗？")
         }
     }
 
@@ -81,6 +106,9 @@ struct ClipboardQuickView: View {
                 }
             }.padding(10).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
                 .padding(.horizontal, 18).padding(.top, 14)
+            if !history.availableCategories.isEmpty {
+                categoryFilterBar
+            }
             if rows.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "doc.on.clipboard").font(.system(size: 28)).foregroundStyle(muted)
@@ -127,7 +155,16 @@ struct ClipboardQuickView: View {
                             .frame(width: 32)
                         VStack(alignment: .leading, spacing: 5) {
                             Text(entry.text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 13)).lineLimit(2)
-                            Text(entry.capturedAt, style: .time).font(.system(size: 11)).foregroundStyle(muted)
+                            HStack(spacing: 6) {
+                                Text(entry.capturedAt, style: .time).font(.system(size: 11)).foregroundStyle(muted)
+                                if let category = entry.category {
+                                    Text(category)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .padding(.horizontal, 6).padding(.vertical, 1.5)
+                                        .background(.primary.opacity(0.08), in: Capsule())
+                                        .foregroundStyle(muted)
+                                }
+                            }
                         }
                     case .image(let image):
                         if let thumbnail = NSImage(data: image.thumbnailPNG) {
@@ -175,10 +212,42 @@ struct ClipboardQuickView: View {
                         ForEach(ClipboardTextAction.allCases) { action in
                             Button(action.title) { controller.beginProcessing(entry.id, action: action) }
                         }
+                        if let ai = controller.aiAssistant {
+                            Divider()
+                            ForEach(BuiltInAITextAction.allCases) { aiAction in
+                                Button("AI · \(aiAction.title)") { controller.beginAIProcessing(entry.id, action: aiAction) }
+                            }
+                            if !ai.settings.customTextActions.isEmpty {
+                                Divider()
+                                ForEach(ai.settings.customTextActions) { custom in
+                                    Button("AI · \(custom.title)") { controller.beginCustomAIProcessing(entry.id, action: custom) }
+                                }
+                            }
+                        }
+                    }
+                    Menu("设置分类") {
+                        ForEach(ClipboardCategory.defaults, id: \.self) { cat in
+                            Button {
+                                history.setCategory(cat, source: .manual, for: entry.id)
+                            } label: {
+                                if entry.category == cat {
+                                    Label(cat, systemImage: "checkmark")
+                                } else {
+                                    Text(cat)
+                                }
+                            }
+                        }
+                        if entry.category != nil {
+                            Divider()
+                            Button("清除分类") { history.setCategory(nil, source: nil, for: entry.id) }
+                        }
                     }
                     Button("编辑文字…") { controller.beginEditing(entry.id) }
                     if controller.canSaveSnippet {
                         Button("存为常用内容…") { controller.saveToSnippets(entry.id) }
+                    }
+                    if controller.canSaveSnippetWithAI {
+                        Button("AI 整理并存为常用内容…") { controller.saveToSnippetsWithAI(entry.id) }
                     }
                 } else if case .image(let image) = row {
                     Button("另存为 PNG…") {
@@ -204,47 +273,112 @@ struct ClipboardQuickView: View {
         }.padding(.trailing, 4)
     }
 
-    private var processingPreview: some View {
-        let result = controller.processingResult
-        let output = try? result?.get()
-        return VStack(alignment: .leading, spacing: 12) {
-            Text(controller.textAction.title + " · 预览").font(.headline)
-            Text("复制不改动历史；修改记录不写入剪贴板。URL 编码用于单个参数值，解码保留 +。")
-                .font(.system(size: 12)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
-            if case .failure(let error) = result {
-                Text(error.localizedDescription).font(.system(size: 12)).foregroundStyle(muted)
-            }
-            Group {
-                if controller.isEditingProcessing {
-                    TextEditor(text: $controller.processingDraft)
-                        .font(.system(size: 13, design: .monospaced)).scrollContentBackground(.hidden)
-                        .accessibilityLabel("编辑处理结果")
-                } else {
-                    ScrollView {
-                        Text(output ?? controller.processingDraft)
-                            .font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+    private var categoryFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                categoryChip(title: "全部", value: nil)
+                if history.hasUncategorizedEntries {
+                    categoryChip(title: "未分类", value: "")
+                }
+                ForEach(history.availableCategories, id: \.self) { cat in
+                    categoryChip(title: cat, value: cat)
                 }
             }
-            .padding(10).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-            .frame(maxHeight: .infinity)
-            HStack {
-                Button("返回列表") { controller.cancelProcessing() }
+            .padding(.horizontal, 18)
+        }
+    }
+
+    private func categoryChip(title: String, value: String?) -> some View {
+        let selected = controller.selectedCategory == value
+        return Button(title) {
+            controller.selectedCategory = value
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 11, weight: selected ? .semibold : .regular))
+        .padding(.horizontal, 9).padding(.vertical, 4)
+        .background(selected ? Color.accentColor.opacity(0.22) : .primary.opacity(0.06), in: Capsule())
+        .foregroundStyle(selected ? Color.accentColor : muted)
+    }
+
+    private var processingPreview: some View {
+        let result = controller.processingResult
+        let output = controller.isAIProcessing ? nil : (try? result?.get())
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(controller.processingHeaderTitle).font(.headline)
+            Text(controller.isAIActionMode ? "原记录保持不变；可编辑、复制或 ⌘↩ 直接粘贴回原输入框。" : "复制不改动历史；修改记录不写入剪贴板。URL 编码用于单个参数值，解码保留 +。")
+                .font(.system(size: 12)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            if controller.isAIProcessing {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("正在通过 \(controller.aiAssistant?.activeProfileDisplayName ?? "大模型") 处理…")
+                        .font(.system(size: 12)).foregroundStyle(muted)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(16)
+                .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            } else if let aiError = controller.aiProcessingError {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(aiError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12)).foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button("重试") { controller.retryAIProcessing() }
+                            .buttonStyle(.bordered)
+                        if controller.aiAssistant?.isConfigured != true {
+                            Button("前往 AI 设置") {
+                                controller.dismiss()
+                                controller.aiAssistant?.openAISettings()
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(12)
+                .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            } else {
+                if case .failure(let error) = result {
+                    Text(error.localizedDescription).font(.system(size: 12)).foregroundStyle(muted)
+                }
+                Group {
+                    if controller.isEditingProcessing {
+                        TextEditor(text: $controller.processingDraft)
+                            .font(.system(size: 13, design: .monospaced)).scrollContentBackground(.hidden)
+                            .accessibilityLabel("编辑处理结果")
+                    } else {
+                        ScrollView {
+                            Text(output ?? controller.processingDraft)
+                                .font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .padding(10).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                .frame(maxHeight: .infinity)
+            }
+            HStack(spacing: 8) {
+                Button(controller.isAIProcessing ? "取消" : "返回列表") { controller.cancelProcessing() }
                     .buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 7)
                     .background(muted.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
                 Spacer()
-                if controller.isEditingProcessing {
-                    Button("保存到本条记录") { controller.saveProcessed() }.disabled(output == nil)
-                        .buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(muted.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-                } else {
-                    Button("编辑结果") { controller.isEditingProcessing = true }
-                        .buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(muted.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                if !controller.isAIProcessing && controller.aiProcessingError == nil {
+                    if controller.isEditingProcessing {
+                        Button("保存到记录") { controller.saveProcessed() }.disabled(output == nil)
+                            .buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 7)
+                            .background(muted.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                    } else {
+                        Button("编辑") { controller.isEditingProcessing = true }
+                            .buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 7)
+                            .background(muted.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    if controller.canDirectPaste {
+                        Button("粘贴") { controller.pasteProcessed() }
+                            .buttonStyle(.bordered).disabled(output == nil)
+                            .keyboardShortcut(.return, modifiers: .command)
+                    }
+                    Button("复制") { controller.copyProcessed() }
+                        .buttonStyle(.borderedProminent).disabled(output == nil)
                 }
-                Button("复制处理结果") { controller.copyProcessed() }
-                    .buttonStyle(.borderedProminent).disabled(output == nil)
             }
         }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -274,7 +408,9 @@ struct ClipboardQuickView: View {
             let status = controller.status.isEmpty ? history.recordingNotice ?? "" : controller.status
             if !status.isEmpty { Text(status).font(.system(size: 12)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true) }
             HStack(spacing: 10) {
-                Label(history.isEnabled ? "记录中 · 退出清除" : "已暂停 · 退出清除", systemImage: history.isEnabled ? "record.circle" : "pause.circle")
+                Label(history.isEnabled ? (history.archiveEnabled ? "记录中 · 保留 7 天" : "记录中 · 退出清除")
+                      : (history.archiveEnabled ? "已暂停 · 保留 7 天" : "已暂停 · 退出清除"),
+                      systemImage: history.isEnabled ? "record.circle" : "pause.circle")
                     .font(.system(size: 11)).foregroundStyle(muted)
                 Spacer(minLength: 0)
                 Button(history.isEnabled ? "暂停" : "启用记录") { if history.isEnabled { history.pause() } else { history.enable() } }
