@@ -40,3 +40,7 @@ textarea{display:block;width:100%;height:clamp(90px,42vh,220px);resize:vertical;
 
 .quick-panel>header{-webkit-app-region:drag;app-region:drag;user-select:none;cursor:move}
 .quick-panel>header button{-webkit-app-region:no-drag;app-region:no-drag;cursor:pointer}
+.quick-ai-filters{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 8px;flex-shrink:0}
+.quick-chip{font-size:11.5px;padding:3px 8px;min-height:24px;border-radius:999px;background:var(--hover);color:var(--muted)}
+.quick-chip.active{background:var(--selected);color:var(--accent);font-weight:600}
+.quick-cat-badge{flex:0 0 auto;font-size:10.5px;padding:2px 6px;border-radius:999px;background:var(--selected);color:var(--accent);font-weight:600}
