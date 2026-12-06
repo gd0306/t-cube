@@ -15,7 +15,7 @@ let themeMode = "system";
 let resolvedTheme = "dark";
 let selectedMaterial = 0;
 let releaseState = "initial";
-let latestVersion = "0.23.3";
+let latestVersion = "0.24.0";
 let triggerFieldPulse = null;
 
 const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

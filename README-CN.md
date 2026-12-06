@@ -32,14 +32,13 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.23.3` | [T-Cube-0.23.3-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.23.3/T-Cube-0.23.3-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.23.3` | [T-Cube-0.23.3-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.23.3/T-Cube-0.23.3-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
+| **macOS** | `0.24.0` | [T-Cube-0.24.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.24.0/T-Cube-0.24.0-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.24.0` | [T-Cube-0.24.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.24.0/T-Cube-0.24.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.23.3)。
-> - `0.23.3` 双端保护配置恢复前快照并统一便携内容库限制。Windows 合并导入保留同 ID 的本地内容，快捷剪贴板支持 `Ctrl+Enter`，亮度回读和召唤键状态更清楚。另修复双端剪贴板容量提示及时间戳转换。
-> - 详见[发布验证记录](docs/verification/2026-12-03-0.23.3-release.md)。
-> - `master` 源码构建为 `0.24.0`，双端新增本地大模型 AI 助手（多供应商预设与自定义配置、只写不回显的本机密钥存储）、可选剪贴板本地 7 天纯文本归档、剪贴板与常用内容 AI 智能分类/整理、AI 快捷文字处理、一键 AI 整理存库以及每周汇总总结。上表列出已发布的 `0.23.3` 安装包。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.24.0)。
+> - `0.24.0` 双端新增本地大模型 AI 助手（10 个供应商预设与自定义配置、只写不回显的本机密钥存储）、可选剪贴板本地 7 天纯文本归档、剪贴板与常用内容 AI 分类/分组、内置与自定义 AI 快捷文字处理、一键 AI 整理存库以及每周汇总总结，并统一跨平台常用内容库 `updatedAt` ISO-8601 格式。
+> - 详见[发布验证记录](docs/verification/2026-12-06-0.24.0-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。

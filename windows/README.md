@@ -1,14 +1,12 @@
 # T-Cube for Windows
 
-The `master` source builds `0.24.0`. It adds the local LLM **AI 助手** (multi-provider presets + custom OpenAI-compatible/Anthropic/Gemini endpoints, DPAPI `safeStorage` write-only API key protection), optional 7-day local clipboard text archive, AI clipboard categorization, AI quick text actions (4 built-ins + up to 10 custom instructions), preview-confirmed snippet AI grouping, one-click AI snippet capture/autofill, and Weekly Digests (**每周汇总**).
-
-Version **0.23.3** targets Windows 10 22H2 / Windows 11, x64. Both clients protect pre-restore snapshots and use consistent portable library limits. Windows merge imports preserve local entries with matching IDs, quick history supports `Ctrl+Enter`, and settings report brightness readback and the active summon shortcut. Clipboard capacity and timestamp handling are also fixed. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-03-0.23.3-release.md).
+Version **0.24.0** targets Windows 10 22H2 / Windows 11, x64. It adds the local LLM **AI 助手** (10 provider presets + custom OpenAI-compatible/Anthropic/Gemini endpoints, DPAPI `safeStorage` write-only API key protection), optional 7-day local clipboard text archive, AI clipboard categorization, AI quick text actions (4 built-ins + up to 10 custom instructions), preview-confirmed snippet AI grouping, one-click AI snippet capture/autofill, Weekly Digests (**每周汇总**), and cross-platform ISO-8601 `updatedAt` timestamps for portable snippet libraries. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-06-0.24.0-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
 ## Installer
 
-Download [T-Cube 0.23.3 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.23.3/T-Cube-0.23.3-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.23.3). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
+Download [T-Cube 0.24.0 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.24.0/T-Cube-0.24.0-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.24.0). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
 
 ## Preview
 
