@@ -1,6 +1,7 @@
 import { openRenameTargetDialog, openURLTargetPicker } from './url-target-picker';
 import { renderMaintenance } from './maintenance';
 import { renderLifecycle } from './lifecycle';
+import { renderAISettings } from './ai-settings';
 import { defaultConfiguration, THEMES } from '../core/configuration';
 import {
     FACES,
@@ -22,6 +23,7 @@ let snapshot: Snapshot | undefined,
 let preferences: PreferenceQueue | undefined;
 let contentPointerActive = false;
 let renderPending = false;
+let aiCleanup: (() => void) | null = null;
 const nameDraft = new NameDraft();
 const labels: Record<ThemeId, string> = {
     aurora: '极光',
@@ -584,13 +586,22 @@ function renderPerformance() {
         const label=element('label','静置时省电（推荐）');label.prepend(input);holder.append(label);
     }).catch(reason=>{holder.textContent=String(reason);});
 }
-function render() {
-    if (!snapshot) return;
+function render(force = false) {
+    if (!snapshot && page !== 'ai') return;
+    if (!force && page === 'ai' && content.querySelector('.ai-settings-root')) return;
     renderPending = true;
-    if (contentPointerActive || shouldDeferSettingsRender(page, document.activeElement?.id ?? null, document.activeElement?.tagName))
+    if (!force && (contentPointerActive || shouldDeferSettingsRender(page, document.activeElement?.id ?? null, document.activeElement?.tagName)))
         return;
     renderPending = false;
     closeSlotMenu(false);
+    aiCleanup?.();
+    aiCleanup = null;
+    content.replaceChildren();
+    if (page === 'ai') {
+        aiCleanup = renderAISettings(content);
+        return;
+    }
+    if (!snapshot) return;
     const data = {
         ...snapshot,
         state: {
@@ -598,7 +609,6 @@ function render() {
             configuration: preferences?.draft ?? snapshot.state.configuration,
         },
     };
-    content.replaceChildren();
     if (page === 'groups') renderGroups(data);
     else if (page === 'appearance') renderAppearance(data);
     else if (page === 'behavior') renderBehavior(data);
@@ -617,20 +627,23 @@ function render() {
     }
 }
 
+function selectPage(nextPage: string) {
+    const targetBtn = document.querySelector<HTMLButtonElement>(`nav button[data-page="${nextPage}"]`);
+    if (!targetBtn) return;
+    page = nextPage;
+    document.querySelectorAll('nav button').forEach((el) => {
+        el.classList.toggle('active', el === targetBtn);
+        if (el === targetBtn) el.setAttribute('aria-current', 'page');
+        else el.removeAttribute('aria-current');
+    });
+    document.querySelector('.detail')!.scrollTop = 0;
+    render(true);
+}
+
 document.querySelectorAll<HTMLButtonElement>('nav button').forEach((b) => {
-    b.onclick = () => {
-        page = b.dataset.page!;
-        document
-            .querySelectorAll('nav button')
-            .forEach((el) => {
-                el.classList.toggle('active', el === b);
-                if (el === b) el.setAttribute('aria-current', 'page');
-                else el.removeAttribute('aria-current');
-            });
-        document.querySelector('.detail')!.scrollTop = 0;
-        render();
-    };
+    b.onclick = () => selectPage(b.dataset.page!);
 });
+window.tcube.onSelectSettingsPage((targetPage) => selectPage(targetPage));
 document.querySelector<HTMLButtonElement>('#quit')!.onclick = () => run(window.tcube.quit());
 let renderedKey = '';
 subscribe((data) => {
