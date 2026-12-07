@@ -32,13 +32,13 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.24.0` | [T-Cube-0.24.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.24.0/T-Cube-0.24.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.24.0` | [T-Cube-0.24.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.24.0/T-Cube-0.24.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
+| **macOS** | `0.24.1` | [T-Cube-0.24.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.24.1/T-Cube-0.24.1-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.24.1` | [T-Cube-0.24.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.24.1/T-Cube-0.24.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.24.0).
-> - `0.24.0` adds a local LLM AI Assistant on both platforms (10 provider presets and custom endpoints, write-only local API key storage), an optional 7-day local clipboard text archive, AI categorization for clipboard and snippets, built-in and custom AI quick text actions, one-click AI snippet capture/autofill, Weekly Digests, and cross-platform ISO-8601 `updatedAt` timestamps for portable snippet libraries.
-> - See the [release verification record](docs/verification/2026-12-06-0.24.0-release.md).
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.24.1).
+> - `0.24.1` adds direct monitor input switching from the Windows tray right-click menu (no separate window needed once calibrated) and brings macOS parity for 2–4 custom port aliases and clearing mappings on Windows, building on the `0.24.0` local LLM AI Assistant and Weekly Digests.
+> - See the [release verification record](docs/verification/2026-12-07-0.24.1-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
@@ -201,7 +201,7 @@ open /Applications/T-Cube.app
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.24.0.dmg
+open build/T-Cube-0.24.1.dmg
 ```
 
 ### Windows (Electron + Three.js)

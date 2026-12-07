@@ -84,8 +84,8 @@
     "en": "Independent display brightness: native and external DDC/CI (with quick presets) on macOS, plus external DDC/CI backlight control on Windows."
   },
   "t21": {
-    "zh": "双平台显示器输入切换，按显示器保存实测代码并回读确认（macOS 支持 2–4 组自定义端口别名）。硬件兼容性取决于固件、驱动和连接路径。",
-    "en": "Display input switching on both platforms with per-display measured codes and confirmed readback (2–4 custom port aliases on macOS). Compatibility depends on hardware and cables."
+    "zh": "双平台显示器输入切换，均支持 2–4 组自定义端口别名、按显示器保存实测代码并回读确认；校准后可直接从 macOS 菜单栏或 Windows 托盘右键菜单切换。硬件兼容性取决于固件、驱动和连接路径。",
+    "en": "Display input switching on both platforms with 2–4 custom port aliases, per-display measured codes and confirmed readback; switch directly from the macOS menu bar or Windows tray right-click menu once calibrated. Compatibility depends on hardware and cables."
   },
   "t22": {
     "zh": "剪贴板与常用内容",
@@ -444,8 +444,8 @@
     "en": "Native Windows content library with groups and structured templates"
   },
   "announcement": {
-    "zh": "✦ T-Cube v0.24.0 已发布 · 适用于 macOS 与 Windows",
-    "en": "✦ T-Cube v0.24.0 is live · For macOS & Windows"
+    "zh": "✦ T-Cube v0.24.1 已发布 · 适用于 macOS 与 Windows",
+    "en": "✦ T-Cube v0.24.1 is live · For macOS & Windows"
   },
   "featuresBadge": {
     "zh": "核心特性",
