@@ -1,4 +1,4 @@
-import { normalizeIdentity, validMapping, type DisplayInputMapping } from '../shared/display-input';
+import { normalizeIdentity, resolveMappingPorts, validInputCode, validMapping, type DisplayInputMapping } from '../shared/display-input';
 export type InputFailureKind = 'not-attempted' | 'write-rejected' | 'uncertain';
 export class InputOperationError extends Error {
     constructor(readonly kind: InputFailureKind, message: string, options?: ErrorOptions) { super(message, options); }
@@ -19,7 +19,7 @@ export interface DisplayInputDriver<H> {
 }
 export type InputJob =
     | { kind: 'list' }
-    | { kind: 'switch'; identity: string; mapping?: DisplayInputMapping; target: 'typeC' | 'hdmi' }
+    | { kind: 'switch'; identity: string; mapping?: DisplayInputMapping; target?: 'typeC' | 'hdmi'; targetCode?: number }
     | { kind: 'brightness'; identity: string; percent: number };
 export interface InputDisplay { identity: string; name: string; reading: InputReading | null; brightness?: InputReading | null; unavailable?: 'identity' | 'transport' | 'ddc' }
 export type InputResult =
@@ -87,15 +87,19 @@ export async function runDisplayInputJob<H>(driver: DisplayInputDriver<H>, job: 
             return { status: 'brightness-unconfirmed' };
         }
         const identity = normalizeIdentity(job.identity);
-        if (job.target !== 'typeC' && job.target !== 'hdmi') throw new Error('Invalid input target');
+        const hasTargetCode = job.targetCode !== undefined;
+        if (hasTargetCode && !validInputCode(job.targetCode)) throw new Error('Invalid input target');
+        if (!hasTargetCode && job.target !== 'typeC' && job.target !== 'hdmi') throw new Error('Invalid input target');
         const indexes = identities.flatMap((candidate, index) => candidate === identity ? [index] : []);
         if (indexes.length !== 1 || groups[indexes[0]].handles.length !== 1) throw new Error('Display identity is ambiguous or unavailable');
         const group = groups[indexes[0]];
         const mapping = job.mapping;
         if (!validMapping(mapping)) throw new Error('Configure this display before switching');
+        const ports = resolveMappingPorts(mapping);
+        const target = hasTargetCode ? job.targetCode! : mapping[job.target!];
+        if (!ports.some(port => port.code === target)) throw new Error('Target input code is not calibrated');
         const handle = group.handles[0]; const before = driver.read(handle);
-        if (!validReading(before) || !Object.values(mapping).includes(before.current)) throw new Error('Current source is unavailable or not calibrated');
-        const target = mapping[job.target];
+        if (!validReading(before) || !ports.some(port => port.code === before.current)) throw new Error('Current source is unavailable or not calibrated');
         if (before.current === target) return { status: 'no-op', reading: before };
         if (cancelled()) throw new Error('Display input operation cancelled');
         beforeWrite();

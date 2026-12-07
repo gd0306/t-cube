@@ -235,3 +235,272 @@ test('undefined noncontinuous VCP maximum cannot reject a valid current input', 
     if (listing.status === 'listed') assert.equal(listing.displays[0].reading?.current, 16);
     assert.equal((await runDisplayInputJob(driver, { kind: 'switch', identity: id, mapping: { typeC: 16, hdmi: 17 }, target: 'typeC' })).status, 'no-op');
 });
+
+test('multi-port mapping validation, normalization, and store remove preserve legacy compatibility', async () => {
+    const { normalizeMapping, resolveMappingPorts, validMapping } = await import('../src/shared/display-input');
+    assert.equal(validMapping({ typeC: 15, hdmi: 17 }), true);
+    assert.deepEqual(resolveMappingPorts({ typeC: 15, hdmi: 17 }), [
+        { label: 'Type-C', code: 15 },
+        { label: 'HDMI', code: 17 },
+    ]);
+    assert.deepEqual(normalizeMapping({
+        typeC: 15,
+        hdmi: 17,
+        ports: [{ label: ' Type-C ', code: 15 }, { label: 'HDMI', code: 17 }],
+    }), { typeC: 15, hdmi: 17 });
+
+    const threePorts = {
+        typeC: 27,
+        hdmi: 17,
+        ports: [
+            { label: 'MacBook', code: 27 },
+            { label: 'Windows', code: 17 },
+            { label: 'DP / 游戏机', code: 15 },
+        ],
+    };
+    assert.equal(validMapping(threePorts), true);
+    assert.deepEqual(normalizeMapping(threePorts), threePorts);
+
+    assert.equal(validMapping({ typeC: 27, hdmi: 17, ports: [{ label: 'A', code: 27 }] }), false);
+    assert.equal(validMapping({ typeC: 27, hdmi: 17, ports: [{ label: 'A', code: 1 }, { label: 'B', code: 2 }, { label: 'C', code: 3 }, { label: 'D', code: 4 }, { label: 'E', code: 5 }] }), false);
+    assert.equal(validMapping({ typeC: 27, hdmi: 17, ports: [{ label: 'A', code: 27 }, { label: 'B', code: 27 }] }), false);
+    assert.equal(validMapping({ typeC: 27, hdmi: 17, ports: [{ label: '   ', code: 27 }, { label: 'B', code: 17 }] }), false);
+    assert.equal(validMapping({ typeC: 27, hdmi: 17, ports: [{ label: 'A'.repeat(25), code: 27 }, { label: 'B', code: 17 }] }), false);
+    assert.equal(validMapping({ typeC: 27, hdmi: 17, ports: [{ label: 'A\nB', code: 27 }, { label: 'B', code: 17 }] }), false);
+    assert.equal(validMapping({ typeC: 99, hdmi: 17, ports: [{ label: 'A', code: 27 }, { label: 'B', code: 17 }] }), false);
+
+    const dir = await mkdtemp(join(tmpdir(), 'tcube-multi-port-'));
+    const file = join(dir, 'display-inputs.json');
+    try {
+        const store = new DisplayInputStore(file);
+        await store.save(id, threePorts);
+        assert.deepEqual((await store.load()).mappings[id.toLowerCase()], threePorts);
+        await store.remove(id);
+        assert.deepEqual(Object.keys((await store.load()).mappings), []);
+        await store.remove(id); // No-op when absent
+        await writeFile(file, '{broken');
+        await assert.rejects(store.remove(id), /corrupt|unreadable/);
+        assert.equal(await readFile(file, 'utf8'), '{broken');
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('worker switches calibrated 3rd/4th ports by targetCode and rejects uncalibrated codes', async () => {
+    const written: number[] = [];
+    let current = 27;
+    const mapping = {
+        typeC: 27,
+        hdmi: 17,
+        ports: [
+            { label: 'Mac', code: 27 },
+            { label: 'Win', code: 17 },
+            { label: 'DP', code: 15 },
+            { label: 'HDMI 2', code: 18 },
+        ],
+    };
+    const driver: DisplayInputDriver<number> = {
+        enumerate: () => [{ identity: id, name: 'DELL U2723QE', handles: [1] }],
+        read: () => ({ current, maximum: 255 }),
+        write: (_h, value) => { written.push(value); current = value; return true; },
+        destroy: () => {},
+        delay: () => {},
+    };
+    const switched = await runDisplayInputJob(driver, { kind: 'switch', identity: id, mapping, targetCode: 18 });
+    assert.deepEqual(switched, { status: 'confirmed', reading: { current: 18, maximum: 255 } });
+    assert.deepEqual(written, [18]);
+
+    const noop = await runDisplayInputJob(driver, { kind: 'switch', identity: id, mapping, targetCode: 18 });
+    assert.equal(noop.status, 'no-op');
+    assert.deepEqual(written, [18]);
+
+    await assert.rejects(
+        runDisplayInputJob(driver, { kind: 'switch', identity: id, mapping, targetCode: 99 }),
+        /not calibrated/,
+    );
+    assert.deepEqual(written, [18]);
+});
+
+test('panel IPC supports targetCode switch, multi-port save, and remove with strict validation', async () => {
+    const { handleDisplayInputRequest } = await import('../src/main/display-input-ipc');
+    const calls: string[] = [];
+    const service = {
+        list: async () => { calls.push('list'); },
+        save: async (_identity: string, mapping: unknown) => { calls.push(`save:${JSON.stringify(mapping)}`); },
+        remove: async (identity: string) => { calls.push(`remove:${identity}`); },
+        switch: async (_identity: string, target: string) => { calls.push(`switch:${target}`); },
+        switchCode: async (_identity: string, code: number) => { calls.push(`switchCode:${code}`); },
+        close: () => { calls.push('close'); },
+    };
+    const multi = { typeC: 15, hdmi: 17, ports: [{ label: 'DP', code: 15 }, { label: 'HDMI', code: 17 }, { label: 'USB-C', code: 27 }] };
+    await handleDisplayInputRequest('save', true, { identity: id, mapping: multi }, service);
+    await handleDisplayInputRequest('switch', true, { identity: id, targetCode: 27 }, service);
+    await handleDisplayInputRequest('remove', true, { identity: id }, service);
+    assert.deepEqual(calls, [`save:${JSON.stringify(multi)}`, 'switchCode:27', `remove:${id.toLowerCase()}`]);
+
+    await assert.rejects(handleDisplayInputRequest('switch', true, { identity: id, targetCode: 70000 }, service), /Invalid/);
+    await assert.rejects(handleDisplayInputRequest('switch', true, { identity: id, targetCode: '27' }, service), /Invalid/);
+    await assert.rejects(handleDisplayInputRequest('remove', false, { identity: id }, service), /Unauthorized/);
+    await assert.rejects(handleDisplayInputRequest('remove', true, { identity: id, extra: 1 }, service), /Invalid/);
+});
+
+test('service snapshot caches state, updates on switchCode/save/remove, and notifies subscribers', async () => {
+    const { DisplayInputService } = await import('../src/main/display-input-service');
+    const dir = await mkdtemp(join(tmpdir(), 'tcube-snapshot-'));
+    const file = join(dir, 'display-inputs.json');
+    try {
+        const store = new DisplayInputStore(file);
+        let current = 15;
+        let mode: 'confirmed' | 'sent-unconfirmed' = 'confirmed';
+        const seenSwitching: Array<string | null> = [];
+        const service = new DisplayInputService('', store, async job => {
+            if (job.kind === 'list') {
+                return { status: 'listed', displays: [{ identity: id.toLowerCase(), name: 'DELL U2723QE', reading: { current, maximum: 255 } }] };
+            }
+            if (job.kind === 'switch') {
+                if (mode === 'sent-unconfirmed') return { status: 'sent-unconfirmed' };
+                current = job.targetCode ?? current;
+                return { status: 'confirmed', reading: { current, maximum: 255 } };
+            }
+            return { status: 'brightness-unconfirmed' };
+        });
+        const unsubscribe = service.subscribe(snap => {
+            seenSwitching.push(snap.switching ? snap.switching.targetLabel : null);
+        });
+        await service.refreshSnapshot();
+        assert.equal(service.getSnapshot().status, 'ready');
+        assert.equal(service.getSnapshot().displays.length, 1);
+
+        await service.save(id, {
+            typeC: 15,
+            hdmi: 17,
+            ports: [{ label: 'Mac', code: 15 }, { label: 'PC', code: 17 }, { label: 'PS5', code: 18 }],
+        });
+        assert.equal(service.getSnapshot().mappings[id.toLowerCase()]?.ports?.length, 3);
+
+        const result = await service.switchCode(id, 18);
+        assert.equal(result.status, 'confirmed');
+        assert.equal(service.getSnapshot().displays[0]?.reading?.current, 18);
+        assert.ok(seenSwitching.includes('PS5'));
+        assert.equal(service.getSnapshot().switching, null);
+
+        mode = 'sent-unconfirmed';
+        const uncertain = await service.switchCode(id, 17);
+        assert.equal(uncertain.status, 'sent-unconfirmed');
+        assert.equal(service.getSnapshot().displays[0]?.reading, null);
+
+        await service.remove(id);
+        assert.equal(service.getSnapshot().mappings[id.toLowerCase()], undefined);
+        unsubscribe();
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('tray menu builder filters internal displays, flattens single display, groups multi-displays, and handles errors', async () => {
+    const { buildDisplayInputTrayItems, escapeTrayLabel } = await import('../src/main/display-input-tray');
+    const id2 = id.replace('instance', 'second');
+    const internalId = id.replace('instance', 'internal');
+    const calls: string[] = [];
+    const actions = {
+        switchCode: (identity: string, code: number, label: string) => { calls.push(`switch:${identity}:${code}:${label}`); },
+        refresh: () => { calls.push('refresh'); },
+        openPanel: () => { calls.push('open'); },
+    };
+
+    assert.equal(escapeTrayLabel('Mac & PC'), 'Mac && PC');
+
+    // Only unavailable internal display with no mapping -> empty tray section
+    assert.deepEqual(buildDisplayInputTrayItems({
+        status: 'ready',
+        displays: [{ identity: internalId.toLowerCase(), name: 'Internal', reading: null, unavailable: 'transport' }],
+        mappings: {},
+        switching: null,
+        lastError: null,
+    }, actions), []);
+
+    // Single calibrated external display (+ internal display filtered out) -> flattened at top
+    const singleItems = buildDisplayInputTrayItems({
+        status: 'ready',
+        displays: [
+            { identity: internalId.toLowerCase(), name: 'Internal', reading: null, unavailable: 'transport' },
+            { identity: id.toLowerCase(), name: 'LG & Studio', reading: { current: 15, maximum: 255 } },
+        ],
+        mappings: {
+            [id.toLowerCase()]: {
+                typeC: 15,
+                hdmi: 17,
+                ports: [{ label: 'Mac & Work', code: 15 }, { label: 'PC', code: 17 }, { label: 'DP', code: 18 }],
+            },
+        },
+        switching: null,
+        lastError: null,
+    }, actions);
+    assert.equal(singleItems[0].label, '显示器输入源 · LG && Studio');
+    assert.equal(singleItems[0].enabled, false);
+    assert.equal(singleItems[1].label, 'Mac && Work');
+    assert.equal(singleItems[1].type, 'radio');
+    assert.equal(singleItems[1].checked, true);
+    assert.equal(singleItems[2].label, 'PC');
+    assert.equal(singleItems[2].checked, false);
+    assert.equal(singleItems[3].label, 'DP');
+    assert.equal(singleItems[singleItems.length - 1].type, 'separator');
+    // Clicking active port is a no-op; clicking inactive port dispatches switchCode
+    (singleItems[1].click as (() => void) | undefined)?.();
+    (singleItems[3].click as (() => void) | undefined)?.();
+    assert.deepEqual(calls, [`switch:${id.toLowerCase()}:18:DP`]);
+    calls.length = 0;
+
+    // Unmatched reading uses normal disabled items (avoid Win32 radio auto-check)
+    const unmatchedItems = buildDisplayInputTrayItems({
+        status: 'ready',
+        displays: [{ identity: id.toLowerCase(), name: 'DELL', reading: { current: 99, maximum: 255 } }],
+        mappings: { [id.toLowerCase()]: { typeC: 15, hdmi: 17 } },
+        switching: null,
+        lastError: null,
+    }, actions);
+    assert.equal(unmatchedItems[1].type, 'normal');
+    assert.equal(unmatchedItems[1].enabled, false);
+    assert.equal(unmatchedItems[3].label, '当前输入源尚未匹配已保存代码');
+
+    // Switching disables ports and updates header
+    const switchingItems = buildDisplayInputTrayItems({
+        status: 'ready',
+        displays: [{ identity: id.toLowerCase(), name: 'DELL', reading: { current: 15, maximum: 255 } }],
+        mappings: { [id.toLowerCase()]: { typeC: 15, hdmi: 17 } },
+        switching: { identity: id.toLowerCase(), targetCode: 17, targetLabel: 'HDMI' },
+        lastError: null,
+    }, actions);
+    assert.equal(switchingItems[0].label, '显示器输入源 · 正在切换至 HDMI…');
+    assert.equal(switchingItems[1].enabled, false);
+    assert.equal(switchingItems[3].enabled, false);
+
+    // Multiple external displays -> submenus
+    const multiItems = buildDisplayInputTrayItems({
+        status: 'ready',
+        displays: [
+            { identity: id.toLowerCase(), name: 'DELL', reading: { current: 15, maximum: 255 } },
+            { identity: id2.toLowerCase(), name: 'LG', reading: { current: 17, maximum: 255 } },
+        ],
+        mappings: { [id.toLowerCase()]: { typeC: 15, hdmi: 17 } },
+        switching: null,
+        lastError: null,
+    }, actions);
+    assert.equal(multiItems[0].label, '显示器输入源');
+    assert.equal(multiItems[1].label, 'DELL（当前：Type-C）');
+    assert.ok(Array.isArray(multiItems[1].submenu));
+    assert.equal(multiItems[2].label, 'LG（未校准）');
+    assert.ok(Array.isArray(multiItems[2].submenu));
+
+    // Corrupt file shows actionable notice
+    const corruptItems = buildDisplayInputTrayItems({
+        status: 'error',
+        displays: [],
+        mappings: {},
+        switching: null,
+        lastError: 'Display input settings are corrupt or unreadable',
+    }, actions);
+    assert.equal(corruptItems[0].label, '显示器输入源配置无法读取（点击查看…）');
+    (corruptItems[0].click as (() => void) | undefined)?.();
+    assert.deepEqual(calls, ['open']);
+});

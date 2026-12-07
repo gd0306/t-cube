@@ -1,17 +1,25 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self';"><link rel="stylesheet" href="display-input.css"><title>显示器输入源</title></head>
-<body><main><header><div><h1>显示器控制</h1><p>通过 DDC/CI 调节外接显示器亮度与输入源。</p></div><button id="close" aria-label="关闭">关闭</button></header>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self';"><link rel="stylesheet" href="display-input.css"><title>显示器控制</title></head>
+<body><main><header><div><h1>显示器控制</h1><p>通过 DDC/CI 调节外接显示器亮度与输入源；完成校准后可直接在托盘右键菜单切换。</p></div><button id="close" aria-label="关闭">关闭</button></header>
 <div class="toolbar"><label for="display">显示器</label><button id="refresh">刷新</button></div><select id="display" disabled><option>正在读取显示器…</option></select>
 <p id="current" class="secondary" aria-live="polite">正在读取当前显示器状态…</p>
 <section aria-labelledby="brightness-title"><div class="brightness-head"><h2 id="brightness-title">硬件亮度</h2><span id="brightness-value" class="secondary">—</span></div><input id="brightness" type="range" min="0" max="100" step="1" value="50" disabled aria-label="显示器亮度"><div class="brightness-presets"><button type="button" data-brightness-preset="25" disabled>夜间 25%</button><button type="button" data-brightness-preset="60" disabled>办公 60%</button><button type="button" data-brightness-preset="90" disabled>明亮 90%</button></div></section>
-<section aria-labelledby="switch-title"><h2 id="switch-title">输入源</h2><fieldset id="source" class="source-switch" role="radiogroup" aria-label="输入源" data-selected="unknown" disabled><span class="source-selection" aria-hidden="true"></span><label><input type="radio" name="input-source" value="typeC"><span>Type-C</span></label><label><input type="radio" name="input-source" value="hdmi"><span>HDMI</span></label></fieldset><p id="status" role="status">请选择已设置的显示器。</p></section>
+<section aria-labelledby="switch-title"><h2 id="switch-title">输入源</h2><fieldset id="source" class="source-switch" role="radiogroup" aria-label="输入源" data-has-selection="false" disabled><span class="source-selection" aria-hidden="true"></span><label><input type="radio" name="input-source" value="0"><span>Type-C</span></label><label><input type="radio" name="input-source" value="1"><span>HDMI</span></label></fieldset><p id="status" role="status">请选择已设置的显示器。</p></section>
 <details id="help"><summary>如何获取输入代码？</summary>
 <p>T-Cube 自动检测已连接的显示器并读取当前输入代码，不读取全部可用值，也不会按型号猜值。VCP 0x60 是功能编号，不是要填写的端口值。</p>
-<ol><li>在显示器实体菜单开启 DDC/CI，连接并唤醒 Type-C 与 HDMI 两端主机。按名称和 DISPLAY 编号选择对应屏幕；同名时可暂时断开其他屏幕再刷新。</li>
-<li>用实体菜单选中 Type-C。在当前显示画面的主机上打开 T-Cube「显示器输入源…」，选择该屏幕并点「刷新」，展开「设置输入源代码」，记下「当前代码」的十进制整数。</li>
-<li>用实体菜单选中 HDMI，在 HDMI 活动主机上重复刷新并记下代码。不要在已经失去画面的主机上反复读取。</li>
-<li>回到要配置的主机，填写两个实测、不同的代码（0–65535），点「保存代码」。每台主机分别保存，保存不会切换输入。</li>
-<li>确认能用实体菜单切回后，点击 Type-C 或 HDMI 验证画面及回读。「无法确认」可能已经切走，请从当前活动主机或实体菜单切回。</li></ol>
+<ol><li>在显示器实体菜单开启 DDC/CI，连接并唤醒各输入端主机。按名称选择对应屏幕；同名时可暂时断开其他屏幕再刷新。</li>
+<li>用实体菜单切到第 1 路输入，在当前显示画面的主机上打开「显示器亮度与校准…」，点「刷新」并展开「设置输入源代码」，记下「当前代码」的十进制整数。</li>
+<li>依次用实体菜单切到其他端口（支持 2–4 路），在对应活动主机上读取并记下各端口代码。不要在已失去画面的主机上反复读取。</li>
+<li>回到要配置的主机，至少填写前两路端口名称与不同的代码（0–65535），第 3、4 路留空则不启用，点「保存代码」。保存不会切换输入。</li>
+<li>保存后既可在此点击切换，也可直接<strong>右键任务栏托盘图标</strong>一键切换输入源。「无法确认」可能已切走，请从当前活动主机或实体菜单切回。</li></ol>
 <p>无法读取？检查 DDC/CI、线缆、扩展坞和转接器，尝试直连并刷新。部分连接或显示器不支持输入源控制。未返回代码时不要猜值，使用实体菜单或咨询厂商。自动检测不代表硬件已验证兼容。</p></details>
-<details id="setup"><summary>设置输入源代码</summary><p id="code">当前代码未知。</p><p>输入代码由固件决定，请按上方帮助分别读取两个端口；保存不会切换输入源。</p><div class="fields"><label>Type-C 代码 <input id="typec" type="number" min="0" max="65535" step="1" inputmode="numeric"></label><label>HDMI 代码 <input id="hdmi" type="number" min="0" max="65535" step="1" inputmode="numeric"></label></div><div class="actions"><button id="save">保存代码</button></div></details>
+<details id="setup"><summary>设置输入源代码（2–4 路）</summary><p id="code">当前代码未知。</p><p>输入代码由固件决定；至少填写前两路端口名称与不同的十进制代码（0–65535），第 3、4 路留空则不启用。保存不会切换输入源。</p>
+<div class="port-grid">
+<div class="port-header"><span>端口名称（可自定义主机名）</span><span>输入代码（0–65535）</span></div>
+<div class="port-row" data-port-row="0"><input type="text" data-port-label="0" maxlength="24" placeholder="Type-C" aria-label="端口 1 名称"><input type="number" data-port-code="0" min="0" max="65535" step="1" inputmode="numeric" placeholder="必填，如 15" aria-label="端口 1 十进制输入代码"></div>
+<div class="port-row" data-port-row="1"><input type="text" data-port-label="1" maxlength="24" placeholder="HDMI" aria-label="端口 2 名称"><input type="number" data-port-code="1" min="0" max="65535" step="1" inputmode="numeric" placeholder="必填，如 17" aria-label="端口 2 十进制输入代码"></div>
+<div class="port-row" data-port-row="2"><input type="text" data-port-label="2" maxlength="24" placeholder="DP / HDMI 2" aria-label="端口 3 名称"><input type="number" data-port-code="2" min="0" max="65535" step="1" inputmode="numeric" placeholder="可选代码" aria-label="端口 3 十进制输入代码"></div>
+<div class="port-row" data-port-row="3"><input type="text" data-port-label="3" maxlength="24" placeholder="主机 4" aria-label="端口 4 名称"><input type="number" data-port-code="3" min="0" max="65535" step="1" inputmode="numeric" placeholder="可选代码" aria-label="端口 4 十进制输入代码"></div>
+</div>
+<div class="actions"><button id="save">保存代码</button><button id="remove" type="button" class="secondary-button" disabled>清除映射</button></div></details>
 <footer>切回时，请在当前显示画面的主机上操作 T-Cube，或使用显示器实体菜单。</footer></main><script type="module" src="display-input.js"></script></body></html>

@@ -13,7 +13,7 @@ const server = createServer((request, response) => {
 await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 const address = server.address(); if (!address || typeof address === 'string') throw new Error('No preview port');
 const browser = await chromium.launch({ headless: true, channel: 'chrome' });
-interface Fixture { requests: { id: string; target: string }[]; result: unknown; complete(): void; displays: { identity: string; name: string; reading: { current: number; maximum: number } | null; unavailable?: string }[]; changed(): void }
+interface Fixture { requests: { id: string; target: string | number }[]; result: unknown; complete(): void; displays: { identity: string; name: string; reading: { current: number; maximum: number } | null; unavailable?: string }[]; changed(): void }
 type PreviewWindow = Window & { fixture: Fixture };
 try {
     await mkdir('.cache/display-input-preview', { recursive: true });
@@ -27,7 +27,7 @@ try {
             window.fixture = { requests: [], result: null, complete: null, changed: null, displays: [{ identity, name: 'Studio monitor · DISPLAY1', reading: { current: 5, maximum: 14 }, brightness: { current: 40, maximum: 100 } }] };
             window.displayInput = {
                 list: async () => ({ result: { status: 'listed', displays: structuredClone(window.fixture.displays) }, mappings: { [identity]: { typeC: 7, hdmi: 5 } } }),
-                save: async () => {}, close: async () => {}, onDisplaysChanged: callback => { window.fixture.changed = callback; },
+                save: async () => {}, remove: async () => {}, close: async () => {}, onDisplaysChanged: callback => { window.fixture.changed = callback; },
                 switch: (id, target) => {
                     window.fixture.requests.push({id, target});
                     return new Promise(resolve => { window.fixture.complete = () => resolve(window.fixture.result); });
@@ -57,7 +57,7 @@ try {
             assert.equal(await right.isDisabled(), true);
             assert.equal(await right.isChecked(), true, 'Keep confirmed input until readback');
             await left.dispatchEvent('change');
-            assert.deepEqual(await page.evaluate(() => (window as unknown as PreviewWindow).fixture.requests), [{ id: 'preview-monitor', target: 'typeC' }]);
+            assert.deepEqual(await page.evaluate(() => (window as unknown as PreviewWindow).fixture.requests), [{ id: 'preview-monitor', target: 7 }]);
             await page.evaluate(() => (window as unknown as PreviewWindow).fixture.complete());
             await page.getByText(scenario.text, { exact: true }).waitFor();
             assert.equal(await left.isDisabled(), scenario.disabled);
@@ -67,7 +67,7 @@ try {
             if (scenario.status === 'confirmed') {
                 await left.focus(); await page.keyboard.press('ArrowRight');
                 assert.deepEqual(await page.evaluate(() => (window as unknown as PreviewWindow).fixture.requests), [
-                    { id: 'preview-monitor', target: 'typeC' }, { id: 'preview-monitor', target: 'hdmi' }
+                    { id: 'preview-monitor', target: 7 }, { id: 'preview-monitor', target: 5 }
                 ]);
                 await page.evaluate(() => {
                     (window as unknown as PreviewWindow).fixture.result = { status: 'confirmed', reading: { current: 5, maximum: 14 } };

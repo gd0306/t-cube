@@ -1,6 +1,6 @@
 import { open } from 'node:fs/promises';
 import { atomicWriteJSON } from '../core/atomic-json';
-import { normalizeIdentity, validMapping, type DisplayInputMapping } from '../shared/display-input';
+import { normalizeIdentity, normalizeMapping, validMapping, type DisplayInputMapping } from '../shared/display-input';
 interface InputData { version: 1; mappings: Record<string, DisplayInputMapping> }
 export class DisplayInputStore {
     private queue: Promise<unknown> = Promise.resolve();
@@ -28,7 +28,7 @@ export class DisplayInputStore {
             for (const [key, mapping] of entries) {
                 const identity = normalizeIdentity(key);
                 if (Object.hasOwn(mappings, identity) || !validMapping(mapping)) throw new Error('Invalid display input mapping');
-                mappings[identity] = mapping;
+                mappings[identity] = normalizeMapping(mapping);
             }
             return { version: 1, mappings };
         } catch (error) {
@@ -39,11 +39,23 @@ export class DisplayInputStore {
     load(): Promise<InputData> { return this.serialize(() => this.read()); }
     save(identity: string, mapping: DisplayInputMapping, cancelled: () => boolean = () => false): Promise<void> {
         return this.serialize(async () => {
-            const key = normalizeIdentity(identity); if (!validMapping(mapping)) throw new Error('Input codes must be distinct integers from 0 to 65535');
+            const key = normalizeIdentity(identity);
+            const normalized = normalizeMapping(mapping);
             const data = await this.read();
             if (!Object.hasOwn(data.mappings, key) && Object.keys(data.mappings).length >= 128) throw new Error('Too many displays');
             if (cancelled()) throw new Error('Display operation cancelled');
-            data.mappings[key] = { ...mapping }; await this.writeJSON(this.file, data, () => { if (cancelled()) throw new Error('Display operation cancelled'); });
+            data.mappings[key] = normalized;
+            await this.writeJSON(this.file, data, () => { if (cancelled()) throw new Error('Display operation cancelled'); });
+        });
+    }
+    remove(identity: string, cancelled: () => boolean = () => false): Promise<void> {
+        return this.serialize(async () => {
+            const key = normalizeIdentity(identity);
+            const data = await this.read();
+            if (!Object.hasOwn(data.mappings, key)) return;
+            if (cancelled()) throw new Error('Display operation cancelled');
+            delete data.mappings[key];
+            await this.writeJSON(this.file, data, () => { if (cancelled()) throw new Error('Display operation cancelled'); });
         });
     }
 }

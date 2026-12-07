@@ -1,6 +1,7 @@
 import { DisplayInputPanel } from './display-input-panel';
 import { DisplayInputService } from './display-input-service';
 import { DisplayInputStore } from './display-input-store';
+import { buildDisplayInputTrayItems } from './display-input-tray';
 import {bindEdgeVisibility} from './edge-visibility';
 import { DesktopPresentation, isFullscreenOnDisplay, edgeHandleWindowLayout, presentationProtection } from '../core/desktop-presentation';
 import { fullscreenFrameOnDisplay } from '../native/fullscreen';
@@ -35,7 +36,10 @@ export class DesktopApplication {
     settings: BrowserWindow | null = null;
     expanded: BrowserWindow | null = null;
     private tray: Tray | null = null;
+    private displayInputService: DisplayInputService | null = null;
     private displayInput: DisplayInputPanel | null = null;
+    private displayInputUnsubscribe: (() => void) | null = null;
+    private displayInputRefreshTimer: NodeJS.Timeout | null = null;
     private roles = new Map<number, WindowRole>();
     private timer: NodeJS.Timeout | null = null;
     private quitting = false;
@@ -51,6 +55,7 @@ export class DesktopApplication {
     private readonly controlHold=new ControlHoldGesture();
     private controlInput:ReturnType<typeof observeControlInterference>|undefined;
     private readonly resetControlHold=()=>{this.controlInput?.baseline();this.controlHold.reset();};
+    private readonly handleSystemResume=()=>{this.resetControlHold();this.scheduleDisplayInputRefresh();};
     private office: OfficeServices | null = null;
     private whenLauncherOperationsIdle: () => Promise<void> = async () => {};
     private reducedMotion = false;
@@ -154,7 +159,7 @@ export class DesktopApplication {
             // Receipt of the physical make packet is a conservative origin, earlier than the next idle poll.
             this.controlHold.update({available:true,controlHeld:true,interrupted:this.host.controlHoldReserved||Boolean(this.office?.isRestoring)||Boolean(this.controlInput?.otherHeld())},performance.now());
         },()=>{if(this.host.controlHoldReserved)this.controlHold.interrupt();});if(process.platform==='win32'&&!this.controlInput.available)throw new Error('Raw Input unavailable');}catch{this.host.reportError('Ctrl 长按快捷历史暂不可用，可从托盘打开剪贴板历史。');}
-        powerMonitor.on('suspend',this.resetControlHold);powerMonitor.on('resume',this.resetControlHold);
+        powerMonitor.on('suspend',this.resetControlHold);powerMonitor.on('resume',this.handleSystemResume);
         this.widget.once('closed',()=>{this.controlInput?.dispose();this.controlInput=undefined;});
         this.whenLauncherOperationsIdle = registerIPC(ipcMain, this.host, sender => this.roles.get(sender.id) ?? null,
             createApplicationCatalog(this.directory, app.getPath('userData')),()=>this.office?.isRestoring??false);
@@ -165,12 +170,15 @@ export class DesktopApplication {
             ? path.join(this.directory, 'assets', 'tray.ico')
             : nativeImage.createFromPath(path.join(this.directory, 'assets', 'tray.png')).resize({ width: 24, height: 24 });
         this.tray = new Tray(trayImage);
-        this.displayInput = new DisplayInputPanel(this.directory, new DisplayInputService(this.directory, new DisplayInputStore(path.join(app.getPath('userData'), 'display-inputs.json'))));
+        this.displayInputService = new DisplayInputService(this.directory, new DisplayInputStore(path.join(app.getPath('userData'), 'display-inputs.json')));
+        this.displayInput = new DisplayInputPanel(this.directory, this.displayInputService);
+        this.displayInputUnsubscribe = this.displayInputService.subscribe(() => { if (!this.quitting) this.updateTray(); });
         this.tray.setToolTip('T-Cube'); this.updateTray();
+        void this.displayInputService.refreshSnapshot();
         this.tray.on('click', () => this.toggleWidget());
         this.timer = setTimeout(() => this.tick(), 16);
         void this.host.refreshIcons().catch(error => this.host.reportError(error));
-        const refreshDisplays = () => { this.displayInput?.cancel(); this.presentation.reset(); this.fullscreenSample = 0; this.handleFrame = ''; this.edgeReady = false; this.edgeShape = null; this.edgeWindow?.hide(); void this.host.refreshDisplays().catch(error => this.host.reportError(error)); };
+        const refreshDisplays = () => { this.displayInput?.cancel(); this.scheduleDisplayInputRefresh(); this.presentation.reset(); this.fullscreenSample = 0; this.handleFrame = ''; this.edgeReady = false; this.edgeShape = null; this.edgeWindow?.hide(); void this.host.refreshDisplays().catch(error => this.host.reportError(error)); };
         screen.on('display-added', refreshDisplays);
         screen.on('display-removed', refreshDisplays);
         screen.on('display-metrics-changed', refreshDisplays);
@@ -444,15 +452,61 @@ export class DesktopApplication {
     private toggleWidget(): void {
         if (this.host.snapshot.state.visible) { this.wasCollapsed = false; this.host.setVisible(false); this.edgeWindow?.hide(); } else this.revealManually();
     }
+    private scheduleDisplayInputRefresh(delayMs = 400): void {
+        if (this.quitting || !this.displayInputService) return;
+        if (this.displayInputRefreshTimer) clearTimeout(this.displayInputRefreshTimer);
+        this.displayInputRefreshTimer = setTimeout(() => {
+            this.displayInputRefreshTimer = null;
+            if (!this.quitting) void this.displayInputService?.refreshSnapshot();
+        }, delayMs);
+    }
+    private notifyDisplayInputBalloon(content: string): void {
+        if (process.platform === 'win32' && this.tray && !this.tray.isDestroyed()) {
+            this.tray.displayBalloon({ iconType: 'warning', title: 'T-Cube · 显示器输入源', content });
+        }
+    }
+    private async switchDisplayInputFromTray(identity: string, targetCode: number, portLabel: string): Promise<void> {
+        if (!this.displayInputService || this.quitting) return;
+        try {
+            const result = await this.displayInputService.switchCode(identity, targetCode);
+            this.displayInput?.notifyDisplaysChanged();
+            if (result.status === 'not-applied') {
+                this.notifyDisplayInputBalloon(`显示器未切换至「${portLabel}」，请检查连接或使用实体菜单。`);
+            } else if (result.status === 'sent-unconfirmed') {
+                this.notifyDisplayInputBalloon(`已发送切换至「${portLabel}」的指令，但未收到回读确认，请查看画面。`);
+            }
+        } catch (error) {
+            this.displayInput?.notifyDisplaysChanged();
+            const text = error instanceof Error ? error.message : String(error);
+            if (/cancelled/i.test(text)) return;
+            if (/already in progress/i.test(text)) {
+                this.notifyDisplayInputBalloon('正在执行其他显示器切换操作，请稍后再试。');
+            } else if (/may have been sent/i.test(text)) {
+                this.notifyDisplayInputBalloon('显示器状态已变化，指令可能已发送，请查看画面。');
+            } else if (/not calibrated|Current source/i.test(text)) {
+                this.notifyDisplayInputBalloon('当前输入源未匹配已校准代码，请先刷新或校准。');
+            } else {
+                this.notifyDisplayInputBalloon(`切换至「${portLabel}」失败，请刷新或打开校准窗口检查。`);
+            }
+        }
+    }
     private updateTray(): void {
         const run = (operation: () => unknown) => () => { Promise.resolve().then(operation).catch(error => this.host.reportError(error)); };
         const placements: [string, Placement][] = [['左上角', 'topLeft'], ['右上角', 'topRight'], ['左下角', 'bottomLeft'], ['右下角', 'bottomRight'], ['正中央', 'center']];
         const historyEnabled = Boolean(this.office?.clipboardHistory.state.isEnabled);
         const summonHint = this.registeredSummonShortcut ? `    ${this.registeredSummonShortcut.replace('Control', 'Ctrl')}` : '';
+        const displayInputItems = this.displayInputService
+            ? buildDisplayInputTrayItems(this.displayInputService.getSnapshot(), {
+                switchCode: (identity, targetCode, portLabel) => { void this.switchDisplayInputFromTray(identity, targetCode, portLabel); },
+                refresh: () => { void this.displayInputService?.refreshSnapshot(); },
+                openPanel: () => { if (this.tray) this.displayInput?.show(this.tray); },
+            })
+            : [];
         this.tray?.setContextMenu(Menu.buildFromTemplate([
+            ...displayInputItems,
             { label: `${this.host.snapshot.state.visible ? '隐藏立方体' : '显示立方体'}${summonHint}`, click: () => this.toggleWidget() },
             { label: '设置…', click: () => this.showSettings() },
-            { label: '显示器亮度与输入源…', click: () => { if (this.tray) this.displayInput?.show(this.tray); } },
+            { label: '显示器亮度与校准…', click: () => { if (this.tray) this.displayInput?.show(this.tray); } },
             { label: '常用内容…    Ctrl+Shift+Space', click: run(() => this.office?.showLibrary()) },
             { label: `剪贴板历史…（${historyEnabled ? '正在记录' : '已暂停'}）`, click: run(() => this.office?.showClipboardHistory()) },
             { label: '每周汇总…', click: run(() => this.office?.showWeeklyDigest()) },
@@ -463,5 +517,5 @@ export class DesktopApplication {
             { type: 'separator' }, { label: '退出 T-Cube', click: () => app.quit() }
         ]));
     }
-    dispose(): void { if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } this.controlInput?.dispose();this.controlInput=undefined;powerMonitor.removeListener('suspend',this.resetControlHold);powerMonitor.removeListener('resume',this.resetControlHold);this.displayInput?.dispose(); this.displayInput = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
+    dispose(): void { if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.resetControlHold); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
 }
