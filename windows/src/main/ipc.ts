@@ -43,7 +43,10 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
             const pending = Promise.resolve().then(() => operation(value));
             if (!untracked.has(name)) pendingMutations.add(pending);
             try { return await pending; }
-            catch (error) { host.reportError(error); throw error; }
+            catch (error) {
+                if (role !== 'settings') host.reportError(error);
+                throw error;
+            }
             finally { pendingMutations.delete(pending); }
         });
     };

@@ -53,3 +53,35 @@ test('quick history can use its captured target but cannot access library paste 
     for(const channel of [C.useClipboardHistoryText,C.getLibrary,C.saveSnippet,C.useClipboardHistoryEntry,C.useClipboardHistoryMerge,C.captureClipboard,C.exportBackup,C.setLoginEnabled]) await assert.rejects(handlers.get(channel)!(event),/authorized/);
     assert.equal(calls,8);
 });
+
+test('feature IPC rejections return to the caller without broadcasting global errors to settings or widget', async () => {
+    const handlers = new Map<string, (event: any, value?: unknown) => Promise<unknown>>();
+    const reported: unknown[] = [];
+    let role: WindowRole = 'cube-ai';
+    const operations = Object.fromEntries(Object.keys(FEATURE_ROLES).map(name => [name, () => name]));
+    operations.runDirectAITextAction = () => {
+        throw new Error('SENSITIVE_CONFIRM_REQUIRED:检测到可能包含密钥、令牌或敏感凭证。确定要发送到当前配置的 AI 模型吗？');
+    };
+    operations.runAITextAction = () => {
+        throw new Error('模型请求超时，请检查网络连接。');
+    };
+    operations.saveAIProfile = () => {
+        throw new Error('请填写模型名称。');
+    };
+    registerFeatureIPC(
+        { handle: (channel, operation) => handlers.set(channel, operation) },
+        () => role,
+        operations,
+        () => false,
+        error => reported.push(error),
+    );
+    const frame = {}, event = { sender: { id: 1, mainFrame: frame }, senderFrame: frame };
+
+    await assert.rejects(handlers.get(C.runDirectAITextAction)!(event, { text: 'sk-123' }), /SENSITIVE_CONFIRM_REQUIRED:/);
+    role = 'library';
+    await assert.rejects(handlers.get(C.runAITextAction)!(event, { id: '1', builtInAction: 'translate' }), /模型请求超时/);
+    role = 'settings';
+    await assert.rejects(handlers.get(C.saveAIProfile)!(event, {}), /请填写模型名称/);
+
+    assert.deepEqual(reported, []);
+});

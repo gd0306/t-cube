@@ -101,7 +101,7 @@ export class DesktopApplication {
             },
             displayPositions: new DisplayPositionStore(path.join(app.getPath('userData'),'display-positions.json')),
             setFrame: frame => this.widget.setBounds(this.roundFrame(frame), false),
-            setVisible: visible => { if (visible) this.widget.show(); else this.widget.hide(); this.updateTray(); },
+            setVisible: visible => { if (visible) { if (process.platform === 'win32') this.widget.showInactive(); else this.widget.show(); } else this.widget.hide(); this.updateTray(); },
             summonShortcutStatus: () => this.summonShortcutStatus(),
             openPath: target => shell.openPath(target),
             openExternal: url => shell.openExternal(url),
@@ -122,7 +122,7 @@ export class DesktopApplication {
                 this.syncSummonShortcut(state.configuration.summonShortcutEnabled ?? true);
                 this.broadcast(CHANNELS.state, { ...state, summonShortcut: this.summonShortcutStatus() });
             },
-            iconsChanged: icons => this.broadcast(CHANNELS.icons, icons), error: message => this.broadcast(CHANNELS.error, message),
+            iconsChanged: icons => this.broadcast(CHANNELS.icons, icons), error: message => this.broadcastError(message),
             validateTarget,
             chooseTarget: async request => {
                 const options: Electron.OpenDialogOptions = request.kind === 'folder'
@@ -267,6 +267,13 @@ export class DesktopApplication {
     private broadcast(channel: string, value: unknown): void {
         for (const window of [this.widget, this.settings, this.expanded, this.office?.libraryWindow]) {
             if (window && !window.isDestroyed()) window.webContents.send(channel, value);
+        }
+    }
+    private broadcastError(message: string): void {
+        if (!message || message.startsWith('SENSITIVE_CONFIRM_REQUIRED:')) return;
+        if (this.widget && !this.widget.isDestroyed()) this.widget.webContents.send(CHANNELS.error, message);
+        if (this.settings && !this.settings.isDestroyed() && this.settings.isVisible()) {
+            this.settings.webContents.send(CHANNELS.error, message);
         }
     }
     private tick(): void {

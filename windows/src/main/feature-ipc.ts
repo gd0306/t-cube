@@ -27,7 +27,7 @@ export const FEATURE_ROLES:Partial<Record<keyof DesktopBridge,WindowRole[]>>={
     generateWeeklyDigest:['library'],deleteWeeklyDigest:['library'],exportWeeklyDigest:['library'],dismissWeeklyReminder:['library'],
     showWeeklyDigest:['widget','settings','expanded','library','clipboard-quick']
 };
-export function registerFeatureIPC(ipc:FeatureIPC,roles:(id:number)=>WindowRole|null,operations:Record<string,(value:unknown)=>unknown>,restoring:()=>boolean,report:(error:unknown)=>void):void{
+export function registerFeatureIPC(ipc:FeatureIPC,roles:(id:number)=>WindowRole|null,operations:Record<string,(value:unknown)=>unknown>,restoring:()=>boolean,_report?:(error:unknown)=>void):void{
     for(const[name,allowed]of Object.entries(FEATURE_ROLES)){
         const operation=operations[name];if(!operation)throw new Error(`Missing feature operation: ${name}`);
         const channel=C[name as keyof typeof C];
@@ -35,10 +35,8 @@ export function registerFeatureIPC(ipc:FeatureIPC,roles:(id:number)=>WindowRole|
             const role=roles(event.sender.id);
             if(!role||!allowed!.includes(role)||event.senderFrame!==event.sender.mainFrame)throw new Error('Not authorized');
             if(restoring())throw new Error('正在恢复备份，请稍候。');
-            try{
-                if(value!==undefined&&JSON.stringify(value).length>8*1024*1024)throw new Error('请求过大');
-                return await operation(value);
-            }catch(error){report(error);throw error;}
+            if(value!==undefined&&JSON.stringify(value).length>8*1024*1024)throw new Error('请求过大');
+            return await operation(value);
         });
     }
 }

@@ -30,7 +30,10 @@ test('wheel maps Chrome vertical and shift wheel to native axes', () => {
 import {
     PreferenceQueue,
     NameDraft,
+    cubeGroupsRenderKey,
+    formatSettingsError,
     gestureHit,
+    shouldDeferFormRender,
     shouldDeferSettingsRender,
 } from '../src/renderer/state';
 import { defaultConfiguration } from '../src/core/configuration';
@@ -127,4 +130,62 @@ test('website globe uses a monochrome bounded canvas path rather than a text pre
         assert.equal(x, 18); assert.equal(y, 28);
         assert.ok(x - rx >= 10 && x + rx <= 26 && y - ry >= 20 && y + ry <= 36);
     }
+});
+
+test('formatSettingsError strips Electron IPC wrappers and suppresses internal sensitive-confirm signals', () => {
+    assert.equal(formatSettingsError(new Error('保存失败')), '保存失败');
+    assert.equal(
+        formatSettingsError(new Error("Error invoking remote method 'tcube:rename': Error: 名称不能为空")),
+        '名称不能为空',
+    );
+    assert.equal(
+        formatSettingsError('SENSITIVE_CONFIRM_REQUIRED:检测到可能包含密钥、令牌或敏感凭证。确定要发送到当前配置的 AI 模型吗？'),
+        '',
+    );
+    assert.equal(
+        formatSettingsError(new Error("Error invoking remote method 'tcube:ai:run-direct-text-action': Error: SENSITIVE_CONFIRM_REQUIRED:检测到可能包含密钥")),
+        '',
+    );
+});
+
+test('settings error banner is dismissible and clears when switching pages', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const path = await import('node:path');
+    const ts = await readFile(path.resolve('src/renderer/settings.ts'), 'utf8');
+    const css = await readFile(path.resolve('src/renderer/settings.css'), 'utf8');
+    assert.match(ts, /error-dismiss/);
+    assert.match(ts, /function selectPage\([\s\S]*?clearError\(\)/);
+    assert.match(css, /\.error-dismiss/);
+});
+
+test('cubeGroupsRenderKey ignores hover, controlHeld, and non-group changes while tracking group slot edits', () => {
+    const base = defaultConfiguration();
+    const moved = structuredClone(base);
+    moved.windowPosition = { x: 500, y: 300 };
+    assert.equal(cubeGroupsRenderKey(base.groups), cubeGroupsRenderKey(moved.groups));
+
+    const renamed = structuredClone(base);
+    renamed.groups.front.name = '沟通';
+    assert.notEqual(cubeGroupsRenderKey(base.groups), cubeGroupsRenderKey(renamed.groups));
+
+    const pinned = structuredClone(base);
+    pinned.groups.front.slots[0] = { id: '1', name: '中英互译', path: 'tcube-action://ai/translate', kind: 'action' };
+    assert.notEqual(cubeGroupsRenderKey(base.groups), cubeGroupsRenderKey(pinned.groups));
+});
+
+test('shouldDeferFormRender protects focused form inputs from background DOM rebuilds', () => {
+    assert.equal(shouldDeferFormRender(true, 'INPUT'), true);
+    assert.equal(shouldDeferFormRender(true, 'TEXTAREA'), true);
+    assert.equal(shouldDeferFormRender(true, 'SELECT'), true);
+    assert.equal(shouldDeferFormRender(true, 'BUTTON'), false);
+    assert.equal(shouldDeferFormRender(false, 'INPUT'), false);
+});
+
+test('ai-settings filters onState updates by group key and defers background redraws while editing inputs', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const path = await import('node:path');
+    const aiSettings = await readFile(path.resolve('src/renderer/ai-settings.ts'), 'utf8');
+    assert.match(aiSettings, /cubeGroupsRenderKey/);
+    assert.match(aiSettings, /shouldDeferFormRender/);
+    assert.match(aiSettings, /focusout/);
 });

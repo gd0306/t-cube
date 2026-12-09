@@ -12,6 +12,7 @@ import {
 } from '../shared/ai-assistant';
 import { FACES, type Face, type Snapshot } from '../shared/contracts';
 import { customAIActionURI } from '../shared/shortcut-targets';
+import { cubeGroupsRenderKey, shouldDeferFormRender } from './state';
 
 function el<K extends keyof HTMLElementTagNameMap>(
     tag: K,
@@ -71,7 +72,23 @@ export function renderAISettings(content: HTMLElement): () => void {
     let editingActionId: string | null = null;
     let actionTitleDraft = '';
     let actionInstructionDraft = '';
+    let renderedGroupsKey = '';
+    let pendingBodyRender = false;
     let disposed = false;
+
+    function isEditingForm(): boolean {
+        const active = document.activeElement;
+        return shouldDeferFormRender(Boolean(active && root.contains(active)), active?.tagName);
+    }
+
+    function scheduleBodyRender() {
+        if (!state || disposed) return;
+        if (isEditingForm()) {
+            pendingBodyRender = true;
+            return;
+        }
+        renderBody();
+    }
 
     function setFeedback(text: string, kind: 'ok' | 'error' | '' = '') {
         feedback.textContent = text;
@@ -96,11 +113,12 @@ export function renderAISettings(content: HTMLElement): () => void {
         renderBody();
     }
 
-    function syncSelectionFromState(next: AIAssistantState) {
+    function syncSelectionFromState(next: AIAssistantState, deferIfEditing = false) {
         state = next;
         if (isNewDraft && draft) {
             renderWarnings();
-            renderBody();
+            if (deferIfEditing) scheduleBodyRender();
+            else renderBody();
             return;
         }
         const match = selectedId ? next.settings.profiles.find(p => p.id === selectedId) : undefined;
@@ -121,7 +139,8 @@ export function renderAISettings(content: HTMLElement): () => void {
             draft = null;
         }
         renderWarnings();
-        renderBody();
+        if (deferIfEditing) scheduleBodyRender();
+        else renderBody();
     }
 
     function renderWarnings() {
@@ -145,6 +164,7 @@ export function renderAISettings(content: HTMLElement): () => void {
     }
 
     function renderBody() {
+        pendingBodyRender = false;
         body.replaceChildren();
         if (!state) {
             body.append(el('p', '正在加载 AI 配置…'));
@@ -702,6 +722,7 @@ export function renderAISettings(content: HTMLElement): () => void {
                 void window.tcube.pinAIAction({ face: targetFace, actionUri, name: action.title }).then(async () => {
                     if (disposed) return;
                     cubeSnapshot = await window.tcube.getSnapshot().catch(() => cubeSnapshot);
+                    renderedGroupsKey = cubeGroupsRenderKey(cubeSnapshot?.state.configuration.groups);
                     const faceName = cubeSnapshot?.state.configuration.groups[targetFace]?.name ?? targetFace;
                     setFeedback(`已将「${action.title}」固定到「${faceName}」。`, 'ok');
                     renderBody();
@@ -791,20 +812,35 @@ export function renderAISettings(content: HTMLElement): () => void {
         return card;
     }
 
+    const onFocusOut = () => {
+        setTimeout(() => {
+            if (!disposed && pendingBodyRender && !isEditingForm()) {
+                renderBody();
+            }
+        }, 0);
+    };
+    root.addEventListener('focusout', onFocusOut);
+
     const unsubscribe = window.tcube.onAIStateChanged(next => {
         if (disposed) return;
-        syncSelectionFromState(next);
+        syncSelectionFromState(next, true);
     });
     const unsubscribeState = window.tcube.onState(nextState => {
         if (disposed) return;
         cubeSnapshot = cubeSnapshot ? { ...cubeSnapshot, state: nextState } : { state: nextState, icons: {} };
-        if (state) renderBody();
+        const nextKey = cubeGroupsRenderKey(nextState.configuration.groups);
+        if (nextKey === renderedGroupsKey) return;
+        renderedGroupsKey = nextKey;
+        scheduleBodyRender();
     });
 
     void window.tcube.getSnapshot().then(snap => {
         if (disposed) return;
         cubeSnapshot = snap;
-        if (state) renderBody();
+        const nextKey = cubeGroupsRenderKey(snap.state.configuration.groups);
+        if (nextKey === renderedGroupsKey) return;
+        renderedGroupsKey = nextKey;
+        scheduleBodyRender();
     }).catch(() => {});
 
     void window.tcube.getAIState().then(next => {
@@ -817,6 +853,7 @@ export function renderAISettings(content: HTMLElement): () => void {
 
     return () => {
         disposed = true;
+        root.removeEventListener('focusout', onFocusOut);
         cancelInFlightTest();
         unsubscribe();
         unsubscribeState();

@@ -104,3 +104,27 @@ test('URL IPC is settings-only and validates URI, display name and catalog selec
     await handlers.get(CHANNELS.addURLTarget)!(event(2), { face: 'front', slot: 0, kind: 'systemSettings', settingsId: 'wifi' });
     assert.equal(requests.length, 2);
 });
+
+test('settings IPC rejections stay with the caller while expanded launch failures still report globally', async () => {
+    const handlers = new Map<string, (event: any, payload?: unknown) => Promise<unknown>>();
+    const reported: unknown[] = [];
+    registerIPC(
+        { handle: (name: string, fn: any) => handlers.set(name, fn) },
+        {
+            addURLTarget: async () => { throw new Error('网址不可用'); },
+            launch: async () => { throw new Error('应用未找到'); },
+            reportError: (error: unknown) => { reported.push(error); },
+        } as any,
+        sender => sender.id === 1 ? 'settings' : 'expanded',
+    );
+    const frame = {}, event = (id: number) => ({ sender: { id, mainFrame: frame }, senderFrame: frame });
+
+    await assert.rejects(
+        handlers.get(CHANNELS.addURLTarget)!(event(1), { face: 'front', slot: 0, kind: 'website', name: 'Docs', url: 'https://example.com' }),
+        /网址不可用/,
+    );
+    assert.equal(reported.length, 0);
+
+    await assert.rejects(handlers.get(CHANNELS.launch)!(event(2), { face: 'front', slot: 0 }), /应用未找到/);
+    assert.equal(reported.length, 1);
+});

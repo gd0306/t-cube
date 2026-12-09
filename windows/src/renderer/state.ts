@@ -1,4 +1,4 @@
-import type { Configuration, Face, Hit } from '../shared/contracts';
+import { FACES, type Configuration, type Face, type Hit } from '../shared/contracts';
 
 export function gestureHit(type: string, pick: () => Hit | null): Hit | null {
     return type === 'pointerup' ? pick() : null;
@@ -6,6 +6,29 @@ export function gestureHit(type: string, pick: () => Hit | null): Hit | null {
 
 export function shouldDeferSettingsRender(page: string, focusedId: string | null, focusedTag?: string): boolean {
     return focusedTag === 'SELECT' || (page === 'groups' && focusedId === 'group-name');
+}
+
+export function shouldDeferFormRender(focusInsideRoot: boolean, activeTag?: string): boolean {
+    return focusInsideRoot && (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT');
+}
+
+export function cubeGroupsRenderKey(groups: Configuration['groups'] | undefined): string {
+    if (!groups) return '';
+    return JSON.stringify(
+        FACES.map((face) => {
+            const group = groups[face];
+            return [group.name, group.slots.map((item) => (item ? [item.kind, item.path] : null))];
+        }),
+    );
+}
+
+const SENSITIVE_CONFIRM_PREFIX = 'SENSITIVE_CONFIRM_REQUIRED:';
+
+export function formatSettingsError(reason: unknown): string {
+    const raw = reason instanceof Error ? reason.message : String(reason ?? '');
+    const cleaned = raw.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '').trim();
+    if (!cleaned || cleaned.startsWith(SENSITIVE_CONFIRM_PREFIX)) return '';
+    return cleaned;
 }
 
 type Edit = (config: Configuration) => void;

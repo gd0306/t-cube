@@ -118,7 +118,10 @@ input[type='color'] { width: 46px; height: 34px; border: 1px solid var(--line); 
 .checks { display: flex; flex-wrap: wrap; gap: 14px 20px; padding: 16px 0; }
 .checks label { white-space: nowrap; }
 .restore-defaults { margin: 0 0 4px; }
-#error:not(:empty) { margin: 20px 36px 0; padding: 12px 16px; border: 1px solid #d5525270; border-radius: 10px; background: light-dark(#fff0ed, #4a2227); color: light-dark(#9e2825, #ffb3ae); }
+#error:not(:empty) { display: flex; align-items: flex-start; gap: 12px; margin: 20px 36px 0; padding: 12px 14px 12px 16px; border: 1px solid #d5525270; border-radius: 10px; background: light-dark(#fff0ed, #4a2227); color: light-dark(#9e2825, #ffb3ae); }
+.error-text { flex: 1 1 auto; min-width: 0; line-height: 1.5; word-break: break-word; }
+.error-dismiss { flex: 0 0 auto; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; font-size: 14px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; opacity: .78; }
+.error-dismiss:hover { background: light-dark(#9e282518, #ffb3ae20); opacity: 1; }
 .application-picker, .url-target-picker {
     width: min(620px, calc(100vw - 64px)); max-height: calc(100vh - 48px); overflow: auto;
     padding: 24px; border: 1px solid var(--line); border-radius: 14px;

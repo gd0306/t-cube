@@ -14,7 +14,7 @@ import {
     type ThemeId,
 } from '../shared/contracts';
 import { subscribe } from './util';
-import { NameDraft, PreferenceQueue, shouldDeferSettingsRender } from './state';
+import { NameDraft, PreferenceQueue, formatSettingsError, shouldDeferSettingsRender } from './state';
 import { ApplicationPicker } from './application-picker';
 const applicationPicker = new ApplicationPicker();
 const content = document.querySelector<HTMLElement>('#content')!,
@@ -41,14 +41,27 @@ const labels: Record<ThemeId, string> = {
     moonstone: '月光凝露',
     auroraFlow: '极光流体',
 };
+function clearError() {
+    error.replaceChildren();
+}
+function showError(reason: unknown) {
+    const message = formatSettingsError(reason);
+    if (!message) return;
+    error.replaceChildren();
+    const text = element('span', message, 'error-text');
+    const dismiss = button('✕', clearError, 'error-dismiss');
+    dismiss.title = '关闭提示';
+    dismiss.setAttribute('aria-label', '关闭错误提示');
+    error.append(text, dismiss);
+}
 function run(action: Promise<void>) {
-    error.textContent = '';
+    clearError();
     void action.catch((reason) => {
-        error.textContent = reason instanceof Error ? reason.message : String(reason);
+        showError(reason);
     });
 }
 window.tcube.onError((message) => {
-    error.textContent = message;
+    showError(message);
 });
 function element<K extends keyof HTMLElementTagNameMap>(
     tag: K,
@@ -243,10 +256,10 @@ function renderGroups(data: Snapshot) {
     input.onchange = () => {
         const name = input.value;
         nameDraft.commit(editingFace, name);
-        error.textContent = '';
+        clearError();
         void window.tcube.renameGroup({ face: editingFace, name }).catch((reason) => {
             nameDraft.clear(editingFace);
-            error.textContent = reason instanceof Error ? reason.message : String(reason);
+            showError(reason);
             render();
         });
     };
@@ -457,7 +470,7 @@ function renderAppearance(data: Snapshot) {
         '启用轮换',
         checkbox(config.themeCycle.isEnabled, (value) => {
             if (value && config.themeCycle.themes.length < 2) {
-                error.textContent = '请至少选择两个主题。';
+                showError('请至少选择两个主题。');
                 render();
                 return;
             }
@@ -475,7 +488,7 @@ function renderAppearance(data: Snapshot) {
                     ? [...current.themeCycle.themes, id]
                     : current.themeCycle.themes.filter((t) => t !== id);
                 if (current.themeCycle.isEnabled && selected.length < 2) {
-                    error.textContent = '轮换至少需要两个主题。';
+                    showError('轮换至少需要两个主题。');
                     render();
                     return;
                 }
@@ -597,7 +610,8 @@ function renderPerformance() {
         const input=checkbox(settings.idlePowerSaving,()=>{});
         input.onchange=()=>{
             const value=input.checked;input.disabled=true;
-            void window.tcube.setPerformanceSettings(value).catch(reason=>{input.checked=!value;error.textContent=String(reason);}).finally(()=>{input.disabled=false;});
+            clearError();
+            void window.tcube.setPerformanceSettings(value).catch(reason=>{input.checked=!value;showError(reason);}).finally(()=>{input.disabled=false;});
         };
         input.setAttribute('aria-label','静置时省电');
         const label=element('label','静置时省电（推荐）');label.prepend(input);holder.append(label);
@@ -648,6 +662,7 @@ function selectPage(nextPage: string) {
     const targetBtn = document.querySelector<HTMLButtonElement>(`nav button[data-page="${nextPage}"]`);
     if (!targetBtn) return;
     page = nextPage;
+    clearError();
     document.querySelectorAll('nav button').forEach((el) => {
         el.classList.toggle('active', el === targetBtn);
         if (el === targetBtn) el.setAttribute('aria-current', 'page');
