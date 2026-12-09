@@ -1,12 +1,12 @@
 # T-Cube for Windows
 
-Version **0.24.1** targets Windows 10 22H2 / Windows 11, x64. It adds direct monitor input switching from the tray right-click menu (single external monitor flattened at the top; multiple monitors grouped in submenus) plus 2–4 custom port aliases and Clear Mapping parity with macOS, building on the `0.24.0` local LLM **AI 助手** and Weekly Digests (**每周汇总**). The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-07-0.24.1-release.md).
+Version **0.25.0** targets Windows 10 22H2 / Windows 11, x64. It adds **Cube AI Quick Action Slots**, a one-click **Communication Face** preset (`沟通面`), pinning up to 20 custom AI prompts directly to cube faces, and an **adjacent floating AI result card** (inline editing, safe paste fallback, one-click template capture, and no outside-click auto-dismiss), building on `0.24.1` direct tray monitor input switching and `0.24.0` local LLM **AI 助手** and **每周汇总**. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-09-0.25.0-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
 ## Installer
 
-Download [T-Cube 0.24.1 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.24.1/T-Cube-0.24.1-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.24.1). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
+Download [T-Cube 0.25.0 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.25.0/T-Cube-0.25.0-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.25.0). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
 
 ## Preview
 
@@ -53,6 +53,7 @@ Each of six faces holds four shortcuts. Open **立方体入口** in settings. Us
 | **选择文件** | Choose a file, opened with its associated application |
 | **添加网站** | Add an HTTP/HTTPS website, opened in the default browser |
 | **系统设置** | Choose from 13 built-in Windows settings pages |
+| **AI 快捷指令** | Bind 5 built-in AI quick actions (Translate, Polish, Summarize, Extract Actions, Capture Template) or up to 20 custom AI prompts; click **✦ 套用「沟通面」预设** to fill a face with four everyday communication actions |
 | **内置动作** | Open clipboard history, reusable content, or weekly digest, or hide the cube |
 
 Drag applications, folders or files from Explorer onto a settings slot. The 3D cube accepts plain-text drops to open a reusable-content draft; add file targets through settings.

@@ -32,13 +32,13 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.24.1` | [T-Cube-0.24.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.24.1/T-Cube-0.24.1-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.24.1` | [T-Cube-0.24.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.24.1/T-Cube-0.24.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
+| **macOS** | `0.25.0` | [T-Cube-0.25.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.25.0/T-Cube-0.25.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.25.0` | [T-Cube-0.25.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.25.0/T-Cube-0.25.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.24.1).
-> - `0.24.1` adds direct monitor input switching from the Windows tray right-click menu (no separate window needed once calibrated) and brings macOS parity for 2–4 custom port aliases and clearing mappings on Windows, building on the `0.24.0` local LLM AI Assistant and Weekly Digests.
-> - See the [release verification record](docs/verification/2026-12-07-0.24.1-release.md).
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.25.0).
+> - `0.25.0` adds **Cube AI Quick Action Slots**, a one-click **Communication Face** preset (`沟通面`: Translate · Polish · Extract Actions · Capture Template), pinning custom AI prompts (up to 20) directly to cube slots, and an **adjacent floating AI result card** with inline editing, safe paste fallback, and one-click template capture on both macOS and Windows.
+> - See the [release verification record](docs/verification/2026-12-09-0.25.0-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
@@ -104,9 +104,9 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 
 ### ⚡ Six-Face Multi-Type Launcher
 - **24 Quick Slots**: 6 faces with 4 shortcuts each. Empty slots remain clean and transparent; click targets strictly match the curved icons, with hover tooltips across all entry types.
-- **Versatile Entry Types**: Add local applications, folders, files, HTTP/HTTPS websites, 13 macOS / Windows system settings panes, or built-in quick actions (clipboard history, content library, weekly digest, hide cube). Entries support renaming and moving across faces.
+- **Versatile Entry Types**: Add local applications, folders, files, HTTP/HTTPS websites, 13 macOS / Windows system settings panes, built-in quick actions (clipboard history, content library, weekly digest, hide cube), or **AI Quick Actions** (5 built-ins—Translate, Polish, Summarize, Extract Actions, Capture Template—plus pinned custom AI prompts). Apply the one-click **Communication Face** preset (`沟通面`) to populate a face with 4 everyday communication actions. Entries support renaming and moving across faces.
 - **Real-Time Website Titles & Icons**: Web entries display titles beneath their icon with single-line ellipsis and a monochrome outline globe. Website icons load anonymously in the background from the site itself with bounded session caching and default-icon fallback.
-- **Flexible Launch Modes**: Launch immediately from the cube, or expand a face into a 4-icon panel—complete with face header, hover name labels, edge-aware positioning, and one-click batch launch for multi-item faces.
+- **Flexible Launch Modes**: Launch immediately from the cube, or expand a face into a 4-icon panel—complete with face header, hover name labels, edge-aware positioning, and one-click batch launch for multi-item faces (batch launch automatically skips Hide Cube and AI quick action slots).
 
 <p align="center">
   <img src="docs/images/website-titles-expanded.png" width="220" alt="Website titles with monochrome globe markers: short names and a truncated long title">
@@ -124,7 +124,8 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
   - **Text History**: Retains up to 100 entries (64 KiB per entry, 2 MiB total). Supports search, session pinning, multi-selection, ordered concatenation, line trimming, repeated blank-line collapsing, and 6-category AI filtering with manual overrides; preview before copying or pasting.
   - **Image History**: Retains up to 10 recent images (8 MiB normalized PNG per image, 32 MiB total, 16 megapixels max) with thumbnail previews, bounded detail views, and Save As PNG.
 - **Quick Clipboard Panel (macOS / Windows)**: Outside the cube, hold `Ctrl` alone (`1s` default, configurable on both platforms) to open a glass history list near the pointer. Use `↑/↓` to select and `Enter` to copy. Paste with `⌘Enter` on macOS or `Ctrl+Enter` on Windows. Also supports pinning, editing, category filtering, AI quick text actions, and deleting. Other input or entering the cube cancels the hold; cube controls always take priority. Recording starts on launch, can be paused/resumed symmetrically, and never imports pre-launch clipboard data. Uses native frosted glass on macOS and Acrylic on Windows 11 22H2+ (solid fallback on older systems or reduced transparency). [Preview and verification](docs/verification/2026-11-10-clipboard-quick-panel.md).
-- **Per-entry Text Tools & AI Quick Actions**: Open the processing menu beside a text record to preview local transforms—whitespace cleanup, line deduplication/sorting/joining, case conversion, JSON formatting/minification, URL encoding/decoding, URL extraction, Base64, and Unix timestamp conversion. With a local LLM configured, the same menu also offers **AI Quick Actions** (4 built-ins—Translate, Summarize, Polish, Extract Actions—plus up to 10 custom instructions) that copy or paste results without mutating the original entry. [Preview and verification](docs/verification/2026-11-13-clipboard-text-tools.md).
+- **Per-entry Text Tools & AI Quick Actions**: Open the processing menu beside a text record to preview local transforms—whitespace cleanup, line deduplication/sorting/joining, case conversion, JSON formatting/minification, URL encoding/decoding, URL extraction, Base64, and Unix timestamp conversion. With a local LLM configured, the same menu also offers **AI Quick Actions** (4 built-ins—Translate, Summarize, Polish, Extract Actions—plus up to 20 custom instructions) that copy or paste results without mutating the original entry. [Preview and verification](docs/verification/2026-11-13-clipboard-text-tools.md).
+- **Cube AI Quick Action Slots & Adjacent Result Card (macOS / Windows)**: Pin built-in or custom AI actions directly onto cube faces. Copy any text and click a cube AI slot to open a frosted/Acrylic result card beside the cube (12,000-char source cap with sensitive-content confirmation). Edit outputs inline before **Copy** or **Paste** (with safe clipboard fallback), or use **Capture Template** to edit title, group, `{{variable}}` toggle, body, and structured fields right inside the card and save to your library in one click. The card never auto-dismisses on outside clicks so in-flight generations and edits are never lost (closes via `×`, `Esc`, confirmed action, or quit) and keeps the cube from edge-collapsing while open.
 - **Snippet Library, AI Grouping & Structured Capture**: Open from the menu-bar / tray or `Command+Shift+Space` (`Ctrl+Shift+Space` on Windows). Organize snippets with groups, favorites, and standalone JSON library export/import (merge or replace). Template mode supports `{{variable}}`, defaults (`{{var:default}}`), and built-in dynamic values (`{{date}}`, `{{time}}`, `{{datetime}}`, `{{clipboard}}`). Includes preview-confirmed **AI Grouping** (never silently overwrites existing groups) and **AI Autofill / Capture** (extracting title, group, structured fields, and `{{variable}}` templates). Merging preserves local entries with matching IDs on both platforms. Windows resolves `{{clipboard}}` when you use a template.
 - **Local LLM AI Assistant & Weekly Digest (macOS / Windows)**: Configure OpenAI, Anthropic Claude, Google Gemini, DeepSeek, Qwen, Zhipu GLM, Kimi, OpenRouter, local Ollama, or custom endpoints under **Settings → AI Assistant** (OpenAI-compatible, Anthropic, and Gemini protocols; HTTPS or local `localhost` only). Generate natural-week Markdown **Weekly Digests** summarizing non-sensitive clipboard history and updated snippets, retained locally for up to 52 weeks with `.md` export and optional cross-week reminders or auto-generation.
 - **Focus-Checked Direct Paste**: Restores previous window focus and pastes directly into the target input field when Accessibility permissions are granted.
@@ -160,7 +161,7 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 
 Settings open automatically on first launch, or reopen them anytime by right-clicking the cube or using the menu-bar icon.
 
-1. **Cube Entries**: Assign apps, folders, files, websites, system settings, or built-in actions to each face. Drag items from Finder / Explorer directly onto settings slots—or onto the 3D cube on macOS to add to the front face. Dropping plain text onto the Windows cube opens a reusable-content draft.
+1. **Cube Entries**: Assign apps, folders, files, websites, system settings, built-in actions, or AI quick actions to each face—or click **Apply "Communication Face" Preset** (`套用「沟通面」预设`) to fill a face with Translate, Polish, Extract Actions, and Capture Template. Drag items from Finder / Explorer directly onto settings slots—or onto the 3D cube on macOS to add to the front face. Dropping plain text onto the Windows cube opens a reusable-content draft.
 2. **Appearance**: Choose materials (**Glass** or **Slime**), color themes, and theme cycling under **Appearance** on macOS or **Appearance & Themes** on Windows. Hover zoom is under **Appearance → Interaction & Animation** on macOS or **Interaction & Placement** on Windows. Changes take effect and save immediately; **Restore Default Appearance** resets only the appearance page.
 3. **Launch Behavior**: On macOS, open **Appearance → Interaction & Animation** and toggle **Expand faces on click (点击面展开放大)**; on Windows, open **Interaction & Placement** and toggle **Expand face on click (点击展开面)**. Choose panel expansion or direct launching.
 4. **Desktop & Placement**: Open **Desktop & Performance** on macOS or **Interaction & Placement** on Windows to configure edge collapse, fullscreen hiding, shortcuts, or corner/center placement.
@@ -201,7 +202,7 @@ open /Applications/T-Cube.app
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.24.1.dmg
+open build/T-Cube-0.25.0.dmg
 ```
 
 ### Windows (Electron + Three.js)

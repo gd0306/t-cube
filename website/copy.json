@@ -48,8 +48,8 @@
     "en": "Launchers & shortcuts"
   },
   "t12": {
-    "zh": "六个面、每面四项，共 24 个快捷槽位；支持应用、文件夹、文件、网页、13 项系统设置与内置动作。",
-    "en": "Six faces with four slots each: 24 shortcuts for apps, folders, files, websites, 13 system settings and built-in actions."
+    "zh": "六个面、每面四项，共 24 个快捷槽位；支持应用、文件夹、文件、网页、13 项系统设置、内置动作与 AI 快捷指令（支持一键「沟通面」预设）。",
+    "en": "Six faces with four slots each: 24 shortcuts for apps, folders, files, websites, 13 system settings, built-in actions and AI quick actions (including a one-click Communication Face preset)."
   },
   "t13": {
     "zh": "拖入配置、重命名与跨面移动；可点击直达、展开四图标面板，或一键启动整面入口。移除入口不会删除原文件。",
@@ -244,8 +244,8 @@
     "en": "Six faces.\nA place for every shortcut."
   },
   "t70": {
-    "zh": "应用、文件、网页、系统设置与内置动作，拖入即配。点击直达、展开面板，或一键启动整面。",
-    "en": "Drag in apps, files, websites, system settings or built-in actions. Launch directly, expand a panel, or launch a whole face."
+    "zh": "应用、文件、网页、系统设置、内置动作与 AI 快捷指令，拖入即配，并支持一键套用「沟通面」预设。",
+    "en": "Drag in apps, files, websites, system settings, built-in actions or AI quick actions—or apply the one-click Communication Face preset."
   },
   "t71": {
     "zh": "自动获取网页图标，标题清晰可辨。",
@@ -444,8 +444,8 @@
     "en": "Native Windows content library with groups and structured templates"
   },
   "announcement": {
-    "zh": "✦ T-Cube v0.24.1 已发布 · 适用于 macOS 与 Windows",
-    "en": "✦ T-Cube v0.24.1 is live · For macOS & Windows"
+    "zh": "✦ T-Cube v0.25.0 已发布 · 适用于 macOS 与 Windows",
+    "en": "✦ T-Cube v0.25.0 is live · For macOS & Windows"
   },
   "featuresBadge": {
     "zh": "核心特性",
@@ -472,12 +472,12 @@
     "en": "Feedback & Ideas"
   },
   "aiTitle": {
-    "zh": "本机大模型，\n分类与周报随手完成。",
-    "en": "Bring your own model.\nClassify, transform and summarize."
+    "zh": "本机大模型，\n直接钉在立方体上。",
+    "en": "Bring your own model.\nPinned right on the cube."
   },
   "aiLead": {
-    "zh": "在设置中配置自有 API Key 或本地 Ollama，为剪贴板与常用内容带来智能分类、快捷处理与每周汇总。",
-    "en": "Configure your own API key or local Ollama in Settings for smart classification, quick text actions and weekly digests."
+    "zh": "在设置中配置自有 API Key 或本地 Ollama：既可一键配出「沟通面」与贴边悬浮结果卡片，也能为剪贴板与常用内容带来智能分类和每周汇总。",
+    "en": "Configure your own API key or local Ollama in Settings: set up a Communication Face with an adjacent floating result card, plus smart classification and weekly digests."
   },
   "aiMore": {
     "zh": "协议与隐私边界",
@@ -500,12 +500,12 @@
     "en": "Optional 7-day non-sensitive plain-text archive (off by default), 6-category clipboard filtering with low-frequency auto-classification, and preview-before-apply AI snippet grouping."
   },
   "aiCard3Title": {
-    "zh": "AI 快捷处理与智能入库",
-    "en": "Quick AI actions & smart autofill"
+    "zh": "立方体 AI 入口与「沟通面」",
+    "en": "Cube AI slots & Communication Face"
   },
   "aiCard3Body": {
-    "zh": "内置中英互译、提炼要点、润色改写、提取待办与最多 10 条自定义指令，不改动原记录；支持一键 AI 整理标题、分组、字段与模板入库。",
-    "en": "Translate, summarize, polish, extract tasks or run up to 10 custom prompts without altering originals; one-click AI autofill for snippet titles, groups, fields and templates."
+    "zh": "一键套用「沟通面」（中英互译 · 润色改写 · 提取待办 · 整理成模板）或将最多 20 条自定义指令固定到立方体；复制后轻点即在旁展开磨砂结果卡片，可原地编辑后再复制、粘贴或一键存为模板，且不因点外部误关。",
+    "en": "Apply the one-click Communication Face (Translate · Polish · Extract Actions · Capture Template) or pin up to 20 custom prompts to cube slots. Copy and click to open a frosted result card beside the cube for inline editing, Copy/Paste, or one-click template capture—never auto-dismissed on outside clicks."
   },
   "aiCard4Title": {
     "zh": "每周汇总总结",
@@ -532,8 +532,8 @@
     "en": "Optional local 7-day plain-text clipboard archive (off by default, capped at 7 days / 500 items / 4 MiB), with 6 fixed AI categories, manual overrides and low-frequency batch classification (5 items or 10 min)."
   },
   "aiDetail4": {
-    "zh": "剪贴板文字菜单内置 4 项 AI 快捷处理（中英互译、提炼要点、润色改写、提取待办）与最多 10 条自定义指令，不改动原记录；常用内容支持预览确认式 AI 分组与 AI 智能填表入库。",
-    "en": "Four built-in clipboard AI actions (translate, summarize, polish, extract tasks) plus up to 10 custom prompts without mutating originals; reusable content adds preview-first AI grouping and smart form autofill."
+    "zh": "支持将 5 项内置 AI 快捷指令（中英互译、润色改写、提炼要点、提取待办、整理成模板）或最多 20 条自定义指令固定到立方体，并一键套用「沟通面」预设；点击后在立方体旁展开磨砂／亚克力结果卡片（12,000 字符上限、敏感内容二次确认、防误关且保护不贴边收起），支持原地编辑后复制／粘贴或同卡片一键存入常用内容库。",
+    "en": "Bind 5 built-in AI quick actions (Translate, Polish, Summarize, Extract Actions, Capture Template) or up to 20 custom prompts to cube slots, or apply the one-click Communication Face preset. Clicking opens a frosted/Acrylic result card beside the cube (12,000-char cap, sensitive guard, no outside-click auto-dismiss, edge-collapse protection) for inline editing, Copy/Paste, or one-click library template capture."
   },
   "aiDetail5": {
     "zh": "每周汇总按自然周聚合非敏感剪贴板与常用内容变更，生成结构化 Markdown 周报（本机保留近 52 周），支持导出 .md、存入常用内容、跨周定时提醒或自动生成，并可绑定为立方体内置动作。",
