@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AISettingsView: View {
     @ObservedObject var model: AIAssistantModel
+    var appModel: AppModel? = nil
 
     @State private var selectedProfileID: UUID?
     @State private var draftProfile: AIProviderProfile?
@@ -474,7 +475,7 @@ struct AISettingsView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("自定义 AI 快捷文字指令").font(.headline)
-                    Text("显示在剪贴板「快捷处理文字」菜单中（内置中英互译、提炼要点、润色改写、提取待办；最多额外自定义 \(AISettings.maxCustomActions) 条）。")
+                    Text("显示在剪贴板「快捷处理文字」菜单中，并可固定为立方体入口槽位（内置中英互译、提炼要点、润色改写、提取待办、整理成模板；最多额外自定义 \(AISettings.maxCustomActions) 条）。")
                         .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -497,6 +498,26 @@ struct AISettingsView: View {
                             Text(action.instruction).font(InterfaceTypography.detail).foregroundStyle(.secondary).lineLimit(2)
                         }
                         Spacer()
+                        if let appModel {
+                            Menu("固定到立方体") {
+                                ForEach(CubeFace.allCases) { face in
+                                    let group = appModel.configuration.group(for: face)
+                                    let occupied = group.slots.compactMap { $0 }.count
+                                    let targetURL = AIActionTarget.custom(action.id).url
+                                    let alreadyPinned = group.slots.compactMap { $0 }.contains {
+                                        AIActionTarget.match($0.url)?.url == targetURL
+                                    }
+                                    Button("\(group.name)（\(face.displayName) · \(occupied)/4）\(alreadyPinned ? " · 已固定" : "")") {
+                                        if appModel.pinAIAction(.custom(action.id), title: action.title, to: face) {
+                                            model.status = "已将「\(action.title)」固定到「\(group.name)」。"
+                                        }
+                                    }
+                                    .disabled(occupied >= 4 || alreadyPinned)
+                                }
+                            }
+                            .controlSize(.small)
+                            .fixedSize()
+                        }
                         Button("编辑") {
                             isAddingCustomAction = false
                             editingCustomAction = action

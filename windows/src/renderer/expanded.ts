@@ -1,4 +1,5 @@
 import { drawWebsiteGlobe, subscribe } from './util';
+import { isBatchLaunchableItem } from '../shared/shortcut-targets';
 const container = document.querySelector<HTMLElement>('#icons')!;
 const faceNameEl = document.querySelector<HTMLElement>('#face-name');
 const launchAllBtn = document.querySelector<HTMLButtonElement>('#launch-all');
@@ -43,7 +44,7 @@ subscribe(({ state, icons }) => {
 
     if (faceNameEl) faceNameEl.textContent = group?.name ?? '';
     const batchCount = group
-        ? group.slots.filter(item => item !== null && !(item.kind === 'action' && item.path === 'tcube-action:hide-cube')).length
+        ? group.slots.filter(item => item !== null && isBatchLaunchableItem(item)).length
         : 0;
     const populatedCount = group ? group.slots.filter(Boolean).length : 0;
     if (launchAllBtn) {

@@ -3,6 +3,8 @@ import { renderMaintenance } from './maintenance';
 import { renderLifecycle } from './lifecycle';
 import { renderAISettings } from './ai-settings';
 import { defaultConfiguration, THEMES } from '../core/configuration';
+import type { AICustomTextAction } from '../shared/ai-assistant';
+import { matchAIActionTarget } from '../shared/shortcut-targets';
 import {
     FACES,
     type Configuration,
@@ -24,6 +26,9 @@ let preferences: PreferenceQueue | undefined;
 let contentPointerActive = false;
 let renderPending = false;
 let aiCleanup: (() => void) | null = null;
+let aiCustomActions: AICustomTextAction[] = [];
+void window.tcube.getAIState().then(state => { aiCustomActions = state.settings.customTextActions; }).catch(() => {});
+window.tcube.onAIStateChanged(state => { aiCustomActions = state.settings.customTextActions; });
 const nameDraft = new NameDraft();
 const labels: Record<ThemeId, string> = {
     aurora: '极光',
@@ -204,12 +209,13 @@ function targetKindMenuEntries(targetFace: Face, slot: number, item: Snapshot['s
         { type: 'item', label: '选择文件', action: () => run(window.tcube.chooseTarget({ face: targetFace, slot, kind: 'file' })) },
         { type: 'item', label: '添加网站', action: () => openURLTargetPicker(targetFace, slot, 'website', item) },
         { type: 'item', label: '系统设置', action: () => openURLTargetPicker(targetFace, slot, 'systemSettings', item) },
+        { type: 'item', label: 'AI 快捷指令', action: () => openURLTargetPicker(targetFace, slot, 'aiAction', item, aiCustomActions) },
         { type: 'item', label: '内置动作', action: () => openURLTargetPicker(targetFace, slot, 'action', item) },
     ];
 }
 function renderGroups(data: Snapshot) {
     closeSlotMenu(false);
-    heading('立方体入口', '为六个面安排应用、文件夹、文件、网站、系统设置或内置动作。');
+    heading('立方体入口', '为六个面安排应用、文件夹、文件、网站、系统设置、AI 快捷指令或内置动作。');
     const tabs = element('div', undefined, 'tabs');
     FACES.forEach((f) => {
         const b = button(
@@ -247,7 +253,16 @@ function renderGroups(data: Snapshot) {
     input.onblur = () => {
         if (!contentPointerActive) setTimeout(render, 0);
     };
-    nameRow.append(label, input);
+    const presetBtn = button('✦ 套用「沟通面」预设', () => {
+        const hasSlots = group.slots.some(Boolean);
+        if (hasSlots && !window.confirm(`将覆盖当前面「${group.name}」的现有 4 个入口，替换为「沟通面」（中英互译 · 润色改写 · 提取待办 · 整理成模板），是否继续？`)) {
+            return;
+        }
+        nameDraft.clear(editingFace);
+        run(window.tcube.applyCommunicationPreset(editingFace));
+    }, 'quiet');
+    presetBtn.title = '一键填入中英互译、润色改写、提取待办、整理成模板';
+    nameRow.append(label, input, presetBtn);
     content.append(nameRow);
     const slots = element('div', undefined, 'slots');
     group.slots.forEach((item, slot) => {
@@ -262,7 +277,9 @@ function renderGroups(data: Snapshot) {
             }
             const meta = element('div', undefined, 'slot-meta');
             meta.append(element('span', item.name, 'item'));
-            const detail = element('small', item.path, 'item-path');
+            const aiMatch = item.kind === 'action' ? matchAIActionTarget(item.path) : null;
+            const pathLabel = aiMatch ? `AI 快捷指令 · ${aiMatch.name}` : item.path;
+            const detail = element('small', pathLabel, 'item-path');
             detail.title = item.path;
             meta.append(detail);
             line.append(meta);

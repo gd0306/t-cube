@@ -23,6 +23,65 @@ export const BUILT_IN_ACTIONS = [
 ] as const;
 export type BuiltInActionId = typeof BUILT_IN_ACTIONS[number]['id'];
 
+export const AI_ACTIONS = [
+    { id: 'translate', name: '中英互译', uri: 'tcube-action:ai/translate' },
+    { id: 'polish', name: '润色改写', uri: 'tcube-action:ai/polish' },
+    { id: 'summarize', name: '提炼要点', uri: 'tcube-action:ai/summarize' },
+    { id: 'extractActions', name: '提取待办', uri: 'tcube-action:ai/extract-actions' },
+    { id: 'captureTemplate', name: '整理成模板', uri: 'tcube-action:ai/capture-template' },
+] as const;
+export type BuiltInCubeAIActionId = typeof AI_ACTIONS[number]['id'];
+
+export const COMMUNICATION_FACE_PRESET: readonly BuiltInCubeAIActionId[] = [
+    'translate',
+    'polish',
+    'extractActions',
+    'captureTemplate',
+];
+
+export type CubeAIActionTarget =
+    | { kind: 'builtIn'; actionId: BuiltInCubeAIActionId; name: string; uri: string }
+    | { kind: 'custom'; customActionId: string; name: string; uri: string };
+
+const CUSTOM_ACTION_ID_RE = /^[0-9a-zA-Z_-]{1,64}$/;
+
+export function customAIActionURI(customActionId: string): string {
+    const trimmed = customActionId.trim();
+    if (!CUSTOM_ACTION_ID_RE.test(trimmed)) throw new Error('Invalid custom AI action ID');
+    return `tcube-action:ai/custom/${trimmed.toLowerCase()}`;
+}
+
+export function matchAIActionTarget(value: string): CubeAIActionTarget | null {
+    if (typeof value !== 'string' || !value || value.length > 160 || /[\s?#\\\x00-\x1f\x7f]/.test(value)) return null;
+    const builtIn = AI_ACTIONS.find(entry => entry.uri === value);
+    if (builtIn) {
+        return { kind: 'builtIn', actionId: builtIn.id, name: builtIn.name, uri: builtIn.uri };
+    }
+    const prefix = 'tcube-action:ai/custom/';
+    if (value.startsWith(prefix)) {
+        const rawId = value.slice(prefix.length);
+        if (!rawId || rawId.includes('/') || !CUSTOM_ACTION_ID_RE.test(rawId)) return null;
+        const normalized = rawId.toLowerCase();
+        return { kind: 'custom', customActionId: normalized, name: '自定义 AI 指令', uri: `${prefix}${normalized}` };
+    }
+    return null;
+}
+
+export function canonicalActionURI(value: string): string {
+    const builtIn = BUILT_IN_ACTIONS.find(entry => entry.uri === value || entry.id === value);
+    if (builtIn) return builtIn.uri;
+    const ai = matchAIActionTarget(value);
+    if (ai) return ai.uri;
+    throw new Error('Invalid built-in action');
+}
+
+export function isBatchLaunchableItem(item: { kind: string; path: string }): boolean {
+    if (item.kind !== 'action') return true;
+    if (item.path === 'tcube-action:hide-cube') return false;
+    if (matchAIActionTarget(item.path) !== null) return false;
+    return true;
+}
+
 export function websiteURL(value: string): URL {
     if (typeof value !== 'string' || value.length > 8192 || /[\s\\\x00-\x1f\x7f]/.test(value)) throw new Error('Invalid website URL');
     const authority = /^https?:\/\/([^/?#]+)/i.exec(value)?.[1];

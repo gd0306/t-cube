@@ -18,8 +18,11 @@ export const FEATURE_CHANNELS = {
     updateWeeklyDigestSchedule:'tcube:ai-digest-schedule',saveAICustomAction:'tcube:ai-action-save',deleteAICustomAction:'tcube:ai-action-delete',
     categorizeClipboardEntries:'tcube:ai-clipboard-categorize',setClipboardEntryCategory:'tcube:ai-clipboard-category',
     suggestSnippetGroups:'tcube:ai-snippet-groups-suggest',applySnippetGroups:'tcube:ai-snippet-groups-apply',generateStructuredSnippet:'tcube:ai-snippet-generate',
-    runAITextAction:'tcube:ai-text-action',generateWeeklyDigest:'tcube:ai-digest-generate',deleteWeeklyDigest:'tcube:ai-digest-delete',
+    runAITextAction:'tcube:ai-text-action',runDirectAITextAction:'tcube:ai-direct-text-action',readCubeAIClipboard:'tcube:cube-ai-clipboard',
+    useCubeAIText:'tcube:cube-ai-use-text',dismissCubeAI:'tcube:cube-ai-dismiss',saveCubeAITemplate:'tcube:cube-ai-save-template',openCubeAIDraftInLibrary:'tcube:cube-ai-open-draft',
+    generateWeeklyDigest:'tcube:ai-digest-generate',deleteWeeklyDigest:'tcube:ai-digest-delete',
     exportWeeklyDigest:'tcube:ai-digest-export',dismissWeeklyReminder:'tcube:ai-digest-dismiss',
     showWeeklyDigest:'tcube:ai-digest-show',openAISettings:'tcube:ai-settings-open',showLibraryWithAI:'tcube:ai-library-capture',useClipboardQuickText:'tcube:history-quick-text-use',
-    aiStateChanged:'tcube:ai-state-changed',showWeeklyDigestMode:'tcube:ai-digest-mode',libraryAICapture:'tcube:ai-library-capture-event',selectSettingsPage:'tcube:settings-select-page'
+    aiStateChanged:'tcube:ai-state-changed',showWeeklyDigestMode:'tcube:ai-digest-mode',libraryAICapture:'tcube:ai-library-capture-event',
+    libraryDraft:'tcube:ai-library-draft-event',cubeAIActionOpened:'tcube:cube-ai-opened',selectSettingsPage:'tcube:settings-select-page'
 } as const;

@@ -1,4 +1,5 @@
 import type { SnippetField } from './productivity';
+import type { CubeAIActionTarget } from './shortcut-targets';
 
 export type AIProtocolKind = 'openAICompatible' | 'anthropic' | 'gemini';
 
@@ -35,6 +36,8 @@ export const AI_PROVIDER_PRESETS: readonly AIProviderPresetSpec[] = [
     { id: 'ollama', displayName: '本地 Ollama', protocolKind: 'openAICompatible', baseURL: 'http://localhost:11434/v1', model: 'qwen2.5:7b', requiresAPIKey: false },
     { id: 'custom', displayName: '自定义配置', protocolKind: 'openAICompatible', baseURL: '', model: '', requiresAPIKey: true },
 ] as const;
+
+export const MAX_AI_CUSTOM_ACTIONS = 20;
 
 export const AI_PROTOCOL_LABELS: Record<AIProtocolKind, string> = {
     openAICompatible: 'OpenAI 兼容',
@@ -181,6 +184,30 @@ export interface RunAITextActionRequest {
     confirmedSensitive?: boolean;
 }
 
+export interface RunDirectAITextActionRequest {
+    text: string;
+    builtInAction?: BuiltInAITextActionId;
+    customActionId?: string;
+    confirmedSensitive?: boolean;
+}
+
+export interface CubeAITemplateDraftInput {
+    title: string;
+    group: string;
+    body: string;
+    fields: SnippetField[];
+    isTemplate: boolean;
+}
+
+export interface CubeAIActionOpenPayload {
+    target: CubeAIActionTarget;
+    slotTitle: string;
+    sourceText: string;
+    truncated: boolean;
+    aiState: AIAssistantState;
+    existingGroups: string[];
+}
+
 export interface AIAssistantBridge {
     getAIState(): Promise<AIAssistantState>;
     saveAIProfile(request: SaveAIProfileRequest): Promise<AIAssistantState>;
@@ -199,6 +226,12 @@ export interface AIAssistantBridge {
     applySnippetGroups(updates: Record<string, string>): Promise<{ updated: number }>;
     generateStructuredSnippet(request: { text: string; confirmedSensitive?: boolean }): Promise<AISnippetDraft>;
     runAITextAction(request: RunAITextActionRequest): Promise<{ output: string }>;
+    runDirectAITextAction(request: RunDirectAITextActionRequest): Promise<{ output: string }>;
+    readCubeAIClipboard(): Promise<{ text: string; truncated: boolean }>;
+    useCubeAIText(request: { text: string; paste: boolean }): Promise<{ status: 'copied' | 'pasted' | 'copied-fallback'; message?: string }>;
+    dismissCubeAI(): Promise<void>;
+    saveCubeAITemplate(draft: CubeAITemplateDraftInput): Promise<void>;
+    openCubeAIDraftInLibrary(draft: CubeAITemplateDraftInput): Promise<void>;
     generateWeeklyDigest(request: { target: 'current' | 'previous' | string; includeSnippetOverview: boolean }): Promise<WeeklyDigestRecord>;
     deleteWeeklyDigest(id: string): Promise<AIAssistantState>;
     exportWeeklyDigest(id: string): Promise<{ status: string }>;
@@ -210,6 +243,8 @@ export interface AIAssistantBridge {
     onAIStateChanged(callback: (state: AIAssistantState) => void): () => void;
     onShowWeeklyDigest(callback: () => void): () => void;
     onLibraryAICapture(callback: (text: string) => void): () => void;
+    onLibraryDraft(callback: (draft: CubeAITemplateDraftInput) => void): () => void;
+    onCubeAIActionOpened(callback: (payload: CubeAIActionOpenPayload) => void): () => void;
     onSelectSettingsPage(callback: (page: string) => void): () => void;
 }
 

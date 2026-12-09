@@ -4,6 +4,7 @@ import { ClipboardHistoryRecorder, clipboardHistoryOperations, type ClipboardHis
 import { readHistoryClipboardContent } from './history-clipboard-reader';
 import { clipboardHistoryFormatsAllowed, clipboardHistoryImageFormatsAllowed } from '../native/clipboard-history';
 import {app,BrowserWindow,clipboard,dialog,globalShortcut,ipcMain,safeStorage,screen,ClipboardItem} from 'electron';
+import { randomUUID } from 'node:crypto';
 import { open, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {LauncherHost} from './application';
@@ -17,21 +18,30 @@ import {createLifecycleService,type LifecycleService} from './lifecycle';
 import {PerformanceStore} from './performance';
 import {FEATURE_CHANNELS as C} from '../shared/feature-channels';
 import {registerFeatureIPC} from './feature-ipc';
-import type {TextSnippet} from '../shared/productivity';
-import {FACES,type Face} from '../shared/contracts';
+import type {SnippetField,TextSnippet} from '../shared/productivity';
+import {FACES,type Face,type Rect} from '../shared/contracts';
 import {AIAssistantService} from './ai-service';
+import {AI_LIMITS} from '../core/ai-core';
+import {cubeAIActionPanelBounds} from '../core/cube-ai-layout';
 import {AICredentialsStore,AISettingsStore,ClipboardArchiveStore,WeeklyDigestStore,type SecretCipher} from '../core/ai-stores';
-import type {AIAssistantState,AICustomTextAction,AIProviderProfile,RunAITextActionRequest,SaveAIProfileRequest,TestAIConnectionRequest,WeeklyDigestSchedule} from '../shared/ai-assistant';
+import type {CubeAIActionTarget} from '../shared/shortcut-targets';
+import type {AIAssistantState,AICustomTextAction,AIProviderProfile,CubeAIActionOpenPayload,CubeAITemplateDraftInput,RunAITextActionRequest,RunDirectAITextActionRequest,SaveAIProfileRequest,TestAIConnectionRequest,WeeklyDigestSchedule} from '../shared/ai-assistant';
 const record=(value:unknown):Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Invalid request');return value as Record<string,unknown>;};
 const string=(value:unknown,max=128):string=>{if(typeof value!=='string'||!value.length||value.length>max)throw new Error('Invalid text');return value;};
+const optionalString=(value:unknown,max=128):string=>{if(typeof value!=='string'||value.length>max)throw new Error('Invalid text');return value;};
 const boolean=(value:unknown):boolean=>{if(typeof value!=='boolean')throw new Error('Invalid preference');return value;};
-export interface OfficeOptions {whenLauncherOperationsIdle:()=>Promise<void>;host:LauncherHost;directory:string;rendererPath:string;createLibraryWindow:()=>BrowserWindow;createQuickWindow:()=>BrowserWindow;role:(id:number)=>WindowRole|null;historyChanged?:()=>void;historyReader?:ClipboardHistoryReader;openAISettings?:()=>void;broadcastAIState?:(state:AIAssistantState)=>void}
+export interface OfficeOptions {whenLauncherOperationsIdle:()=>Promise<void>;host:LauncherHost;directory:string;rendererPath:string;createLibraryWindow:()=>BrowserWindow;createQuickWindow:()=>BrowserWindow;createCubeAIWindow?:()=>BrowserWindow;role:(id:number)=>WindowRole|null;historyChanged?:()=>void;historyReader?:ClipboardHistoryReader;openAISettings?:()=>void;broadcastAIState?:(state:AIAssistantState)=>void}
 export class OfficeServices {
     libraryWindow:BrowserWindow|null=null;
     quickWindow:BrowserWindow|null=null;
+    cubeAIWindow:BrowserWindow|null=null;
     private quickLoad:Promise<void>|null=null;
+    private cubeAILoad:Promise<void>|null=null;
     private quickGeneration=0;
+    private cubeAIGeneration=0;
     private quickTarget: PasteTarget | null = null;
+    private cubeAITarget: PasteTarget | null = null;
+    get isCubeAIVisible(): boolean { return Boolean(this.cubeAIWindow && !this.cubeAIWindow.isDestroyed() && this.cubeAIWindow.isVisible()); }
     readonly clipboardHistory: ClipboardHistoryRecorder;
     private readonly imageProcessor: ClipboardImageProcessor;
     readonly library:ContentLibraryService;
@@ -86,6 +96,7 @@ export class OfficeServices {
             onStateChanged: state => {
                 this.libraryWindow?.webContents.send(C.aiStateChanged, state);
                 this.quickWindow?.webContents.send(C.aiStateChanged, state);
+                if (this.cubeAIWindow && !this.cubeAIWindow.isDestroyed()) this.cubeAIWindow.webContents.send(C.aiStateChanged, state);
                 this.options.broadcastAIState?.(state);
             },
             onLibraryChanged: () => {
@@ -144,8 +155,109 @@ export class OfficeServices {
     }
     openAISettings() {
         this.dismissClipboardQuick();
+        this.dismissCubeAI();
         this.libraryWindow?.hide();
         this.options.openAISettings?.();
+    }
+    private async readCubeAIClipboardSnapshot(): Promise<{ text: string; truncated: boolean }> {
+        const raw = await clipboard.readText();
+        if (raw.length > AI_LIMITS.maxCubeSourceChars) {
+            return { text: raw.slice(0, AI_LIMITS.maxCubeSourceChars), truncated: true };
+        }
+        return { text: raw, truncated: false };
+    }
+    private prepareCubeAIWindow(): Promise<void> {
+        if (this.cubeAIWindow && !this.cubeAIWindow.isDestroyed()) return this.cubeAILoad!;
+        if (!this.options.createCubeAIWindow) throw new Error('Cube AI window factory is unavailable.');
+        const window = this.options.createCubeAIWindow();
+        this.cubeAIWindow = window;
+        window.once('closed', () => {
+            if (this.cubeAIWindow === window) {
+                this.cubeAIWindow = null;
+                this.cubeAILoad = null;
+            }
+        });
+        this.cubeAILoad = window.loadFile(path.join(path.dirname(this.options.rendererPath), 'cube-ai.html')).catch(error => {
+            if (!window.isDestroyed()) window.destroy();
+            throw error;
+        });
+        return this.cubeAILoad;
+    }
+    async showCubeAIAction(target: CubeAIActionTarget, slotTitle: string, anchorFrame: Rect): Promise<void> {
+        if (this.isRestoring) return;
+        const generation = ++this.cubeAIGeneration;
+        this.pasteGeneration++;
+        const capturedTarget = this.isCubeAIVisible ? this.cubeAITarget : capturePasteTarget();
+        await this.prepareCubeAIWindow();
+        if (generation !== this.cubeAIGeneration || this.isRestoring || !this.cubeAIWindow || this.cubeAIWindow.isDestroyed()) return;
+        const window = this.cubeAIWindow;
+        const display = screen.getDisplayMatching(anchorFrame);
+        const bounds = cubeAIActionPanelBounds(anchorFrame, display.workArea, { width: 420, height: 460 });
+        window.setBounds(bounds);
+        const clip = await this.readCubeAIClipboardSnapshot();
+        const lib = await this.library.get().catch(() => ({ version: 1 as const, items: [] }));
+        if (generation !== this.cubeAIGeneration || this.isRestoring || window.isDestroyed()) return;
+        const existingGroups = [...new Set(lib.items.map(item => item.group).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+        const payload: CubeAIActionOpenPayload = {
+            target,
+            slotTitle: slotTitle || target.name,
+            sourceText: clip.text,
+            truncated: clip.truncated,
+            aiState: this.ai.getState(),
+            existingGroups,
+        };
+        this.cubeAITarget = capturedTarget;
+        window.webContents.send(C.cubeAIActionOpened, payload);
+        window.show();
+        window.focus();
+    }
+    dismissCubeAI(): void {
+        this.cubeAIGeneration++;
+        this.cubeAITarget = null;
+        if (this.cubeAIWindow && !this.cubeAIWindow.isDestroyed()) this.cubeAIWindow.hide();
+    }
+    private parseCubeAIDraftInput(value: unknown, requireTitle: boolean): CubeAITemplateDraftInput {
+        const req = record(value);
+        const title = requireTitle ? string(req.title, SNIPPET_LIMITS.title) : optionalString(req.title, SNIPPET_LIMITS.title);
+        const group = optionalString(req.group, SNIPPET_LIMITS.group);
+        const body = optionalString(req.body, SNIPPET_LIMITS.text);
+        if (body) validateSnippetText(body);
+        const isTemplate = boolean(req.isTemplate);
+        if (!Array.isArray(req.fields) || req.fields.length > SNIPPET_LIMITS.fields) throw new Error('Invalid snippet fields');
+        const fields: SnippetField[] = req.fields.map(item => {
+            const f = record(item);
+            const id = typeof f.id === 'string' && f.id.length > 0 && f.id.length <= 64 ? f.id : randomUUID();
+            const label = optionalString(f.label, SNIPPET_LIMITS.label);
+            const val = optionalString(f.value, SNIPPET_LIMITS.text);
+            if (val) validateSnippetText(val);
+            return { id, label, value: val };
+        });
+        return { title, group, body, fields, isTemplate };
+    }
+    private async useCubeAIText(value: unknown): Promise<{ status: 'copied' | 'pasted' | 'copied-fallback'; message?: string }> {
+        const req = record(value);
+        const text = string(req.text, 262144);
+        const paste = boolean(req.paste);
+        validateSnippetText(text);
+        const invocation = this.cubeAIGeneration;
+        const generation = ++this.pasteGeneration;
+        const target = this.cubeAITarget;
+        await this.clipboardHistory.performOwnWrite(() => clipboard.writeText(text));
+        if (!paste) return { status: 'copied' };
+        const sequence = clipboardSequenceNumber();
+        const window = this.cubeAIWindow;
+        if (window && !window.isDestroyed()) window.hide();
+        const canPaste = () => generation === this.pasteGeneration && invocation === this.cubeAIGeneration
+            && !this.isRestoring && sequence !== null && clipboardSequenceNumber() === sequence;
+        const completed = canPaste() && await pasteToTarget(target, canPaste);
+        if (!completed) {
+            if (window && !window.isDestroyed() && invocation === this.cubeAIGeneration) {
+                window.show();
+                window.focus();
+            }
+            return { status: 'copied-fallback', message: '已复制到剪贴板。原输入位置不可用，请手动 Ctrl+V 粘贴。' };
+        }
+        return { status: 'pasted' };
     }
     private prepareClipboardQuick(): Promise<void> {
         if(this.quickWindow)return this.quickLoad!;
@@ -379,6 +491,47 @@ export class OfficeServices {
                     ...(typeof req.confirmedSensitive === 'boolean' ? { confirmedSensitive: req.confirmedSensitive } : {}),
                 });
             },
+            runDirectAITextAction:value=>{
+                const req = record(value);
+                return this.ai.runDirectAITextAction({
+                    text: string(req.text, 262144),
+                    ...(typeof req.builtInAction === 'string' ? { builtInAction: req.builtInAction as RunDirectAITextActionRequest['builtInAction'] } : {}),
+                    ...(typeof req.customActionId === 'string' ? { customActionId: req.customActionId } : {}),
+                    ...(typeof req.confirmedSensitive === 'boolean' ? { confirmedSensitive: req.confirmedSensitive } : {}),
+                });
+            },
+            readCubeAIClipboard:value=>{
+                if (value !== undefined) throw new Error('Invalid clipboard request');
+                return this.readCubeAIClipboardSnapshot();
+            },
+            useCubeAIText:value=>this.useCubeAIText(value),
+            dismissCubeAI:value=>{
+                if (value !== undefined) throw new Error('Invalid dismiss request');
+                this.pasteGeneration++;
+                this.dismissCubeAI();
+            },
+            saveCubeAITemplate:async value=>{
+                const draft = this.parseCubeAIDraftInput(value, true);
+                const snippet: TextSnippet = {
+                    id: randomUUID(),
+                    title: draft.title.trim(),
+                    group: draft.group.trim(),
+                    body: draft.body,
+                    fields: draft.fields,
+                    isFavorite: false,
+                    isTemplate: draft.isTemplate,
+                    updatedAt: new Date().toISOString(),
+                };
+                await this.library.save(snippet);
+                this.libraryWindow?.webContents.send(C.libraryChanged);
+                this.dismissCubeAI();
+            },
+            openCubeAIDraftInLibrary:async value=>{
+                const draft = this.parseCubeAIDraftInput(value, false);
+                this.dismissCubeAI();
+                await this.showLibrary();
+                this.libraryWindow?.webContents.send(C.libraryDraft, draft);
+            },
             generateWeeklyDigest:value=>{
                 const req = record(value);
                 return this.ai.generateWeeklyDigest({
@@ -414,5 +567,5 @@ export class OfficeServices {
         }]));
         registerFeatureIPC(ipcMain,this.options.role,tracked,()=>this.isRestoring,error=>this.options.host.reportError(error));
     }
-    dispose(){this.quickGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.imageProcessor.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
+    dispose(){this.quickGeneration++;this.cubeAIGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.cubeAIWindow?.destroy();this.cubeAIWindow=null;this.imageProcessor.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
 }

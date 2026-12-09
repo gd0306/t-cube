@@ -88,7 +88,7 @@ struct AISettingsAndSecurityTests {
         #expect(loaded == settings)
 
         // Exceed custom action cap
-        settings.customTextActions = (0..<11).map { AICustomTextAction(title: "Action \($0)", instruction: "Do \($0)") }
+        settings.customTextActions = (0..<(AISettings.maxCustomActions + 1)).map { AICustomTextAction(title: "Action \($0)", instruction: "Do \($0)") }
         #expect(throws: AISettingsError.self) { try store.save(settings) }
 
         // Corrupt file must not be overwritten

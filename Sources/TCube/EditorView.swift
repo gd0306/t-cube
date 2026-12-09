@@ -37,13 +37,19 @@ struct EditorView: View {
 
                 // Keep page navigation from resetting disclosures and local editing state.
                 ZStack {
-                    page(.launchers) { FaceSettingsView(model: model) }
+                    page(.launchers) {
+                        FaceSettingsView(
+                            model: model,
+                            aiAssistant: aiAssistant,
+                            openAISettings: { navigation.select(.aiAssistant) }
+                        )
+                    }
                     page(.appearance) { AppearanceSettingsView(model: model) }
                     if desktop != nil || performance != nil || controlHold != nil {
                         page(.desktop) { DesktopSettingsView(model: model, desktop: desktop, performance: performance, controlHold: controlHold) }
                     }
                     if let aiAssistant {
-                        page(.aiAssistant) { AISettingsView(model: aiAssistant) }
+                        page(.aiAssistant) { AISettingsView(model: aiAssistant, appModel: model) }
                     }
                     page(.maintenance) { MaintenanceSettingsView(model: model, isActive: selection == .maintenance) }
                     if let lifecycle {
@@ -183,10 +189,16 @@ struct SettingsGlass: NSViewRepresentable {
 
 private struct FaceSettingsView: View {
     @ObservedObject var model: AppModel
+    var aiAssistant: AIAssistantModel? = nil
+    var openAISettings: (() -> Void)? = nil
     @State private var title = ""
     @State private var dropTargetSlot: Int?
+    @State private var confirmingCommunicationPreset = false
     private var face: CubeFace { model.selectedFace }
     private var group: FaceGroup { model.configuration.group(for: face) }
+    private var customAIActions: [AICustomTextAction] {
+        aiAssistant?.settings.customTextActions ?? []
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -202,8 +214,24 @@ private struct FaceSettingsView: View {
                             .accessibilityLabel("分组名称")
                         Button("保存名称") { saveTitle() }
                             .disabled(!canSaveTitle)
+                        Menu {
+                            Button("套用「沟通面」预设（4 项 AI 动作）", systemImage: "sparkles") {
+                                if group.slots.contains(where: { $0 != nil }) {
+                                    confirmingCommunicationPreset = true
+                                } else {
+                                    model.applyCommunicationPreset(to: face)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                                .font(.system(size: 16))
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .help("更多分组预设")
+                        .accessibilityLabel("更多分组预设")
                     }
-                    Text("为\(face.displayName)设置四个常用入口。支持应用、文件夹、文件、网页、系统设置与内置功能。")
+                    Text("为\(face.displayName)设置四个常用入口。支持应用、文件夹、文件、网页、系统设置、内置功能与 AI 快捷指令。")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 VStack(spacing: 0) {
@@ -232,6 +260,14 @@ private struct FaceSettingsView: View {
             title = group.name
         }
         .onChange(of: group.name) { _, value in title = value }
+        .confirmationDialog("将「\(group.name)」替换为「沟通面」预设？", isPresented: $confirmingCommunicationPreset, titleVisibility: .visible) {
+            Button("替换为「沟通面」", role: .destructive) {
+                model.applyCommunicationPreset(to: face)
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("当前面的 4 个槽位将替换为：中英互译、润色改写、提取待办、整理成模板（不会删除本地文件）。")
+        }
     }
 
     private var faceList: some View {
@@ -279,6 +315,38 @@ private struct FaceSettingsView: View {
         model.change { try $0.rename(face, to: title) }
     }
 
+    @ViewBuilder
+    private func aiActionMenu(slot: Int, replacing: Bool) -> some View {
+        Menu("AI 快捷指令") {
+            ForEach(AIActionTarget.builtInCases, id: \.self) { target in
+                Button(target.defaultTitle, systemImage: target.symbol) {
+                    model.add(target.item(), to: face, preferredSlot: slot, replacing: replacing)
+                }
+            }
+            Divider()
+            if customAIActions.isEmpty {
+                Text("暂无自定义指令（可在 AI 助手中新增）")
+            } else {
+                ForEach(customAIActions) { action in
+                    Button(action.title, systemImage: "sparkles") {
+                        model.add(
+                            AIActionTarget.custom(action.id).item(title: action.title),
+                            to: face,
+                            preferredSlot: slot,
+                            replacing: replacing
+                        )
+                    }
+                }
+            }
+            if let openAISettings {
+                Divider()
+                Button("管理自定义指令…", systemImage: "slider.horizontal.3") {
+                    openAISettings()
+                }
+            }
+        }
+    }
+
     @ViewBuilder private func slotRow(_ slot: Int) -> some View {
         HStack(spacing: 12) {
             if let item = group.slots[slot] {
@@ -320,6 +388,8 @@ private struct FaceSettingsView: View {
                                 model.choose(kind: kind, for: face, slot: slot, replacing: true)
                             }
                         }
+                        Divider()
+                        aiActionMenu(slot: slot, replacing: true)
                     }
                     Divider()
                     Button("移除入口", role: .destructive) {
@@ -342,6 +412,8 @@ private struct FaceSettingsView: View {
                             model.choose(kind: kind, for: face, slot: slot)
                         }
                     }
+                    Divider()
+                    aiActionMenu(slot: slot, replacing: false)
                 }
                 .fixedSize()
                 .accessibilityLabel("在位置\(slot + 1)添加入口")

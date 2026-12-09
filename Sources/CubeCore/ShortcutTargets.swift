@@ -62,6 +62,100 @@ public enum BuiltInActionTarget: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// AI quick actions that can be pinned directly onto cube slots without storing prompts in configuration.json.
+public enum AIActionTarget: Equatable, Hashable, Sendable {
+    case builtIn(BuiltInAITextAction)
+    case captureTemplate
+    case custom(UUID)
+
+    public static let builtInCases: [AIActionTarget] = [
+        .builtIn(.translate),
+        .builtIn(.polish),
+        .builtIn(.summarize),
+        .builtIn(.extractActions),
+        .captureTemplate
+    ]
+
+    public static let communicationFacePreset: [AIActionTarget] = [
+        .builtIn(.translate),
+        .builtIn(.polish),
+        .builtIn(.extractActions),
+        .captureTemplate
+    ]
+
+    public var defaultTitle: String {
+        switch self {
+        case .builtIn(.translate): "中英互译"
+        case .builtIn(.polish): "润色改写"
+        case .builtIn(.summarize): "提炼要点"
+        case .builtIn(.extractActions): "提取待办"
+        case .captureTemplate: "整理成模板"
+        case .custom: "自定义 AI 指令"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .builtIn(.translate): "character.bubble.fill"
+        case .builtIn(.polish): "wand.and.stars"
+        case .builtIn(.summarize): "list.bullet.rectangle.portrait.fill"
+        case .builtIn(.extractActions): "checklist"
+        case .captureTemplate: "doc.badge.plus"
+        case .custom: "sparkles"
+        }
+    }
+
+    public var isCustom: Bool {
+        if case .custom = self { return true }
+        return false
+    }
+
+    public var url: URL {
+        switch self {
+        case .builtIn(let action):
+            URL(string: "tcube://action/ai/\(action.rawValue)")!
+        case .captureTemplate:
+            URL(string: "tcube://action/ai/capture-template")!
+        case .custom(let id):
+            URL(string: "tcube://action/ai/custom/\(id.uuidString)")!
+        }
+    }
+
+    public func item(title: String? = nil) -> LauncherItem {
+        let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return LauncherItem(url: url, name: trimmed.isEmpty ? defaultTitle : trimmed, kind: .action)
+    }
+
+    public static func match(_ url: URL) -> AIActionTarget? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == "tcube",
+              components.host?.lowercased() == "action",
+              components.user == nil,
+              components.password == nil,
+              components.port == nil,
+              components.query == nil,
+              components.fragment == nil else {
+            return nil
+        }
+        let path = components.path
+        guard path.hasPrefix("/"), !path.hasSuffix("/"), !path.contains("//") else {
+            return nil
+        }
+        let segments = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard segments.first == "ai" else { return nil }
+        if segments.count == 2 {
+            if segments[1] == "capture-template" {
+                return .captureTemplate
+            }
+            return BuiltInAITextAction(rawValue: segments[1]).map(Self.builtIn)
+        }
+        if segments.count == 3, segments[1] == "custom", let uuid = UUID(uuidString: segments[2]) {
+            return .custom(uuid)
+        }
+        return nil
+    }
+}
+
 /// Fixed macOS 15+ settings destinations. Values match the system's settings extension IDs.
 public enum SystemSettingsTarget: String, CaseIterable, Identifiable, Sendable {
     case wifi, bluetooth, network, displays, sound, battery, appearance, notifications, privacy, accessibility, keyboard, storage, loginItems

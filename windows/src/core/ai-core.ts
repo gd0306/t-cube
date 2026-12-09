@@ -19,7 +19,8 @@ import { fullSnippetText } from './snippet-library';
 export const AI_LIMITS = {
     minTimeoutSeconds: 15,
     maxTimeoutSeconds: 180,
-    maxCustomActions: 10,
+    maxCustomActions: 20,
+    maxCubeSourceChars: 12_000,
     maxResponseBytes: 2 * 1024 * 1024,
     maxBatchCategorize: 30,
     maxCategorizePreviewChars: 600,

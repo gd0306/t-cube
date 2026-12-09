@@ -59,6 +59,10 @@ public struct LauncherItem: Identifiable, Codable, Equatable, Sendable {
 
     fileprivate var targetPath: String {
         guard !kind.isLocal else { return url.standardizedFileURL.path }
+        if kind == .action {
+            if let ai = AIActionTarget.match(url) { return ai.url.absoluteString }
+            if let builtIn = BuiltInActionTarget.match(url) { return builtIn.url.absoluteString }
+        }
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
         components.scheme = components.scheme?.lowercased()
         components.host = components.host?.lowercased()
@@ -76,11 +80,24 @@ public struct LauncherItem: Identifiable, Codable, Equatable, Sendable {
         return String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(120))
     }
 
+    public var isBatchLaunchable: Bool {
+        guard kind == .action else { return true }
+        if BuiltInActionTarget.match(url) == .hideCube { return false }
+        if AIActionTarget.match(url) != nil { return false }
+        return true
+    }
+
     public var targetDescription: String {
         switch kind {
-        case .action: "T-Cube 内置功能"
-        case .systemSettings: "系统设置"
-        default: kind.isLocal ? url.path : url.absoluteString
+        case .action:
+            if let ai = AIActionTarget.match(url) {
+                return ai.isCustom ? "自定义 AI 指令" : "AI 快捷指令"
+            }
+            return "T-Cube 内置功能"
+        case .systemSettings:
+            return "系统设置"
+        default:
+            return kind.isLocal ? url.path : url.absoluteString
         }
     }
     public func validate() throws {
@@ -96,7 +113,7 @@ public struct LauncherItem: Identifiable, Codable, Equatable, Sendable {
                 throw ConfigurationError.invalidItem
             }
         case .action:
-            guard BuiltInActionTarget.match(url) != nil else {
+            guard BuiltInActionTarget.match(url) != nil || AIActionTarget.match(url) != nil else {
                 throw ConfigurationError.invalidItem
             }
         }
@@ -262,6 +279,10 @@ public struct CubeConfiguration: Codable, Equatable, Sendable {
         self = candidate
     }
     public mutating func rename(_ face: CubeFace, to name: String) throws { try groups[face]!.rename(to: name) }
+    /// Atomically replaces a face's name and all four slots so presets never collide with existing slot positions.
+    public mutating func replaceGroup(_ face: CubeFace, name: String, slots: [LauncherItem?]) throws {
+        groups[face] = try FaceGroup(name: name, slots: slots)
+    }
 
     public func validate() throws {
         guard version == Self.currentVersion else { throw ConfigurationError.unsupportedVersion(version) }

@@ -1,7 +1,7 @@
 import { ClipboardHistoryPanel } from './clipboard-history';
 import { WeeklyDigestPanel } from './weekly-digest';
 import type {} from '../shared/contracts';
-import type { SnippetGroupSuggestion } from '../shared/ai-assistant';
+import type { CubeAITemplateDraftInput, SnippetGroupSuggestion } from '../shared/ai-assistant';
 import { templateFields, renderTemplate, templateUsesClipboard } from '../core/snippet-template';
 import type { SnippetLibrary, TextSnippet, SnippetField } from '../shared/productivity';
 import { filteredSnippets, fullSnippetText, SNIPPET_LIMITS, validateSnippetText } from '../core/snippet-library';
@@ -33,6 +33,7 @@ const list = document.querySelector<HTMLElement>('#list')!, detail = document.qu
 const search = document.querySelector<HTMLInputElement>('#search')!, favorites = document.querySelector<HTMLInputElement>('#favorites')!, group = document.querySelector<HTMLSelectElement>('#group')!;
 let displayedItems: TextSnippet[] = [];
 let capturePending: { text: string; autoFillAI: boolean } | undefined;
+let draftPending: CubeAITemplateDraftInput | undefined;
 let aiFillGen = 0;
 let aiFillingDraftId: string | null = null;
 let templateFill: { text: string; paste: boolean; values: Record<string, string>; snapshot: { now: Date; clipboard: string } } | undefined;
@@ -56,7 +57,7 @@ function updateBusyControls() {
     });
     detail.setAttribute('aria-busy', String(busy));
 }
-async function run(action: () => Promise<void>) { if (busy) return; busy = true; updateBusyControls(); setError(); try { await action(); } catch (reason) { setError(reason); } finally { busy = false; if (document.hidden && templateFill) { templateFill = undefined; render(); } updateBusyControls(); if (reloadPending) { reloadPending = false; void run(reloadLibrary); } else if (capturePending !== undefined) { const pending = capturePending; capturePending = undefined; handleCapture(pending.text, pending.autoFillAI); } } }
+async function run(action: () => Promise<void>) { if (busy) return; busy = true; updateBusyControls(); setError(); try { await action(); } catch (reason) { setError(reason); } finally { busy = false; if (document.hidden && templateFill) { templateFill = undefined; render(); } updateBusyControls(); if (reloadPending) { reloadPending = false; void run(reloadLibrary); } else if (draftPending !== undefined) { const pending = draftPending; draftPending = undefined; handleIncomingDraft(pending); } else if (capturePending !== undefined) { const pending = capturePending; capturePending = undefined; handleCapture(pending.text, pending.autoFillAI); } } }
 function visible() { return displayedItems; }
 function update(next: SnippetLibrary) { library = next; renderGroups(); render(); }
 function renderGroups() {
@@ -432,11 +433,35 @@ function handleCapture(text: string, autoFillAI = false) {
         }
     } catch (reason) { setError(reason); }
 }
+function handleIncomingDraft(incoming: CubeAITemplateDraftInput) {
+    if (busy) { draftPending = incoming; return; }
+    if (blocked) return;
+    if (draft) { setMode('library'); status.textContent = '请先保存或取消当前编辑，再载入新的 AI 模板草稿。'; return; }
+    try {
+        if (incoming.body) validateSnippetText(incoming.body);
+        aiFillGen++;
+        aiFillingDraftId = null;
+        templateFill = undefined;
+        draft = {
+            id: crypto.randomUUID(),
+            title: incoming.title,
+            group: incoming.group,
+            body: incoming.body,
+            fields: incoming.fields.map(f => ({ ...f })),
+            isFavorite: false,
+            isTemplate: incoming.isTemplate,
+        };
+        setMode('library');
+        status.textContent = '已载入 AI 整理草稿，检查后点击「保存内容」。';
+        render();
+    } catch (reason) { setError(reason); }
+}
 const unsubscribers = [
     bridge.onShowClipboardHistory(() => setMode('history')),
     bridge.onShowWeeklyDigest(() => setMode('digest')),
     bridge.onLibraryCapture(text => handleCapture(text, false)),
     bridge.onLibraryAICapture(text => handleCapture(text, true)),
+    bridge.onLibraryDraft(incoming => handleIncomingDraft(incoming)),
     bridge.onLibraryChanged(() => { if (busy) reloadPending = true; else void run(reloadLibrary); }),
 ];
 window.addEventListener('unload', () => { historyPanel.dispose(); digestPanel.dispose(); unsubscribers.forEach(unsubscribe => unsubscribe()); });

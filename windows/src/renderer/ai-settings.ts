@@ -1,6 +1,7 @@
 import {
     AI_PROTOCOL_LABELS,
     AI_PROVIDER_PRESETS,
+    MAX_AI_CUSTOM_ACTIONS,
     makeDefaultAIProfile,
     type AIAssistantState,
     type AICustomTextAction,
@@ -9,6 +10,8 @@ import {
     type AIProviderProfile,
     type WeeklyDigestMode,
 } from '../shared/ai-assistant';
+import { FACES, type Face, type Snapshot } from '../shared/contracts';
+import { customAIActionURI } from '../shared/shortcut-targets';
 
 function el<K extends keyof HTMLElementTagNameMap>(
     tag: K,
@@ -53,6 +56,7 @@ export function renderAISettings(content: HTMLElement): () => void {
     content.append(root);
 
     let state: AIAssistantState | null = null;
+    let cubeSnapshot: Snapshot | null = null;
     let selectedId: string | null = null;
     let isNewDraft = false;
     let draft: AIProviderProfile | null = null;
@@ -661,8 +665,8 @@ export function renderAISettings(content: HTMLElement): () => void {
     function buildCustomActionsCard(current: AIAssistantState): HTMLElement {
         const card = el('div', undefined, 'settings-group ai-card');
         card.append(
-            el('h3', `自定义 AI 快捷指令（${current.settings.customTextActions.length} / 10）`),
-            el('p', '除内置的「中英互译 / 提炼要点 / 润色改写 / 提取待办」外，可在此添加个人常用 AI 文本处理指令，它们会出现在剪贴板历史与快捷面板的文字处理菜单中。', 'ai-sub'),
+            el('h3', `自定义 AI 快捷指令（${current.settings.customTextActions.length} / ${MAX_AI_CUSTOM_ACTIONS}）`),
+            el('p', '除内置的「中英互译 / 提炼要点 / 润色改写 / 提取待办 / 整理成模板」外，可在此添加个人常用 AI 文本处理指令，并可一键固定到立方体任一空位。', 'ai-sub'),
         );
 
         const list = el('div', undefined, 'ai-actions-list');
@@ -673,6 +677,39 @@ export function renderAISettings(content: HTMLElement): () => void {
             const row = el('div', undefined, 'row ai-action-row');
             const info = el('div', undefined, 'ai-action-info');
             info.append(el('strong', action.title), el('div', action.instruction, 'ai-sub'));
+
+            const pinSelect = el('select', undefined, 'ai-pin-select');
+            pinSelect.setAttribute('aria-label', `将「${action.title}」固定到立方体`);
+            const placeholder = el('option', '固定到立方体…');
+            placeholder.value = '';
+            pinSelect.append(placeholder);
+            const actionUri = customAIActionURI(action.id);
+            const groups = cubeSnapshot?.state.configuration.groups;
+            for (const f of FACES) {
+                const group = groups?.[f];
+                const count = group ? group.slots.filter(Boolean).length : 0;
+                const alreadyPinned = Boolean(group?.slots.some(s => s?.kind === 'action' && s.path.toLowerCase() === actionUri.toLowerCase()));
+                const opt = el('option', `${group?.name ?? f}（${count}/4${alreadyPinned ? ' · 已固定' : ''}）`);
+                opt.value = f;
+                opt.disabled = count >= 4 || alreadyPinned;
+                pinSelect.append(opt);
+            }
+            pinSelect.onchange = () => {
+                const targetFace = pinSelect.value as Face | '';
+                pinSelect.value = '';
+                if (!targetFace) return;
+                setFeedback('');
+                void window.tcube.pinAIAction({ face: targetFace, actionUri, name: action.title }).then(async () => {
+                    if (disposed) return;
+                    cubeSnapshot = await window.tcube.getSnapshot().catch(() => cubeSnapshot);
+                    const faceName = cubeSnapshot?.state.configuration.groups[targetFace]?.name ?? targetFace;
+                    setFeedback(`已将「${action.title}」固定到「${faceName}」。`, 'ok');
+                    renderBody();
+                }).catch(err => {
+                    if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error');
+                });
+            };
+
             const editBtn = el('button', '编辑');
             editBtn.type = 'button';
             editBtn.onclick = () => {
@@ -696,12 +733,12 @@ export function renderAISettings(content: HTMLElement): () => void {
                     syncSelectionFromState(next);
                 }).catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
             };
-            row.append(info, editBtn, delBtn);
+            row.append(info, pinSelect, editBtn, delBtn);
             list.append(row);
         }
         card.append(list);
 
-        const canAdd = editingActionId !== null || current.settings.customTextActions.length < 10;
+        const canAdd = editingActionId !== null || current.settings.customTextActions.length < MAX_AI_CUSTOM_ACTIONS;
         if (canAdd) {
             const form = el('div', undefined, 'ai-custom-action-form');
             const titleInput = el('input');
@@ -758,6 +795,17 @@ export function renderAISettings(content: HTMLElement): () => void {
         if (disposed) return;
         syncSelectionFromState(next);
     });
+    const unsubscribeState = window.tcube.onState(nextState => {
+        if (disposed) return;
+        cubeSnapshot = cubeSnapshot ? { ...cubeSnapshot, state: nextState } : { state: nextState, icons: {} };
+        if (state) renderBody();
+    });
+
+    void window.tcube.getSnapshot().then(snap => {
+        if (disposed) return;
+        cubeSnapshot = snap;
+        if (state) renderBody();
+    }).catch(() => {});
 
     void window.tcube.getAIState().then(next => {
         if (disposed) return;
@@ -771,5 +819,6 @@ export function renderAISettings(content: HTMLElement): () => void {
         disposed = true;
         cancelInFlightTest();
         unsubscribe();
+        unsubscribeState();
     };
 }

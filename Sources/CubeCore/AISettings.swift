@@ -277,7 +277,7 @@ public struct AICustomTextAction: Identifiable, Codable, Equatable, Sendable {
 
 public struct AISettings: Codable, Equatable, Sendable {
     public static let currentVersion = 1
-    public static let maxCustomActions = 10
+    public static let maxCustomActions = 20
 
     public var version: Int
     public var activeProfileID: UUID?

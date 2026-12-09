@@ -9,6 +9,23 @@ struct PasteEligibility {
     static func allows(target: pid_t?, frontmost: pid_t?, own: pid_t, trusted: Bool, sameField: Bool) -> Bool {
         trusted && sameField && target != nil && target != own && target == frontmost
     }
+
+    static func focusedTextField(pid: pid_t) -> AXUIElement? {
+        guard AXIsProcessTrusted() else { return nil }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        let element = value as! AXUIElement
+        var role: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success,
+              let role = role as? String, ["AXTextField", "AXTextArea", "AXComboBox"].contains(role) else { return nil }
+        return element
+    }
+}
+
+struct ExternalPasteSnapshot {
+    let app: NSRunningApplication?
+    let field: AXUIElement?
 }
 
 final class SnippetPanel: NSPanel {
@@ -76,10 +93,17 @@ final class SnippetLibraryController {
         }
     }
 
-    private func capturePasteTarget() {
+    func snapshotExternalPasteTarget() -> ExternalPasteSnapshot {
         rememberExternal()
-        target = lastExternal
-        targetField = target.flatMap { focusedField(pid: $0.processIdentifier) }
+        let app = lastExternal
+        let field = app.flatMap { PasteEligibility.focusedTextField(pid: $0.processIdentifier) }
+        return ExternalPasteSnapshot(app: app, field: field)
+    }
+
+    private func capturePasteTarget() {
+        let snapshot = snapshotExternalPasteTarget()
+        target = snapshot.app
+        targetField = snapshot.field
     }
 
     func applyControlHoldSettings() {
@@ -162,6 +186,17 @@ final class SnippetLibraryController {
         show()
     }
 
+    func openEditor(with draft: TextSnippet) {
+        if panel?.attachedSheet != nil {
+            model.status = "请先完成或取消当前编辑，再导入 AI 模板草稿。"
+            show(preservingSheet: true)
+            return
+        }
+        navigation.mode = .library
+        model.pendingDraft = draft
+        show()
+    }
+
     func showHistory() {
         if panel?.attachedSheet != nil {
             model.status = "请先完成或取消当前编辑，再打开剪贴板历史。"
@@ -226,15 +261,7 @@ final class SnippetLibraryController {
     }
 
     private func focusedField(pid: pid_t) -> AXUIElement? {
-        guard AXIsProcessTrusted() else { return nil }
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        let element = value as! AXUIElement
-        var role: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success,
-              let role = role as? String, ["AXTextField", "AXTextArea", "AXComboBox"].contains(role) else { return nil }
-        return element
+        PasteEligibility.focusedTextField(pid: pid)
     }
 
     @discardableResult func use(_ text: String, paste: Bool) -> Bool {

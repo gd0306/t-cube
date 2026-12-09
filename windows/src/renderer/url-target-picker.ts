@@ -1,19 +1,27 @@
+import type { AICustomTextAction } from '../shared/ai-assistant';
 import type { Face, URLTargetRequest } from '../shared/contracts';
-import { BUILT_IN_ACTIONS, SYSTEM_SETTINGS, websiteURL } from '../shared/shortcut-targets';
+import { AI_ACTIONS, BUILT_IN_ACTIONS, customAIActionURI, matchAIActionTarget, SYSTEM_SETTINGS, websiteURL } from '../shared/shortcut-targets';
 
 /** A modal outside #content preserves its draft during background state updates. */
-export function openURLTargetPicker(face: Face, slot: number, kind: 'website' | 'systemSettings' | 'action', current?: { name: string; path: string; kind: string } | null): void {
+export function openURLTargetPicker(
+    face: Face,
+    slot: number,
+    kind: 'website' | 'systemSettings' | 'action' | 'aiAction',
+    current?: { name: string; path: string; kind: string } | null,
+    customActions: readonly AICustomTextAction[] = [],
+): void {
     if (document.querySelector('.url-target-picker')) return;
     const dialog = document.createElement('dialog');
     dialog.className = 'url-target-picker';
     const title = document.createElement('h2');
     title.id = 'url-target-title';
-    title.textContent = kind === 'website' ? '添加网站' : kind === 'systemSettings' ? '系统设置' : '内置动作';
+    title.textContent = kind === 'website' ? '添加网站' : kind === 'systemSettings' ? '系统设置' : kind === 'aiAction' ? 'AI 快捷指令' : '内置动作';
     dialog.setAttribute('aria-labelledby', title.id);
     const form = document.createElement('form');
     const status = document.createElement('p');
     status.setAttribute('role', 'status');
     const name = document.createElement('input'), url = document.createElement('input'), select = document.createElement('select');
+    const customNameByURI = new Map<string, string>();
     function field(text: string, control: HTMLInputElement | HTMLSelectElement) {
         const label = document.createElement('label');
         label.textContent = text;
@@ -35,6 +43,34 @@ export function openURLTargetPicker(face: Face, slot: number, kind: 'website' | 
             if (matched) select.value = matched.id;
         }
         field('设置页面', select);
+    } else if (kind === 'aiAction') {
+        const builtInGroup = document.createElement('optgroup');
+        builtInGroup.label = '内置 AI 快捷指令';
+        for (const action of AI_ACTIONS) {
+            const option = document.createElement('option');
+            option.value = action.uri;
+            option.textContent = action.name;
+            builtInGroup.append(option);
+        }
+        select.append(builtInGroup);
+        if (customActions.length) {
+            const customGroup = document.createElement('optgroup');
+            customGroup.label = '自定义 AI 快捷指令';
+            for (const custom of customActions) {
+                const uri = customAIActionURI(custom.id);
+                customNameByURI.set(uri, custom.title);
+                const option = document.createElement('option');
+                option.value = uri;
+                option.textContent = custom.title;
+                customGroup.append(option);
+            }
+            select.append(customGroup);
+        }
+        if (current?.kind === 'action') {
+            const matched = matchAIActionTarget(current.path);
+            if (matched) select.value = matched.uri;
+        }
+        field('AI 快捷指令', select);
     } else {
         for (const action of BUILT_IN_ACTIONS) {
             const option = document.createElement('option');
@@ -62,7 +98,10 @@ export function openURLTargetPicker(face: Face, slot: number, kind: 'website' | 
                 if (!name.value.trim()) throw new Error('请输入网站名称。');
                 request = { face, slot, kind, name: name.value.trim(), url: url.value };
             } else if (kind === 'systemSettings') request = { face, slot, kind, settingsId: select.value };
-            else request = { face, slot, kind, actionId: select.value };
+            else if (kind === 'aiAction') {
+                const customName = customNameByURI.get(select.value);
+                request = { face, slot, kind: 'action', actionId: select.value, ...(customName ? { name: customName } : {}) };
+            } else request = { face, slot, kind, actionId: select.value };
         } catch (error) { status.textContent = error instanceof Error ? error.message : String(error); return; }
         saving = true; save.disabled = cancel.disabled = true;
         void window.tcube.addURLTarget(request).then(() => dialog.close()).catch(error => {

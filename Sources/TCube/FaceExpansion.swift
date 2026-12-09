@@ -118,9 +118,7 @@ struct ExpandedFaceView: View {
     private var group: FaceGroup { model.configuration.group(for: face) }
     private var hasAnyItem: Bool { group.slots.contains { $0 != nil } }
     private var batchLaunchableCount: Int {
-        group.slots.compactMap { $0 }.filter { item in
-            !(item.kind == .action && BuiltInActionTarget.match(item.url) == .hideCube)
-        }.count
+        group.slots.compactMap { $0 }.filter(\.isBatchLaunchable).count
     }
 
     var body: some View {

@@ -10,6 +10,7 @@ import {
     type CalendarWeekRangeDTO,
     type ClipboardCategorizeSummary,
     type RunAITextActionRequest,
+    type RunDirectAITextActionRequest,
     type SaveAIProfileRequest,
     type SnippetGroupPreview,
     type TestAIConnectionRequest,
@@ -550,6 +551,18 @@ export class AIAssistantService {
 
     async runAITextAction(request: RunAITextActionRequest): Promise<{ output: string }> {
         const text = this.options.clipboardHistory.text(request.id);
+        return this.runDirectAITextAction({
+            text,
+            builtInAction: request.builtInAction,
+            customActionId: request.customActionId,
+            confirmedSensitive: request.confirmedSensitive,
+        });
+    }
+
+    async runDirectAITextAction(request: RunDirectAITextActionRequest): Promise<{ output: string }> {
+        const raw = typeof request.text === 'string' ? request.text : '';
+        if (!raw.trim()) throw new Error('处理文本不能为空。');
+        const text = raw.length > AI_LIMITS.maxCubeSourceChars ? raw.slice(0, AI_LIMITS.maxCubeSourceChars) : raw;
         if (isSensitiveText(text) && !request.confirmedSensitive) {
             throw new Error(`${SENSITIVE_CONFIRM_PREFIX}检测到可能包含密钥、令牌或敏感凭证。确定要发送到当前配置的 AI 模型吗？`);
         }
@@ -561,7 +574,8 @@ export class AIAssistantService {
             }
             prompt = AIPromptBuilder.textActionRequest(text, request.builtInAction);
         } else if (request.customActionId) {
-            const custom = this.settings.customTextActions.find(a => a.id === request.customActionId);
+            const normalized = request.customActionId.toLowerCase();
+            const custom = this.settings.customTextActions.find(a => a.id.toLowerCase() === normalized);
             if (!custom) throw new Error('该自定义 AI 快捷指令不存在或已删除。');
             prompt = AIPromptBuilder.customTextActionRequest(text, custom);
         } else {

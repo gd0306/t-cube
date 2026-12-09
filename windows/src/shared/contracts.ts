@@ -56,7 +56,7 @@ export interface RotationDrag extends Point { id: number }
 export interface Snapshot { state: ViewState; icons: Record<string, string> }
 export interface Hit { face: Face; slot: number | null }
 export interface TargetRequest { face: Face; slot: number; kind: 'application' | 'folder' | 'file' }
-export type URLTargetRequest = { face: Face; slot: number } & ({ kind: 'website'; name: string; url: string } | { kind: 'systemSettings'; settingsId: string } | { kind: 'action'; actionId: string });
+export type URLTargetRequest = { face: Face; slot: number } & ({ kind: 'website'; name: string; url: string } | { kind: 'systemSettings'; settingsId: string } | { kind: 'action'; actionId: string; name?: string });
 export interface InstalledApplication { id: string; name: string; detail: string }
 export interface DesktopBridge extends ProductivityBridge, MaintenanceBridge, LifecycleBridge, ClipboardHistoryBridge, AIAssistantBridge {
     getPerformanceSettings(): Promise<{idlePowerSaving:boolean}>;
@@ -79,6 +79,8 @@ export interface DesktopBridge extends ProductivityBridge, MaintenanceBridge, Li
     renameTarget(request: { face: Face; slot: number; name: string }): Promise<void>;
     moveTargetToFace(request: { sourceFace: Face; sourceSlot: number; targetFace: Face }): Promise<void>;
     renameGroup(request: { face: Face; name: string }): Promise<void>;
+    applyCommunicationPreset(face: Face): Promise<void>;
+    pinAIAction(request: { face: Face; actionUri: string; name: string }): Promise<void>;
     launch(request: { face: Face; slot: number }): Promise<void>;
     launchFace(face: Face): Promise<void>;
     place(placement: Placement): Promise<void>;

@@ -1,4 +1,4 @@
-import { websiteURL, systemSettingsTarget, builtInActionTarget } from '../shared/shortcut-targets';
+import { websiteURL, systemSettingsTarget, builtInActionTarget, matchAIActionTarget } from '../shared/shortcut-targets';
 import { stat as fileStat } from 'node:fs/promises';
 import { win32 } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -33,6 +33,8 @@ export async function validateTarget(value: string, kind?: LauncherItem['kind'])
         return { id: randomUUID(), path: page.uri, name: page.name, kind };
     }
     if (kind === 'action') {
+        const ai = matchAIActionTarget(value);
+        if (ai) return { id: randomUUID(), path: ai.uri, name: ai.name, kind };
         const action = builtInActionTarget(value);
         return { id: randomUUID(), path: action.uri, name: action.name, kind };
     }

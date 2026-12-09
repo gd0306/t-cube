@@ -13,6 +13,7 @@ final class SnippetLibraryModel: ObservableObject {
     @Published var selectedID: UUID?
     @Published var pendingCapture: String?
     @Published var pendingAICapture: String?
+    @Published var pendingDraft: TextSnippet?
     @Published var status = "选择内容，复制或粘贴到原来的输入框。"
     @Published var error: String?
     @Published private(set) var mutationsEnabled = true

@@ -1,4 +1,4 @@
-import { BUILT_IN_ACTIONS, SYSTEM_SETTINGS, websiteURL } from '../shared/shortcut-targets';
+import { BUILT_IN_ACTIONS, matchAIActionTarget, SYSTEM_SETTINGS, websiteURL } from '../shared/shortcut-targets';
 import { normalizeConfiguration } from '../core/configuration';
 import { FACES } from '../shared/contracts';
 import type { Configuration, Face, Hit, Placement, TargetRequest } from '../shared/contracts';
@@ -10,11 +10,12 @@ export const CHANNELS = {
     beginPointer: 'tcube:pointer-begin', endPointer: 'tcube:pointer-end', applyConfiguration: 'tcube:configure',
     chooseTarget: 'tcube:choose', addURLTarget: 'tcube:add-url-target', dropTargets: 'tcube:drop', removeTarget: 'tcube:remove', moveTarget: 'tcube:move',
     renameTarget: 'tcube:rename-target', moveTargetToFace: 'tcube:move-target-face',
-    renameGroup: 'tcube:rename', launch: 'tcube:launch', launchFace: 'tcube:launch-face', place: 'tcube:place', showSettings: 'tcube:settings',
+    renameGroup: 'tcube:rename', applyCommunicationPreset: 'tcube:apply-communication-preset', pinAIAction: 'tcube:pin-ai-action',
+    launch: 'tcube:launch', launchFace: 'tcube:launch-face', place: 'tcube:place', showSettings: 'tcube:settings',
     quit: 'tcube:quit', closeExpanded: 'tcube:close-expanded',
     listApplications: 'tcube:applications', applicationIcons: 'tcube:application-icons', addApplication: 'tcube:add-application'
 } as const;
-export type WindowRole = 'widget' | 'settings' | 'expanded' | 'library' | 'clipboard-quick';
+export type WindowRole = 'widget' | 'settings' | 'expanded' | 'library' | 'clipboard-quick' | 'cube-ai';
 interface Sender { id: number; mainFrame: unknown }
 interface Event { sender: Sender; senderFrame: unknown }
 interface IPCRegistrar { handle(channel: string, handler: (event: Event, payload?: unknown) => Promise<unknown>): void }
@@ -91,9 +92,12 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
             return host.addURLTarget({ ...destination, kind: 'systemSettings', settingsId });
         }
         if (request.kind === 'action') {
-            const actionId = text(request.actionId, 64);
-            if (!BUILT_IN_ACTIONS.some(entry => entry.id === actionId)) invalid();
-            return host.addURLTarget({ ...destination, kind: 'action', actionId });
+            const actionId = text(request.actionId, 160);
+            const isBuiltIn = BUILT_IN_ACTIONS.some(entry => entry.id === actionId || entry.uri === actionId);
+            const isAI = matchAIActionTarget(actionId) !== null;
+            if (!isBuiltIn && !isAI) invalid();
+            const customName = request.name === undefined ? undefined : text(request.name, 120);
+            return host.addURLTarget({ ...destination, kind: 'action', actionId, ...(customName ? { name: customName } : {}) });
         }
         return invalid();
     });
@@ -108,6 +112,13 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
     handle(CHANNELS.renameTarget, ['settings'], value => { const request = record(value); return host.renameTarget({ face: face(request.face), slot: slot(request.slot), name: text(request.name, 120) }); });
     handle(CHANNELS.moveTargetToFace, ['settings'], value => { const request = record(value); return host.moveTargetToFace({ sourceFace: face(request.sourceFace), sourceSlot: slot(request.sourceSlot), targetFace: face(request.targetFace) }); });
     handle(CHANNELS.renameGroup, ['settings'], value => { const request = record(value); return host.renameGroup({ face: face(request.face), name: text(request.name, 120) }); });
+    handle(CHANNELS.applyCommunicationPreset, ['settings'], value => host.applyCommunicationPreset(face(value)));
+    handle(CHANNELS.pinAIAction, ['settings'], value => {
+        const request = record(value);
+        const actionUri = text(request.actionUri, 160);
+        if (!matchAIActionTarget(actionUri)) invalid();
+        return host.pinAIAction({ face: face(request.face), actionUri, name: text(request.name, 120) });
+    });
     handle(CHANNELS.launch, ['expanded'], value => host.launch(target(value)));
     handle(CHANNELS.launchFace, ['expanded'], value => host.launchFace(face(value)));
     handle(CHANNELS.place, ['settings'], value => {

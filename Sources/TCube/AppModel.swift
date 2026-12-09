@@ -15,6 +15,8 @@ final class AppModel: ObservableObject {
     var onPlacementRequested: ((CubePlacement) -> Void)?
     var onConfigurationRestored: (() -> Void)?
     var onBuiltInAction: ((BuiltInActionTarget) -> Void)?
+    var onAIAction: ((AIActionTarget, String) -> Void)?
+    var customAIActionsProvider: () -> [AICustomTextAction] = { [] }
     private let store: ConfigurationStore
     private var applyingPersistedConfiguration = false
     private var themeCycleTask: Task<Void, Never>?
@@ -175,7 +177,7 @@ final class AppModel: ObservableObject {
             switch kind {
             case .website: item = LauncherTargetPicker.website(current: current)
             case .systemSettings: item = LauncherTargetPicker.settings(current: current)
-            case .action: item = LauncherTargetPicker.action(current: current)
+            case .action: item = LauncherTargetPicker.action(current: current, customActions: customAIActionsProvider())
             default: item = nil
             }
             if let item { add(item, to: face, preferredSlot: slot, replacing: replacing) }
@@ -207,29 +209,45 @@ final class AppModel: ObservableObject {
     func launch(slot: Int, face: CubeFace) {
         guard let item = configuration.group(for: face).slots[slot] else { choose(for: face, slot: slot); return }
         if item.kind == .action {
-            guard let target = BuiltInActionTarget.match(item.url) else {
-                report(ConfigurationError.invalidItem)
+            if let target = BuiltInActionTarget.match(item.url) {
+                onBuiltInAction?(target)
                 return
             }
-            onBuiltInAction?(target)
+            if let aiTarget = AIActionTarget.match(item.url) {
+                onAIAction?(aiTarget, item.name)
+                return
+            }
+            report(ConfigurationError.invalidItem)
             return
         }
         do { try LauncherService.open(item) { [weak self] error in self?.report(error) } }
         catch { report(error) }
     }
 
-    /// Launches every actionable slot on a face as a workspace group (skipping self-hiding actions).
+    /// Launches every actionable slot on a face as a workspace group (skipping self-hiding and AI action slots).
     @discardableResult
     func launchAll(in face: CubeFace) -> Int {
         let slots = configuration.group(for: face).slots
         var launched = 0
         for (slot, item) in slots.enumerated() {
-            guard let item else { continue }
-            if item.kind == .action, BuiltInActionTarget.match(item.url) == .hideCube { continue }
+            guard let item, item.isBatchLaunchable else { continue }
             launch(slot: slot, face: face)
             launched += 1
         }
         return launched
+    }
+
+    func applyCommunicationPreset(to face: CubeFace) {
+        let items: [LauncherItem?] = AIActionTarget.communicationFacePreset.map { $0.item() }
+        change { try $0.replaceGroup(face, name: "沟通面", slots: items) }
+    }
+
+    @discardableResult
+    func pinAIAction(_ target: AIActionTarget, title: String? = nil, to face: CubeFace) -> Bool {
+        let item = target.item(title: title)
+        let before = configuration.group(for: face).slots
+        add(item, to: face)
+        return configuration.group(for: face).slots != before
     }
 
     func report(_ error: Error) { message("操作未完成", detail: error.localizedDescription) }
@@ -295,8 +313,20 @@ enum LauncherService {
                 symbol = "globe"
                 tint = .systemBlue
             case .action:
-                symbol = BuiltInActionTarget.match(item.url)?.symbol ?? "sparkles"
-                tint = .systemIndigo
+                if let aiTarget = AIActionTarget.match(item.url) {
+                    symbol = aiTarget.symbol
+                    switch aiTarget {
+                    case .builtIn(.translate): tint = .systemBlue
+                    case .builtIn(.polish): tint = .systemPurple
+                    case .builtIn(.summarize): tint = .systemTeal
+                    case .builtIn(.extractActions): tint = .systemOrange
+                    case .captureTemplate: tint = .systemGreen
+                    case .custom: tint = .systemPink
+                    }
+                } else {
+                    symbol = BuiltInActionTarget.match(item.url)?.symbol ?? "sparkles"
+                    tint = .systemIndigo
+                }
             default:
                 symbol = SystemSettingsTarget.allCases.first { $0.url == item.url }?.symbol ?? "gearshape.fill"
                 tint = .systemBlue

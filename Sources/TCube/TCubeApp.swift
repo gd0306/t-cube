@@ -37,6 +37,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let controlHoldSettings = ControlHoldSettings()
     private let aiAssistant = AIAssistantModel()
     private lazy var snippetLibrary = SnippetLibraryController(controlHoldSettings: controlHoldSettings, aiAssistant: aiAssistant)
+    private lazy var cubeAIAction = CubeAIActionController(
+        aiAssistant: aiAssistant,
+        library: snippetLibrary.model,
+        markSelfWrite: { [weak self] in self?.snippetLibrary.history.markSelfWrite() },
+        capturePasteSnapshot: { [weak self] in
+            self?.snippetLibrary.snapshotExternalPasteTarget() ?? ExternalPasteSnapshot(app: nil, field: nil)
+        },
+        openSettings: { [weak self] in
+            self?.showEditor(selectingPage: .aiAssistant)
+        },
+        openLibraryCapture: { [weak self] text in
+            self?.snippetLibrary.capture(text)
+        },
+        openLibraryDraft: { [weak self] draft in
+            self?.snippetLibrary.openEditor(with: draft)
+        }
+    )
     private let lifecycle = LifecycleController()
     private let performanceSettings = PerformanceSettings()
     private let desktopSettings = DesktopAutoHideSettings()
@@ -77,6 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.faceExpansion.show(face: face, from: self.cubeView, rect: rect)
         }
         cubeView.launchRequested = { [weak self] slot, face in self?.model.launch(slot: slot, face: face) }
+        model.customAIActionsProvider = { [weak self] in
+            self?.aiAssistant.settings.customTextActions ?? []
+        }
         model.onBuiltInAction = { [weak self] action in
             guard let self else { return }
             switch action {
@@ -87,7 +107,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .hideCube: self.toggleCube()
             }
         }
+        model.onAIAction = { [weak self] target, title in
+            guard let self else { return }
+            self.faceExpansion?.close()
+            let anchor = self.hoverController?.restingFrame ?? self.panel.frame
+            self.cubeAIAction.trigger(target: target, slotTitle: title, anchorFrame: anchor)
+        }
         aiAssistant.openSettingsRequested = { [weak self] in
+            self?.cubeAIAction.dismiss()
             self?.snippetLibrary.dismiss()
             self?.showEditor(selectingPage: .aiAssistant)
         }
@@ -138,7 +165,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let autoHide = DesktopAutoHideCoordinator(panel: panel, hover: hover, settings: desktopSettings,
             physicalScreens: { NSScreen.screens.map(\.frame) },
             busy: { [weak self, weak hover] in
-                hover?.isInteracting == true || self?.faceExpansion.isVisible == true || self?.editor?.isVisible == true
+                hover?.isInteracting == true
+                    || self?.faceExpansion.isVisible == true
+                    || self?.cubeAIAction.isVisible == true
+                    || self?.editor?.isVisible == true
             })
         autoHide.willHide = { [weak self] in
             self?.faceExpansion.close()
@@ -369,6 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lifecycle.stop()
         autoHide?.stop()
         aiAssistant.stopSchedulers()
+        cubeAIAction.stop()
         snippetLibrary.stop()
         model.stopThemeCycle()
         cubeView.suspendAnimationUpdates()
@@ -380,6 +411,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showEditor(selectingPage page: SettingsPage? = nil) {
         faceExpansion?.close()
+        cubeAIAction.dismiss()
         if let page {
             settingsNavigation.select(page)
         }

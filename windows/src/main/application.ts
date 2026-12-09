@@ -1,6 +1,6 @@
-import { BUILT_IN_ACTIONS, builtInActionTarget, isURLTarget, SYSTEM_SETTINGS, type BuiltInActionId } from '../shared/shortcut-targets';
+import { AI_ACTIONS, BUILT_IN_ACTIONS, builtInActionTarget, COMMUNICATION_FACE_PRESET, isBatchLaunchableItem, isURLTarget, matchAIActionTarget, SYSTEM_SETTINGS, type BuiltInActionId, type CubeAIActionTarget } from '../shared/shortcut-targets';
 import { validateTarget } from './targets';
-import { addTarget, moveTarget, moveTargetToFace, normalizeConfiguration, removeTarget, renameGroup, renameTarget, resolveAppearance } from '../core/configuration';
+import { addTarget, moveTarget, moveTargetToFace, normalizeConfiguration, removeTarget, renameGroup, renameTarget, replaceGroup, resolveAppearance } from '../core/configuration';
 import { emptyDisplayPositionMemory, rememberDisplayPosition, restoreDisplayPosition, type DisplayDescriptor, type DisplayPositionMemory } from '../core/display-placement';
 import type { DisplayPositionPersistence } from './display-position-store';
 import { HoverGeometry } from '../core/hover';
@@ -21,6 +21,7 @@ export interface HostServices {
     openPath(path: string): Promise<string>;
     openExternal(url: string): Promise<void>;
     runAction?(actionId: BuiltInActionId): Promise<void>;
+    runAIAction?(target: CubeAIActionTarget, slotTitle: string): Promise<void>;
     showSettings(): void;
     showExpanded(face: Face): void;
     closeExpanded(): void;
@@ -302,15 +303,43 @@ export class LauncherHost {
     async addURLTarget(request: URLTargetRequest): Promise<void> {
         const page = request.kind === 'systemSettings' ? SYSTEM_SETTINGS.find(page => page.id === request.settingsId) : undefined;
         if (request.kind === 'systemSettings' && !page) throw new Error('Invalid system settings target');
-        const action = request.kind === 'action' ? BUILT_IN_ACTIONS.find(entry => entry.id === request.actionId) : undefined;
-        if (request.kind === 'action' && !action) throw new Error('Invalid built-in action');
-        const value = request.kind === 'website' ? request.url : request.kind === 'systemSettings' ? page!.uri : action!.uri;
+        let value: string;
+        if (request.kind === 'website') {
+            value = request.url;
+        } else if (request.kind === 'systemSettings') {
+            value = page!.uri;
+        } else {
+            const builtIn = BUILT_IN_ACTIONS.find(entry => entry.id === request.actionId || entry.uri === request.actionId);
+            const ai = builtIn ? null : matchAIActionTarget(request.actionId);
+            if (!builtIn && !ai) throw new Error('Invalid built-in action');
+            value = builtIn ? builtIn.uri : ai!.uri;
+        }
         const item = await validateTarget(value, request.kind);
         if (request.kind === 'website') {
             if (typeof request.name !== 'string' || !request.name.trim() || request.name.length > 120) throw new Error('Invalid name');
             item.name = request.name.trim();
+        } else if (request.kind === 'action' && typeof request.name === 'string' && request.name.trim()) {
+            item.name = request.name.trim().slice(0, 120);
         }
         await this.update(config => addTarget(config, request.face, item, request.slot, true));
+        await this.refreshIcons();
+    }
+    async applyCommunicationPreset(face: Face): Promise<void> {
+        const slots = await Promise.all(
+            COMMUNICATION_FACE_PRESET.map(async id => {
+                const entry = AI_ACTIONS.find(action => action.id === id)!;
+                return validateTarget(entry.uri, 'action');
+            }),
+        );
+        await this.update(config => replaceGroup(config, face, '沟通面', [slots[0], slots[1], slots[2], slots[3]]));
+        await this.refreshIcons();
+    }
+    async pinAIAction(request: { face: Face; actionUri: string; name: string }): Promise<void> {
+        const ai = matchAIActionTarget(request.actionUri);
+        if (!ai) throw new Error('Invalid AI action target');
+        const item = await validateTarget(ai.uri, 'action');
+        if (request.name.trim()) item.name = request.name.trim().slice(0, 120);
+        await this.update(config => addTarget(config, request.face, item));
         await this.refreshIcons();
     }
     async addApplication(request: { face: Face; slot: number }, item: LauncherItem): Promise<void> {
@@ -345,6 +374,11 @@ export class LauncherHost {
         // Revalidate stored targets before calling any native launch handler.
         await this.services.validateTarget(item.path, item.kind);
         if (item.kind === 'action') {
+            const ai = matchAIActionTarget(item.path);
+            if (ai) {
+                await this.services.runAIAction?.(ai, item.name);
+                return;
+            }
             const action = builtInActionTarget(item.path);
             if (this.services.runAction) await this.services.runAction(action.id);
             else if (action.id === 'hideCube') this.setVisible(false);
@@ -369,7 +403,7 @@ export class LauncherHost {
     async launchFace(face: Face): Promise<number> {
         if (this.controlHeld) return 0;
         const items = this.configuration.groups[face].slots.filter((item): item is LauncherItem =>
-            item !== null && !(item.kind === 'action' && item.path === 'tcube-action:hide-cube'));
+            item !== null && isBatchLaunchableItem(item));
         if (!items.length) return 0;
         this.closeExpanded();
         let launched = 0;

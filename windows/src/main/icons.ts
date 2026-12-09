@@ -86,6 +86,24 @@ function shortcutIcon(kind: string, path = ''): string {
         } else if (path.includes('weekly-digest')) {
             fill = '#6D4AC9';
             drawing = '<rect x="16" y="18" width="32" height="30" rx="5"/><path d="M24 14v8M40 14v8M16 28h32M24 36h10M24 42h16"/>';
+        } else if (path === 'tcube-action:ai/translate') {
+            fill = '#247AC2';
+            drawing = '<path d="M16 20h18M25 16v4M29 20c-1.5 6-5.5 11.5-11 15M20 26c2.5 3.5 6 6.5 10 8.5"/><path d="M33 46l7-18 7 18M35.5 40h9"/>';
+        } else if (path === 'tcube-action:ai/polish') {
+            fill = '#8B5CF6';
+            drawing = '<path d="M18 46L44 20M38 16l6 6M22 20l1.5 3.5L27 25l-3.5 1.5L22 30l-1.5-3.5L17 25l3.5-1.5Z"/><path d="M44 34l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1Z"/>';
+        } else if (path === 'tcube-action:ai/summarize') {
+            fill = '#0D9488';
+            drawing = '<rect x="16" y="16" width="32" height="32" rx="5"/><path d="M23 25h18M23 32h18M23 39h11"/>';
+        } else if (path === 'tcube-action:ai/extract-actions') {
+            fill = '#EA580C';
+            drawing = '<path d="M17 23l3 3 6-6M31 23h16M17 34l3 3 6-6M31 34h16M17 45l3 3 6-6M31 45h12"/>';
+        } else if (path === 'tcube-action:ai/capture-template') {
+            fill = '#16A34A';
+            drawing = '<path d="M19 16h18l8 8v24a3 3 0 0 1-3 3H19a3 3 0 0 1-3-3V19a3 3 0 0 1 3-3Z"/><path d="M36 16v9h9M25 36h14M32 29v14"/>';
+        } else if (path.startsWith('tcube-action:ai/custom/')) {
+            fill = '#DB2777';
+            drawing = '<path d="M32 14l4 12 12 4-12 4-4 12-4-12-12-4 12-4Z"/><path d="M47 16l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5Z"/>';
         }
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="14" fill="${fill}"/><g fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${drawing}</g></svg>`;
         return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

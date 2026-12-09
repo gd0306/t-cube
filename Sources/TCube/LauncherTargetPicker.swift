@@ -50,22 +50,59 @@ enum LauncherTargetPicker {
         return nil
     }
 
-    static func action(current: LauncherItem?) -> LauncherItem? {
+    static func action(current: LauncherItem?, customActions: [AICustomTextAction] = []) -> LauncherItem? {
         let alert = NSAlert()
-        alert.messageText = "内置功能入口"
-        alert.informativeText = "选择要放入立方体的 T-Cube 功能。"
-        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 28))
-        popup.addItems(withTitles: BuiltInActionTarget.allCases.map(\.title))
-        if let current, let index = BuiltInActionTarget.allCases.firstIndex(where: { $0.url == current.url }) {
-            popup.selectItem(at: index)
+        alert.messageText = "内置功能与 AI 快捷指令"
+        alert.informativeText = "选择要放入立方体的 T-Cube 功能或 AI 快捷指令。"
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 28))
+        let menu = NSMenu()
+        var candidates: [LauncherItem] = []
+
+        func appendItem(_ title: String, item: LauncherItem) {
+            let menuItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            menuItem.representedObject = candidates.count
+            candidates.append(item)
+            menu.addItem(menuItem)
         }
-        popup.setAccessibilityLabel("内置功能")
+
+        for target in BuiltInActionTarget.allCases {
+            appendItem(target.title, item: target.item)
+        }
+        menu.addItem(.separator())
+        for target in AIActionTarget.builtInCases {
+            appendItem("AI · \(target.defaultTitle)", item: target.item())
+        }
+        if !customActions.isEmpty {
+            menu.addItem(.separator())
+            for custom in customActions {
+                let target = AIActionTarget.custom(custom.id)
+                appendItem("自定义 AI · \(custom.title)", item: target.item(title: custom.title))
+            }
+        }
+        popup.menu = menu
+
+        if let current {
+            let currentAI = AIActionTarget.match(current.url)
+            if let match = menu.items.first(where: { item in
+                guard let idx = item.representedObject as? Int, candidates.indices.contains(idx) else { return false }
+                if let currentAI {
+                    return AIActionTarget.match(candidates[idx].url) == currentAI
+                }
+                return candidates[idx].url == current.url
+            }) {
+                popup.select(match)
+            }
+        }
+
+        popup.setAccessibilityLabel("内置功能与 AI 指令")
         alert.accessoryView = popup
         alert.addButton(withTitle: "保存入口")
         alert.addButton(withTitle: "取消")
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        return BuiltInActionTarget.allCases[popup.indexOfSelectedItem].item
+        guard let idx = popup.selectedItem?.representedObject as? Int,
+              candidates.indices.contains(idx) else { return nil }
+        return candidates[idx]
     }
 
     static func rename(current: LauncherItem) -> String? {

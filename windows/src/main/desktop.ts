@@ -111,6 +111,10 @@ export class DesktopApplication {
                 else if (actionId === 'weeklyDigest') await this.office?.showWeeklyDigest();
                 else if (actionId === 'hideCube' && this.host.snapshot.state.visible) this.toggleWidget();
             },
+            runAIAction: async (target, slotTitle) => {
+                const anchor = this.host.geometry.restingFrame;
+                await this.office?.showCubeAIAction(target, slotTitle, anchor);
+            },
             showSettings: () => this.showSettings(), showExpanded: face => this.showExpanded(face),
             closeExpanded: () => this.expanded?.hide(),
             stateChanged: state => {
@@ -144,6 +148,16 @@ export class DesktopApplication {
                     const solid=!supportsAcrylic||nativeTheme.prefersReducedTransparency||nativeTheme.inForcedColorsMode;
                     if(supportsAcrylic)window.setBackgroundMaterial(solid?'none':'acrylic');
                     // Electron's 'none' setter resets the backing color to white; restore the system-theme fallback explicitly.
+                    window.setBackgroundColor(solid?(nativeTheme.shouldUseDarkColors?'#1b222d':'#f8fafd'):'#00000000');
+                };
+                material();applyWindowRoundedCorners(window.getNativeWindowHandle());nativeTheme.on('updated',material);window.once('closed',()=>nativeTheme.removeListener('updated',material));return window;
+            },
+            createCubeAIWindow:()=>{
+                const supportsAcrylic=process.platform==='win32'&&Number(release().split('.')[2])>=22621;
+                const window=this.createWindow('cube-ai',{title:'T-Cube · AI 快捷指令',width:420,height:460,frame:false,transparent:false,backgroundMaterial:supportsAcrylic?'acrylic':undefined,backgroundColor:nativeTheme.shouldUseDarkColors?'#1b222d':'#f8fafd',resizable:false,movable:true,hasShadow:true,skipTaskbar:true,alwaysOnTop:true,thickFrame:false});
+                const material=()=>{
+                    const solid=!supportsAcrylic||nativeTheme.prefersReducedTransparency||nativeTheme.inForcedColorsMode;
+                    if(supportsAcrylic)window.setBackgroundMaterial(solid?'none':'acrylic');
                     window.setBackgroundColor(solid?(nativeTheme.shouldUseDarkColors?'#1b222d':'#f8fafd'):'#00000000');
                 };
                 material();applyWindowRoundedCorners(window.getNativeWindowHandle());nativeTheme.on('updated',material);window.once('closed',()=>nativeTheme.removeListener('updated',material));return window;
@@ -302,7 +316,7 @@ export class DesktopApplication {
         } else if (!config.hideWhenFullscreen) { this.fullscreenFrame = null; this.fullscreenSample = 0; }
         const result = this.presentation.update({frame,displays:screen.getAllDisplays().map(display=>display.workArea),physicalDisplays:screen.getAllDisplays().map(display=>display.bounds),cursor:screen.getCursorScreenPoint(),
             enabled:config.edgeCollapseEnabled,fullscreen:config.hideWhenFullscreen && isFullscreenOnDisplay(this.fullscreenFrame,display.bounds),
-            manualVisible:this.host.manualVisible,...presentationProtection(state,Boolean(this.settings?.isVisible())),now});
+            manualVisible:this.host.manualVisible,...presentationProtection(state,Boolean(this.settings?.isVisible())||Boolean(this.office?.isCubeAIVisible)),now});
         this.wasCollapsed = result.collapsed;
         if (result.handle) {
             const ready = this.showEdgeHandle(result.handle);
@@ -382,6 +396,7 @@ export class DesktopApplication {
             }
         }
         this.host?.closeExpanded();
+        this.office?.dismissCubeAI();
         if (this.host) { this.presentation.reset(); this.wasCollapsed = false; this.edgeWindow?.hide(); this.host.setPresentationHidden(false); }
     }
     private showExpanded(_face: Face): void {

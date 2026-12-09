@@ -90,6 +90,7 @@ struct SnippetLibraryView: View {
             searchFocused = isActive
             consumePendingCapture()
             consumePendingAICapture()
+            consumePendingDraft()
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("TCubeSnippetSearchFocus"))) { _ in
             templateRequest = nil
@@ -106,6 +107,9 @@ struct SnippetLibraryView: View {
         }
         .onChange(of: model.pendingAICapture) { _, _ in
             consumePendingAICapture()
+        }
+        .onChange(of: model.pendingDraft) { _, _ in
+            consumePendingDraft()
         }
         .onChange(of: model.visibleItems.map(\.id)) { _, _ in
             model.selectedID = model.selectedSnippet?.id
@@ -383,6 +387,17 @@ struct SnippetLibraryView: View {
             return
         }
         createDraft(from: text, autoFillWithAI: true, sensitivePreConfirmed: true)
+    }
+
+    private func consumePendingDraft() {
+        guard let pending = model.pendingDraft else { return }
+        defer { model.pendingDraft = nil }
+        guard model.mutationsEnabled else { return }
+        guard draft == nil else {
+            model.status = "请先保存或取消当前编辑，再导入新的草稿。"
+            return
+        }
+        draft = SnippetEditorDraft(snippet: pending, autoFillWithAI: false, sensitivePreConfirmed: true)
     }
 
     @discardableResult
