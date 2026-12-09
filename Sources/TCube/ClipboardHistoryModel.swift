@@ -14,12 +14,16 @@ final class ClipboardHistoryModel: ObservableObject {
     @Published var status = "应用启动后自动记录新复制的文本和图片；可随时暂停。"
     @Published private(set) var recordingNotice: String?
     var onArchiveEntryRecorded: (() -> Void)?
+    var onLocalTextCaptured: ((String) -> Void)?
+    var onRecordingStateChanged: ((Bool) -> Void)?
+    private let pasteboard: NSPasteboard
     private var history = ClipboardHistory()
     private var recorder: ClipboardHistoryRecorder?
     private var archiveStore: ClipboardArchiveStore?
     private var archive = ClipboardArchive()
 
     init(pasteboard: NSPasteboard = .general, schedulesPolling: Bool = true) {
+        self.pasteboard = pasteboard
         recorder = ClipboardHistoryRecorder(reader: PasteboardHistoryReader(pasteboard: pasteboard),
             schedule: schedulesPolling ? ClipboardHistoryRecorder.schedulePolling : nil,
             receivedImage: { [weak self] image in self?.receive(image) },
@@ -99,14 +103,19 @@ final class ClipboardHistoryModel: ObservableObject {
         status = archiveEnabled
             ? "正在记录新复制的文本和图片（非敏感文本将本地保留 7 天）。"
             : "正在记录新复制的文本和图片，仅在本次运行的内存中保留。"
+        onRecordingStateChanged?(true)
     }
 
     func pause() {
+        let wasEnabled = isEnabled
         recorder?.stop()
         isEnabled = false
         status = archiveEnabled
             ? "已暂停记录；已有 7 天本地归档保持不变。"
             : "已暂停记录；已有历史保留在本次运行的内存中。"
+        if wasEnabled {
+            onRecordingStateChanged?(false)
+        }
     }
 
     func poll() { recorder?.poll() }
@@ -270,6 +279,32 @@ final class ClipboardHistoryModel: ObservableObject {
         receive(text)
     }
 
+    @discardableResult
+    func receiveRemoteText(
+        _ text: String,
+        sourceDeviceName: String,
+        at date: Date = Date(),
+        writeToPasteboard: Bool
+    ) -> Bool {
+        guard ClipboardHistory.accepts(text) else { return false }
+        if writeToPasteboard {
+            pasteboard.clearContents()
+            _ = pasteboard.setString(text, forType: .string)
+            recorder?.markSelfWrite()
+        }
+        guard isEnabled else { return false }
+        guard history.record(text, at: date, sourceDeviceName: sourceDeviceName) else {
+            if history.recordingBlockedByPins { showPinCapacityNotice(for: "文字") }
+            return false
+        }
+        recordingNotice = nil
+        entries = history.entries
+        syncArchiveIfEnabled(for: text)
+        let resolvedName = ClipboardHistory.normalizedSourceDeviceName(sourceDeviceName) ?? "其他设备"
+        status = "已接收来自「\(resolvedName)」的文本，共 \(entries.count) 条。"
+        return true
+    }
+
     private func receive(_ image: ClipboardHistoryImagePayload) {
         guard history.recordImage(pngData: image.pngData, thumbnailPNG: image.thumbnailPNG,
             width: image.width, height: image.height) else {
@@ -288,20 +323,30 @@ final class ClipboardHistoryModel: ObservableObject {
         }
         recordingNotice = nil
         entries = history.entries
-        if archiveEnabled, let recorded = entries.first(where: { $0.text.utf8.elementsEqual(text.utf8) }) {
-            if archive.record(
-                id: recorded.id,
-                text: recorded.text,
-                at: recorded.capturedAt,
-                isPinned: recorded.isPinned,
-                category: recorded.category,
-                categorySource: recorded.categorySource
-            ) {
-                persistArchive()
-                onArchiveEntryRecorded?()
-            }
-        }
+        syncArchiveIfEnabled(for: text)
         status = "已记录新的文本，共 \(entries.count) 条。"
+        if isEnabled {
+            onLocalTextCaptured?(text)
+        }
+    }
+
+    private func syncArchiveIfEnabled(for text: String) {
+        guard archiveEnabled,
+              let recorded = entries.first(where: { $0.text.utf8.elementsEqual(text.utf8) }) else {
+            return
+        }
+        if archive.record(
+            id: recorded.id,
+            text: recorded.text,
+            at: recorded.capturedAt,
+            isPinned: recorded.isPinned,
+            category: recorded.category,
+            categorySource: recorded.categorySource,
+            sourceDeviceName: recorded.sourceDeviceName
+        ) {
+            persistArchive()
+            onArchiveEntryRecorded?()
+        }
     }
 
     private func showPinCapacityNotice(for kind: String) {
