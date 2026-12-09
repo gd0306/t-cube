@@ -32,13 +32,13 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.25.0` | [T-Cube-0.25.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.25.0/T-Cube-0.25.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.25.0` | [T-Cube-0.25.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.25.0/T-Cube-0.25.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
+| **macOS** | `0.25.1` | [T-Cube-0.25.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.25.1/T-Cube-0.25.1-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.25.1` | [T-Cube-0.25.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.25.1/T-Cube-0.25.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.25.0).
-> - `0.25.0` adds **Cube AI Quick Action Slots**, a one-click **Communication Face** preset (`沟通面`: Translate · Polish · Extract Actions · Capture Template), pinning custom AI prompts (up to 20) directly to cube slots, and an **adjacent floating AI result card** with inline editing, safe paste fallback, and one-click template capture on both macOS and Windows.
-> - See the [release verification record](docs/verification/2026-12-09-0.25.0-release.md).
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.25.1).
+> - `0.25.1` fixes Windows AI quick-action errors (including sensitive-content confirmation prompts) leaking into the Settings banner across tabs without a dismiss button, and fixes Settings → AI Assistant losing focus when typing or pasting API keys while the cube is over the Settings window (building on `0.25.0` Cube AI Quick Action Slots, the one-click **Communication Face** preset, and the adjacent floating AI result card on both platforms).
+> - See the [release verification record](docs/verification/2026-12-09-0.25.1-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
@@ -202,7 +202,7 @@ open /Applications/T-Cube.app
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.25.0.dmg
+open build/T-Cube-0.25.1.dmg
 ```
 
 ### Windows (Electron + Three.js)

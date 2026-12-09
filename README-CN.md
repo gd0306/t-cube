@@ -32,13 +32,13 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.25.0` | [T-Cube-0.25.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.25.0/T-Cube-0.25.0-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.25.0` | [T-Cube-0.25.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.25.0/T-Cube-0.25.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
+| **macOS** | `0.25.1` | [T-Cube-0.25.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.25.1/T-Cube-0.25.1-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.25.1` | [T-Cube-0.25.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.25.1/T-Cube-0.25.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.25.0)。
-> - `0.25.0` 双端新增**立方体 AI 快捷指令入口**、一键**「沟通面」预设**（中英互译 · 润色改写 · 提取待办 · 整理成模板）、自定义指令（上限 20 条）一键**固定到立方体**，以及立方体旁轻量**悬浮结果卡片**（译文/改写原地编辑后复制或粘贴、模板同卡片一键入库、防误关保护）。
-> - 详见[发布验证记录](docs/verification/2026-12-09-0.25.0-release.md)。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.25.1)。
+> - `0.25.1` 修复了 Windows 端执行中英互译等 AI 快捷指令时报错（含敏感凭证二次确认信号）泄露到设置页所有标签顶部且无法关闭的问题，并修复了立方体位于设置窗口区域内或按 `Ctrl+V` 粘贴 API Key 时输入框频繁失焦的问题（延续 `0.25.0` 双端立方体 AI 快捷指令入口、「沟通面」预设与悬浮结果卡片能力）。
+> - 详见[发布验证记录](docs/verification/2026-12-09-0.25.1-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。
@@ -202,7 +202,7 @@ open /Applications/T-Cube.app
 
 # （可选）打包拖拽式 DMG 安装镜像
 bash scripts/build-dmg.sh
-open build/T-Cube-0.25.0.dmg
+open build/T-Cube-0.25.1.dmg
 ```
 
 ### Windows（Electron + Three.js）

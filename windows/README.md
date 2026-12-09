@@ -1,12 +1,12 @@
 # T-Cube for Windows
 
-Version **0.25.0** targets Windows 10 22H2 / Windows 11, x64. It adds **Cube AI Quick Action Slots**, a one-click **Communication Face** preset (`沟通面`), pinning up to 20 custom AI prompts directly to cube faces, and an **adjacent floating AI result card** (inline editing, safe paste fallback, one-click template capture, and no outside-click auto-dismiss), building on `0.24.1` direct tray monitor input switching and `0.24.0` local LLM **AI 助手** and **每周汇总**. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-09-0.25.0-release.md).
+Version **0.25.1** targets Windows 10 22H2 / Windows 11, x64. It fixes AI quick-action errors (including sensitive-content confirmation prompts) leaking into the Settings banner across tabs without a dismiss button, adds a dismissible tab-scoped Settings error banner, and prevents **AI 助手** form inputs from losing focus when hovering the cube over Settings or pasting API keys with `Ctrl+V`, building on `0.25.0` **Cube AI Quick Action Slots**, the one-click **Communication Face** preset (`沟通面`), and the **adjacent floating AI result card**. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-09-0.25.1-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
 ## Installer
 
-Download [T-Cube 0.25.0 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.25.0/T-Cube-0.25.0-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.25.0). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
+Download [T-Cube 0.25.1 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.25.1/T-Cube-0.25.1-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.25.1). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
 
 ## Preview
 
