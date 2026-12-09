@@ -255,19 +255,30 @@ final class ClipboardQuickController: ObservableObject {
         saveSnippetAction(output)
     }
 
+    static func matchesEntry(_ entry: ClipboardHistoryEntry, query: String, selectedCategory: String?) -> Bool {
+        if let selectedCategory {
+            if selectedCategory.isEmpty {
+                guard entry.category == nil else { return false }
+            } else {
+                guard entry.category == selectedCategory else { return false }
+            }
+        }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return true }
+        if entry.text.range(of: trimmed, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
+            return true
+        }
+        if let sourceDevice = ClipboardHistory.normalizedSourceDeviceName(entry.sourceDeviceName),
+           sourceDevice.range(of: trimmed, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
+            return true
+        }
+        return false
+    }
+
     func orderedRowIDs() -> [UUID] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let textRows: [(UUID, Bool, Date)] = history.entries
-            .filter { entry in
-                if let selectedCategory {
-                    if selectedCategory.isEmpty {
-                        guard entry.category == nil else { return false }
-                    } else {
-                        guard entry.category == selectedCategory else { return false }
-                    }
-                }
-                return trimmed.isEmpty || entry.text.range(of: trimmed, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-            }
+            .filter { Self.matchesEntry($0, query: trimmed, selectedCategory: selectedCategory) }
             .map { ($0.id, $0.isPinned, $0.capturedAt) }
         let imageRows: [(UUID, Bool, Date)] = selectedCategory == nil ? history.images
             .filter { trimmed.isEmpty || "图片 \($0.width) × \($0.height)".contains(trimmed) }

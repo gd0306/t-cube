@@ -37,7 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let controlHoldSettings = ControlHoldSettings()
     private let aiAssistant = AIAssistantModel()
     private let clipboardSync = ClipboardSyncModel()
-    private lazy var snippetLibrary = SnippetLibraryController(controlHoldSettings: controlHoldSettings, aiAssistant: aiAssistant)
+    private lazy var snippetLibrary = SnippetLibraryController(
+        controlHoldSettings: controlHoldSettings,
+        aiAssistant: aiAssistant,
+        clipboardSync: clipboardSync
+    )
     private lazy var cubeAIAction = CubeAIActionController(
         aiAssistant: aiAssistant,
         library: snippetLibrary.model,
@@ -436,7 +440,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.titlebarAppearsTransparent = true
             window.isOpaque = false
             window.backgroundColor = .clear
-            window.contentView = NSHostingView(rootView: EditorView(model: model, lifecycle: lifecycle, performance: performanceSettings, desktop: desktopSettings, controlHold: controlHoldSettings, aiAssistant: aiAssistant, navigation: settingsNavigation))
+            window.contentView = NSHostingView(rootView: EditorView(
+                model: model,
+                lifecycle: lifecycle,
+                performance: performanceSettings,
+                desktop: desktopSettings,
+                controlHold: controlHoldSettings,
+                aiAssistant: aiAssistant,
+                clipboardSync: clipboardSync,
+                clipboardHistory: snippetLibrary.history,
+                navigation: settingsNavigation
+            ))
             window.isReleasedWhenClosed = false
             window.center()
             editor = window

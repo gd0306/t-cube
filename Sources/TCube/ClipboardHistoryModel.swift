@@ -122,6 +122,15 @@ final class ClipboardHistoryModel: ObservableObject {
     func markSelfWrite() { recorder?.markSelfWrite() }
 
     @discardableResult
+    func copyTextWithoutRecording(_ text: String) -> Bool {
+        guard !text.isEmpty else { return false }
+        pasteboard.clearContents()
+        let written = pasteboard.setString(text, forType: .string)
+        recorder?.markSelfWrite()
+        return written
+    }
+
+    @discardableResult
     func updateText(id: UUID, text: String) -> Bool {
         guard history.updateText(id: id, text: text) else {
             status = "无法保存：记录可能已删除，或文字为空、含无效字符、超过单条 64 KiB／总计 2 MiB 上限。"
