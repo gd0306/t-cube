@@ -407,6 +407,21 @@ class RelayStore:
             "serverTime": item.created_at_ms,
         }
 
+    @staticmethod
+    def _replaced_room_response(
+        original_room: _RelayRoom,
+        current_room: _RelayRoom,
+    ) -> Dict[str, Any]:
+        if not hmac.compare_digest(current_room.auth_digest, original_room.auth_digest):
+            raise RelayError(HTTPStatus.FORBIDDEN, "forbidden")
+        return {
+            "ok": True,
+            "epoch": current_room.epoch,
+            "reset": True,
+            "latestSeq": current_room.latest_seq,
+            "items": [item.to_wire() for item in current_room.items],
+        }
+
     async def poll(
         self,
         room_id: str,
@@ -513,13 +528,7 @@ class RelayStore:
                         "items": [],
                     }
                 if current_room is not room or room.evicted:
-                    return {
-                        "ok": True,
-                        "epoch": current_room.epoch,
-                        "reset": True,
-                        "latestSeq": current_room.latest_seq,
-                        "items": [item.to_wire() for item in current_room.items],
-                    }
+                    return self._replaced_room_response(room, current_room)
 
                 room.last_active = cur_now
                 room.expires_at = cur_now + self.config.ttl_seconds
@@ -549,14 +558,8 @@ class RelayStore:
                     "latestSeq": observed_latest,
                     "items": [],
                 }
-            if current_room is not room:
-                return {
-                    "ok": True,
-                    "epoch": current_room.epoch,
-                    "reset": True,
-                    "latestSeq": current_room.latest_seq,
-                    "items": [item.to_wire() for item in current_room.items],
-                }
+            if current_room is not room or room.evicted:
+                return self._replaced_room_response(room, current_room)
             self._prune_room_items(current_room, cur_now)
             return {
                 "ok": True,
@@ -709,14 +712,17 @@ class RelayHTTPServer:
                 if close_after or disconnect_event.is_set():
                     break
         except RelayError as exc:
-            await self._write_json_response(
-                writer,
-                "HTTP/1.1",
-                int(exc.status),
-                {"ok": False, "error": exc.code},
-                extra_headers=exc.headers,
-                close_connection=True,
-            )
+            try:
+                await self._write_json_response(
+                    writer,
+                    "HTTP/1.1",
+                    int(exc.status),
+                    {"ok": False, "error": exc.code},
+                    extra_headers=exc.headers,
+                    close_connection=True,
+                )
+            except (ConnectionResetError, BrokenPipeError, OSError):
+                pass
         except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError, OSError):
             pass
         except Exception:

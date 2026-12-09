@@ -14,7 +14,7 @@ SERVER_DIR = Path(__file__).resolve().parents[1]
 if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
-from clipboard_sync_server import RelayConfig, RelayHTTPServer  # noqa: E402
+from clipboard_sync_server import RelayConfig, RelayError, RelayHTTPServer, RelayStore  # noqa: E402
 
 
 ROOM_A = "a" * 64
@@ -826,3 +826,83 @@ class ClipboardSyncServerTests(unittest.IsolatedAsyncioTestCase):
         finally:
             writer.close()
             await writer.wait_closed()
+
+    async def test_long_poll_room_replaced_with_different_auth_returns_403(self) -> None:
+        server = await self.start_server(
+            RelayConfig(host="127.0.0.1", port=0, ttl_seconds=0.08)
+        )
+        poll_task = asyncio.create_task(
+            self.json_request(
+                server,
+                "GET",
+                "/v1/poll?since=0&wait=1.0",
+                headers=auth_headers(ROOM_A, AUTH_A, ip="198.51.100.10"),
+            )
+        )
+        # Wait past TTL so the original ROOM_A expires while poll_task is suspended.
+        await asyncio.sleep(0.12)
+
+        secret_cipher = b64(b"other-user-secret-payload")
+        st_push, _, _ = await self.json_request(
+            server,
+            "POST",
+            "/v1/push",
+            headers=auth_headers(ROOM_A, AUTH_WRONG, ip="198.51.100.11"),
+            payload={"messageId": "new-owner-msg", "ciphertext": secret_cipher},
+        )
+        self.assertEqual(st_push, 200)
+
+        st_poll, _, poll_data = await poll_task
+        self.assertEqual(st_poll, 403)
+        self.assertFalse(poll_data["ok"])
+        self.assertEqual(poll_data["error"], "forbidden")
+        self.assertNotIn("items", poll_data)
+
+        # Also verify post-loop exit path when room is replaced with different auth
+        store = RelayStore(RelayConfig(ttl_seconds=0.05))
+        disconnect_ev = asyncio.Event()
+        post_loop_poll = asyncio.create_task(
+            store.poll(
+                ROOM_A,
+                AUTH_A,
+                "127.0.0.1",
+                since=0,
+                is_latest=False,
+                epoch="",
+                wait_seconds=1.0,
+                disconnect_event=disconnect_ev,
+            )
+        )
+        await asyncio.sleep(0.08)
+        disconnect_ev.set()
+        store.push(ROOM_A, AUTH_WRONG, "127.0.0.2", "m2", secret_cipher)
+        with self.assertRaises(RelayError) as ctx:
+            await post_loop_poll
+        self.assertEqual(int(ctx.exception.status), 403)
+
+    async def test_disconnected_client_during_malformed_request_does_not_crash_loop(self) -> None:
+        server = await self.start_server()
+        loop = asyncio.get_running_loop()
+        loop_exceptions: list[dict] = []
+        prev_handler = loop.get_exception_handler()
+        loop.set_exception_handler(lambda _loop, ctx: loop_exceptions.append(ctx))
+        try:
+            with patch.object(
+                server,
+                "_write_json_response",
+                side_effect=BrokenPipeError("client disconnected before error write"),
+            ):
+                _, writer = await asyncio.open_connection(server.bound_host, server.bound_port)
+                writer.write(b"GET /v1/health")  # incomplete request triggers RelayError
+                await writer.drain()
+                writer.close()
+                await writer.wait_closed()
+                await asyncio.sleep(0.05)
+
+            st, _, data = await self.json_request(server, "GET", "/v1/health")
+            self.assertEqual(st, 200)
+            self.assertEqual(data, {"ok": True, "version": 1})
+        finally:
+            loop.set_exception_handler(prev_handler)
+
+        self.assertEqual(loop_exceptions, [])
