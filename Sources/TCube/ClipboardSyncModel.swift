@@ -42,6 +42,7 @@ final class ClipboardSyncModel: ObservableObject {
     static let maxSeenMessageIDs = 200
     static let historyPausedNotice = "剪贴板记录已暂停，自动外发同步已随同暂停。"
     static let sensitiveSkippedNotice = "已跳过 1 条疑似敏感文本"
+    static let decryptionFailedNotice = "存在无法解密的消息，请确认两端同步密钥一致。"
 
     @Published private(set) var settings = ClipboardSyncSettings()
     @Published private(set) var keyMask: String?
@@ -259,6 +260,9 @@ final class ClipboardSyncModel: ObservableObject {
             secretLoadError = nil
         }
         lastError = nil
+        if (keyChanged || urlChanged || deviceIDChanged), statusHint == Self.decryptionFailedNotice {
+            statusHint = nil
+        }
 
         if let secretLoadError, cleaned.enabled {
             invalidateSyncSession(resetCursor: true)
@@ -302,9 +306,15 @@ final class ClipboardSyncModel: ObservableObject {
         cachedSyncKey = nil
         keyMask = nil
         secretLoadError = nil
-        lastError = nil
         invalidateSyncSession(resetCursor: true)
-        connectionState = settings.enabled ? .needsKey : .disabled
+        isSleeping = false
+        if let settingsLoadError {
+            lastError = settingsLoadError
+            connectionState = .error(settingsLoadError)
+        } else {
+            lastError = nil
+            connectionState = settings.enabled ? .needsKey : .disabled
+        }
         statusHint = isHistoryPaused && settings.enabled ? Self.historyPausedNotice : "已清除本地同步密钥。"
         return true
     }
@@ -397,15 +407,20 @@ final class ClipboardSyncModel: ObservableObject {
             lastError = nil
             statusHint = isHistoryPaused ? Self.historyPausedNotice : "已手动发送到同步设备。"
         } catch let error as ClipboardSyncError {
-            if error != .cancelled {
+            if error != .cancelled, !Task.isCancelled, generation == expectedGeneration {
                 lastError = error.localizedDescription
             }
             throw error
         } catch is CancellationError {
             throw ClipboardSyncError.cancelled
         } catch {
+            if Task.isCancelled {
+                throw ClipboardSyncError.cancelled
+            }
             let mapped = ClipboardSyncError.networkUnavailable
-            lastError = mapped.localizedDescription
+            if generation == expectedGeneration {
+                lastError = mapped.localizedDescription
+            }
             throw mapped
         }
     }
@@ -567,7 +582,10 @@ final class ClipboardSyncModel: ObservableObject {
                 connectionState = .error(message)
 
                 let delayIndex = min(failureCount, backoffSchedule.count - 1)
-                let delay = backoffSchedule[delayIndex]
+                var delay = backoffSchedule[delayIndex]
+                if case .rateLimited(retryAfterSeconds: let retryAfter?) = syncError, retryAfter > 0 {
+                    delay = max(delay, min(TimeInterval(retryAfter), 60))
+                }
                 failureCount += 1
 
                 do {
@@ -618,7 +636,9 @@ final class ClipboardSyncModel: ObservableObject {
         }
 
         if sawDecryptionFailure, !isHistoryPaused {
-            statusHint = "存在无法解密的消息，请确认两端同步密钥一致。"
+            statusHint = Self.decryptionFailedNotice
+        } else if !sawDecryptionFailure, !accepted.isEmpty, statusHint == Self.decryptionFailedNotice {
+            statusHint = isHistoryPaused ? Self.historyPausedNotice : nil
         }
 
         guard !accepted.isEmpty else { return }

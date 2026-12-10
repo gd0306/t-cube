@@ -1197,3 +1197,199 @@ test('outbound auto-push retries once on transient 5xx error', async () => {
         await h.cleanup();
     }
 });
+
+test('clearSecret preserves settingsLoadError instead of masking lastError or connectionState', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-sync-clear-err-'));
+    const settingsPath = path.join(dir, 'clipboard-sync-settings.json');
+    const secretPath = path.join(dir, 'clipboard-sync-secret.json');
+    await writeFile(settingsPath, '{corrupt-json', 'utf8');
+    const secretStore = new ClipboardSyncSecretStore(secretPath, fakeCipher);
+    await secretStore.setSyncKey(SAMPLE_KEY_1);
+
+    const recorder = new ClipboardHistoryRecorder({ sequence: () => 1, read: async () => null }, () => {}, () => () => {});
+    const service = new ClipboardSyncService({
+        settingsStore: new ClipboardSyncSettingsStore(settingsPath),
+        secretStore,
+        clipboardHistory: recorder,
+        applyToClipboard: async () => {},
+        transport: new MockTransport(),
+    });
+    try {
+        await service.start();
+        const initial = service.getState();
+        assert.ok(initial.settingsLoadError);
+        assert.equal(initial.hasSyncKey, true);
+        assert.equal(initial.connectionState, 'error');
+        assert.equal(initial.lastError, initial.settingsLoadError);
+
+        const afterClear = await service.clearSecret();
+        assert.equal(afterClear.hasSyncKey, false);
+        assert.equal(afterClear.settingsLoadError, initial.settingsLoadError);
+        assert.equal(afterClear.lastError, initial.settingsLoadError);
+        assert.equal(afterClear.connectionState, 'error');
+    } finally {
+        service.dispose();
+        recorder.dispose();
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('stale decryption failure statusHint clears on clean poll recovery and config/key changes', async () => {
+    let step = 0;
+    let phase = 0;
+    let sawFirstFail = false;
+    let sawRecovered = false;
+    let sawSecondFail = false;
+    let releaseGood!: () => void;
+    const proceedToGood = new Promise<void>(resolve => {
+        releaseGood = resolve;
+    });
+    let releaseSecondBad!: () => void;
+    const proceedToSecondBad = new Promise<void>(resolve => {
+        releaseSecondBad = resolve;
+    });
+
+    const badItem1 = makeEncryptedPollItem({
+        syncKey: SAMPLE_KEY_2,
+        seq: 2,
+        deviceId: 'peer-wrong',
+        deviceName: 'OtherPC',
+        text: 'wrong key 1',
+    });
+    const goodItem = makeEncryptedPollItem({
+        syncKey: SAMPLE_KEY_1,
+        seq: 3,
+        deviceId: 'peer-right',
+        deviceName: 'ValidPC',
+        text: 'clean recovery item',
+    });
+    const badItem2 = makeEncryptedPollItem({
+        syncKey: SAMPLE_KEY_2,
+        seq: 4,
+        deviceId: 'peer-wrong',
+        deviceName: 'OtherPC',
+        text: 'wrong key 2',
+    });
+
+    const transport = new MockTransport({
+        pollHandler: async params => {
+            if (phase === 0) {
+                step += 1;
+                if (step === 1) return { ok: true, epoch: 'e1', reset: false, latestSeq: 1, items: [] };
+                if (step === 2) return { ok: true, epoch: 'e1', reset: false, latestSeq: 2, items: [badItem1] };
+                if (step === 3) {
+                    sawFirstFail = true;
+                    await proceedToGood;
+                    return { ok: true, epoch: 'e1', reset: false, latestSeq: 3, items: [goodItem] };
+                }
+                if (step === 4) {
+                    sawRecovered = true;
+                    await proceedToSecondBad;
+                    return { ok: true, epoch: 'e1', reset: false, latestSeq: 4, items: [badItem2] };
+                }
+                sawSecondFail = true;
+                return makeAbortAwareWait(params.signal);
+            }
+            return makeAbortAwareWait(params.signal);
+        },
+    });
+
+    const h = await makeHarness({ transport });
+    try {
+        await h.service.saveSettings({
+            settings: { ...h.service.getState().settings, enabled: true },
+            newSyncKey: SAMPLE_KEY_1,
+        });
+
+        await waitUntil(() => sawFirstFail && /解密/.test(h.service.getState().statusHint ?? ''));
+        releaseGood();
+        await waitUntil(() => sawRecovered && h.recorder.state.entries.some(e => e.text === 'clean recovery item'));
+        assert.equal(h.service.getState().statusHint, undefined);
+
+        releaseSecondBad();
+        await waitUntil(() => sawSecondFail && /解密/.test(h.service.getState().statusHint ?? ''));
+        phase = 1;
+        const afterUrlChange = await h.service.saveSettings({
+            settings: { ...h.service.getState().settings, customServerURL: 'http://127.0.0.1:8789' },
+        });
+        assert.equal(afterUrlChange.statusHint, undefined);
+    } finally {
+        releaseGood();
+        releaseSecondBad();
+        await h.cleanup();
+    }
+});
+
+test('disposed guards abort saveSettings and clearSecret without mutating state or starting polling', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-sync-dispose-guard-'));
+    const settingsPath = path.join(dir, 'settings.json');
+    const secretPath = path.join(dir, 'secret.json');
+
+    let releaseSave!: () => void;
+    let enteredSave = false;
+    const realSettingsStore = new ClipboardSyncSettingsStore(settingsPath);
+    const gatedSettingsStore = {
+        load: () => realSettingsStore.load(),
+        save: async (settings: ClipboardSyncSettings) => {
+            enteredSave = true;
+            await new Promise<void>(resolve => {
+                releaseSave = resolve;
+            });
+            await realSettingsStore.save(settings);
+        },
+    } as unknown as ClipboardSyncSettingsStore;
+
+    const secretStore = new ClipboardSyncSecretStore(secretPath, fakeCipher);
+    const recorder = new ClipboardHistoryRecorder({ sequence: () => 1, read: async () => null }, () => {}, () => () => {});
+    const transport = new MockTransport();
+    const published: ClipboardSyncState[] = [];
+    const service = new ClipboardSyncService({
+        settingsStore: gatedSettingsStore,
+        secretStore,
+        clipboardHistory: recorder,
+        applyToClipboard: async () => {},
+        transport,
+        onStateChanged: s => published.push(s),
+    });
+
+    try {
+        await service.start();
+        const publishedBefore = published.length;
+
+        // 1. Dispose mid-flight during saveSettings store write
+        const inFlightSave = service.saveSettings({
+            settings: { ...service.getState().settings, enabled: true },
+            newSyncKey: SAMPLE_KEY_1,
+        });
+        await waitUntil(() => enteredSave);
+        service.dispose();
+        releaseSave();
+
+        await assert.rejects(
+            () => inFlightSave,
+            err => err instanceof ClipboardSyncError && err.code === 'cancelled',
+        );
+        assert.equal(published.length, publishedBefore);
+        assert.equal(transport.pollCalls.length, 0);
+        assert.equal(service.getState().connectionState, 'disabled');
+
+        // 2. Calling saveSettings or clearSecret after dispose rejects immediately
+        await assert.rejects(
+            () => service.saveSettings({ settings: service.getState().settings }),
+            err => err instanceof ClipboardSyncError && err.code === 'cancelled',
+        );
+        await assert.rejects(
+            () => service.clearSecret(),
+            err => err instanceof ClipboardSyncError && err.code === 'cancelled',
+        );
+    } finally {
+        service.dispose();
+        recorder.dispose();
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('office-services guards window broadcasts with isDestroyed checks', async () => {
+    const src = await readFile(path.resolve('src/main/office-services.ts'), 'utf8');
+    assert.doesNotMatch(src, /this\.(libraryWindow|quickWindow)\?\.webContents\.send\(/);
+});

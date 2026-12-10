@@ -98,6 +98,7 @@ final class ClipboardSyncSettingsDraftController: ObservableObject {
     }
 
     func restoreDefaultServerURL() {
+        cancelConnectionTest()
         customServerURL = ""
         testFeedback = nil
         localFeedback = nil
@@ -118,6 +119,7 @@ final class ClipboardSyncSettingsDraftController: ObservableObject {
             return false
         }
 
+        cancelConnectionTest()
         draftSyncKey = ""
         revealDraftKey = false
         applyFromModelSettings()

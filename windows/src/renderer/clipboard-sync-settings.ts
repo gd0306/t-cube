@@ -620,6 +620,8 @@ export function renderClipboardSyncSettings(content: HTMLElement): () => void {
                     draftSyncKey = '';
                     revealDraftKey = false;
                     confirmingClearKey = false;
+                    testGeneration++;
+                    testing = false;
                     testResult = null;
                     applySettingsToDraft(next.settings);
                     state = next;

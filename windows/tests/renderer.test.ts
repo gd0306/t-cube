@@ -465,6 +465,19 @@ test('clipboard-sync-settings renders states, write-only key flows, validation d
         await page.waitForFunction(() => (document.querySelector('.sync-key-input') as HTMLInputElement)?.value === '');
         assert.match(await page.locator('.sync-settings-root').innerText(), /已配置：••••dddd/);
 
+        // Saving while a connection test is in-flight cancels it so late test resolution cannot overwrite UI
+        await page.evaluate(() => (window as any).__syncTest.setDeferTest(true));
+        await page.getByRole('button', { name: '测试连接', exact: true }).click();
+        assert.equal(await page.getByRole('button', { name: '测试中…', exact: true }).isDisabled(), true);
+        await page.getByRole('button', { name: '保存配置', exact: true }).click();
+        await page.waitForFunction(() => {
+            const btn = document.querySelector('[data-sync-focus="test-conn"]') as HTMLButtonElement | null;
+            return Boolean(btn && !btn.disabled && btn.textContent === '测试连接');
+        });
+        await page.evaluate(() => (window as any).__syncTest.resolveTest({ ok: true, latencyMs: 88 }));
+        assert.equal(await page.locator('.sync-test-result').count(), 0);
+        assert.equal(await page.getByRole('button', { name: '测试连接', exact: true }).isEnabled(), true);
+
         // Clear secret requires confirmation
         await page.getByRole('button', { name: '清除密钥', exact: true }).click();
         assert.equal(await page.evaluate(() => (window as any).__syncTest.calls.clear.length), 0);

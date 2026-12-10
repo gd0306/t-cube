@@ -116,6 +116,7 @@ final class ClipboardHistoryManualSyncCoordinator: ObservableObject {
 
     private weak var history: ClipboardHistoryModel?
     private var generation = 0
+    private var taskGeneration = 0
     private var task: Task<Void, Never>?
 
     init(history: ClipboardHistoryModel? = nil) {
@@ -124,6 +125,7 @@ final class ClipboardHistoryManualSyncCoordinator: ObservableObject {
 
     func cancel() {
         generation &+= 1
+        taskGeneration &+= 1
         task?.cancel()
         task = nil
         isSending = false
@@ -187,16 +189,23 @@ final class ClipboardHistoryManualSyncCoordinator: ObservableObject {
             return
         }
         task?.cancel()
+        generation &+= 1
+        taskGeneration &+= 1
+        let expectedTaskGeneration = taskGeneration
+        isSending = true
+        feedback = nil
         history?.status = "正在加密发送到同步设备…"
         task = Task { [weak self] in
             guard let self else { return }
+            guard !Task.isCancelled, self.taskGeneration == expectedTaskGeneration else { return }
             let needsConfirm = await self.send(
                 text: text,
                 using: sync,
                 confirmedSensitive: confirmedSensitive
             )
+            guard self.taskGeneration == expectedTaskGeneration else { return }
             self.task = nil
-            if needsConfirm {
+            if needsConfirm && !Task.isCancelled {
                 onSensitiveConfirmRequired(text)
             }
         }
@@ -522,6 +531,7 @@ struct ClipboardHistoryView: View {
                                 if let clipboardSync {
                                     ObservedClipboardEntryMenu(
                                         sync: clipboardSync,
+                                        isSending: manualSync.isSending,
                                         onSendToSync: { requestManualSync(entry.text) }
                                     ) {
                                         entryMenuItems(for: entry)
@@ -1011,6 +1021,7 @@ private struct ClipboardSyncSendButton: View {
 
 private struct ObservedClipboardEntryMenu<Content: View>: View {
     @ObservedObject var sync: ClipboardSyncModel
+    let isSending: Bool
     let onSendToSync: () -> Void
     @ViewBuilder let otherItems: () -> Content
 
@@ -1018,6 +1029,7 @@ private struct ObservedClipboardEntryMenu<Content: View>: View {
         Menu {
             if sync.isConfiguredAndEnabled {
                 Button("发送到同步设备", systemImage: "paperplane", action: onSendToSync)
+                    .disabled(isSending)
                 Divider()
             }
             otherItems()

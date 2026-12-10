@@ -579,7 +579,7 @@ class ClipboardSyncServerTests(unittest.IsolatedAsyncioTestCase):
                 payload={"messageId": f"ip-{idx}", "ciphertext": b64(b"ok")},
             )
             self.assertEqual(st, 200)
-        st_ip_429, _, err_ip = await self.json_request(
+        st_ip_429, hdrs_ip, err_ip = await self.json_request(
             server,
             "POST",
             "/v1/push",
@@ -588,6 +588,8 @@ class ClipboardSyncServerTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(st_ip_429, 429)
         self.assertFalse(err_ip["ok"])
+        self.assertIn("retry-after", hdrs_ip)
+        self.assertGreaterEqual(int(hdrs_ip["retry-after"]), 1)
 
         # 2) Room push per-minute cap (5 total allowed in ROOM_A across distinct IPs, 6th -> 429)
         # ROOM_A already has 3 pushes above; 2 more from different IPs succeed, 3rd (6th total) -> 429
@@ -600,7 +602,7 @@ class ClipboardSyncServerTests(unittest.IsolatedAsyncioTestCase):
                 payload={"messageId": f"rm-{idx}", "ciphertext": b64(b"ok")},
             )
             self.assertEqual(st, 200)
-        st_room_429, _, _ = await self.json_request(
+        st_room_429, hdrs_room, _ = await self.json_request(
             server,
             "POST",
             "/v1/push",
@@ -608,6 +610,8 @@ class ClipboardSyncServerTests(unittest.IsolatedAsyncioTestCase):
             payload={"messageId": "rm-over", "ciphertext": b64(b"limited")},
         )
         self.assertEqual(st_room_429, 429)
+        self.assertIn("retry-after", hdrs_room)
+        self.assertGreaterEqual(int(hdrs_room["retry-after"]), 1)
 
         # 3) Concurrent polls per room cap (max_polls_per_room=3)
         room_poll_tasks = [
@@ -906,3 +910,195 @@ class ClipboardSyncServerTests(unittest.IsolatedAsyncioTestCase):
             loop.set_exception_handler(prev_handler)
 
         self.assertEqual(loop_exceptions, [])
+
+    async def test_idle_keep_alive_closes_silently_without_408_while_partial_stalled_returns_408(self) -> None:
+        server = await self.start_server(
+            RelayConfig(host="127.0.0.1", port=0, read_timeout_seconds=0.15)
+        )
+
+        # 1) Idle keep-alive socket after a completed request closes silently with EOF (no unsolicited 408)
+        reader, writer = await asyncio.open_connection(server.bound_host, server.bound_port)
+        try:
+            req = (
+                f"GET /v1/health HTTP/1.1\r\n"
+                f"Host: {server.bound_host}:{server.bound_port}\r\n"
+                f"\r\n"
+            ).encode("ascii")
+            writer.write(req)
+            await writer.drain()
+            st, _, body = await _read_http_response(reader)
+            self.assertEqual(st, 200)
+            self.assertEqual(json.loads(body.decode("utf-8")), {"ok": True, "version": 1})
+
+            trailing = await asyncio.wait_for(reader.read(), timeout=1.5)
+            self.assertEqual(trailing, b"")
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+
+        # 2) Partial request that stalls mid-header still returns 408 read_timeout
+        partial_reader, partial_writer = await asyncio.open_connection(server.bound_host, server.bound_port)
+        try:
+            partial_writer.write(b"GET /v1/health HTTP/1.1\r\nHost: localhost\r\n")
+            await partial_writer.drain()
+            st_408, _, body_408 = await asyncio.wait_for(_read_http_response(partial_reader), timeout=1.5)
+            self.assertEqual(st_408, 408)
+            self.assertEqual(json.loads(body_408.decode("utf-8")), {"ok": False, "error": "read_timeout"})
+        finally:
+            partial_writer.close()
+            try:
+                await partial_writer.wait_closed()
+            except OSError:
+                pass
+
+    async def test_chunked_transfer_framing_and_oversized_trailers_rejected(self) -> None:
+        server = await self.start_server(
+            RelayConfig(host="127.0.0.1", port=0, max_header_bytes=512)
+        )
+
+        # 1) Valid chunked POST with multiple chunks and a small benign trailer succeeds
+        payload = json.dumps({"messageId": "chunk-ok-1", "ciphertext": b64(b"chunked-secret")}).encode("utf-8")
+        split_at = len(payload) // 2
+        part1 = payload[:split_at]
+        part2 = payload[split_at:]
+        chunked_req = (
+            f"POST /v1/push HTTP/1.1\r\n"
+            f"Host: {server.bound_host}:{server.bound_port}\r\n"
+            f"X-TCube-Sync-Room: {ROOM_A}\r\n"
+            f"X-TCube-Sync-Auth: {AUTH_A}\r\n"
+            f"Content-Type: application/json\r\n"
+            f"Transfer-Encoding: chunked\r\n"
+            f"Connection: close\r\n"
+            f"\r\n"
+            f"{len(part1):x}\r\n"
+        ).encode("ascii") + part1 + f"\r\n{len(part2):x}\r\n".encode("ascii") + part2 + b"\r\n0\r\nX-Note: ok\r\n\r\n"
+
+        reader, writer = await asyncio.open_connection(server.bound_host, server.bound_port)
+        try:
+            writer.write(chunked_req)
+            await writer.drain()
+            st, _, body = await _read_http_response(reader)
+            self.assertEqual(st, 200)
+            data = json.loads(body.decode("utf-8"))
+            self.assertTrue(data["ok"])
+            self.assertEqual(data["seq"], 1)
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+
+        _, _, poll_data = await self.json_request(
+            server,
+            "GET",
+            "/v1/poll?since=0&wait=0",
+            headers=auth_headers(),
+        )
+        self.assertEqual([i["messageId"] for i in poll_data["items"]], ["chunk-ok-1"])
+
+        # 2) Chunked POST with cumulative trailers > max_header_bytes (512) is rejected cleanly (400 or 413)
+        trailer_lines = "".join(f"X-Trailer-{idx}: {'a' * 100}\r\n" for idx in range(6))
+        oversized_trailer_req = (
+            f"POST /v1/push HTTP/1.1\r\n"
+            f"Host: {server.bound_host}:{server.bound_port}\r\n"
+            f"X-TCube-Sync-Room: {ROOM_A}\r\n"
+            f"X-TCube-Sync-Auth: {AUTH_A}\r\n"
+            f"Content-Type: application/json\r\n"
+            f"Transfer-Encoding: chunked\r\n"
+            f"Connection: close\r\n"
+            f"\r\n"
+            f"{len(payload):x}\r\n"
+        ).encode("ascii") + payload + f"\r\n0\r\n{trailer_lines}\r\n".encode("ascii")
+
+        bad_reader, bad_writer = await asyncio.open_connection(server.bound_host, server.bound_port)
+        try:
+            bad_writer.write(oversized_trailer_req)
+            await bad_writer.drain()
+            st_bad, _, err_bad = await _read_http_response(bad_reader)
+            self.assertIn(st_bad, (400, 413))
+            self.assertFalse(json.loads(err_bad.decode("utf-8"))["ok"])
+        finally:
+            bad_writer.close()
+            try:
+                await bad_writer.wait_closed()
+            except OSError:
+                pass
+
+    async def test_non_loopback_and_untrusted_proxy_ignore_spoofed_forwarded_headers(self) -> None:
+        trusted_server = await self.start_server(
+            RelayConfig(
+                host="127.0.0.1",
+                port=0,
+                trust_proxy_headers=True,
+                ip_push_burst=1,
+                ip_push_rate=0.01,
+            )
+        )
+        self.assertEqual(
+            trusted_server._extract_client_ip(
+                "203.0.113.5",
+                {"x-forwarded-for": "198.51.100.1", "x-real-ip": "198.51.100.2"},
+            ),
+            "203.0.113.5",
+        )
+        self.assertEqual(
+            trusted_server._extract_client_ip(
+                "127.0.0.1",
+                {"x-forwarded-for": "198.51.100.1"},
+            ),
+            "198.51.100.1",
+        )
+
+        # End-to-end: non-loopback peer IP ignores spoofed X-Forwarded-For even when trust_proxy_headers=True
+        with patch.object(asyncio.StreamWriter, "get_extra_info", return_value=("203.0.113.55", 50000)):
+            st1, _, _ = await self.json_request(
+                trusted_server,
+                "POST",
+                "/v1/push",
+                headers={**auth_headers(), "X-Forwarded-For": "198.51.100.10", "X-Real-IP": "198.51.100.10"},
+                payload={"messageId": "spoof-1", "ciphertext": b64(b"one")},
+            )
+            st2, hdrs2, err2 = await self.json_request(
+                trusted_server,
+                "POST",
+                "/v1/push",
+                headers={**auth_headers(), "X-Forwarded-For": "198.51.100.11", "X-Real-IP": "198.51.100.11"},
+                payload={"messageId": "spoof-2", "ciphertext": b64(b"two")},
+            )
+        self.assertEqual(st1, 200)
+        self.assertEqual(st2, 429)
+        self.assertEqual(err2["error"], "ip_rate_limited")
+        self.assertGreaterEqual(int(hdrs2["retry-after"]), 1)
+
+        # When trust_proxy_headers=False, loopback also ignores forwarded headers
+        untrusted_server = await self.start_server(
+            RelayConfig(
+                host="127.0.0.1",
+                port=0,
+                trust_proxy_headers=False,
+                ip_push_burst=1,
+                ip_push_rate=0.01,
+            )
+        )
+        st_u1, _, _ = await self.json_request(
+            untrusted_server,
+            "POST",
+            "/v1/push",
+            headers={**auth_headers(ROOM_B, AUTH_B), "X-Forwarded-For": "198.51.100.20"},
+            payload={"messageId": "untrusted-1", "ciphertext": b64(b"one")},
+        )
+        st_u2, hdrs_u2, err_u2 = await self.json_request(
+            untrusted_server,
+            "POST",
+            "/v1/push",
+            headers={**auth_headers(ROOM_B, AUTH_B), "X-Forwarded-For": "198.51.100.21"},
+            payload={"messageId": "untrusted-2", "ciphertext": b64(b"two")},
+        )
+        self.assertEqual(st_u1, 200)
+        self.assertEqual(st_u2, 429)
+        self.assertEqual(err_u2["error"], "ip_rate_limited")
+        self.assertGreaterEqual(int(hdrs_u2["retry-after"]), 1)

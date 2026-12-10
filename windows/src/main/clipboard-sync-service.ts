@@ -39,6 +39,7 @@ const STANDARD_TIMEOUT_MS = 15_000;
 
 const HISTORY_PAUSED_NOTICE = '剪贴板记录已暂停，自动外发同步已随同暂停。';
 const SENSITIVE_SKIPPED_NOTICE = '已跳过 1 条疑似敏感文本';
+const DECRYPTION_FAILED_NOTICE = '存在无法解密的消息，请确认两端同步密钥一致。';
 
 export interface ClipboardSyncHealthResponse {
     ok: boolean;
@@ -598,6 +599,9 @@ export class ClipboardSyncService {
 
     saveSettings(request: SaveClipboardSyncSettingsRequest): Promise<ClipboardSyncState> {
         return this.runSettingsMutation(async () => {
+            if (this.disposed) {
+                throw new ClipboardSyncError('cancelled', '同步服务已停止。', { retryable: false });
+            }
             const cleaned = validateClipboardSyncSettings(request?.settings);
 
             const clearSyncKey = Boolean(request.clearSyncKey);
@@ -606,6 +610,9 @@ export class ClipboardSyncService {
 
             if (clearSyncKey || willSetNewKey) {
                 await this.options.secretStore.validateReadable();
+                if (this.disposed) {
+                    throw new ClipboardSyncError('cancelled', '同步服务已停止。', { retryable: false });
+                }
             }
             if (willSetNewKey) {
                 validateSyncKey(trimmedNewKey);
@@ -627,6 +634,9 @@ export class ClipboardSyncService {
                     throw error;
                 }
             }
+            if (this.disposed) {
+                throw new ClipboardSyncError('cancelled', '同步服务已停止。', { retryable: false });
+            }
 
             const updatedKey = clearSyncKey ? undefined : willSetNewKey ? trimmedNewKey : previousKey;
             const keyChanged = updatedKey !== previousKey;
@@ -643,6 +653,9 @@ export class ClipboardSyncService {
                 this.secretLoadError = undefined;
             }
             this.lastError = undefined;
+            if ((keyChanged || urlChanged || deviceIdChanged) && this.statusHint === DECRYPTION_FAILED_NOTICE) {
+                this.statusHint = undefined;
+            }
 
             if (this.secretLoadError && cleaned.enabled) {
                 this.invalidateSyncSession(true);
@@ -683,14 +696,25 @@ export class ClipboardSyncService {
 
     clearSecret(): Promise<ClipboardSyncState> {
         return this.runSettingsMutation(async () => {
+            if (this.disposed) {
+                throw new ClipboardSyncError('cancelled', '同步服务已停止。', { retryable: false });
+            }
             await this.options.secretStore.clearSyncKey();
+            if (this.disposed) {
+                throw new ClipboardSyncError('cancelled', '同步服务已停止。', { retryable: false });
+            }
             this.cachedSyncKey = undefined;
             this.keyMask = undefined;
             this.secretLoadError = undefined;
-            this.lastError = undefined;
             this.invalidateSyncSession(true);
             this.isSleeping = false;
-            this.connectionState = this.settings.enabled ? 'needsKey' : 'disabled';
+            if (this.settingsLoadError) {
+                this.lastError = this.settingsLoadError;
+                this.connectionState = 'error';
+            } else {
+                this.lastError = undefined;
+                this.connectionState = this.settings.enabled ? 'needsKey' : 'disabled';
+            }
             this.statusHint =
                 this.isHistoryPaused && this.settings.enabled ? HISTORY_PAUSED_NOTICE : '已清除本地同步密钥。';
             this.publish();
@@ -1172,7 +1196,10 @@ export class ClipboardSyncService {
 
         let stateDirty = false;
         if (sawDecryptionFailure && !this.isHistoryPaused) {
-            this.statusHint = '存在无法解密的消息，请确认两端同步密钥一致。';
+            this.statusHint = DECRYPTION_FAILED_NOTICE;
+            stateDirty = true;
+        } else if (!sawDecryptionFailure && accepted.length > 0 && this.statusHint === DECRYPTION_FAILED_NOTICE) {
+            this.statusHint = this.isHistoryPaused ? HISTORY_PAUSED_NOTICE : undefined;
             stateDirty = true;
         }
         if (!accepted.length) return stateDirty;

@@ -21,13 +21,18 @@ private final class MockSyncUITransport: ClipboardSyncTransport, @unchecked Send
     var healthResult: Result<ClipboardSyncHealthResponse, Error> = .success(
         ClipboardSyncHealthResponse(ok: true, version: 1)
     )
+    var healthHandler: (@Sendable (URL) async throws -> ClipboardSyncHealthResponse)?
     var pushError: Error?
+    var pushHandler: (@Sendable (PushRecord) async throws -> ClipboardSyncPushResponse)?
 
     var healthCalls: [URL] { lock.withLock { _healthCalls } }
     var pushCalls: [PushRecord] { lock.withLock { _pushCalls } }
 
     func health(baseURL: URL) async throws -> ClipboardSyncHealthResponse {
         lock.withLock { _healthCalls.append(baseURL) }
+        if let healthHandler {
+            return try await healthHandler(baseURL)
+        }
         return try healthResult.get()
     }
 
@@ -38,14 +43,18 @@ private final class MockSyncUITransport: ClipboardSyncTransport, @unchecked Send
         messageId: String,
         ciphertext: String
     ) async throws -> ClipboardSyncPushResponse {
+        let record = PushRecord(
+            baseURL: baseURL,
+            roomId: roomId,
+            authToken: authToken,
+            messageId: messageId,
+            ciphertext: ciphertext
+        )
         lock.withLock {
-            _pushCalls.append(PushRecord(
-                baseURL: baseURL,
-                roomId: roomId,
-                authToken: authToken,
-                messageId: messageId,
-                ciphertext: ciphertext
-            ))
+            _pushCalls.append(record)
+        }
+        if let pushHandler {
+            return try await pushHandler(record)
         }
         if let pushError {
             throw pushError
@@ -393,5 +402,169 @@ struct ClipboardSyncUITests {
                 #expect(hosting.fittingSize.width >= 0)
             }
         }
+    }
+
+    @Test func manualSyncStartSendGenerationPreventsCancelledTaskClearingNewerTask() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        actor UIPushGate {
+            private var entered = false
+            private var enteredWaiter: CheckedContinuation<Void, Never>?
+            private var releaseWaiter: CheckedContinuation<ClipboardSyncPushResponse, Error>?
+
+            func waitUntilEntered() async {
+                if entered { return }
+                await withCheckedContinuation { enteredWaiter = $0 }
+            }
+
+            func suspend() async throws -> ClipboardSyncPushResponse {
+                entered = true
+                enteredWaiter?.resume()
+                enteredWaiter = nil
+                return try await withCheckedThrowingContinuation { releaseWaiter = $0 }
+            }
+
+            func resume(with result: Result<ClipboardSyncPushResponse, Error>) {
+                guard let releaseWaiter else { return }
+                self.releaseWaiter = nil
+                releaseWaiter.resume(with: result)
+            }
+        }
+
+        actor UIFlag {
+            private var value = false
+            func set() { value = true }
+            func get() -> Bool { value }
+        }
+
+        actor UICounter {
+            private var value = 0
+            func next() -> Int {
+                value += 1
+                return value
+            }
+        }
+
+        let gate1 = UIPushGate()
+        let gate2Entered = UIFlag()
+        let task2Cancelled = UIFlag()
+        let callCounter = UICounter()
+
+        let transport = MockSyncUITransport()
+        transport.pushHandler = { _ in
+            let idx = await callCounter.next()
+            if idx == 1 {
+                return try await gate1.suspend()
+            }
+            await gate2Entered.set()
+            return try await withTaskCancellationHandler {
+                try await Task.sleep(for: .seconds(5))
+                return ClipboardSyncPushResponse(ok: true, seq: 2, epoch: "e1", serverTime: 2000)
+            } onCancel: {
+                Task { await task2Cancelled.set() }
+            }
+        }
+
+        let (board, history, sync, _, _) = makeModels(dir: dir, transport: transport)
+        defer {
+            sync.stop()
+            history.shutdown()
+            board.releaseGlobally()
+        }
+
+        var settings = ClipboardSyncSettings()
+        settings.enabled = true
+        settings.deviceName = "MacBook"
+        #expect(sync.saveSettings(settings, newSyncKey: sampleKey))
+
+        let coordinator = ClipboardHistoryManualSyncCoordinator(history: history)
+        coordinator.startSend(text: "first", using: sync, confirmedSensitive: false) { _ in }
+        await gate1.waitUntilEntered()
+
+        coordinator.startSend(text: "second", using: sync, confirmedSensitive: false) { _ in }
+        for _ in 0..<100 {
+            if await gate2Entered.get() { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(await gate2Entered.get())
+
+        // Finish task 1; it must NOT clear task 2's reference or isSending flag
+        await gate1.resume(with: .failure(ClipboardSyncError.networkUnavailable))
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(coordinator.isSending)
+
+        // Cancelling coordinator must still reach and cancel task 2
+        coordinator.cancel()
+        for _ in 0..<100 {
+            if await task2Cancelled.get() { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(await task2Cancelled.get())
+    }
+
+    @Test func draftControllerSaveAndRestoreDefaultURLCancelInFlightConnectionTest() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        actor HealthGate {
+            private var waiters: [CheckedContinuation<ClipboardSyncHealthResponse, Error>] = []
+            private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
+            private var count = 0
+
+            func waitForCalls(_ target: Int) async {
+                while count < target {
+                    await withCheckedContinuation { enteredWaiters.append($0) }
+                }
+            }
+
+            func suspend() async throws -> ClipboardSyncHealthResponse {
+                count += 1
+                let ready = enteredWaiters
+                enteredWaiters.removeAll()
+                ready.forEach { $0.resume() }
+                return try await withCheckedThrowingContinuation { waiters.append($0) }
+            }
+
+            func resumeNext(with result: Result<ClipboardSyncHealthResponse, Error>) {
+                guard !waiters.isEmpty else { return }
+                let waiter = waiters.removeFirst()
+                waiter.resume(with: result)
+            }
+        }
+
+        let healthGate = HealthGate()
+        let transport = MockSyncUITransport()
+        transport.healthHandler = { _ in
+            try await healthGate.suspend()
+        }
+
+        let (board, history, sync, _, _) = makeModels(dir: dir, transport: transport)
+        defer {
+            sync.stop()
+            history.shutdown()
+            board.releaseGlobally()
+        }
+
+        let draft = ClipboardSyncSettingsDraftController(sync: sync, history: history, pasteboard: board)
+        draft.customServerURL = "https://relay.example.com"
+        draft.runConnectionTest()
+        await healthGate.waitForCalls(1)
+
+        draft.restoreDefaultServerURL()
+        await healthGate.resumeNext(with: .success(ClipboardSyncHealthResponse(ok: true, version: 1)))
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(draft.testFeedback == nil)
+
+        draft.enabled = true
+        draft.deviceName = "Studio"
+        draft.draftSyncKey = sampleKey
+        draft.runConnectionTest()
+        await healthGate.waitForCalls(2)
+
+        #expect(draft.save())
+        await healthGate.resumeNext(with: .success(ClipboardSyncHealthResponse(ok: true, version: 1)))
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(draft.testFeedback == nil)
     }
 }

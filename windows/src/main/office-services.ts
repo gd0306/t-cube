@@ -61,6 +61,11 @@ export class OfficeServices {
     private pasteGeneration=0;
     private shortcutRegistered=false;
     private pending = new Set<Promise<unknown>>();
+    private sendToWindow(window: BrowserWindow | null, channel: string, ...args: unknown[]): void {
+        if (window && !window.isDestroyed()) {
+            window.webContents.send(channel, ...args);
+        }
+    }
     async whenIdle():Promise<void>{while(this.pending.size)await Promise.allSettled([...this.pending]);await this.clipboardHistory.whenArchiveIdle();await this.clipboardSync.whenIdle();}
     handleSystemSuspend():void{this.clipboardSync.handleSleep();}
     handleSystemResume():void{this.clipboardSync.handleWake();}
@@ -80,8 +85,8 @@ export class OfficeServices {
             },
         }, state => {
             if (!state.isEnabled || (!state.entries.length && !state.images?.length)) this.imageProcessor.cancel();
-            this.libraryWindow?.webContents.send(C.clipboardHistoryChanged, state);
-            this.quickWindow?.webContents.send(C.clipboardHistoryChanged, state);
+            this.sendToWindow(this.libraryWindow, C.clipboardHistoryChanged, state);
+            this.sendToWindow(this.quickWindow, C.clipboardHistoryChanged, state);
             this.options.historyChanged?.();
         });
         const configurationPath=path.join(options.directory,'configuration.json'),libraryPath=path.join(options.directory,'content-library.json');
@@ -100,13 +105,13 @@ export class OfficeServices {
             clipboardHistory: this.clipboardHistory,
             library: this.library,
             onStateChanged: state => {
-                this.libraryWindow?.webContents.send(C.aiStateChanged, state);
-                this.quickWindow?.webContents.send(C.aiStateChanged, state);
-                if (this.cubeAIWindow && !this.cubeAIWindow.isDestroyed()) this.cubeAIWindow.webContents.send(C.aiStateChanged, state);
+                this.sendToWindow(this.libraryWindow, C.aiStateChanged, state);
+                this.sendToWindow(this.quickWindow, C.aiStateChanged, state);
+                this.sendToWindow(this.cubeAIWindow, C.aiStateChanged, state);
                 this.options.broadcastAIState?.(state);
             },
             onLibraryChanged: () => {
-                this.libraryWindow?.webContents.send(C.libraryChanged);
+                this.sendToWindow(this.libraryWindow, C.libraryChanged);
             },
         });
         this.clipboardSync = new ClipboardSyncService({
@@ -117,14 +122,14 @@ export class OfficeServices {
                 clipboard.writeText(text);
             },
             onStateChanged: state => {
-                this.libraryWindow?.webContents.send(C.clipboardSyncStateChanged, state);
-                this.quickWindow?.webContents.send(C.clipboardSyncStateChanged, state);
+                this.sendToWindow(this.libraryWindow, C.clipboardSyncStateChanged, state);
+                this.sendToWindow(this.quickWindow, C.clipboardSyncStateChanged, state);
                 this.options.broadcastClipboardSyncState?.(state);
             },
         });
         this.performance=new PerformanceStore(path.join(options.directory,'performance-preferences.json'));
         this.maintenance=new MaintenanceService({configurationPath,libraryPath,getConfiguration:()=>options.host.snapshot.state.configuration,
-            afterRestore:async configuration=>{await options.host.applyImportedConfiguration(configuration);await this.library.reload();this.libraryWindow?.webContents.send(C.libraryChanged);},
+            afterRestore:async configuration=>{await options.host.applyImportedConfiguration(configuration);await this.library.reload();this.sendToWindow(this.libraryWindow, C.libraryChanged);},
             repairLauncher:async request=>{
                 const item=options.host.snapshot.state.configuration.groups[request.face].slots[request.slot];if(!item)throw new Error('入口已变更');
                 if(item.kind==='website'||item.kind==='systemSettings')throw new Error('请在应用分组中重新选择网站或系统设置。');
@@ -161,17 +166,17 @@ export class OfficeServices {
     }
     async showClipboardHistory() {
         await this.showLibrary();
-        this.libraryWindow?.webContents.send(C.showClipboardHistoryMode);
+        this.sendToWindow(this.libraryWindow, C.showClipboardHistoryMode);
     }
     async showWeeklyDigest() {
         await this.showLibrary();
-        this.libraryWindow?.webContents.send(C.showWeeklyDigestMode);
+        this.sendToWindow(this.libraryWindow, C.showWeeklyDigestMode);
     }
     async showLibraryWithAI(text: string) {
         validateSnippetText(text);
         this.dismissClipboardQuick();
         await this.showLibrary();
-        this.libraryWindow?.webContents.send(C.libraryAICapture, text);
+        this.sendToWindow(this.libraryWindow, C.libraryAICapture, text);
     }
     openAISettings() {
         this.dismissClipboardQuick();
@@ -433,7 +438,7 @@ export class OfficeServices {
                 }
                 const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw));
                 const imported = await this.library.importLibrary(parsed, value);
-                this.libraryWindow?.webContents.send(C.libraryChanged);
+                this.sendToWindow(this.libraryWindow, C.libraryChanged);
                 return { library: imported.library, status: value === 'replace' ? `已替换为 ${imported.added} 条常用内容。` : `已合并导入：新增 ${imported.added} 条，跳过重复 ${imported.skipped} 条。` };
             },
             getMaintenanceState:()=>this.maintenance.getMaintenanceState(),exportBackup:()=>this.maintenance.exportBackup(),
@@ -543,14 +548,14 @@ export class OfficeServices {
                     updatedAt: new Date().toISOString(),
                 };
                 await this.library.save(snippet);
-                this.libraryWindow?.webContents.send(C.libraryChanged);
+                this.sendToWindow(this.libraryWindow, C.libraryChanged);
                 this.dismissCubeAI();
             },
             openCubeAIDraftInLibrary:async value=>{
                 const draft = this.parseCubeAIDraftInput(value, false);
                 this.dismissCubeAI();
                 await this.showLibrary();
-                this.libraryWindow?.webContents.send(C.libraryDraft, draft);
+                this.sendToWindow(this.libraryWindow, C.libraryDraft, draft);
             },
             generateWeeklyDigest:value=>{
                 const req = record(value);

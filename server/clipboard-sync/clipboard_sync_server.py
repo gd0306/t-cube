@@ -747,15 +747,27 @@ class RelayHTTPServer:
     async def _read_http_request(
         self, reader: asyncio.StreamReader
     ) -> Optional[Tuple[str, str, str, Dict[str, str], bytes, bool]]:
+        # Wait for the first byte first so idle keep-alive timeouts close silently without 408.
         try:
-            raw_head = await asyncio.wait_for(
+            first_byte = await asyncio.wait_for(
+                reader.readexactly(1),
+                timeout=self.config.read_timeout_seconds,
+            )
+        except (asyncio.IncompleteReadError, asyncio.TimeoutError):
+            return None
+
+        if first_byte in (b"\r", b"\n"):
+            raise RelayError(
+                HTTPStatus.BAD_REQUEST, "malformed_http", close_connection=True
+            )
+
+        try:
+            rest_head = await asyncio.wait_for(
                 reader.readuntil(b"\r\n\r\n"),
                 timeout=self.config.read_timeout_seconds,
             )
         except asyncio.IncompleteReadError as exc:
-            if not exc.partial:
-                return None
-            if len(exc.partial) > self.config.max_header_bytes:
+            if len(first_byte) + len(exc.partial) > self.config.max_header_bytes:
                 raise RelayError(
                     HTTPStatus.BAD_REQUEST, "headers_too_large", close_connection=True
                 ) from exc
@@ -770,6 +782,8 @@ class RelayHTTPServer:
             raise RelayError(
                 HTTPStatus.REQUEST_TIMEOUT, "read_timeout", close_connection=True
             ) from exc
+
+        raw_head = first_byte + rest_head
 
         if len(raw_head) > self.config.max_header_bytes:
             raise RelayError(
@@ -916,17 +930,27 @@ class RelayHTTPServer:
                     close_connection=True,
                 )
             if chunk_size == 0:
-                # Consume trailing headers until CRLFCRLF (or empty CRLF)
+                # Consume trailing headers until empty CRLF, bounded by max_header_bytes.
+                trailer_bytes = 0
                 while True:
                     try:
                         trailer = await asyncio.wait_for(
                             reader.readuntil(b"\r\n"),
                             timeout=self.config.read_timeout_seconds,
                         )
-                    except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError) as exc:
+                    except asyncio.LimitOverrunError as exc:
+                        raise RelayError(
+                            HTTPStatus.BAD_REQUEST, "headers_too_large", close_connection=True
+                        ) from exc
+                    except (asyncio.IncompleteReadError, asyncio.TimeoutError) as exc:
                         raise RelayError(
                             HTTPStatus.BAD_REQUEST, "malformed_chunked_body", close_connection=True
                         ) from exc
+                    trailer_bytes += len(trailer)
+                    if trailer_bytes > self.config.max_header_bytes:
+                        raise RelayError(
+                            HTTPStatus.BAD_REQUEST, "headers_too_large", close_connection=True
+                        )
                     if trailer == b"\r\n":
                         break
                 return bytes(chunks)

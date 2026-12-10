@@ -59,7 +59,8 @@ final class ClipboardHistoryModel: ObservableObject {
                     at: entry.capturedAt,
                     isPinned: entry.isPinned,
                     category: entry.category,
-                    categorySource: entry.categorySource
+                    categorySource: entry.categorySource,
+                    sourceDeviceName: entry.sourceDeviceName
                 )
             }
             persistArchive()

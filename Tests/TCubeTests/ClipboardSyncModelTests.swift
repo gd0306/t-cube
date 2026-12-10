@@ -1163,4 +1163,247 @@ struct ClipboardSyncModelTests {
         try await Task.sleep(for: .milliseconds(30))
         #expect(!history.entries.contains(where: { $0.text == "late after clear" }))
     }
+
+    @Test func setArchiveEnabledPreservesRemoteSourceDeviceName() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let archiveURL = dir.appendingPathComponent("clipboard-archive.json")
+        let archiveStore = ClipboardArchiveStore(url: archiveURL)
+        let board = NSPasteboard(name: NSPasteboard.Name("tcube-archive-source-\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+
+        let history = ClipboardHistoryModel(pasteboard: board, schedulesPolling: false)
+        defer { history.shutdown() }
+        history.attachArchive(store: archiveStore, enabled: false)
+        history.enable()
+
+        #expect(history.receiveRemoteText("remote before archive enabled", sourceDeviceName: "Office-Win", writeToPasteboard: false))
+        #expect(history.entries.first?.sourceDeviceName == "Office-Win")
+
+        history.setArchiveEnabled(true, clearExisting: false)
+
+        let loadedArchive = try archiveStore.load(pruningAt: Date())
+        #expect(loadedArchive.entries.count == 1)
+        #expect(loadedArchive.entries[0].text == "remote before archive enabled")
+        #expect(loadedArchive.entries[0].sourceDeviceName == "Office-Win")
+    }
+
+    @Test func staleDecryptHintClearsOnCleanRecoveryAndConfigChanges() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let step = LockedBox(0)
+        let firstFailGate = AsyncFlag()
+        let proceedToGoodGate = AsyncFlag()
+        let recoveredGate = AsyncFlag()
+        let proceedToSecondBadGate = AsyncFlag()
+        let secondFailGate = AsyncFlag()
+        let phase = LockedBox(0)
+
+        let badItem1 = try makeEncryptedPollItem(
+            syncKey: sampleKey2,
+            seq: 2,
+            deviceId: "peer-wrong",
+            deviceName: "OtherDevice",
+            text: "wrong key 1"
+        )
+        let goodItem1 = try makeEncryptedPollItem(
+            syncKey: sampleKey1,
+            seq: 3,
+            deviceId: "peer-right",
+            deviceName: "ValidPC",
+            text: "clean item 1"
+        )
+        let badItem2 = try makeEncryptedPollItem(
+            syncKey: sampleKey2,
+            seq: 4,
+            deviceId: "peer-wrong",
+            deviceName: "OtherDevice",
+            text: "wrong key 2"
+        )
+
+        let transport = MockClipboardSyncTransport(
+            pollHandler: { _ in
+                let p = phase.get()
+                let current = step.increment()
+                if p == 0 {
+                    switch current {
+                    case 1:
+                        return ClipboardSyncPollResponse(ok: true, epoch: "e1", reset: false, latestSeq: 1, items: [])
+                    case 2:
+                        return ClipboardSyncPollResponse(ok: true, epoch: "e1", reset: false, latestSeq: 2, items: [badItem1])
+                    case 3:
+                        await firstFailGate.signal()
+                        await proceedToGoodGate.wait()
+                        return ClipboardSyncPollResponse(ok: true, epoch: "e1", reset: false, latestSeq: 3, items: [goodItem1])
+                    case 4:
+                        await recoveredGate.signal()
+                        await proceedToSecondBadGate.wait()
+                        return ClipboardSyncPollResponse(ok: true, epoch: "e1", reset: false, latestSeq: 4, items: [badItem2])
+                    default:
+                        await secondFailGate.signal()
+                        try await Task.sleep(for: .seconds(5))
+                        return ClipboardSyncPollResponse(ok: true, epoch: "e1", reset: false, latestSeq: 4, items: [])
+                    }
+                }
+                try await Task.sleep(for: .seconds(5))
+                return ClipboardSyncPollResponse(ok: true, epoch: "e2", reset: false, latestSeq: 0, items: [])
+            }
+        )
+
+        let (sync, history, board, _, _, _) = makeFixture(dir: dir, transport: transport)
+        defer { sync.stop(); board.releaseGlobally() }
+
+        history.enable()
+        var draft = sync.settings
+        draft.enabled = true
+        #expect(sync.saveSettings(draft, newSyncKey: sampleKey1))
+
+        await firstFailGate.wait()
+        let sawHint = await waitUntil { sync.statusHint?.contains("解密") == true }
+        #expect(sawHint)
+        await proceedToGoodGate.signal()
+
+        // Clean inbound recovery (!sawDecryptionFailure && !accepted.isEmpty) clears decrypt-failure statusHint
+        await recoveredGate.wait()
+        let clearedOnRecovery = await waitUntil {
+            history.entries.contains(where: { $0.text == "clean item 1" }) && sync.statusHint == nil
+        }
+        #expect(clearedOnRecovery)
+        await proceedToSecondBadGate.signal()
+
+        // Trigger decrypt failure again, then verify saveSettings changing key/URL/deviceId clears stale hint
+        await secondFailGate.wait()
+        let sawHintAgain = await waitUntil { sync.statusHint?.contains("解密") == true }
+        #expect(sawHintAgain)
+
+        phase.set(1)
+        #expect(sync.saveSettings(draft, newSyncKey: sampleKey2))
+        #expect(sync.statusHint == nil)
+    }
+
+    @Test func clearSecretPreservesSettingsLoadError() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let settingsURL = dir.appendingPathComponent("clipboard-sync-settings.json")
+        let secretURL = dir.appendingPathComponent("clipboard-sync-secret.json")
+        try Data("{corrupt-settings".utf8).write(to: settingsURL)
+        let secretStore = ClipboardSyncSecretStore(url: secretURL)
+        try secretStore.setSyncKey(sampleKey1)
+
+        let (sync, _, board, _, _, _) = makeFixture(dir: dir)
+        defer { sync.stop(); board.releaseGlobally() }
+
+        #expect(sync.settingsLoadError != nil)
+        #expect(sync.secretLoadError == nil)
+        #expect(sync.hasSyncKey)
+        #expect(sync.lastError == sync.settingsLoadError)
+        #expect(sync.connectionState == .error(sync.settingsLoadError!))
+
+        #expect(sync.clearSecret())
+        #expect(!sync.hasSyncKey)
+        #expect(sync.settingsLoadError != nil)
+        #expect(sync.lastError == sync.settingsLoadError)
+        #expect(sync.connectionState == .error(sync.settingsLoadError!))
+    }
+
+    @Test func pushManualGenerationGuardPreventsStaleErrorOverwrite() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let pushGate = PollGate()
+        let pushEntered = AsyncFlag()
+
+        let transport = MockClipboardSyncTransport(
+            pushHandler: { _ in
+                await pushEntered.signal()
+                _ = try await pushGate.suspendAndWait()
+                return ClipboardSyncPushResponse(ok: true, seq: 1, epoch: "e1", serverTime: 1000)
+            }
+        )
+
+        let (sync, history, board, _, _, _) = makeFixture(dir: dir, transport: transport)
+        defer { sync.stop(); board.releaseGlobally() }
+
+        history.enable()
+        var draft = sync.settings
+        draft.enabled = true
+        #expect(sync.saveSettings(draft, newSyncKey: sampleKey1))
+
+        let pushTask = Task { @MainActor in
+            try await sync.pushManual(text: "in-flight manual push", confirmedSensitive: false)
+        }
+        await pushEntered.wait()
+
+        // Rotate key while pushManual is in-flight -> bumps generation and resets lastError
+        #expect(sync.saveSettings(draft, newSyncKey: sampleKey2))
+        #expect(sync.lastError == nil)
+
+        // Resolve the stale in-flight push with an error; it must NOT overwrite sync.lastError
+        await pushGate.resume(with: .failure(ClipboardSyncError.unauthorized))
+        await #expect(throws: ClipboardSyncError.unauthorized) {
+            try await pushTask.value
+        }
+        #expect(sync.lastError == nil)
+    }
+
+    @Test func pollBackoffHonorsRetryAfterAndCapsAtSixtySeconds() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let recordedDelays = LockedBox<[TimeInterval]>([])
+        let pollAttempt = LockedBox(0)
+        let doneGate = AsyncFlag()
+
+        let transport = MockClipboardSyncTransport(
+            pollHandler: { _ in
+                let attempt = pollAttempt.increment()
+                switch attempt {
+                case 1:
+                    throw ClipboardSyncError.serverError(statusCode: 503, code: "unavailable")
+                case 2:
+                    throw ClipboardSyncError.rateLimited(retryAfterSeconds: 7)
+                case 3:
+                    throw ClipboardSyncError.rateLimited(retryAfterSeconds: 120)
+                case 4:
+                    throw ClipboardSyncError.rateLimited(retryAfterSeconds: 1)
+                case 5:
+                    await doneGate.signal()
+                    return ClipboardSyncPollResponse(ok: true, epoch: "e1", reset: false, latestSeq: 1, items: [])
+                default:
+                    try await Task.sleep(for: .seconds(5))
+                    return ClipboardSyncPollResponse(ok: true, epoch: "e1", reset: false, latestSeq: 1, items: [])
+                }
+            }
+        )
+
+        let settingsStore = ClipboardSyncSettingsStore(url: dir.appendingPathComponent("clipboard-sync-settings.json"))
+        let secretStore = ClipboardSyncSecretStore(url: dir.appendingPathComponent("clipboard-sync-secret.json"))
+        let board = NSPasteboard(name: NSPasteboard.Name("tcube-sync-429-\(UUID().uuidString)"))
+        let history = ClipboardHistoryModel(pasteboard: board, schedulesPolling: false)
+        let sync = ClipboardSyncModel(
+            settingsStore: settingsStore,
+            secretStore: secretStore,
+            transport: transport,
+            history: history,
+            backoffSchedule: [2, 4, 8, 16, 30],
+            pushRetryDelay: 0.01,
+            sleepHandler: { delay in
+                recordedDelays.set(recordedDelays.get() + [delay])
+                await Task.yield()
+            }
+        )
+        defer { sync.stop(); board.releaseGlobally() }
+
+        var draft = sync.settings
+        draft.enabled = true
+        #expect(sync.saveSettings(draft, newSyncKey: sampleKey1))
+
+        await doneGate.wait()
+        // Attempt 1 (503) -> 2s; Attempt 2 (429 Retry-After: 7) -> 7s;
+        // Attempt 3 (429 Retry-After: 120) -> 60s cap; Attempt 4 (429 Retry-After: 1) -> max(16, 1) = 16s
+        #expect(recordedDelays.get() == [2, 7, 60, 16])
+    }
 }
