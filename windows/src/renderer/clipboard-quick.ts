@@ -1,6 +1,7 @@
 import { clipboardTextTools, type AITextToolSelection } from './clipboard-text-tools';
 import { CLIPBOARD_TEXT_ACTIONS, processClipboardText, clipboardTextNotice, type ClipboardTextAction } from '../shared/clipboard-text-processing';
-import type { ClipboardHistoryBridge, ClipboardHistoryState } from '../shared/clipboard-history';
+import { normalizeSourceDeviceName, type ClipboardHistoryBridge, type ClipboardHistoryState } from '../shared/clipboard-history';
+import type { ClipboardSyncBridge } from '../shared/clipboard-sync';
 import { CLIPBOARD_CATEGORIES, type AIAssistantBridge, type AIAssistantState } from '../shared/ai-assistant';
 
 const SENSITIVE_PREFIX = 'SENSITIVE_CONFIRM_REQUIRED:';
@@ -32,6 +33,12 @@ export type QuickHistoryBridge = Pick<
             | 'openAISettings'
             | 'showLibraryWithAI'
             | 'useClipboardQuickText'
+        >
+    > &
+    Partial<
+        Pick<
+            ClipboardSyncBridge,
+            'getClipboardSyncState' | 'onClipboardSyncStateChanged' | 'pushClipboardEntryToSync'
         >
     >;
 
@@ -329,9 +336,11 @@ export class ClipboardQuickPanel {
             .filter(entry => {
                 if (this.selectedAICategory && !('thumbnail' in entry) && entry.category !== this.selectedAICategory) return false;
                 if (!q) return true;
-                return 'thumbnail' in entry
-                    ? `图片 ${entry.width} × ${entry.height}`.toLowerCase().includes(q)
-                    : entry.text.toLowerCase().includes(q);
+                if ('thumbnail' in entry) {
+                    return `图片 ${entry.width} × ${entry.height}`.toLowerCase().includes(q);
+                }
+                const sourceDevice = normalizeSourceDeviceName(entry.sourceDeviceName)?.toLowerCase() ?? '';
+                return entry.text.toLowerCase().includes(q) || sourceDevice.includes(q);
             })
             .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.copiedAt - a.copiedAt);
         this.visibleIds = entries.map(entry => entry.id);
@@ -356,11 +365,21 @@ export class ClipboardQuickPanel {
             const copy = this.button(label, () => { void this.run(() => this.bridge.copyClipboardQuickEntry(entry.id)); });
             copy.className = 'quick-copy'; copy.setAttribute('aria-label', `${image ? '复制图片' : '复制文字'}：${label}`);
             if (image) { const thumb = document.createElement('img'); thumb.src = entry.thumbnail; thumb.alt = '历史图片'; thumb.className = 'quick-thumbnail'; copy.prepend(thumb); }
-            else if (entry.category) {
-                const badge = document.createElement('span');
-                badge.className = 'quick-cat-badge';
-                badge.textContent = entry.category;
-                copy.prepend(badge);
+            else {
+                const sourceDevice = normalizeSourceDeviceName(entry.sourceDeviceName);
+                if (sourceDevice) {
+                    const deviceBadge = document.createElement('span');
+                    deviceBadge.className = 'quick-device-badge';
+                    deviceBadge.textContent = sourceDevice;
+                    deviceBadge.title = `来自设备：${sourceDevice}`;
+                    copy.prepend(deviceBadge);
+                }
+                if (entry.category) {
+                    const badge = document.createElement('span');
+                    badge.className = 'quick-cat-badge';
+                    badge.textContent = entry.category;
+                    copy.prepend(badge);
+                }
             }
             row.append(copy);
             const actions = document.createElement('div'); actions.className = 'quick-actions';

@@ -267,7 +267,7 @@ try {
     await until(() => settings.locator('body').innerText(), value => value.includes('T-Cube'), 'Settings not rendered');
     await until(() => settings.locator('.slot').count(), count => count === 4, 'Settings slots not rendered');
     await sendPreviewIcons();
-    assert.equal(await settings.locator('nav svg').count(), 7);
+    assert.equal(await settings.locator('nav svg').count(), 8);
     assert.equal(await settings.locator('nav [aria-current="page"]').count(), 1);
     const beforeAppearance = structuredClone((await snapshot()).state.configuration);
     await settings.locator('nav [data-page="appearance"]').click();

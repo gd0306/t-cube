@@ -1,8 +1,10 @@
 import { clipboardTextTools, type AITextToolSelection } from './clipboard-text-tools';
 import { CLIPBOARD_TEXT_ACTIONS, processClipboardText, clipboardTextNotice, type ClipboardTextAction } from '../shared/clipboard-text-processing';
 import type { DesktopBridge } from '../shared/contracts';
-import { mergeHistoryText, type ClipboardHistoryState, type ClipboardMergeRequest } from '../shared/clipboard-history';
+import { mergeHistoryText, normalizeSourceDeviceName, type ClipboardHistoryState, type ClipboardMergeRequest } from '../shared/clipboard-history';
+import type { ClipboardSyncState } from '../shared/clipboard-sync';
 import { CLIPBOARD_CATEGORIES, type AIAssistantState } from '../shared/ai-assistant';
+import { extractSensitiveConfirmPrompt, formatSettingsError } from './state';
 
 const SENSITIVE_PREFIX = 'SENSITIVE_CONFIRM_REQUIRED:';
 
@@ -21,6 +23,7 @@ interface AIProcessingState {
 export class ClipboardHistoryPanel {
     private state: ClipboardHistoryState = { isEnabled: false, entries: [], totalBytes: 0 };
     private aiState: AIAssistantState | null = null;
+    private syncState: ClipboardSyncState | null = null;
     private selectedId: string | undefined;
     private selected = new Set<string>();
     private category: 'text' | 'images' = 'text';
@@ -39,8 +42,12 @@ export class ClipboardHistoryPanel {
     private status = document.createElement('p');
     private processing: { id: string; action: ClipboardTextAction; source: string; text: string; editing: boolean } | undefined;
     private aiProcessing: AIProcessingState | undefined;
+    private syncConfirm: { id: string; prompt: string } | undefined;
+    private syncPushingId: string | undefined;
     private aiGen = 0;
     private aiVersion = 0;
+    private syncGen = 0;
+    private syncVersion = 0;
     private disposed = false;
     private busy = false;
     private editDraft: { id: string; text: string } | undefined;
@@ -50,6 +57,7 @@ export class ClipboardHistoryPanel {
     private imagePreview: { id: string; pending: Promise<string | null> } | undefined;
     private unsubscribe: () => void;
     private unsubscribeAI: () => void;
+    private unsubscribeSync: () => void;
 
     constructor(private readonly root: HTMLElement, private readonly bridge: DesktopBridge, private readonly saveDraft: (text: string) => void) {
         root.className = 'clipboard-history';
@@ -73,6 +81,7 @@ export class ClipboardHistoryPanel {
             const button = this.button(label, () => {
                 this.category = category;
                 this.processing = undefined;
+                this.syncConfirm = undefined;
                 this.cancelAIProcessing();
                 this.imagePreview = undefined;
                 this.selected.clear();
@@ -89,7 +98,7 @@ export class ClipboardHistoryPanel {
         const columns = document.createElement('div'); columns.className = 'history-columns';
         const aside = document.createElement('aside');
         this.search.type = 'search'; this.search.placeholder = '搜索剪贴板历史'; this.search.setAttribute('aria-label', '搜索剪贴板历史');
-        this.search.oninput = () => { this.processing = undefined; this.cancelAIProcessing(); this.selected.clear(); this.selectedId = undefined; this.render(); };
+        this.search.oninput = () => { this.processing = undefined; this.syncConfirm = undefined; this.cancelAIProcessing(); this.selected.clear(); this.selectedId = undefined; this.render(); };
         this.list.className = 'history-list'; this.list.setAttribute('aria-label', '剪贴板历史列表');
         this.detail.className = 'history-detail'; this.detail.setAttribute('aria-label', '历史详情');
         aside.append(this.search, this.categoryFilters, this.list); columns.append(aside, this.detail);
@@ -105,6 +114,17 @@ export class ClipboardHistoryPanel {
                 if (!this.editDraft && !this.processing?.editing && !this.aiProcessing) this.render();
             })
             : () => {};
+        this.unsubscribeSync = typeof bridge.onClipboardSyncStateChanged === 'function'
+            ? bridge.onClipboardSyncStateChanged(sync => {
+                if (this.disposed) return;
+                this.syncVersion++;
+                this.syncState = sync;
+                if (!sync.settings.enabled || !sync.hasSyncKey) {
+                    this.syncConfirm = undefined;
+                }
+                if (!this.editDraft && !this.processing?.editing && !this.aiProcessing) this.render();
+            })
+            : () => {};
         const version = this.version;
         void bridge.getClipboardHistory().then(state => { if (!this.disposed && this.version === version) this.update(state); }).catch(() => { if (!this.disposed) this.status.textContent = '暂时无法读取历史状态。'; });
         if (bridge.getAIState) {
@@ -115,6 +135,14 @@ export class ClipboardHistoryPanel {
                 if (!this.editDraft && !this.processing?.editing && !this.aiProcessing) this.render();
             }).catch(() => {});
         }
+        if (typeof bridge.getClipboardSyncState === 'function') {
+            const syncVer = this.syncVersion;
+            void bridge.getClipboardSyncState().then(sync => {
+                if (this.disposed || syncVer !== this.syncVersion) return;
+                this.syncState = sync;
+                if (!this.editDraft && !this.processing?.editing && !this.aiProcessing) this.render();
+            }).catch(() => {});
+        }
         this.render();
     }
 
@@ -122,7 +150,11 @@ export class ClipboardHistoryPanel {
         this.disposed = true;
         this.unsubscribe();
         this.unsubscribeAI();
+        this.unsubscribeSync();
         this.cancelAIProcessing();
+        this.syncGen++;
+        this.syncConfirm = undefined;
+        this.syncPushingId = undefined;
         this.previewVersion++;
         this.imagePreview = undefined;
         this.detail.replaceChildren();
@@ -135,19 +167,27 @@ export class ClipboardHistoryPanel {
 
     private update(state: ClipboardHistoryState): void {
         const notice = state.recordingNotice || state.imageNotice;
-        if (notice) this.status.textContent = notice;
-        else if (this.state.recordingNotice || this.state.imageNotice) this.status.textContent = '';
+        if (notice) {
+            this.status.className = 'history-status';
+            this.status.textContent = notice;
+        } else if (this.state.recordingNotice || this.state.imageNotice) {
+            this.status.className = 'history-status';
+            this.status.textContent = '';
+        }
         if (this.imagePreview && !state.images?.some(image => image.id === this.imagePreview!.id)) this.imagePreview = undefined;
         this.state = state;
         this.enabledBefore ||= state.isEnabled;
+        if (this.syncConfirm && !state.entries.some(entry => entry.id === this.syncConfirm!.id)) {
+            this.syncConfirm = undefined;
+        }
         if (this.processing && state.entries.find(entry => entry.id === this.processing!.id)?.text !== this.processing.source) {
-            this.processing = undefined; this.status.textContent = '原记录已修改或删除，请重新选择处理。';
+            this.processing = undefined; this.status.className = 'history-status'; this.status.textContent = '原记录已修改或删除，请重新选择处理。';
         }
         if (this.aiProcessing && state.entries.find(entry => entry.id === this.aiProcessing!.id)?.text !== this.aiProcessing.source) {
-            this.cancelAIProcessing(); this.status.textContent = '原记录已修改或删除，请重新选择 AI 处理。';
+            this.cancelAIProcessing(); this.status.className = 'history-status'; this.status.textContent = '原记录已修改或删除，请重新选择 AI 处理。';
         }
         if (this.editDraft && state.entries.some(entry => entry.id === this.editDraft!.id)) return;
-        if (this.editDraft) { this.editDraft = undefined; this.status.textContent = '编辑的记录已删除或过期。'; }
+        if (this.editDraft) { this.editDraft = undefined; this.status.className = 'history-status'; this.status.textContent = '编辑的记录已删除或过期。'; }
         this.render();
     }
 
@@ -155,10 +195,11 @@ export class ClipboardHistoryPanel {
         if (this.busy) return;
         const editor = this.detail.querySelector('textarea'), selection = editor ? [editor.selectionStart, editor.selectionEnd] as const : undefined;
         let failed = false;
-        this.busy = true; this.status.textContent = ''; this.render();
+        this.busy = true; this.status.className = 'history-status'; this.status.textContent = ''; this.render();
         try { await action(); } catch (err) {
             failed = true;
-            this.status.textContent = err instanceof Error && err.message ? err.message : '操作未完成，请重试；历史条目可能已删除。';
+            this.status.className = 'history-status error';
+            this.status.textContent = formatSettingsError(err) || '操作未完成，请重试；历史条目可能已删除。';
         } finally {
             this.busy = false; this.render();
             if (failed && (this.editDraft || this.processing?.editing)) {
@@ -185,6 +226,41 @@ export class ClipboardHistoryPanel {
                 this.status.textContent = `已完成 ${summary.categorizedCount} 条 AI 分类${skipText}。`;
             }
         });
+    }
+
+    private async pushEntryToSync(id: string, confirmedSensitive: boolean): Promise<void> {
+        if (this.disposed || this.busy || this.syncPushingId || typeof this.bridge.pushClipboardEntryToSync !== 'function') return;
+        const gen = ++this.syncGen;
+        this.syncConfirm = undefined;
+        this.syncPushingId = id;
+        this.status.className = 'history-status';
+        this.status.textContent = '正在加密发送到同步设备…';
+        this.render();
+        try {
+            await this.bridge.pushClipboardEntryToSync({ id, confirmedSensitive });
+            if (this.disposed || gen !== this.syncGen) return;
+            this.syncPushingId = undefined;
+            this.status.className = 'history-status';
+            this.status.textContent = '已通过端到端加密发送到同步设备。';
+            this.render();
+        } catch (err) {
+            if (this.disposed || gen !== this.syncGen) return;
+            this.syncPushingId = undefined;
+            const sensitivePrompt = extractSensitiveConfirmPrompt(err);
+            if (sensitivePrompt !== null) {
+                this.syncConfirm = {
+                    id,
+                    prompt: sensitivePrompt || '检测到可能包含密钥、令牌或敏感凭证，确定通过端到端加密同步到其他设备吗？',
+                };
+                this.status.className = 'history-status';
+                this.status.textContent = '';
+                this.render();
+                return;
+            }
+            this.status.className = 'history-status error';
+            this.status.textContent = formatSettingsError(err) || '发送到同步设备失败，请重试。';
+            this.render();
+        }
     }
 
     private beginAIProcessing(id: string, selection: AITextToolSelection, confirmedSensitive = false): void {
@@ -286,28 +362,41 @@ export class ClipboardHistoryPanel {
         const query = this.search.value.toLocaleLowerCase();
         const entries = this.state.entries.filter(entry => {
             if (this.selectedAICategory && entry.category !== this.selectedAICategory) return false;
-            return entry.text.toLocaleLowerCase().includes(query);
+            if (!query) return true;
+            const sourceDevice = normalizeSourceDeviceName(entry.sourceDeviceName)?.toLocaleLowerCase() ?? '';
+            return entry.text.toLocaleLowerCase().includes(query) || sourceDevice.includes(query);
         });
         const images = this.state.images ?? [];
         const visible = this.category === 'images' ? images : entries;
         for (const id of this.selected) if (!entries.some(entry => entry.id === id)) this.selected.delete(id);
         this.count.textContent = `${this.state.isEnabled ? '正在记录' : '已暂停'} · ${visible.length} ${this.category === 'images' ? '/ 10 张' : `/ ${this.state.entries.length} 条`}`;
         if (!visible.some(entry => entry.id === this.selectedId)) this.selectedId = visible[0]?.id;
+        if (this.syncConfirm && this.syncConfirm.id !== this.selectedId) this.syncConfirm = undefined;
         this.list.replaceChildren(); this.detail.replaceChildren();
 
         const customAIActions = this.aiState?.settings.customTextActions ?? [];
         for (const entry of visible) {
             const wrapper = document.createElement('div'); wrapper.className = 'history-row';
             const image = 'thumbnail' in entry;
-            if (!image) wrapper.append(this.option(`选择文字 ${entries.indexOf(entry) + 1}`, this.selected.has(entry.id), checked => { this.processing = undefined; this.cancelAIProcessing(); if (checked) this.selected.add(entry.id); else this.selected.delete(entry.id); }));
+            if (!image) wrapper.append(this.option(`选择文字 ${entries.indexOf(entry) + 1}`, this.selected.has(entry.id), checked => { this.processing = undefined; this.syncConfirm = undefined; this.cancelAIProcessing(); if (checked) this.selected.add(entry.id); else this.selected.delete(entry.id); }));
             const pinMark = entry.pinned ? '★ ' : '';
-            const row = this.button(image ? `${pinMark}${entry.width} × ${entry.height}` : `${pinMark}${entry.text.slice(0, 160).replace(/\s+/g, ' ')}`, () => { this.processing = undefined; this.cancelAIProcessing(); this.selectedId = entry.id; this.render(); });
+            const row = this.button(image ? `${pinMark}${entry.width} × ${entry.height}` : `${pinMark}${entry.text.slice(0, 160).replace(/\s+/g, ' ')}`, () => { this.processing = undefined; this.syncConfirm = undefined; this.cancelAIProcessing(); this.selectedId = entry.id; this.render(); });
             if (image) { const thumbnail = document.createElement('img'); thumbnail.src = entry.thumbnail; thumbnail.alt = '历史图片缩略图'; row.prepend(thumbnail); }
-            else if (entry.category) {
-                const badge = document.createElement('span');
-                badge.className = 'history-cat-badge';
-                badge.textContent = entry.category;
-                row.prepend(badge);
+            else {
+                const sourceDevice = normalizeSourceDeviceName(entry.sourceDeviceName);
+                if (sourceDevice) {
+                    const deviceBadge = document.createElement('span');
+                    deviceBadge.className = 'history-device-badge';
+                    deviceBadge.textContent = sourceDevice;
+                    deviceBadge.title = `来自设备：${sourceDevice}`;
+                    row.prepend(deviceBadge);
+                }
+                if (entry.category) {
+                    const badge = document.createElement('span');
+                    badge.className = 'history-cat-badge';
+                    badge.textContent = entry.category;
+                    row.prepend(badge);
+                }
             }
             row.disabled ||= Boolean(this.editDraft);
             row.className = `item${entry.id === this.selectedId ? ' active' : ''}`; row.setAttribute('aria-pressed', String(entry.id === this.selectedId)); wrapper.append(row);
@@ -359,6 +448,14 @@ export class ClipboardHistoryPanel {
                     });
                 }));
             }
+            if (this.syncState?.settings.enabled && this.syncState.hasSyncKey && typeof this.bridge.pushClipboardEntryToSync === 'function') {
+                const pushingThis = this.syncPushingId === selected.id;
+                const syncBtn = this.button(pushingThis ? '正在发送…' : '发送到同步设备', () => {
+                    void this.pushEntryToSync(selected.id, false);
+                });
+                syncBtn.disabled = this.busy || Boolean(this.syncPushingId);
+                actions.append(syncBtn);
+            }
             const catSelect = document.createElement('select');
             catSelect.className = 'history-cat-select';
             catSelect.setAttribute('aria-label', '手动设置分类');
@@ -377,6 +474,26 @@ export class ClipboardHistoryPanel {
         }
         actions.append(this.button('删除历史', () => { void this.run(() => this.bridge.deleteClipboardHistoryEntry(selected.id)); }));
         this.detail.append(heading, actions);
+        if (!image && this.syncConfirm?.id === selected.id) {
+            const confirmBar = document.createElement('div');
+            confirmBar.className = 'history-sync-confirm';
+            confirmBar.setAttribute('role', 'alertdialog');
+            const promptText = document.createElement('span');
+            promptText.textContent = this.syncConfirm.prompt;
+            const confirmBtn = this.button('确认加密同步', () => {
+                void this.pushEntryToSync(selected.id, true);
+            });
+            confirmBtn.className = 'primary';
+            confirmBtn.disabled = this.busy || Boolean(this.syncPushingId);
+            const cancelBtn = this.button('取消', () => {
+                this.syncConfirm = undefined;
+                this.status.className = 'history-status';
+                this.status.textContent = '已取消发送疑似敏感内容。';
+                this.render();
+            });
+            confirmBar.append(promptText, confirmBtn, cancelBtn);
+            this.detail.append(confirmBar);
+        }
         if (image) {
             const preview = document.createElement('img'); preview.className = 'history-image-preview'; preview.alt = '所选历史图片预览'; this.detail.append(preview);
             if (this.imagePreview?.id !== selected.id) this.imagePreview = { id: selected.id, pending: this.bridge.getClipboardHistoryImage(selected.id) };

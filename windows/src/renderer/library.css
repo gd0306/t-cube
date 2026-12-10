@@ -84,6 +84,9 @@ body.dragging #detail { outline: 3px solid #4288cf; outline-offset: -6px; }
 .ai-chip{font-size:12px;padding:4px 9px;border-radius:999px;background:#eef3f8;border-color:#d2dce8;color:#415469}
 .ai-chip.active{background:#dcebfa;border-color:#4b89c7;color:#1b538a;font-weight:600}
 .history-cat-badge{display:inline-block;font-size:11px;padding:1px 6px;margin-right:6px;border-radius:999px;background:#e5f0fc;color:#1e5890;font-weight:600;vertical-align:middle}
+.history-device-badge{display:inline-block;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;padding:1px 7px;margin-right:6px;border-radius:999px;border:1px solid #cbd7e6;background:#f2f6fb;color:#415469;font-weight:500;vertical-align:middle}
+.history-sync-confirm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;margin:0 0 16px;border-radius:10px;border:1px solid #efd49a;background:#fff8eb;color:#7a4e0b;font-size:12.5px}
+.history-sync-confirm span{margin-right:auto;line-height:1.5}
 .history-cat-select{padding:7px 9px;font-size:12.5px}
 .history-status.error{color:#a4342e}
 
@@ -132,6 +135,8 @@ body.dragging #detail { outline: 3px solid #4288cf; outline-offset: -6px; }
     .history-status.error { color: #ffb3ae; }
     .ai-chip { background: #222b37; border-color: #3a4758; color: #c4d0df; }
     .ai-chip.active, .history-cat-badge { background: #23384f; border-color: #4676a8; color: #b9dcff; }
+    .history-device-badge { background: #222b37; border-color: #3a4758; color: #c4d0df; }
+    .history-sync-confirm { background: #362a14; border-color: #6b4e1e; color: #f6d58e; }
     .digest-banner { background: #1d2734; border-color: #334357; color: #d6e2f0; }
     .digest-banner.warn { background: #362a14; border-color: #6b4e1e; color: #f6d58e; }
     .digest-banner.accent { background: #1b2f47; border-color: #3a6494; color: #cde4ff; }
@@ -147,4 +152,7 @@ body.dragging #detail { outline: 3px solid #4288cf; outline-offset: -6px; }
     input:not([type=checkbox]), select, textarea, .history-row .clipboard-text-tools { background: #151b23; border-color: #3a4758; color: #e6edf5; }
     .item.active, .library-modes button[aria-pressed="true"] { background: #23384f; border-color: #4676a8; color: #dceeff; }
     #error { background: #3b1f22; color: #ffb3ae; }
+}
+@media (forced-colors: active) {
+    .history-cat-badge, .history-device-badge, .history-sync-confirm { background: Canvas; color: CanvasText; border: 1px solid ButtonText; }
 }
