@@ -18,6 +18,8 @@ struct EditorView: View {
     var desktop: DesktopAutoHideSettings? = nil
     var controlHold: ControlHoldSettings? = nil
     var aiAssistant: AIAssistantModel? = nil
+    var clipboardSync: ClipboardSyncModel? = nil
+    var clipboardHistory: ClipboardHistoryModel? = nil
     @ObservedObject var navigation: SettingsNavigation = SettingsNavigation()
 
     private var selection: SettingsPage {
@@ -50,6 +52,9 @@ struct EditorView: View {
                     }
                     if let aiAssistant {
                         page(.aiAssistant) { AISettingsView(model: aiAssistant, appModel: model) }
+                    }
+                    if let clipboardSync {
+                        page(.clipboardSync) { ClipboardSyncSettingsView(model: clipboardSync, history: clipboardHistory) }
                     }
                     page(.maintenance) { MaintenanceSettingsView(model: model, isActive: selection == .maintenance) }
                     if let lifecycle {
@@ -113,6 +118,8 @@ struct EditorView: View {
         switch page {
         case .desktop: desktop != nil || performance != nil || controlHold != nil
         case .aiAssistant: aiAssistant != nil
+        case .clipboardSync: clipboardSync != nil
+        case .maintenance: true
         case .lifecycle: lifecycle != nil
         default: true
         }
@@ -129,7 +136,7 @@ struct EditorView: View {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case launchers, appearance, desktop, aiAssistant, maintenance, lifecycle
+    case launchers, appearance, desktop, aiAssistant, clipboardSync, maintenance, lifecycle
     var id: Self { self }
     var title: String {
         switch self {
@@ -137,6 +144,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "外观"
         case .desktop: "桌面与性能"
         case .aiAssistant: "AI 助手"
+        case .clipboardSync: "跨设备同步"
         case .maintenance: "配置与备份"
         case .lifecycle: "启动与更新"
         }
@@ -147,6 +155,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "选择材质、颜色与动效，打造你的桌面立方体。"
         case .desktop: "让立方体融入桌面，兼顾流畅与节能。"
         case .aiAssistant: "配置本机大模型 API，赋能智能分类、快捷处理与每周汇总。"
+        case .clipboardSync: "通过端到端加密中继，在多台电脑间实时同步纯文本剪贴板。"
         case .maintenance: "备份你的设置，管理与修复本地入口。"
         case .lifecycle: "管理登录启动，获取 T-Cube 的新版本。"
         }
@@ -157,6 +166,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "paintpalette"
         case .desktop: "desktopcomputer"
         case .aiAssistant: "sparkles"
+        case .clipboardSync: "laptopcomputer.and.iphone"
         case .maintenance: "externaldrive"
         case .lifecycle: "arrow.triangle.2.circlepath"
         }

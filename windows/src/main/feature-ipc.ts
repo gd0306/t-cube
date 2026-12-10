@@ -25,7 +25,11 @@ export const FEATURE_ROLES:Partial<Record<keyof DesktopBridge,WindowRole[]>>={
     useClipboardQuickText:['clipboard-quick'],
     suggestSnippetGroups:['library'],applySnippetGroups:['library'],generateStructuredSnippet:['library','cube-ai'],
     generateWeeklyDigest:['library'],deleteWeeklyDigest:['library'],exportWeeklyDigest:['library'],dismissWeeklyReminder:['library'],
-    showWeeklyDigest:['widget','settings','expanded','library','clipboard-quick']
+    showWeeklyDigest:['widget','settings','expanded','library','clipboard-quick'],
+    getClipboardSyncState:['settings','library','clipboard-quick'],
+    saveClipboardSyncSettings:['settings'],clearClipboardSyncSecret:['settings'],
+    generateClipboardSyncKey:['settings'],copyClipboardSyncDraftKey:['settings'],
+    testClipboardSyncConnection:['settings'],pushClipboardEntryToSync:['library','clipboard-quick']
 };
 export function registerFeatureIPC(ipc:FeatureIPC,roles:(id:number)=>WindowRole|null,operations:Record<string,(value:unknown)=>unknown>,restoring:()=>boolean,_report?:(error:unknown)=>void):void{
     for(const[name,allowed]of Object.entries(FEATURE_ROLES)){

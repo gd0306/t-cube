@@ -2,6 +2,7 @@ import { openRenameTargetDialog, openURLTargetPicker } from './url-target-picker
 import { renderMaintenance } from './maintenance';
 import { renderLifecycle } from './lifecycle';
 import { renderAISettings } from './ai-settings';
+import { renderClipboardSyncSettings } from './clipboard-sync-settings';
 import { defaultConfiguration, THEMES } from '../core/configuration';
 import type { AICustomTextAction } from '../shared/ai-assistant';
 import { matchAIActionTarget } from '../shared/shortcut-targets';
@@ -26,6 +27,7 @@ let preferences: PreferenceQueue | undefined;
 let contentPointerActive = false;
 let renderPending = false;
 let aiCleanup: (() => void) | null = null;
+let syncCleanup: (() => void) | null = null;
 let aiCustomActions: AICustomTextAction[] = [];
 void window.tcube.getAIState().then(state => { aiCustomActions = state.settings.customTextActions; }).catch(() => {});
 window.tcube.onAIStateChanged(state => { aiCustomActions = state.settings.customTextActions; });
@@ -618,8 +620,9 @@ function renderPerformance() {
     }).catch(reason=>{holder.textContent=String(reason);});
 }
 function render(force = false) {
-    if (!snapshot && page !== 'ai') return;
+    if (!snapshot && page !== 'ai' && page !== 'sync') return;
     if (!force && page === 'ai' && content.querySelector('.ai-settings-root')) return;
+    if (!force && page === 'sync' && content.querySelector('.sync-settings-root')) return;
     renderPending = true;
     if (!force && (contentPointerActive || shouldDeferSettingsRender(page, document.activeElement?.id ?? null, document.activeElement?.tagName)))
         return;
@@ -627,9 +630,15 @@ function render(force = false) {
     closeSlotMenu(false);
     aiCleanup?.();
     aiCleanup = null;
+    syncCleanup?.();
+    syncCleanup = null;
     content.replaceChildren();
     if (page === 'ai') {
         aiCleanup = renderAISettings(content);
+        return;
+    }
+    if (page === 'sync') {
+        syncCleanup = renderClipboardSyncSettings(content);
         return;
     }
     if (!snapshot) return;

@@ -38,6 +38,7 @@ final class SnippetLibraryController {
     let model: SnippetLibraryModel
     let history: ClipboardHistoryModel
     let aiAssistant: AIAssistantModel?
+    let clipboardSync: ClipboardSyncModel?
     private let pasteboard: NSPasteboard
     private let navigation = ClipboardPanelNavigation()
     var currentNavigationMode: ClipboardPanelNavigation.Mode { navigation.mode }
@@ -65,14 +66,19 @@ final class SnippetLibraryController {
         aiAssistant: aiAssistant)
 
     init(pasteboard: NSPasteboard = .general, history: ClipboardHistoryModel? = nil, model: SnippetLibraryModel? = nil,
-         controlHoldSettings: ControlHoldSettings? = nil, aiAssistant: AIAssistantModel? = nil) {
+         controlHoldSettings: ControlHoldSettings? = nil, aiAssistant: AIAssistantModel? = nil,
+         clipboardSync: ClipboardSyncModel? = nil) {
         self.pasteboard = pasteboard
         self.history = history ?? ClipboardHistoryModel(pasteboard: pasteboard)
         self.model = model ?? SnippetLibraryModel()
         self.controlHoldSettings = controlHoldSettings
         self.aiAssistant = aiAssistant
+        self.clipboardSync = clipboardSync
         if let aiAssistant {
             aiAssistant.attach(history: self.history, library: self.model)
+        }
+        if let clipboardSync {
+            clipboardSync.attach(history: self.history)
         }
         rememberExternal()
         restoreObserver = NotificationCenter.default.addObserver(forName: .tCubeLibraryDidRestore, object: nil, queue: .main) { [weak self] notification in
@@ -233,6 +239,7 @@ final class SnippetLibraryController {
             window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             window.contentView = NSHostingView(rootView: ClipboardPanelView(
                 navigation: navigation, library: model, history: history, aiAssistant: aiAssistant,
+                clipboardSync: clipboardSync,
                 useText: { [weak self] text, paste in self?.use(text, paste: paste) },
                 useImage: { [weak self] image, paste in self?.useImage(image, paste: paste) },
                 requestPasteAccess: { [weak self] in self?.requestPasteAccess() }))

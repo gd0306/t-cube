@@ -19,14 +19,7 @@ struct ClipboardQuickView: View {
     private var rows: [Row] {
         let query = controller.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let texts = history.entries.filter { entry in
-            if let selectedCategory = controller.selectedCategory {
-                if selectedCategory.isEmpty {
-                    guard entry.category == nil else { return false }
-                } else {
-                    guard entry.category == selectedCategory else { return false }
-                }
-            }
-            return query.isEmpty || entry.text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+            ClipboardQuickController.matchesEntry(entry, query: query, selectedCategory: controller.selectedCategory)
         }.map(Row.text)
         let images = controller.selectedCategory == nil ? history.images.filter { query.isEmpty || "图片 \($0.width) × \($0.height)".contains(query) }.map(Row.image) : []
         return (texts + images).sorted { lhs, rhs in
@@ -164,6 +157,9 @@ struct ClipboardQuickView: View {
                                         .padding(.horizontal, 6).padding(.vertical, 1.5)
                                         .background(.primary.opacity(0.08), in: Capsule())
                                         .foregroundStyle(muted)
+                                }
+                                if let sourceDevice = ClipboardHistory.normalizedSourceDeviceName(entry.sourceDeviceName) {
+                                    ClipboardSourceDeviceBadge(deviceName: sourceDevice, foreground: muted)
                                 }
                             }
                         }

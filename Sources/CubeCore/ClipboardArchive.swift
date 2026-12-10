@@ -13,6 +13,7 @@ public struct ArchivedClipboardEntry: Identifiable, Codable, Equatable, Sendable
     public var category: String?
     public var categorySource: ClipboardCategorySource?
     public var categorizedAt: Date?
+    public var sourceDeviceName: String?
 
     public init(
         id: UUID = UUID(),
@@ -21,7 +22,8 @@ public struct ArchivedClipboardEntry: Identifiable, Codable, Equatable, Sendable
         isPinned: Bool = false,
         category: String? = nil,
         categorySource: ClipboardCategorySource? = nil,
-        categorizedAt: Date? = nil
+        categorizedAt: Date? = nil,
+        sourceDeviceName: String? = nil
     ) {
         self.id = id
         self.text = text
@@ -30,6 +32,7 @@ public struct ArchivedClipboardEntry: Identifiable, Codable, Equatable, Sendable
         self.category = category
         self.categorySource = categorySource
         self.categorizedAt = categorizedAt
+        self.sourceDeviceName = sourceDeviceName
     }
 }
 
@@ -77,9 +80,11 @@ public struct ClipboardArchive: Codable, Equatable, Sendable {
         isPinned: Bool = false,
         category: String? = nil,
         categorySource: ClipboardCategorySource? = nil,
-        categorizedAt: Date? = nil
+        categorizedAt: Date? = nil,
+        sourceDeviceName: String? = nil
     ) -> Bool {
         guard ClipboardHistory.accepts(text), !SensitiveTextFilter.isSensitive(text) else { return false }
+        let resolvedSourceDeviceName = ClipboardHistory.normalizedSourceDeviceName(sourceDeviceName)
         let existingIndex = entries.firstIndex { $0.text.utf8.elementsEqual(text.utf8) }
         let resolvedID: UUID
         let resolvedPin: Bool
@@ -109,7 +114,8 @@ public struct ClipboardArchive: Codable, Equatable, Sendable {
             isPinned: resolvedPin,
             category: resolvedCategory,
             categorySource: resolvedSource,
-            categorizedAt: resolvedCategorizedAt
+            categorizedAt: resolvedCategorizedAt,
+            sourceDeviceName: resolvedSourceDeviceName
         )
         entries.append(entry)
         sortEntries()

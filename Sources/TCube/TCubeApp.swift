@@ -36,7 +36,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var screenObserver: NSObjectProtocol?
     private let controlHoldSettings = ControlHoldSettings()
     private let aiAssistant = AIAssistantModel()
-    private lazy var snippetLibrary = SnippetLibraryController(controlHoldSettings: controlHoldSettings, aiAssistant: aiAssistant)
+    private let clipboardSync = ClipboardSyncModel()
+    private lazy var snippetLibrary = SnippetLibraryController(
+        controlHoldSettings: controlHoldSettings,
+        aiAssistant: aiAssistant,
+        clipboardSync: clipboardSync
+    )
     private lazy var cubeAIAction = CubeAIActionController(
         aiAssistant: aiAssistant,
         library: snippetLibrary.model,
@@ -60,6 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var autoHide: DesktopAutoHideCoordinator?
     private var desktopPlacement: DesktopPlacementCoordinator?
     private var accessibilityObserver: NSObjectProtocol?
+    private var sleepObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
     private var summonHotKey: EventHotKeyRef?
     private var summonHotKeyHandler: EventHandlerRef?
 
@@ -181,12 +188,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         snippetLibrary.controlHoldReserved = { [weak hover] held in
             hover?.reservesControlHold(held: held, at: NSEvent.mouseLocation) ?? false
         }
+        clipboardSync.attach(history: snippetLibrary.history)
         snippetLibrary.start()
+        clipboardSync.start()
         controlHoldSettings.onSummonShortcutChange = { [weak self] in self?.configureSummonHotKey() }
         configureSummonHotKey()
         lifecycle.start()
         accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { _ = self?.surface.resumeRendering() }
+        }
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.clipboardSync.handleSleep() }
+        }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.clipboardSync.handleWake() }
         }
         screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -400,6 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         autoHide?.stop()
         aiAssistant.stopSchedulers()
         cubeAIAction.stop()
+        clipboardSync.stop()
         snippetLibrary.stop()
         model.stopThemeCycle()
         cubeView.suspendAnimationUpdates()
@@ -407,6 +423,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         faceExpansion?.close()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         if let accessibilityObserver { NSWorkspace.shared.notificationCenter.removeObserver(accessibilityObserver) }
+        if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
     }
 
     private func showEditor(selectingPage page: SettingsPage? = nil) {
@@ -422,7 +440,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.titlebarAppearsTransparent = true
             window.isOpaque = false
             window.backgroundColor = .clear
-            window.contentView = NSHostingView(rootView: EditorView(model: model, lifecycle: lifecycle, performance: performanceSettings, desktop: desktopSettings, controlHold: controlHoldSettings, aiAssistant: aiAssistant, navigation: settingsNavigation))
+            window.contentView = NSHostingView(rootView: EditorView(
+                model: model,
+                lifecycle: lifecycle,
+                performance: performanceSettings,
+                desktop: desktopSettings,
+                controlHold: controlHoldSettings,
+                aiAssistant: aiAssistant,
+                clipboardSync: clipboardSync,
+                clipboardHistory: snippetLibrary.history,
+                navigation: settingsNavigation
+            ))
             window.isReleasedWhenClosed = false
             window.center()
             editor = window

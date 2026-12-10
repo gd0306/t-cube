@@ -12,7 +12,7 @@ import {
     type SnippetGroupSuggestion,
     type WeeklyDigestSchedule,
 } from '../shared/ai-assistant';
-import { CLIPBOARD_HISTORY_LIMITS, type ClipboardCategorySource, type ClipboardHistoryEntry } from '../shared/clipboard-history';
+import { CLIPBOARD_HISTORY_LIMITS, normalizeSourceDeviceName, type ClipboardCategorySource, type ClipboardHistoryEntry } from '../shared/clipboard-history';
 import type { TextSnippet } from '../shared/productivity';
 import { fullSnippetText } from './snippet-library';
 
@@ -62,6 +62,7 @@ export interface ArchivedClipboardEntry {
     category?: string;
     categorySource?: ClipboardCategorySource;
     categorizedAt?: number;
+    sourceDeviceName?: string;
 }
 
 export interface WeeklyDigestSourceBundle {
@@ -630,7 +631,13 @@ export class ClipboardArchive {
     private entries: ArchivedClipboardEntry[] = [];
 
     constructor(initial: ArchivedClipboardEntry[] = []) {
-        this.entries = initial.map(e => ({ ...e }));
+        this.entries = initial.map(e => {
+            const sourceDeviceName = normalizeSourceDeviceName(e.sourceDeviceName);
+            const copy = { ...e };
+            if (sourceDeviceName) copy.sourceDeviceName = sourceDeviceName;
+            else delete copy.sourceDeviceName;
+            return copy;
+        });
         this.sortEntries();
         this.enforceCapacity();
     }
@@ -657,6 +664,7 @@ export class ClipboardArchive {
         category?: string;
         categorySource?: ClipboardCategorySource;
         categorizedAt?: number;
+        sourceDeviceName?: string;
     }): boolean {
         if (!input.text.trim() || input.text.includes('\0')) return false;
         if (Buffer.byteLength(input.text, 'utf8') > CLIPBOARD_HISTORY_LIMITS.itemBytes) return false;
@@ -668,6 +676,7 @@ export class ClipboardArchive {
         let category = input.category;
         let categorySource = input.categorySource;
         let categorizedAt = input.categorizedAt;
+        const sourceDeviceName = normalizeSourceDeviceName(input.sourceDeviceName);
 
         if (existingIndex >= 0) {
             const [old] = this.entries.splice(existingIndex, 1);
@@ -684,6 +693,7 @@ export class ClipboardArchive {
             capturedAt: input.capturedAt ?? Date.now(),
             isPinned,
             ...(category ? { category, categorySource: categorySource ?? 'manual', categorizedAt } : {}),
+            ...(sourceDeviceName ? { sourceDeviceName } : {}),
         });
         this.sortEntries();
         this.enforceCapacity();

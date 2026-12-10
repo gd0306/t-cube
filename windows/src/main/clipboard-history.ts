@@ -26,10 +26,20 @@ export class ClipboardHistoryRecorder {
     private archive = new ClipboardArchive();
     private archiveWriteChain: Promise<void> = Promise.resolve();
     private onNewTextRecorded: ((entry: ClipboardHistoryEntry) => void) | undefined;
+    private readonly newTextListeners = new Set<(entry: ClipboardHistoryEntry) => void>();
+    private readonly enabledListeners = new Set<(enabled: boolean) => void>();
     constructor(private readonly reader: ClipboardHistoryReader, private readonly changed: (state: ClipboardHistoryState) => void,
                 private readonly schedule: HistoryScheduler = schedulePolling) {}
     get state(): ClipboardHistoryState { return { isEnabled: this.enabled, entries: this.history.snapshot(), totalBytes: this.history.totalBytes, images: this.history.imageSnapshot(), totalImageBytes: this.history.totalImageBytes, imageNotice: this.imageNotice, recordingNotice: this.recordingNotice, archiveEnabled: this.archiveEnabled }; }
     setNewTextListener(listener: ((entry: ClipboardHistoryEntry) => void) | undefined): void { this.onNewTextRecorded = listener; }
+    addNewTextListener(listener: (entry: ClipboardHistoryEntry) => void): () => void {
+        this.newTextListeners.add(listener);
+        return () => { this.newTextListeners.delete(listener); };
+    }
+    addEnabledListener(listener: (enabled: boolean) => void): () => void {
+        this.enabledListeners.add(listener);
+        return () => { this.enabledListeners.delete(listener); };
+    }
     async attachArchive(store: ClipboardArchiveStore, enabled: boolean): Promise<void> {
         this.archiveStore = store;
         if (enabled) {
@@ -57,7 +67,7 @@ export class ClipboardHistoryRecorder {
             const current = this.history.snapshot();
             for (let i = current.length - 1; i >= 0; i--) {
                 const e = current[i];
-                nextArchive.record({ id: e.id, text: e.text, capturedAt: e.copiedAt, isPinned: Boolean(e.pinned), category: e.category, categorySource: e.categorySource });
+                nextArchive.record({ id: e.id, text: e.text, capturedAt: e.copiedAt, isPinned: Boolean(e.pinned), category: e.category, categorySource: e.categorySource, sourceDeviceName: e.sourceDeviceName });
             }
             nextArchive.pruneExpired(Date.now());
             this.archive = nextArchive;
@@ -114,6 +124,7 @@ export class ClipboardHistoryRecorder {
         this.lastSequence = this.sequence();
         if (enabled) this.stopTimer = this.schedule(() => { void this.poll(); }, 500);
         this.publish();
+        for (const listener of this.enabledListeners) listener(enabled);
     }
     private sequence(): number | null { try { return this.reader.sequence(); } catch { return null; } }
     async poll(): Promise<void> {
@@ -143,6 +154,7 @@ export class ClipboardHistoryRecorder {
                                 this.queueArchiveSave();
                             }
                             this.onNewTextRecorded?.(recorded);
+                            for (const listener of this.newTextListeners) listener(recorded);
                         }
                     }
                     this.publish();
@@ -158,6 +170,33 @@ export class ClipboardHistoryRecorder {
         this.generation++; this.ownWrites++;
         try { return await write(); }
         finally { this.ownWrites--; this.lastSequence = this.sequence(); }
+    }
+    recordRemoteText(text: string, sourceDeviceName: string, copiedAt = Date.now()): boolean {
+        if (!this.enabled || this.disposed) return false;
+        if (!this.history.record(text, copiedAt, sourceDeviceName)) {
+            if (this.history.recordingBlockedByPins) {
+                this.recordingNotice = '本次文字未记录：置顶记录占用过多容量，请先取消部分置顶。';
+                this.publish();
+            }
+            return false;
+        }
+        this.imageNotice = undefined;
+        this.recordingNotice = undefined;
+        const recorded = this.history.snapshot().find(entry => entry.text === text);
+        if (recorded && this.archiveEnabled) {
+            this.archive.record({
+                id: recorded.id,
+                text: recorded.text,
+                capturedAt: recorded.copiedAt,
+                isPinned: Boolean(recorded.pinned),
+                category: recorded.category,
+                categorySource: recorded.categorySource,
+                sourceDeviceName: recorded.sourceDeviceName,
+            });
+            this.queueArchiveSave();
+        }
+        this.publish();
+        return true;
     }
     edit(id: string, text: string): void {
         this.history.edit(id, text);
@@ -215,6 +254,9 @@ export class ClipboardHistoryRecorder {
     }
     dispose(): void {
         this.generation++; this.enabled = false; this.disposed = true;
+        this.onNewTextRecorded = undefined;
+        this.newTextListeners.clear();
+        this.enabledListeners.clear();
         this.stopTimer?.(); this.stopTimer = undefined; this.history.clear();
     }
     private publish(): void { if (!this.disposed) this.changed(this.state); }

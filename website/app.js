@@ -1,6 +1,6 @@
 'use strict';
 
-const translations = {"t0":{"zh":"产品","en":"Product"},"t1":{"zh":"桌面","en":"Desktop"},"t2":{"zh":"功能","en":"Features"},"t3":{"zh":"通透玻璃","en":"Glass"},"t4":{"zh":"极光流动","en":"Aurora"},"t5":{"zh":"安静待机","en":"At rest"},"t6":{"zh":"外观与交互","en":"Appearance & interaction"},"t7":{"zh":"玻璃与史莱姆双材质；9 款主题、自定义双色渐变，每 10 或 20 秒自动轮换。","en":"Glass and Slime materials; nine themes, custom two-color gradients and automatic cycling every 10 or 20 seconds."},"t8":{"zh":"悬停显示图标并放大 1.1–4.0 倍；移开后恢复。空闲旋转、滚轮与双指滚动、右键拖动旋转。","en":"Hover reveals icons and enlarges the cube by 1.1–4.0×. Move away to restore; use idle rotation, scrolling, two-finger gestures or right-drag rotation."},"t9":{"zh":"macOS 26+ 支持原生 Clear Liquid Glass，早期系统使用磨砂回退；Windows 使用独立玻璃渲染。","en":"macOS 26+ supports native Clear Liquid Glass, with frosted fallbacks on earlier systems. Windows has its own glass renderer."},"t10":{"zh":"Windows 11 22H2+ 设置与快捷面板使用 Acrylic；旧系统、减少透明度与高对比度使用实色回退。尊重减少动态效果。","en":"Settings and quick panels use Acrylic on Windows 11 22H2+; older systems, reduced transparency and high contrast use solid fallbacks. Reduced motion is respected."},"t11":{"zh":"启动与入口","en":"Launchers & shortcuts"},"t12":{"zh":"六个面、每面四项，共 24 个快捷槽位；支持应用、文件夹、文件、网页、13 项系统设置、内置动作与 AI 快捷指令（支持一键「沟通面」预设）。","en":"Six faces with four slots each: 24 shortcuts for apps, folders, files, websites, 13 system settings, built-in actions and AI quick actions (including a one-click Communication Face preset)."},"t13":{"zh":"拖入配置、重命名与跨面移动；可点击直达、展开四图标面板，或一键启动整面入口。移除入口不会删除原文件。","en":"Drag and drop, rename or move across faces. Launch directly, expand a four-icon panel, or launch an entire face at once. Removing a shortcut never deletes originals."},"t14":{"zh":"自动获取网页图标，无法获取时保留默认图标；标题前显示单色地球标记，长标题可悬停查看。","en":"Website icons load automatically, with the default icon as a fallback. Titles carry a monochrome globe marker; hover to read long names."},"t15":{"zh":"Windows 提供可搜索的应用选择器，支持已注册系统／Store 应用与便携 .exe。","en":"Windows includes a searchable application picker for registered desktop, system and Store apps, plus portable .exe files."},"t16":{"zh":"桌面与显示器","en":"Desktop & displays"},"t17":{"zh":"靠近屏幕外侧约 32 逻辑像素，离开约 0.8 秒后收成 10 × 56 控制条；悬停恢复，原位置不变。","en":"Within about 32 logical pixels of an outer display edge, leaving for about 0.8 seconds collapses the cube into a 10 × 56 handle. Hover to restore without changing its saved position."},"t18":{"zh":"macOS 约 0.36 秒吸附、0.46 秒展开；可中断，减少动态效果时跳过空间过渡。","en":"macOS uses an approximately 0.36-second absorption and 0.46-second reveal; transitions can be interrupted and are skipped with reduced motion."},"t19":{"zh":"全屏自动隐藏、全局热键召唤（⌥⌘Space / Ctrl+Alt+Space）、四角／中央放置与位置记忆；显示器检测不读取屏幕像素。","en":"Fullscreen auto-hide, global summon hotkey (⌥⌘Space / Ctrl+Alt+Space), corner/center placement and saved positions. Display detection never reads screen pixels."},"t20":{"zh":"双平台独立调节屏幕亮度：macOS 支持原生屏与外接 DDC/CI（含快捷档位），Windows 支持外接显示器 DDC/CI 背光调节。","en":"Independent display brightness: native and external DDC/CI (with quick presets) on macOS, plus external DDC/CI backlight control on Windows."},"t21":{"zh":"双平台显示器输入切换，均支持 2–4 组自定义端口别名、按显示器保存实测代码并回读确认；校准后可直接从 macOS 菜单栏或 Windows 托盘右键菜单切换。硬件兼容性取决于固件、驱动和连接路径。","en":"Display input switching on both platforms with 2–4 custom port aliases, per-display measured codes and confirmed readback; switch directly from the macOS menu bar or Windows tray right-click menu once calibrated. Compatibility depends on hardware and cables."},"t22":{"zh":"剪贴板与常用内容","en":"Clipboard & reusable content"},"t23":{"zh":"会话历史默认仅存内存，启动后自动记录、可暂停、不导入启动前剪贴板，退出即清除；如需跨重启 AI 分类与周报，可在 AI 助手中按需开启 7 天非敏感纯文本归档。","en":"Session history stays in memory by default, starts on launch, can be paused, skips pre-launch items and clears on quit. Optionally enable a 7-day non-sensitive plain-text archive in AI Assistant for cross-restart classification and weekly digests."},"t24":{"zh":"文字最多 100 条：单条 64 KiB、总计 2 MiB；图片最多 10 张：单张 8 MiB PNG、总计 32 MiB、1600 万像素上限。","en":"Up to 100 text entries: 64 KiB each and 2 MiB total. Up to 10 images: 8 MiB PNG each, 32 MiB total and a 16-megapixel limit."},"t25":{"zh":"立方体外长按 Ctrl（默认 1 秒）唤出快捷历史，支持键盘选择、分类筛选、置顶、复制、编辑、图片另存与删除；完整管理支持搜索、多选合并与 AI 分类。","en":"Hold Ctrl outside the cube (1s default) for quick history: keyboard navigation, category filters, pinning, copy, edit, PNG save and delete. Open full history for search, merging and AI classification."},"t26":{"zh":"空白整理、行去重／排序／合并、大小写、JSON、URL、链接提取、Base64 与时间戳转换均在本地预览；复制或明确保存后才写入。图片不含 OCR。","en":"Whitespace cleanup, line dedup/sort/join, case, JSON, URL, URL extraction, Base64 and timestamp tools preview locally. Write only on copy or explicit save; no image OCR."},"t27":{"zh":"常用内容支持分组、收藏、独立库迁移，以及 {{变量}}、默认值与内置日期／剪贴板模板。macOS 用 ⌘⇧Space，Windows 用 Ctrl+Shift+Space 唤出。","en":"Reusable content supports groups, favorites, standalone library transfer, and {{variable}} templates with defaults and built-in date/clipboard values (⌘⇧Space / Ctrl+Shift+Space)."},"t28":{"zh":"粘贴前验证目标焦点；macOS 自动粘贴需要辅助功能授权。无法安全恢复焦点时保留复制内容，供手动粘贴。","en":"Target focus is verified before paste; automatic paste on macOS requires Accessibility permission. When focus cannot be safely restored, content remains copied for manual paste."},"t29":{"zh":"性能、数据与维护","en":"Performance, data & maintenance"},"t30":{"zh":"静置节能暂停渲染：macOS 默认开启，Windows 默认关闭。隐藏时停止渲染；macOS 隐藏／遮挡时延后主题纹理更新。","en":"Idle power saving pauses rendering: enabled by default on macOS, off by default on Windows. Hidden surfaces stop rendering; macOS defers hidden/occluded theme textures."},"t31":{"zh":"复用纹理并限制缓存；修改外观即时保存，仅重置当前外观，不影响入口和位置。","en":"Textures are reused and caches are bounded. Appearance changes save immediately; resetting appearance preserves launchers and position."},"t32":{"zh":"配置导入／导出提供预览、自动滚动备份（保留近 10 份并支持删除）、恢复与失效入口重连；损坏配置保留。显示器映射独立保存。","en":"Configuration import/export includes previews, rolling backups (retains latest 10 with deletion), restore and relinking; corrupt files are preserved. Display mappings stay separate."},"t33":{"zh":"安装版首次启动默认开启登录自启，可关闭并记住；尊重系统批准和禁用状态。","en":"Installed apps enable login startup by default on first launch. Opt out and the choice is remembered; system approvals and disabled states are respected."},"t34":{"zh":"核心功能本地运行，无遥测、无云同步。网页图标直接从已配置站点匿名获取，不使用第三方服务；手动检查或启用默认关闭的 6 小时版本提醒时访问 GitHub；AI 助手仅在触发时直连你配置的本机或远程模型接口。","en":"Core features run locally, with no telemetry or cloud sync. Website icons are fetched anonymously from configured sites without third-party services. Manual checks and optional six-hour release reminders contact GitHub; AI Assistant only connects to your configured local or remote endpoint when triggered."},"t35":{"zh":"悬停 / 移开","en":"Hover / leave"},"t36":{"zh":"显示图标、放大 / 恢复静置","en":"Reveal icons and enlarge / return to rest"},"t37":{"zh":"左键拖动","en":"Left drag"},"t38":{"zh":"移动并保存位置","en":"Move and save position"},"t39":{"zh":"右键拖动 / 滚动","en":"Right drag / scroll"},"t40":{"zh":"自由旋转立方体","en":"Rotate the cube"},"t41":{"zh":"立方体上按住 Ctrl","en":"Hold Ctrl over cube"},"t42":{"zh":"临时恢复原大小，可配合左键拖动","en":"Restore resting size; combine with left drag"},"t43":{"zh":"立方体外 Ctrl 1 秒","en":"Ctrl for 1s outside cube"},"t44":{"zh":"打开剪贴板快捷历史","en":"Open quick clipboard history"},"t45":{"zh":"点击外部 / Esc","en":"Click outside / Esc"},"t46":{"zh":"收起展开的四图标面板","en":"Dismiss the expanded panel"},"t47":{"zh":"需要哪些权限？","en":"Which permissions are needed?"},"t48":{"zh":"核心启动和显示器检测不需要屏幕录制权限。macOS 自动粘贴需要辅助功能授权；登录自启可能需要系统批准。显示器控制还取决于硬件连接。","en":"Core launching and display detection do not need Screen Recording permission. Automatic paste on macOS requires Accessibility; login startup may require system approval. Display control also depends on hardware."},"t49":{"zh":"显示器切换一定可用吗？","en":"Will every monitor support switching?"},"t50":{"zh":"不是。显示器需支持 DDC/CI；请用实体菜单分别切到两个输入，在当前活动主机读取代码后保存。检测到设备不代表兼容。切换后失去回读时，请用活动主机或显示器实体菜单恢复。","en":"No. The display must support DDC/CI. Physically select each input, read its code on the active host and save both codes. Detection does not guarantee compatibility. If readback is lost after switching, recover from the active host or physical display menu."},"t51":{"zh":"剪贴板会保存到磁盘吗？","en":"Is clipboard history saved to disk?"},"t52":{"zh":"默认不写磁盘、不云同步，退出即清除。若在「设置 → AI 助手」主动开启本地 7 天归档，仅会保存非敏感纯文本（最多 7 天 / 500 条）用于跨重启分类与每周汇总，且绝不进入配置备份；图片始终仅存内存。主动保存到常用内容的记录会本地持久化。","en":"By default, session history is never written to disk or synced, and clears on quit. If you opt in to the local 7-day archive in Settings → AI Assistant, only non-sensitive plain text (up to 7 days / 500 items) is stored locally for classification and weekly digests, excluded from configuration backups. Images always stay in memory; items saved to the content library persist locally."},"t53":{"zh":"下载后如何升级？","en":"How do I upgrade?"},"t54":{"zh":"先正常退出旧版，再安装新版本，并保留现有配置。macOS 当前为 ad-hoc 签名、未做 Developer ID 公证；Windows 安装包未做 Authenticode 签名，系统可能显示安全提示。仅从可信发布渠道下载。","en":"Quit the previous version normally, install the new build and keep your configuration. macOS builds are ad-hoc signed and not Developer ID notarized; Windows installers are not Authenticode signed, so system security prompts may appear. Download only from trusted release sources."},"t55":{"zh":"跳到主要内容","en":"Skip to content"},"t56":{"zh":"下载","en":"Download"},"t59":{"zh":"应用、文件、剪贴板、显示器与本地 AI 助手。\n一个悬浮立方体，接起桌面日常。","en":"Apps, files, clipboard, displays and local AI.\nOne floating cube for your everyday work."},"t60":{"zh":"下载 T-Cube","en":"Download T-Cube"},"t62":{"zh":"macOS / Windows · 免费开源","en":"macOS / Windows · Free and open source"},"t69":{"zh":"六个面，\n装下你的快捷入口。","en":"Six faces.\nA place for every shortcut."},"t70":{"zh":"应用、文件、网页、系统设置、内置动作与 AI 快捷指令，拖入即配，并支持一键套用「沟通面」预设。","en":"Drag in apps, files, websites, system settings, built-in actions or AI quick actions—or apply the one-click Communication Face preset."},"t71":{"zh":"自动获取网页图标，标题清晰可辨。","en":"Automatic website icons, with clearly marked titles."},"t72":{"zh":"左键移动，右键或滚动旋转。","en":"Left-drag to move. Right-drag or scroll to rotate."},"t73":{"zh":"Windows 支持搜索已安装应用。","en":"Search installed apps on Windows."},"t74":{"zh":"材质与主题","en":"Materials and themes"},"t75":{"zh":"玻璃、史莱姆与九款主题，支持自定义渐变和自动轮换。","en":"Glass, Slime and nine themes, with custom gradients and automatic cycling."},"t76":{"zh":"悬停显现，1.1–4.0 倍放大。","en":"Reveal on hover. Enlarge from 1.1–4.0×."},"t81":{"zh":"桌面控制","en":"Desktop controls"},"t83":{"zh":"贴边收起，全屏隐藏","en":"Edge docking and fullscreen hiding"},"t84":{"zh":"移开指针后收起，悬停恢复；全屏时自动隐藏，原位置不变。","en":"Move away to collapse, hover to restore. Hide in fullscreen and keep the saved position."},"t85":{"zh":"播放演示","en":"Play demo"},"t88":{"zh":"macOS 显示器 Type-C 与 HDMI 输入切换","en":"Type-C and HDMI input switching on macOS"},"t89":{"zh":"显示器控制","en":"Display controls"},"t90":{"zh":"从菜单栏或托盘切换显示器输入源并回读确认，双平台均支持独立调节硬件亮度。","en":"Switch display inputs with confirmed readback from the menu bar or tray, and adjust per-display hardware brightness on both platforms."},"t92":{"zh":"硬件要求","en":"Hardware requirements"},"t93":{"zh":"复制过的，\n随时找回来。","en":"Copied once.\nReady when you need it."},"t95":{"zh":"macOS 剪贴板快捷历史面板，包含文字和图片记录","en":"macOS quick clipboard history with text and image records"},"t96":{"zh":"Ctrl 长按一秒","en":"Hold Ctrl for one second"},"t97":{"zh":"在立方体外唤出快捷历史，支持键盘选择、分类筛选、置顶、复制、编辑与删除；完整管理提供搜索、多选合并与 AI 分类。","en":"Open quick history outside the cube with keyboard navigation, category filters, pinning, copy, edit and delete. Full history adds search, merging and AI classification."},"t98":{"zh":"文字处理与 AI 指令","en":"Text & AI tools"},"t99":{"zh":"空白整理、去重排序、JSON、URL、Base64 与时间戳本地预览；配置模型后可一键翻译、提炼、润色或运行自定义指令。","en":"Preview whitespace, dedup/sort, JSON, URL, Base64 and timestamps locally; configure a model to translate, summarize, polish or run custom prompts."},"t100":{"zh":"文案模板与 AI 整理","en":"Snippets & AI grouping"},"t101":{"zh":"分组、收藏、跨平台库迁移、{{变量}} 模板，以及预览确认式 AI 整理分组与智能填表入库。","en":"Groups, favorites, portable library transfer, {{variable}} templates, plus preview-before-apply AI grouping and smart form autofill."},"t106":{"zh":"留在本地，\n轻装运行。","en":"Local by design.\nLight on your desktop."},"t107":{"zh":"空闲节能，隐藏时停止渲染。","en":"Idle power saving. Hidden surfaces stop rendering."},"t108":{"zh":"GitHub","en":"GitHub"},"t109":{"zh":"默认纯内存，归档按需开启","en":"Memory-first, opt-in 7-day archive"},"t110":{"zh":"剪贴板默认仅存内存、退出即清；开启 7 天归档后仅留非敏感纯文本且不进配置备份。图片始终纯内存。","en":"Clipboard stays in memory and clears on quit by default. Opt-in 7-day archive stores only non-sensitive plain text outside backups; images always stay in memory."},"t111":{"zh":"无遥测、无云同步","en":"No telemetry or cloud sync"},"t112":{"zh":"配置、API Key 与周报均保存在本机。AI 请求仅在触发时直连你配置的模型接口，批处理自动跳过密钥与私钥。","en":"Configuration, API keys and weekly digests stay on your machine. AI requests connect directly to your chosen endpoint only when triggered, and batch tasks skip secrets and private keys."},"t113":{"zh":"完整功能","en":"All features"},"t117":{"zh":"文档","en":"Documentation"},"t118":{"zh":"控制与手势","en":"Controls and gestures"},"t119":{"zh":"控制与手势","en":"Controls and gestures"},"t120":{"zh":"把 T-Cube\n放上你的桌面。","en":"Make room\nfor T-Cube."},"t123":{"zh":"Apple Silicon","en":"Apple Silicon"},"t124":{"zh":"下载 macOS 版","en":"Download for macOS"},"t125":{"zh":"macOS 15+ · Apple Silicon · DMG","en":"macOS 15+ · Apple Silicon · DMG"},"t127":{"zh":"独立安装包","en":"Standalone installer"},"t128":{"zh":"下载 Windows 版","en":"Download for Windows"},"t129":{"zh":"Windows 10 22H2 / 11 · x64 · EXE","en":"Windows 10 22H2 / 11 · x64 · EXE"},"t132":{"zh":"更新记录","en":"Release notes"},"t133":{"zh":"SHA-256 校验和","en":"SHA-256 checksums"},"t134":{"zh":"GitHub","en":"GitHub"},"t135":{"zh":"常见问题","en":"Frequently asked questions"},"t137":{"zh":"gd306.cn","en":"gd306.cn"},"heroTitle":{"zh":"常用的一切，\n就在手边。","en":"Your desktop.\nWithin reach."},"launcherAlt":{"zh":"T-Cube 展开的四项网页入口与标题","en":"Four expanded website shortcuts with titles in T-Cube"},"toolsAlt":{"zh":"macOS 剪贴板文字处理窗口，包含 JSON 与 URL 本地工具","en":"Native macOS clipboard text tools with local JSON and URL processing"},"libraryAlt":{"zh":"Windows 常用内容库，包含分组与结构化模板","en":"Native Windows content library with groups and structured templates"},"announcement":{"zh":"✦ T-Cube v0.25.1 已发布 · 适用于 macOS 与 Windows","en":"✦ T-Cube v0.25.1 is live · For macOS & Windows"},"heroAlt":{"zh":"透明 3D 立方体启动器，图标贴合曲面","en":"Transparent 3D launcher with shortcut icons following the cube’s curved faces"},"navFeedback":{"zh":"意见反馈","en":"Feedback"},"footerFeedback":{"zh":"意见与建议","en":"Feedback & Ideas"},"aiTitle":{"zh":"本机大模型，\n直接钉在立方体上。","en":"Bring your own model.\nPinned right on the cube."},"aiLead":{"zh":"在设置中配置自有 API Key 或本地 Ollama：既可一键配出「沟通面」与贴边悬浮结果卡片，也能为剪贴板与常用内容带来智能分类和每周汇总。","en":"Configure your own API key or local Ollama in Settings: set up a Communication Face with an adjacent floating result card, plus smart classification and weekly digests."},"aiMore":{"zh":"协议与隐私边界","en":"Protocols & privacy"},"aiCard1Title":{"zh":"多供应商与本机密钥","en":"Multi-provider & local keys"},"aiCard1Body":{"zh":"内置 OpenAI、Claude、Gemini、DeepSeek、通义千问、智谱 GLM、Kimi、OpenRouter、Ollama 与自定义入口；API Key 只写不回显并仅留本机，绝不随备份导出。","en":"Built-in presets for OpenAI, Claude, Gemini, DeepSeek, Qwen, GLM, Kimi, OpenRouter, Ollama and custom endpoints. API keys are write-only, stored locally and excluded from backups."},"aiCard2Title":{"zh":"智能分类与可选 7 天归档","en":"Smart categories & opt-in archive"},"aiCard2Body":{"zh":"按需开启非敏感纯文本 7 天归档（默认关闭），剪贴板支持 6 类 AI 筛选与低频自动分类，常用内容支持预览确认式 AI 分组。","en":"Optional 7-day non-sensitive plain-text archive (off by default), 6-category clipboard filtering with low-frequency auto-classification, and preview-before-apply AI snippet grouping."},"aiCard3Title":{"zh":"立方体 AI 入口与「沟通面」","en":"Cube AI slots & Communication Face"},"aiCard3Body":{"zh":"一键套用「沟通面」（中英互译 · 润色改写 · 提取待办 · 整理成模板）或将最多 20 条自定义指令固定到立方体；复制后轻点即在旁展开磨砂结果卡片，可原地编辑后再复制、粘贴或一键存为模板，且不因点外部误关。","en":"Apply the one-click Communication Face (Translate · Polish · Extract Actions · Capture Template) or pin up to 20 custom prompts to cube slots. Copy and click to open a frosted result card beside the cube for inline editing, Copy/Paste, or one-click template capture—never auto-dismissed on outside clicks."},"aiCard4Title":{"zh":"每周汇总总结","en":"Weekly digest"},"aiCard4Body":{"zh":"按自然周汇总非敏感剪贴板与常用内容变更，生成本机 Markdown 周报（保留近 52 周），支持导出 .md、定时提醒与立方体一键直达。","en":"Summarize non-sensitive clipboard activity and snippet updates by calendar week into local Markdown reports (retains 52 weeks) with .md export, scheduled reminders and a cube action."},"aiDetailSummary":{"zh":"本地 AI 助手与每周汇总","en":"Local AI assistant & weekly digest"},"aiDetail1":{"zh":"内置 10 个供应商预设与自定义配置，原生支持 OpenAI 兼容、Anthropic 与 Google Gemini 三种协议，强制 HTTPS 或本机 localhost，兼容深度思考模型。","en":"10 built-in provider presets plus custom profiles, natively supporting OpenAI-compatible, Anthropic and Google Gemini protocols over HTTPS or localhost, including reasoning models."},"aiDetail2":{"zh":"API Key 只写不回显并仅留本机（macOS 采用 0600 权限受限文件，Windows 采用 DPAPI safeStorage 加密），与 AI 设置、归档和周报一样绝不随配置备份导出。","en":"API keys are write-only and stay local (0600 restricted file on macOS; DPAPI safeStorage on Windows), and are excluded from configuration backups along with AI settings, archives and digests."},"aiDetail3":{"zh":"可选剪贴板本地 7 天纯文本归档（默认关闭，最多 7 天 / 500 条 / 4 MiB），支持固定 6 类 AI 分类筛选、手动调整与低频批量自动分类（5 条或 10 分钟）。","en":"Optional local 7-day plain-text clipboard archive (off by default, capped at 7 days / 500 items / 4 MiB), with 6 fixed AI categories, manual overrides and low-frequency batch classification (5 items or 10 min)."},"aiDetail4":{"zh":"支持将 5 项内置 AI 快捷指令（中英互译、润色改写、提炼要点、提取待办、整理成模板）或最多 20 条自定义指令固定到立方体，并一键套用「沟通面」预设；点击后在立方体旁展开磨砂／亚克力结果卡片（12,000 字符上限、敏感内容二次确认、防误关且保护不贴边收起），支持原地编辑后复制／粘贴或同卡片一键存入常用内容库。","en":"Bind 5 built-in AI quick actions (Translate, Polish, Summarize, Extract Actions, Capture Template) or up to 20 custom prompts to cube slots, or apply the one-click Communication Face preset. Clicking opens a frosted/Acrylic result card beside the cube (12,000-char cap, sensitive guard, no outside-click auto-dismiss, edge-collapse protection) for inline editing, Copy/Paste, or one-click library template capture."},"aiDetail5":{"zh":"每周汇总按自然周聚合非敏感剪贴板与常用内容变更，生成结构化 Markdown 周报（本机保留近 52 周），支持导出 .md、存入常用内容、跨周定时提醒或自动生成，并可绑定为立方体内置动作。","en":"Weekly digests aggregate non-sensitive clipboard entries and snippet changes by calendar week into local Markdown reports (retains 52 weeks), with .md export, save-to-snippets, weekly reminders/auto-generation and a bindable cube action."},"aiFaqQ":{"zh":"AI 助手会上传我的 API Key 或敏感信息吗？","en":"Does AI Assistant upload my API key or sensitive data?"},"aiFaqA":{"zh":"不会。API Key 仅保存在你的本机受保护存储中（macOS 为 0600 文件，Windows 经 DPAPI 加密），不回显、不进备份、不经过任何第三方中转，仅在你触发 AI 功能时直连你配置的接口。批量分类、本地归档与每周汇总会自动跳过疑似密钥、私钥与 JWT；单条手动 AI 操作遇到敏感文本前也会二次确认。","en":"No. API keys stay in local protected storage (0600 file on macOS; DPAPI on Windows), are never displayed back or exported in backups, and go directly to your configured endpoint only when you trigger an AI action. Batch classification, local archiving and weekly digests automatically skip suspected keys, private keys and JWTs, and manual single-item actions ask for confirmation first."}};
+const translations = {"t0":{"zh":"产品","en":"Product"},"t1":{"zh":"桌面","en":"Desktop"},"t2":{"zh":"功能","en":"Features"},"t3":{"zh":"通透玻璃","en":"Glass"},"t4":{"zh":"极光流动","en":"Aurora"},"t5":{"zh":"安静待机","en":"At rest"},"t6":{"zh":"外观与交互","en":"Appearance & interaction"},"t7":{"zh":"玻璃与史莱姆双材质；9 款主题、自定义双色渐变，每 10 或 20 秒自动轮换。","en":"Glass and Slime materials; nine themes, custom two-color gradients and automatic cycling every 10 or 20 seconds."},"t8":{"zh":"悬停显示图标并放大 1.1–4.0 倍；移开后恢复。空闲旋转、滚轮与双指滚动、右键拖动旋转。","en":"Hover reveals icons and enlarges the cube by 1.1–4.0×. Move away to restore; use idle rotation, scrolling, two-finger gestures or right-drag rotation."},"t9":{"zh":"macOS 26+ 支持原生 Clear Liquid Glass，早期系统使用磨砂回退；Windows 使用独立玻璃渲染。","en":"macOS 26+ supports native Clear Liquid Glass, with frosted fallbacks on earlier systems. Windows has its own glass renderer."},"t10":{"zh":"Windows 11 22H2+ 设置与快捷面板使用 Acrylic；旧系统、减少透明度与高对比度使用实色回退。尊重减少动态效果。","en":"Settings and quick panels use Acrylic on Windows 11 22H2+; older systems, reduced transparency and high contrast use solid fallbacks. Reduced motion is respected."},"t11":{"zh":"启动与入口","en":"Launchers & shortcuts"},"t12":{"zh":"六个面、每面四项，共 24 个快捷槽位；支持应用、文件夹、文件、网页、13 项系统设置、内置动作与 AI 快捷指令（支持一键「沟通面」预设）。","en":"Six faces with four slots each: 24 shortcuts for apps, folders, files, websites, 13 system settings, built-in actions and AI quick actions (including a one-click Communication Face preset)."},"t13":{"zh":"拖入配置、重命名与跨面移动；可点击直达、展开四图标面板，或一键启动整面入口。移除入口不会删除原文件。","en":"Drag and drop, rename or move across faces. Launch directly, expand a four-icon panel, or launch an entire face at once. Removing a shortcut never deletes originals."},"t14":{"zh":"自动获取网页图标，无法获取时保留默认图标；标题前显示单色地球标记，长标题可悬停查看。","en":"Website icons load automatically, with the default icon as a fallback. Titles carry a monochrome globe marker; hover to read long names."},"t15":{"zh":"Windows 提供可搜索的应用选择器，支持已注册系统／Store 应用与便携 .exe。","en":"Windows includes a searchable application picker for registered desktop, system and Store apps, plus portable .exe files."},"t16":{"zh":"桌面与显示器","en":"Desktop & displays"},"t17":{"zh":"靠近屏幕外侧约 32 逻辑像素，离开约 0.8 秒后收成 10 × 56 控制条；悬停恢复，原位置不变。","en":"Within about 32 logical pixels of an outer display edge, leaving for about 0.8 seconds collapses the cube into a 10 × 56 handle. Hover to restore without changing its saved position."},"t18":{"zh":"macOS 约 0.36 秒吸附、0.46 秒展开；可中断，减少动态效果时跳过空间过渡。","en":"macOS uses an approximately 0.36-second absorption and 0.46-second reveal; transitions can be interrupted and are skipped with reduced motion."},"t19":{"zh":"全屏自动隐藏、全局热键召唤（⌥⌘Space / Ctrl+Alt+Space）、四角／中央放置与位置记忆；显示器检测不读取屏幕像素。","en":"Fullscreen auto-hide, global summon hotkey (⌥⌘Space / Ctrl+Alt+Space), corner/center placement and saved positions. Display detection never reads screen pixels."},"t20":{"zh":"双平台独立调节屏幕亮度：macOS 支持原生屏与外接 DDC/CI（含快捷档位），Windows 支持外接显示器 DDC/CI 背光调节。","en":"Independent display brightness: native and external DDC/CI (with quick presets) on macOS, plus external DDC/CI backlight control on Windows."},"t21":{"zh":"双平台显示器输入切换，均支持 2–4 组自定义端口别名、按显示器保存实测代码并回读确认；校准后可直接从 macOS 菜单栏或 Windows 托盘右键菜单切换。硬件兼容性取决于固件、驱动和连接路径。","en":"Display input switching on both platforms with 2–4 custom port aliases, per-display measured codes and confirmed readback; switch directly from the macOS menu bar or Windows tray right-click menu once calibrated. Compatibility depends on hardware and cables."},"t22":{"zh":"剪贴板与常用内容","en":"Clipboard & reusable content"},"t23":{"zh":"会话历史默认仅存内存，启动后自动记录、可暂停、不导入启动前剪贴板，退出即清除；如需跨重启 AI 分类与周报，可在 AI 助手中按需开启 7 天非敏感纯文本归档。","en":"Session history stays in memory by default, starts on launch, can be paused, skips pre-launch items and clears on quit. Optionally enable a 7-day non-sensitive plain-text archive in AI Assistant for cross-restart classification and weekly digests."},"t24":{"zh":"文字最多 100 条：单条 64 KiB、总计 2 MiB；图片最多 10 张：单张 8 MiB PNG、总计 32 MiB、1600 万像素上限。","en":"Up to 100 text entries: 64 KiB each and 2 MiB total. Up to 10 images: 8 MiB PNG each, 32 MiB total and a 16-megapixel limit."},"t25":{"zh":"立方体外长按 Ctrl（默认 1 秒）唤出快捷历史，支持键盘选择、分类筛选、置顶、复制、编辑、图片另存与删除；完整管理支持搜索、多选合并与 AI 分类。","en":"Hold Ctrl outside the cube (1s default) for quick history: keyboard navigation, category filters, pinning, copy, edit, PNG save and delete. Open full history for search, merging and AI classification."},"t26":{"zh":"空白整理、行去重／排序／合并、大小写、JSON、URL、链接提取、Base64 与时间戳转换均在本地预览；复制或明确保存后才写入。图片不含 OCR。","en":"Whitespace cleanup, line dedup/sort/join, case, JSON, URL, URL extraction, Base64 and timestamp tools preview locally. Write only on copy or explicit save; no image OCR."},"t27":{"zh":"常用内容支持分组、收藏、独立库迁移，以及 {{变量}}、默认值与内置日期／剪贴板模板。macOS 用 ⌘⇧Space，Windows 用 Ctrl+Shift+Space 唤出。","en":"Reusable content supports groups, favorites, standalone library transfer, and {{variable}} templates with defaults and built-in date/clipboard values (⌘⇧Space / Ctrl+Shift+Space)."},"t28":{"zh":"粘贴前验证目标焦点；macOS 自动粘贴需要辅助功能授权。无法安全恢复焦点时保留复制内容，供手动粘贴。","en":"Target focus is verified before paste; automatic paste on macOS requires Accessibility permission. When focus cannot be safely restored, content remains copied for manual paste."},"t29":{"zh":"性能、数据与维护","en":"Performance, data & maintenance"},"t30":{"zh":"静置节能暂停渲染：macOS 默认开启，Windows 默认关闭。隐藏时停止渲染；macOS 隐藏／遮挡时延后主题纹理更新。","en":"Idle power saving pauses rendering: enabled by default on macOS, off by default on Windows. Hidden surfaces stop rendering; macOS defers hidden/occluded theme textures."},"t31":{"zh":"复用纹理并限制缓存；修改外观即时保存，仅重置当前外观，不影响入口和位置。","en":"Textures are reused and caches are bounded. Appearance changes save immediately; resetting appearance preserves launchers and position."},"t32":{"zh":"配置导入／导出提供预览、自动滚动备份（保留近 10 份并支持删除）、恢复与失效入口重连；损坏配置保留。显示器映射独立保存。","en":"Configuration import/export includes previews, rolling backups (retains latest 10 with deletion), restore and relinking; corrupt files are preserved. Display mappings stay separate."},"t33":{"zh":"安装版首次启动默认开启登录自启，可关闭并记住；尊重系统批准和禁用状态。","en":"Installed apps enable login startup by default on first launch. Opt out and the choice is remembered; system approvals and disabled states are respected."},"t34":{"zh":"核心功能本地运行，无遥测、无账号体系。跨设备同步默认关闭，开启后仅将本地 AES-256-GCM 加密密文发往盲中继；网页图标从已配置站点匿名获取；版本提醒访问 GitHub；AI 助手仅在触发时直连你配置的模型接口。","en":"Core features run locally with no telemetry or accounts. Cross-device sync is off by default and sends only client-side AES-256-GCM ciphertext through a blind relay when enabled. Website icons fetch anonymously from configured sites, release checks contact GitHub, and AI Assistant connects only to your configured endpoint when triggered."},"t35":{"zh":"悬停 / 移开","en":"Hover / leave"},"t36":{"zh":"显示图标、放大 / 恢复静置","en":"Reveal icons and enlarge / return to rest"},"t37":{"zh":"左键拖动","en":"Left drag"},"t38":{"zh":"移动并保存位置","en":"Move and save position"},"t39":{"zh":"右键拖动 / 滚动","en":"Right drag / scroll"},"t40":{"zh":"自由旋转立方体","en":"Rotate the cube"},"t41":{"zh":"立方体上按住 Ctrl","en":"Hold Ctrl over cube"},"t42":{"zh":"临时恢复原大小，可配合左键拖动","en":"Restore resting size; combine with left drag"},"t43":{"zh":"立方体外 Ctrl 1 秒","en":"Ctrl for 1s outside cube"},"t44":{"zh":"打开剪贴板快捷历史","en":"Open quick clipboard history"},"t45":{"zh":"点击外部 / Esc","en":"Click outside / Esc"},"t46":{"zh":"收起展开的四图标面板","en":"Dismiss the expanded panel"},"t47":{"zh":"需要哪些权限？","en":"Which permissions are needed?"},"t48":{"zh":"核心启动和显示器检测不需要屏幕录制权限。macOS 自动粘贴需要辅助功能授权；登录自启可能需要系统批准。显示器控制还取决于硬件连接。","en":"Core launching and display detection do not need Screen Recording permission. Automatic paste on macOS requires Accessibility; login startup may require system approval. Display control also depends on hardware."},"t49":{"zh":"显示器切换一定可用吗？","en":"Will every monitor support switching?"},"t50":{"zh":"不是。显示器需支持 DDC/CI；请用实体菜单分别切到两个输入，在当前活动主机读取代码后保存。检测到设备不代表兼容。切换后失去回读时，请用活动主机或显示器实体菜单恢复。","en":"No. The display must support DDC/CI. Physically select each input, read its code on the active host and save both codes. Detection does not guarantee compatibility. If readback is lost after switching, recover from the active host or physical display menu."},"t51":{"zh":"剪贴板会保存到磁盘吗？","en":"Is clipboard history saved to disk?"},"t52":{"zh":"默认不写磁盘、不开启联网同步，退出即清除。开启跨设备同步后也仅在内存盲中继暂存端到端加密密文最多 30 分钟且不落盘。若在「设置 → AI 助手」主动开启本地 7 天归档，仅会保存非敏感纯文本（最多 7 天 / 500 条）用于跨重启分类与每周汇总，且绝不进入配置备份；图片始终仅存内存。主动保存到常用内容的记录会本地持久化。","en":"By default, session history is never written to disk or sent over the network, and clears on quit. Opting into cross-device sync buffers only E2EE ciphertext in relay RAM for up to 30 minutes with zero disk writes. Enabling the local 7-day archive in Settings → AI Assistant stores only non-sensitive plain text (up to 7 days / 500 items), excluded from backups. Images always stay in memory; saved snippets persist locally."},"t53":{"zh":"下载后如何升级？","en":"How do I upgrade?"},"t54":{"zh":"先正常退出旧版，再安装新版本，并保留现有配置。macOS 当前为 ad-hoc 签名、未做 Developer ID 公证；Windows 安装包未做 Authenticode 签名，系统可能显示安全提示。仅从可信发布渠道下载。","en":"Quit the previous version normally, install the new build and keep your configuration. macOS builds are ad-hoc signed and not Developer ID notarized; Windows installers are not Authenticode signed, so system security prompts may appear. Download only from trusted release sources."},"t55":{"zh":"跳到主要内容","en":"Skip to content"},"t56":{"zh":"下载","en":"Download"},"t59":{"zh":"应用、文件、剪贴板、显示器与本地 AI 助手。\n一个悬浮立方体，接起桌面日常。","en":"Apps, files, clipboard, displays and local AI.\nOne floating cube for your everyday work."},"t60":{"zh":"下载 T-Cube","en":"Download T-Cube"},"t62":{"zh":"macOS / Windows · 免费开源","en":"macOS / Windows · Free and open source"},"t69":{"zh":"六个面，\n装下你的快捷入口。","en":"Six faces.\nA place for every shortcut."},"t70":{"zh":"应用、文件、网页、系统设置、内置动作与 AI 快捷指令，拖入即配，并支持一键套用「沟通面」预设。","en":"Drag in apps, files, websites, system settings, built-in actions or AI quick actions—or apply the one-click Communication Face preset."},"t71":{"zh":"自动获取网页图标，标题清晰可辨。","en":"Automatic website icons, with clearly marked titles."},"t72":{"zh":"左键移动，右键或滚动旋转。","en":"Left-drag to move. Right-drag or scroll to rotate."},"t73":{"zh":"Windows 支持搜索已安装应用。","en":"Search installed apps on Windows."},"t74":{"zh":"材质与主题","en":"Materials and themes"},"t75":{"zh":"玻璃、史莱姆与九款主题，支持自定义渐变和自动轮换。","en":"Glass, Slime and nine themes, with custom gradients and automatic cycling."},"t76":{"zh":"悬停显现，1.1–4.0 倍放大。","en":"Reveal on hover. Enlarge from 1.1–4.0×."},"t81":{"zh":"桌面控制","en":"Desktop controls"},"t83":{"zh":"贴边收起，全屏隐藏","en":"Edge docking and fullscreen hiding"},"t84":{"zh":"移开指针后收起，悬停恢复；全屏时自动隐藏，原位置不变。","en":"Move away to collapse, hover to restore. Hide in fullscreen and keep the saved position."},"t85":{"zh":"播放演示","en":"Play demo"},"t88":{"zh":"macOS 显示器 Type-C 与 HDMI 输入切换","en":"Type-C and HDMI input switching on macOS"},"t89":{"zh":"显示器控制","en":"Display controls"},"t90":{"zh":"从菜单栏或托盘切换显示器输入源并回读确认，双平台均支持独立调节硬件亮度。","en":"Switch display inputs with confirmed readback from the menu bar or tray, and adjust per-display hardware brightness on both platforms."},"t92":{"zh":"硬件要求","en":"Hardware requirements"},"t93":{"zh":"复制过的，\n随时找回来。","en":"Copied once.\nReady when you need it."},"t95":{"zh":"macOS 剪贴板快捷历史面板，包含文字和图片记录","en":"macOS quick clipboard history with text and image records"},"t96":{"zh":"Ctrl 长按一秒","en":"Hold Ctrl for one second"},"t97":{"zh":"在立方体外唤出快捷历史，支持键盘选择、分类筛选、置顶、复制、编辑与删除；完整管理提供搜索、多选合并与 AI 分类。","en":"Open quick history outside the cube with keyboard navigation, category filters, pinning, copy, edit and delete. Full history adds search, merging and AI classification."},"t98":{"zh":"文字处理与 AI 指令","en":"Text & AI tools"},"t99":{"zh":"空白整理、去重排序、JSON、URL、Base64 与时间戳本地预览；配置模型后可一键翻译、提炼、润色或运行自定义指令。","en":"Preview whitespace, dedup/sort, JSON, URL, Base64 and timestamps locally; configure a model to translate, summarize, polish or run custom prompts."},"t100":{"zh":"文案模板与 AI 整理","en":"Snippets & AI grouping"},"t101":{"zh":"分组、收藏、跨平台库迁移、{{变量}} 模板，以及预览确认式 AI 整理分组与智能填表入库。","en":"Groups, favorites, portable library transfer, {{variable}} templates, plus preview-before-apply AI grouping and smart form autofill."},"t106":{"zh":"留在本地，\n轻装运行。","en":"Local by design.\nLight on your desktop."},"t107":{"zh":"空闲节能，隐藏时停止渲染。","en":"Idle power saving. Hidden surfaces stop rendering."},"t108":{"zh":"GitHub","en":"GitHub"},"t109":{"zh":"默认纯内存，归档按需开启","en":"Memory-first, opt-in 7-day archive"},"t110":{"zh":"剪贴板默认仅存内存、退出即清；开启 7 天归档后仅留非敏感纯文本且不进配置备份。图片始终纯内存。","en":"Clipboard stays in memory and clears on quit by default. Opt-in 7-day archive stores only non-sensitive plain text outside backups; images always stay in memory."},"t111":{"zh":"无遥测、默认纯本地","en":"No telemetry, local by default"},"t112":{"zh":"配置、API Key、同步密钥与周报均保存在本机且绝不随备份导出。AI 仅在触发时直连模型；跨设备同步默认关闭，开启后纯文本在客户端加密再过盲中继。","en":"Configuration, API keys, sync keys and weekly digests stay local and never export in backups. AI connects only when triggered; cross-device sync is off by default and encrypts client-side before crossing the blind relay."},"t113":{"zh":"完整功能","en":"All features"},"t117":{"zh":"文档","en":"Documentation"},"t118":{"zh":"控制与手势","en":"Controls and gestures"},"t119":{"zh":"控制与手势","en":"Controls and gestures"},"t120":{"zh":"把 T-Cube\n放上你的桌面。","en":"Make room\nfor T-Cube."},"t123":{"zh":"Apple Silicon","en":"Apple Silicon"},"t124":{"zh":"下载 macOS 版","en":"Download for macOS"},"t125":{"zh":"macOS 15+ · Apple Silicon · DMG","en":"macOS 15+ · Apple Silicon · DMG"},"t127":{"zh":"独立安装包","en":"Standalone installer"},"t128":{"zh":"下载 Windows 版","en":"Download for Windows"},"t129":{"zh":"Windows 10 22H2 / 11 · x64 · EXE","en":"Windows 10 22H2 / 11 · x64 · EXE"},"t132":{"zh":"更新记录","en":"Release notes"},"t133":{"zh":"SHA-256 校验和","en":"SHA-256 checksums"},"t134":{"zh":"GitHub","en":"GitHub"},"t135":{"zh":"常见问题","en":"Frequently asked questions"},"t137":{"zh":"gd306.cn","en":"gd306.cn"},"heroTitle":{"zh":"常用的一切，\n就在手边。","en":"Your desktop.\nWithin reach."},"launcherAlt":{"zh":"T-Cube 展开的四项网页入口与标题","en":"Four expanded website shortcuts with titles in T-Cube"},"toolsAlt":{"zh":"macOS 剪贴板文字处理窗口，包含 JSON 与 URL 本地工具","en":"Native macOS clipboard text tools with local JSON and URL processing"},"libraryAlt":{"zh":"Windows 常用内容库，包含分组与结构化模板","en":"Native Windows content library with groups and structured templates"},"heroAlt":{"zh":"透明 3D 立方体启动器，图标贴合曲面","en":"Transparent 3D launcher with shortcut icons following the cube’s curved faces"},"announcement":{"zh":"✦ T-Cube v0.25.1 已发布 · 适用于 macOS 与 Windows","en":"✦ T-Cube v0.25.1 is live · For macOS & Windows"},"featuresBadge":{"zh":"核心特性","en":"Core Features"},"gesturesBadge":{"zh":"操作交互","en":"Controls & Gestures"},"downloadBadge":{"zh":"获取应用","en":"Get T-Cube"},"faqBadge":{"zh":"解答","en":"FAQ"},"navFeedback":{"zh":"意见反馈","en":"Feedback"},"footerFeedback":{"zh":"意见与建议","en":"Feedback & Ideas"},"aiTitle":{"zh":"本机大模型，\n直接钉在立方体上。","en":"Bring your own model.\nPinned right on the cube."},"aiLead":{"zh":"在设置中配置自有 API Key 或本地 Ollama：既可一键配出「沟通面」与贴边悬浮结果卡片，也能为剪贴板与常用内容带来智能分类和每周汇总。","en":"Configure your own API key or local Ollama in Settings: set up a Communication Face with an adjacent floating result card, plus smart classification and weekly digests."},"aiMore":{"zh":"协议与隐私边界","en":"Protocols & privacy"},"aiCard1Title":{"zh":"多供应商与本机密钥","en":"Multi-provider & local keys"},"aiCard1Body":{"zh":"内置 OpenAI、Claude、Gemini、DeepSeek、通义千问、智谱 GLM、Kimi、OpenRouter、Ollama 与自定义入口；API Key 只写不回显并仅留本机，绝不随备份导出。","en":"Built-in presets for OpenAI, Claude, Gemini, DeepSeek, Qwen, GLM, Kimi, OpenRouter, Ollama and custom endpoints. API keys are write-only, stored locally and excluded from backups."},"aiCard2Title":{"zh":"智能分类与可选 7 天归档","en":"Smart categories & opt-in archive"},"aiCard2Body":{"zh":"按需开启非敏感纯文本 7 天归档（默认关闭），剪贴板支持 6 类 AI 筛选与低频自动分类，常用内容支持预览确认式 AI 分组。","en":"Optional 7-day non-sensitive plain-text archive (off by default), 6-category clipboard filtering with low-frequency auto-classification, and preview-before-apply AI snippet grouping."},"aiCard3Title":{"zh":"立方体 AI 入口与「沟通面」","en":"Cube AI slots & Communication Face"},"aiCard3Body":{"zh":"一键套用「沟通面」（中英互译 · 润色改写 · 提取待办 · 整理成模板）或将最多 20 条自定义指令固定到立方体；复制后轻点即在旁展开磨砂结果卡片，可原地编辑后再复制、粘贴或一键存为模板，且不因点外部误关。","en":"Apply the one-click Communication Face (Translate · Polish · Extract Actions · Capture Template) or pin up to 20 custom prompts to cube slots. Copy and click to open a frosted result card beside the cube for inline editing, Copy/Paste, or one-click template capture—never auto-dismissed on outside clicks."},"aiCard4Title":{"zh":"每周汇总总结","en":"Weekly digest"},"aiCard4Body":{"zh":"按自然周汇总非敏感剪贴板与常用内容变更，生成本机 Markdown 周报（保留近 52 周），支持导出 .md、定时提醒与立方体一键直达。","en":"Summarize non-sensitive clipboard activity and snippet updates by calendar week into local Markdown reports (retains 52 weeks) with .md export, scheduled reminders and a cube action."},"aiDetailSummary":{"zh":"本地 AI 助手与每周汇总","en":"Local AI assistant & weekly digest"},"aiDetail1":{"zh":"内置 10 个供应商预设与自定义配置，原生支持 OpenAI 兼容、Anthropic 与 Google Gemini 三种协议，强制 HTTPS 或本机 localhost，兼容深度思考模型。","en":"10 built-in provider presets plus custom profiles, natively supporting OpenAI-compatible, Anthropic and Google Gemini protocols over HTTPS or localhost, including reasoning models."},"aiDetail2":{"zh":"API Key 只写不回显并仅留本机（macOS 采用 0600 权限受限文件，Windows 采用 DPAPI safeStorage 加密），与 AI 设置、归档和周报一样绝不随配置备份导出。","en":"API keys are write-only and stay local (0600 restricted file on macOS; DPAPI safeStorage on Windows), and are excluded from configuration backups along with AI settings, archives and digests."},"aiDetail3":{"zh":"可选剪贴板本地 7 天纯文本归档（默认关闭，最多 7 天 / 500 条 / 4 MiB），支持固定 6 类 AI 分类筛选、手动调整与低频批量自动分类（5 条或 10 分钟）。","en":"Optional local 7-day plain-text clipboard archive (off by default, capped at 7 days / 500 items / 4 MiB), with 6 fixed AI categories, manual overrides and low-frequency batch classification (5 items or 10 min)."},"aiDetail4":{"zh":"支持将 5 项内置 AI 快捷指令（中英互译、润色改写、提炼要点、提取待办、整理成模板）或最多 20 条自定义指令固定到立方体，并一键套用「沟通面」预设；点击后在立方体旁展开磨砂／亚克力结果卡片（12,000 字符上限、敏感内容二次确认、防误关且保护不贴边收起），支持原地编辑后复制／粘贴或同卡片一键存入常用内容库。","en":"Bind 5 built-in AI quick actions (Translate, Polish, Summarize, Extract Actions, Capture Template) or up to 20 custom prompts to cube slots, or apply the one-click Communication Face preset. Clicking opens a frosted/Acrylic result card beside the cube (12,000-char cap, sensitive guard, no outside-click auto-dismiss, edge-collapse protection) for inline editing, Copy/Paste, or one-click library template capture."},"aiDetail5":{"zh":"每周汇总按自然周聚合非敏感剪贴板与常用内容变更，生成结构化 Markdown 周报（本机保留近 52 周），支持导出 .md、存入常用内容、跨周定时提醒或自动生成，并可绑定为立方体内置动作。","en":"Weekly digests aggregate non-sensitive clipboard entries and snippet changes by calendar week into local Markdown reports (retains 52 weeks), with .md export, save-to-snippets, weekly reminders/auto-generation and a bindable cube action."},"aiFaqQ":{"zh":"AI 助手会上传我的 API Key 或敏感信息吗？","en":"Does AI Assistant upload my API key or sensitive data?"},"aiFaqA":{"zh":"不会。API Key 仅保存在你的本机受保护存储中（macOS 为 0600 文件，Windows 经 DPAPI 加密），不回显、不进备份、不经过任何第三方中转，仅在你触发 AI 功能时直连你配置的接口。批量分类、本地归档与每周汇总会自动跳过疑似密钥、私钥与 JWT；单条手动 AI 操作遇到敏感文本前也会二次确认。","en":"No. API keys stay in local protected storage (0600 file on macOS; DPAPI on Windows), are never displayed back or exported in backups, and go directly to your configured endpoint only when you trigger an AI action. Batch classification, local archiving and weekly digests automatically skip suspected keys, private keys and JWTs, and manual single-item actions ask for confirmation first."},"navSync":{"zh":"跨端同步","en":"Sync"},"syncBadge":{"zh":"跨设备接力","en":"Cross-Device Sync"},"detailsBadge":{"zh":"完整清单","en":"Capabilities"},"expSectionTitle":{"zh":"一个桌面工作台，\n顺手接起全部日常。","en":"One floating workbench\nfor your daily desktop."},"expSectionLead":{"zh":"从六面入口、贴边与显示器控制，到本机剪贴板、模板库与自带大模型。","en":"From six-face shortcuts, edge docking and display controls to clipboard history, snippet templates and local AI."},"gesturesLead":{"zh":"鼠标、触控板与快捷键配合默契，不打断当前专注。","en":"Mouse, trackpad and keyboard shortcuts designed to stay out of the way."},"syncTitle":{"zh":"Mac ⌘C，\nWindows 直接 Ctrl+V。","en":"Copy on Mac.\nPaste on Windows."},"syncLead":{"zh":"默认关闭、免注册账号的端到端加密剪贴板接力。内置纯内存盲中继开箱即用，也可一键接入自建服务；纯文本离开本机前完成 AES-256-GCM 加密。","en":"Opt-in, zero-account end-to-end encrypted plain-text clipboard sync. Use the built-in RAM-only blind relay out of the box or point to your own self-hosted server—text is encrypted with AES-256-GCM before leaving your device."},"syncStep1Num":{"zh":"01","en":"01"},"syncStep1Title":{"zh":"生成并复制同步密钥","en":"Generate & copy a sync key"},"syncStep1Body":{"zh":"进入「设置 → 跨设备同步」开启开关，点击「生成新密钥」与「复制密钥」（自动跳过剪贴板历史），然后点击「保存配置」。","en":"Open Settings → Cross-Device Sync, toggle enable, click Generate New Key + Copy Key (skipped from history), then click Save Configuration."},"syncStep2Num":{"zh":"02","en":"02"},"syncStep2Title":{"zh":"在另一台设备粘贴配对","en":"Paste on your other device"},"syncStep2Body":{"zh":"在第二台 Mac 或 Windows 粘贴同一 16–128 位密钥并保存；两端本地通过 HKDF-SHA256 派生房间标识与永不上传的加密密钥。","en":"Paste the same 16–128 char key on your second Mac or Windows PC and save. Both devices derive room IDs and never-uploaded encryption keys locally via HKDF-SHA256."},"syncStep3Num":{"zh":"03","en":"03"},"syncStep3Title":{"zh":"即刻加密接力，标记来源","en":"Encrypted relay with device badges"},"syncStep3Body":{"zh":"纯文本（≤ 64 KiB）经 AES-256-GCM 加密穿过纯内存盲中继，通过 HTTPS 长轮询实时送达对端剪贴板与历史列表，并附 [设备名] 徽章。","en":"Plain text (≤ 64 KiB) encrypts with AES-256-GCM across the RAM-only relay, arriving over HTTPS long-poll ready to paste with a [Device] history badge."},"syncDemoTitle":{"zh":"交互式端到端同步演示","en":"Interactive E2EE Sync Preview"},"syncDemoDesc":{"zh":"点击示例剪贴板并触发双向模拟接力，直观查看盲密文载荷、来源设备徽章、仅历史模式与敏感凭证本地拦截保护。","en":"Pick a sample clipboard item and trigger a simulated transfer to inspect the blind ciphertext payload, device badges, history-only mode and local secret guard."},"syncSampleGroupLabel":{"zh":"选择示例剪贴板文本","en":"Choose sample clipboard text"},"syncSampleSql":{"zh":"SQL 查询","en":"SQL Query"},"syncSampleCmd":{"zh":"终端指令","en":"Shell Command"},"syncSampleUrl":{"zh":"网页链接","en":"URL"},"syncSampleSecret":{"zh":"疑似敏感密钥","en":"API Key Guard"},"syncAutoApplyLabel":{"zh":"自动写入对端剪贴板（可直接 Ctrl+V / ⌘V）","en":"Auto-apply to target clipboard (paste right away)"},"syncTriggerMacToWin":{"zh":"模拟 Mac ⌘C → Windows","en":"Simulate Mac ⌘C → Windows"},"syncTriggerWinToMac":{"zh":"模拟 Windows Ctrl+C → Mac","en":"Simulate Windows Ctrl+C → Mac"},"syncManualConfirm":{"zh":"确认手动「发送到同步设备」","en":"Confirm manual \"Send to Sync\""},"syncRelayTitle":{"zh":"盲中继 · Blind Relay","en":"Blind Relay"},"syncRelayBadges":{"zh":"仅内存 · 30m TTL · 零落盘 · 零正文日志","en":"RAM-only · 30m TTL · Zero disk · Zero content logs"},"syncSelfHostNote":{"zh":"默认内置官方盲中继（https://tcube.gd306.cn/api/clipboard-sync）；也可在「设置 → 跨设备同步 → 高级设置」填入自建单文件 Python 中继地址。","en":"Uses the built-in official blind relay (https://tcube.gd306.cn/api/clipboard-sync) by default, or point Advanced Settings to your own self-hosted single-file Python relay."},"syncSelfHostLink":{"zh":"查看自建部署文档","en":"Self-host relay guide"},"syncDetailSummary":{"zh":"跨设备加密剪贴板同步","en":"Cross-device encrypted clipboard sync"},"syncDetail1":{"zh":"默认关闭、免注册账号，支持 macOS 与 Windows 双向实时同步纯文本（UTF-8 ≤ 64 KiB）；在「设置 → 跨设备同步」一键生成 16–128 位同步密钥并在另一台设备粘贴保存即可配对。","en":"Opt-in (off by default) with zero accounts, syncing plain text (UTF-8 ≤ 64 KiB) between macOS and Windows. Generate a 16–128 char sync key on one computer, paste it on the other, and save to pair."},"syncDetail2":{"zh":"客户端本地使用 HKDF-SHA256 派生域隔离的房间路由、鉴权令牌与 AES-256-GCM 内容密钥（encKey 永不离开本机）；每条消息附随机 12 字节 Nonce 与房间绑定 AAD，防跨房间重放。","en":"Clients derive domain-separated room routing, auth tokens and AES-256-GCM encryption keys locally with HKDF-SHA256 (encKey never leaves the device), using a fresh 12-byte nonce and room-bound AAD per item."},"syncDetail3":{"zh":"官方默认盲中继（https://tcube.gd306.cn/api/clipboard-sync）基于零第三方依赖 Python asyncio，仅在内存暂存密文（每房最多 20 条、30 分钟 TTL、全局 32 MiB / 4,000 房上限），不落盘且不记录正文或密钥日志；高级设置支持接入自建中继。","en":"The built-in blind relay runs zero-dependency Python asyncio in RAM only (20 items/room, 30-min TTL, 32 MiB / 4,000-room global cap) with zero disk writes or payload/token logs; Advanced Settings supports custom self-hosted relays."},"syncDetail4":{"zh":"接收模式可选默认「自动写入本机剪贴板（可直接粘贴）」或关闭改为仅写入历史列表；同时内置自写抑制 + deviceId/messageId 去重防回环、疑似密钥自动跳过（可单条手动确认发送），以及暂停剪贴板记录同步暂停自动外发。","en":"Receive items directly into the system clipboard (instant Ctrl+V / Cmd+V) or toggle history-only mode with [Device] badges. Includes own-write loop suppression, deviceId/messageId deduplication, sensitive-text auto-skip (with manual per-entry confirm), and pause coupling."},"syncDetail5":{"zh":"同步配置（clipboard-sync-settings.json）与本机密钥（clipboard-sync-secret.json：macOS 0600 权限文件 / Windows DPAPI 加密）均独立存储且绝不随配置备份导出。","en":"Sync settings (clipboard-sync-settings.json) and write-only local keys (clipboard-sync-secret.json: 0600 on macOS, DPAPI on Windows) are isolated locally and excluded from configuration backups."},"syncFaqQ":{"zh":"跨设备剪贴板同步安全吗？中继服务器能看到我复制的内容吗？","en":"Is cross-device clipboard sync private? Can the relay read my clipboard?"},"syncFaqA":{"zh":"同步功能默认关闭。开启后，只有纯文本和设备名会在客户端本地使用由同步密钥派生的 AES-256-GCM 密钥加密，加密密钥绝不上传。官方盲中继仅在内存中暂存无法解密的密文（最多 30 分钟自动销毁，不写磁盘也不记内容日志），而且默认自动跳过疑似 API Key、Token、JWT 与私钥。同步密钥保存在本机受保护存储中且绝不进配置备份；你也可以随时填入自己部署的中继地址。","en":"Sync is off by default. When enabled, text and device names are encrypted locally with AES-256-GCM using a key derived from your sync key—the encryption key never leaves your computer. The blind relay holds only unreadable ciphertext in RAM (30-minute TTL, zero disk writes, zero payload logs), suspected keys/JWTs/private keys are skipped automatically, local sync keys are excluded from backups, and you can self-host the relay anytime."}};
 
 const themeLabels = {
     zh: { group: "外观主题", system: "跟随系统", light: "浅色模式", dark: "深色模式" },
@@ -17,6 +17,7 @@ let selectedMaterial = 0;
 let releaseState = "initial";
 let latestVersion = "0.25.1";
 let triggerFieldPulse = null;
+let renderSyncDemo = null;
 
 const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 if (!prefersReducedMotion) {
@@ -186,9 +187,15 @@ function applyLanguage(next) {
         button.setAttribute("aria-label", (language === "zh" ? "查看大图：" : "Enlarge: ") + (img?.alt || ""));
     });
 
+    const syncGroup = $("[data-sync-sample-group]");
+    if (syncGroup) {
+        syncGroup.setAttribute("aria-label", translate("syncSampleGroupLabel") || (language === "zh" ? "选择示例剪贴板文本" : "Choose sample clipboard text"));
+    }
+
     updateThemeLabels();
     updateMaterialCopy();
     showReleaseStatus();
+    if (typeof renderSyncDemo === "function") renderSyncDemo();
     requestAnimationFrame(() => {
         updateTabIndicator();
         updateThemeIndicator();
@@ -395,7 +402,7 @@ if (dialog) {
 (() => {
     if (prefersReducedMotion || !window.matchMedia("(hover: hover)").matches) return;
 
-    const cards = $$(".bento-card, .gesture-card, .download-platform");
+    const cards = $$(".bento-card, .sync-step-card, .gesture-card, .download-platform");
     let pendingEvent = null;
     let scheduled = false;
 
@@ -430,7 +437,7 @@ if (dialog) {
 (() => {
     const header = $(".site-header");
     const navLinks = $$(".nav-inner nav a");
-    const sections = ["#experience", "#workflow", "#details", "#download"]
+    const sections = ["#experience", "#sync", "#details", "#download"]
         .map(id => $(id))
         .filter(Boolean);
 
@@ -918,4 +925,349 @@ fetch("release.json", { cache: "no-cache" })
     }
     document.addEventListener("visibilitychange", synchronize);
     synchronize();
+})();
+
+/* Cross-Device E2EE Clipboard Sync Interactive Demo */
+(() => {
+    const demoRoot = $("#sync-demo");
+    if (!demoRoot) return;
+
+    const samples = {
+        sql: {
+            text: "SELECT id, status FROM orders WHERE paid_at >= CURRENT_DATE LIMIT 20;",
+            sensitive: false,
+            room: "9f4c2a1b…8e7d6c5a",
+            blob: "AES-256-GCM · Qk9Y+7vL4mP2nR8xT1wZ9dF3k…"
+        },
+        cmd: {
+            text: "ssh -L 8789:127.0.0.1:8789 ops@tcube.gd306.cn",
+            sensitive: false,
+            room: "9f4c2a1b…8e7d6c5a",
+            blob: "AES-256-GCM · R3pT8mN5vK1cQ9xL2fJ7yW4bD…"
+        },
+        url: {
+            text: "https://tcube.gd306.cn/#sync",
+            sensitive: false,
+            room: "9f4c2a1b…8e7d6c5a",
+            blob: "AES-256-GCM · Y7xK2mN9pL4qR6vT3wZ8bC5dF…"
+        },
+        secret: {
+            text: "sk-proj-demo00000000000000000000",
+            sensitive: true,
+            room: "9f4c2a1b…8e7d6c5a",
+            blob: "AES-256-GCM · M4nP8qR2vT7xY9zA1bC3dE5fG…"
+        }
+    };
+
+    const preservedClipboard = {
+        mac: "npm run verify:clipboard-sync",
+        win: "C:\\Users\\dev\\workspace\\t-cube\\windows"
+    };
+
+    const state = {
+        sampleId: "sql",
+        direction: "mac-to-win",
+        autoApply: true,
+        phase: "delivered",
+        manualOverride: false,
+        macClipboard: samples.sql.text,
+        winClipboard: samples.sql.text,
+        macBadgeMode: "copied",
+        winBadgeMode: "ready",
+        macHistory: [
+            { text: samples.sql.text, from: "local", timeZh: "刚刚", timeEn: "Just now" },
+            { text: "docker compose logs -f api-gateway", from: "Windows-PC" }
+        ],
+        winHistory: [
+            { text: samples.sql.text, from: "MacBook Pro", highlighted: true },
+            { text: preservedClipboard.win, from: "local", timeZh: "3 分钟前", timeEn: "3m ago" }
+        ]
+    };
+
+    let runId = 0;
+    let timers = [];
+
+    function clearTimers() {
+        timers.forEach(id => clearTimeout(id));
+        timers = [];
+    }
+
+    function pushHistory(list, entry) {
+        const filtered = list.filter(item => item.text !== entry.text || item.from !== entry.from);
+        return [entry, ...filtered.map(item => ({ ...item, highlighted: false }))].slice(0, 3);
+    }
+
+    function renderHistoryList(listEl, items) {
+        if (!listEl) return;
+        const frag = document.createDocumentFragment();
+        items.forEach(item => {
+            const li = document.createElement("li");
+            li.className = "sync-history-item" + (item.highlighted ? " is-highlighted" : "");
+            const textSpan = document.createElement("span");
+            textSpan.className = "sync-history-text";
+            textSpan.textContent = item.text;
+            li.appendChild(textSpan);
+
+            const metaSpan = document.createElement("span");
+            if (item.from === "local") {
+                metaSpan.className = "sync-history-meta";
+                const prefix = language === "zh" ? "本机" : "Local";
+                const time = language === "zh" ? (item.timeZh || "刚刚") : (item.timeEn || "Just now");
+                metaSpan.textContent = `${prefix} · ${time}`;
+            } else {
+                metaSpan.className = "sync-device-badge";
+                metaSpan.textContent = `[${item.from}]`;
+            }
+            li.appendChild(metaSpan);
+            frag.appendChild(li);
+        });
+        listEl.replaceChildren(frag);
+    }
+
+    function badgeLabel(mode, platform) {
+        if (mode === "copied") {
+            return language === "zh" ? "已复制" : "Copied";
+        }
+        if (mode === "ready") {
+            if (platform === "win") return language === "zh" ? "可直接 Ctrl+V" : "Ready for Ctrl+V";
+            return language === "zh" ? "可直接 ⌘V" : "Ready for ⌘V";
+        }
+        if (mode === "kept") {
+            return language === "zh" ? "已有内容未被覆盖" : "Clipboard preserved";
+        }
+        return language === "zh" ? "本机保留" : "Local";
+    }
+
+    function applyAutoApplyView() {
+        const sample = samples[state.sampleId] || samples.sql;
+        if (state.phase !== "delivered") return;
+        const isMacToWin = state.direction === "mac-to-win";
+        if (isMacToWin) {
+            state.winClipboard = state.autoApply ? sample.text : preservedClipboard.win;
+            state.winBadgeMode = state.autoApply ? "ready" : "kept";
+        } else {
+            state.macClipboard = state.autoApply ? sample.text : preservedClipboard.mac;
+            state.macBadgeMode = state.autoApply ? "ready" : "kept";
+        }
+    }
+
+    renderSyncDemo = () => {
+        const sample = samples[state.sampleId] || samples.sql;
+        const isMacToWin = state.direction === "mac-to-win";
+        const isZh = language === "zh";
+
+        demoRoot.dataset.syncStage = state.phase;
+
+        $$("[data-sync-sample]").forEach(btn => {
+            btn.setAttribute("aria-pressed", String(btn.dataset.syncSample === state.sampleId));
+        });
+
+        const switchBtn = $("[data-sync-auto-apply]", demoRoot);
+        if (switchBtn) {
+            switchBtn.setAttribute("aria-checked", String(state.autoApply));
+        }
+
+        const macCard = $('[data-sync-device="mac"]', demoRoot);
+        const winCard = $('[data-sync-device="win"]', demoRoot);
+        macCard?.classList.toggle("is-active-source", isMacToWin);
+        macCard?.classList.toggle("is-active-target", !isMacToWin);
+        winCard?.classList.toggle("is-active-source", !isMacToWin);
+        winCard?.classList.toggle("is-active-target", isMacToWin);
+
+        const macRole = $("[data-sync-mac-role]", demoRoot);
+        const winRole = $("[data-sync-win-role]", demoRoot);
+        if (macRole) {
+            macRole.textContent = isMacToWin ? (isZh ? "发送端 ⌘C" : "Sender ⌘C") : (isZh ? "接收端 ⌘V" : "Receiver ⌘V");
+            macRole.classList.toggle("is-target", !isMacToWin);
+        }
+        if (winRole) {
+            winRole.textContent = isMacToWin ? (isZh ? "接收端 Ctrl+V" : "Receiver Ctrl+V") : (isZh ? "发送端 Ctrl+C" : "Sender Ctrl+C");
+            winRole.classList.toggle("is-target", isMacToWin);
+        }
+
+        const macClipLabel = $("[data-sync-mac-clip-label]", demoRoot);
+        const winClipLabel = $("[data-sync-win-clip-label]", demoRoot);
+        if (macClipLabel) macClipLabel.textContent = isZh ? "系统剪贴板" : "System Clipboard";
+        if (winClipLabel) winClipLabel.textContent = isZh ? "系统剪贴板" : "System Clipboard";
+
+        const macHistTitle = $("[data-sync-mac-history-title]", demoRoot);
+        const winHistTitle = $("[data-sync-win-history-title]", demoRoot);
+        if (macHistTitle) macHistTitle.textContent = isZh ? "最近剪贴板历史" : "Recent Clipboard History";
+        if (winHistTitle) winHistTitle.textContent = isZh ? "最近剪贴板历史" : "Recent Clipboard History";
+
+        const macClipEl = $("[data-sync-mac-clipboard]", demoRoot);
+        const winClipEl = $("[data-sync-win-clipboard]", demoRoot);
+        if (macClipEl) macClipEl.textContent = state.macClipboard;
+        if (winClipEl) winClipEl.textContent = state.winClipboard;
+
+        const macBadge = $("[data-sync-mac-clip-state]", demoRoot);
+        const winBadge = $("[data-sync-win-clip-state]", demoRoot);
+        if (macBadge) {
+            macBadge.textContent = badgeLabel(state.macBadgeMode, "mac");
+            macBadge.classList.toggle("is-ready", state.macBadgeMode === "ready");
+            macBadge.classList.toggle("is-kept", state.macBadgeMode === "kept");
+        }
+        if (winBadge) {
+            winBadge.textContent = badgeLabel(state.winBadgeMode, "win");
+            winBadge.classList.toggle("is-ready", state.winBadgeMode === "ready");
+            winBadge.classList.toggle("is-kept", state.winBadgeMode === "kept");
+        }
+
+        renderHistoryList($("[data-sync-mac-history]", demoRoot), state.macHistory);
+        renderHistoryList($("[data-sync-win-history]", demoRoot), state.winHistory);
+
+        const beam = $("[data-sync-beam]", demoRoot);
+        const beamDir = $("[data-sync-beam-dir]", demoRoot);
+        if (beam) {
+            beam.classList.toggle("is-forward", isMacToWin);
+            beam.classList.toggle("is-reverse", !isMacToWin);
+            beam.classList.toggle("is-animating", state.phase === "relaying");
+            beam.classList.toggle("is-blocked", state.phase === "blocked");
+        }
+        if (beamDir) {
+            beamDir.textContent = state.phase === "blocked" ? "!" : (isMacToWin ? "→" : "←");
+        }
+
+        const cipherBox = $("[data-sync-cipher-preview]", demoRoot);
+        if (cipherBox) {
+            const rows = $$(".sync-cipher-row code", cipherBox);
+            const noteEl = $(".sync-cipher-note", cipherBox);
+            if (state.phase === "blocked") {
+                if (rows[0]) rows[0].textContent = isZh ? "未建立连接（本地拦截）" : "No request (blocked locally)";
+                if (rows[1]) rows[1].textContent = isZh ? "已跳过疑似 API Key · 0 B 上传" : "Suspected API key skipped · 0 B sent";
+                if (noteEl) noteEl.textContent = isZh ? "默认开启敏感文本过滤，保护密钥不离开本机" : "Sensitive-text guard blocks keys before encryption";
+            } else {
+                if (rows[0]) rows[0].textContent = sample.room;
+                if (rows[1]) rows[1].textContent = sample.blob;
+                if (noteEl) noteEl.textContent = isZh ? "中继仅见盲密文，encKey 永不离开本机" : "Relay sees ciphertext only; encKey never leaves device";
+            }
+        }
+
+        const guardBox = $("[data-sync-guard-box]", demoRoot);
+        const guardNote = $("[data-sync-guard-note]", demoRoot);
+        const confirmBtn = $("[data-sync-manual-confirm]", demoRoot);
+        const showGuard = state.phase === "blocked";
+        if (guardBox) guardBox.hidden = !showGuard;
+        if (confirmBtn) confirmBtn.hidden = !showGuard;
+        if (guardNote && showGuard) {
+            guardNote.textContent = isZh
+                ? "检测到疑似 API Key（isSensitiveText），已跳过自动同步。如需跨设备传递，可在历史记录手动确认发送。"
+                : "Detected a suspected API key (isSensitiveText). Auto-sync skipped it; confirm manually per entry if you still want to relay it.";
+        }
+
+        const statusEl = $("[data-sync-status]", demoRoot);
+        if (statusEl) {
+            const sourceName = isMacToWin ? "MacBook Pro" : "Windows-PC";
+            const targetName = isMacToWin ? "Windows-PC" : "MacBook Pro";
+            const copyKey = isMacToWin ? "⌘C" : "Ctrl+C";
+            const pasteKey = isMacToWin ? "Ctrl+V" : "⌘V";
+
+            if (state.phase === "encrypting") {
+                statusEl.textContent = isZh
+                    ? `${sourceName} ${copyKey}：正在本地派生 HKDF-SHA256 密钥并执行 AES-256-GCM 加密…`
+                    : `${sourceName} ${copyKey}: deriving HKDF-SHA256 key & encrypting locally with AES-256-GCM…`;
+            } else if (state.phase === "relaying") {
+                statusEl.textContent = isZh
+                    ? "正在通过纯内存盲中继转发密文（tcube.gd306.cn/api/clipboard-sync）…"
+                    : "Relaying opaque ciphertext through RAM-only blind relay…";
+            } else if (state.phase === "blocked") {
+                statusEl.textContent = isZh
+                    ? `已拦截疑似敏感文本：${sourceName} 未向中继发起任何请求（可手动确认单条发送）`
+                    : `Suspected secret blocked on ${sourceName}: zero network requests sent (manual override available)`;
+            } else if (state.autoApply) {
+                statusEl.textContent = isZh
+                    ? `已送达：${sourceName} ${copyKey} → AES-256-GCM 盲中继 → ${targetName} 可直接 ${pasteKey}（已标记 [${sourceName}]）`
+                    : `Delivered: ${sourceName} ${copyKey} → AES-256-GCM relay → ${targetName} ready for ${pasteKey} (badged [${sourceName}])`;
+            } else {
+                statusEl.textContent = isZh
+                    ? `已静默入库：仅写入 ${targetName} 历史列表并标记 [${sourceName}]，当前剪贴板未被覆盖`
+                    : `History-only delivery: saved to ${targetName} history with [${sourceName}] badge; active clipboard preserved`;
+            }
+        }
+    };
+
+    function runSyncDemo(direction, manualOverride = false) {
+        clearTimers();
+        const myRun = ++runId;
+        const sample = samples[state.sampleId] || samples.sql;
+        const isMacToWin = direction === "mac-to-win";
+
+        state.direction = direction;
+        state.manualOverride = manualOverride;
+
+        if (isMacToWin) {
+            state.macClipboard = sample.text;
+            state.macBadgeMode = "copied";
+            state.macHistory = pushHistory(state.macHistory, { text: sample.text, from: "local", timeZh: "刚刚", timeEn: "Just now" });
+        } else {
+            state.winClipboard = sample.text;
+            state.winBadgeMode = "copied";
+            state.winHistory = pushHistory(state.winHistory, { text: sample.text, from: "local", timeZh: "刚刚", timeEn: "Just now" });
+        }
+
+        const finishDelivery = () => {
+            if (myRun !== runId) return;
+            state.phase = "delivered";
+            if (isMacToWin) {
+                state.winHistory = pushHistory(state.winHistory, { text: sample.text, from: "MacBook Pro", highlighted: true });
+            } else {
+                state.macHistory = pushHistory(state.macHistory, { text: sample.text, from: "Windows-PC", highlighted: true });
+            }
+            applyAutoApplyView();
+            renderSyncDemo();
+        };
+
+        if (prefersReducedMotion) {
+            if (sample.sensitive && !manualOverride) {
+                state.phase = "blocked";
+                renderSyncDemo();
+            } else {
+                finishDelivery();
+            }
+            return;
+        }
+
+        state.phase = "encrypting";
+        renderSyncDemo();
+
+        timers.push(setTimeout(() => {
+            if (myRun !== runId) return;
+            if (sample.sensitive && !manualOverride) {
+                state.phase = "blocked";
+                renderSyncDemo();
+                return;
+            }
+            state.phase = "relaying";
+            renderSyncDemo();
+
+            timers.push(setTimeout(finishDelivery, 540));
+        }, 210));
+    }
+
+    $$("[data-sync-sample]", demoRoot).forEach(btn => {
+        btn.addEventListener("click", () => {
+            const nextId = btn.dataset.syncSample;
+            if (!samples[nextId]) return;
+            state.sampleId = nextId;
+            runSyncDemo(state.direction, false);
+        });
+    });
+
+    $$("[data-sync-trigger]", demoRoot).forEach(btn => {
+        btn.addEventListener("click", () => {
+            runSyncDemo(btn.dataset.syncTrigger, false);
+        });
+    });
+
+    $("[data-sync-manual-confirm]", demoRoot)?.addEventListener("click", () => {
+        runSyncDemo(state.direction, true);
+    });
+
+    $("[data-sync-auto-apply]", demoRoot)?.addEventListener("click", () => {
+        state.autoApply = !state.autoApply;
+        applyAutoApplyView();
+        renderSyncDemo();
+    });
+
+    renderSyncDemo();
 })();

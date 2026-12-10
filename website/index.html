@@ -30,8 +30,8 @@
             root.style.colorScheme = resolved;
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=20261201-fb1">
-    <script src="app.js?v=20261209-v0250" defer></script>
+    <link rel="stylesheet" href="style.css?v=20261210-sync">
+    <script src="app.js?v=20261210-sync" defer></script>
 </head>
 <body>
     <a class="skip-link" href="#main"><span data-i18n="t55">跳到主要内容</span></a>
@@ -45,7 +45,7 @@
             </a>
             <nav aria-label="主要导航 / Main navigation">
                 <a href="#experience"><span data-i18n="t0">产品</span></a>
-                <a href="#workflow"><span data-i18n="t1">桌面</span></a>
+                <a href="#sync"><span data-i18n="navSync">跨端同步</span></a>
                 <a href="#details"><span data-i18n="t2">功能</span></a>
                 <a href="#download"><span data-i18n="t56">下载</span></a>
                 <a href="feedback.html"><span data-i18n="navFeedback">意见反馈</span></a>
@@ -142,9 +142,10 @@
         <!-- Bento Grid: Core Experience -->
         <section class="section-wrap" id="experience">
             <div class="section-heading-wrap reveal-item">
-                <h2 data-i18n="t69">六个面，
-装下你的快捷入口。</h2>
-                <p data-i18n="t70">应用、文件、网页、系统设置、内置动作与 AI 快捷指令，拖入即配，并支持一键套用「沟通面」预设。</p>
+                <span class="section-eyebrow" data-i18n="featuresBadge">核心特性</span>
+                <h2 data-i18n="expSectionTitle">一个桌面工作台，
+顺手接起全部日常。</h2>
+                <p data-i18n="expSectionLead">从六面入口、贴边与显示器控制，到本机剪贴板、模板库与自带大模型。</p>
             </div>
 
             <div class="bento-grid" data-spotlight-group>
@@ -305,10 +306,182 @@
                             <p data-i18n="t110">剪贴板默认仅存内存、退出即清；开启 7 天归档后仅留非敏感纯文本且不进配置备份。图片始终纯内存。</p>
                         </div>
                         <div class="privacy-card">
-                            <h4 data-i18n="t111">无遥测、无云同步</h4>
-                            <p data-i18n="t112">配置、API Key 与周报均保存在本机。AI 请求仅在触发时直连你配置的模型接口，批处理自动跳过密钥与私钥。</p>
+                            <h4 data-i18n="t111">无遥测、默认纯本地</h4>
+                            <p data-i18n="t112">配置、API Key、同步密钥与周报均保存在本机且绝不随备份导出。AI 仅在触发时直连模型；跨设备同步默认关闭，开启后纯文本在客户端加密再过盲中继。</p>
                         </div>
                     </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Cross-Device Encrypted Clipboard Sync & Interactive Demo -->
+        <section class="section-wrap sync-section" id="sync">
+            <div class="section-heading-wrap reveal-item">
+                <span class="section-eyebrow" data-i18n="syncBadge">跨设备接力</span>
+                <h2 data-i18n="syncTitle">Mac ⌘C，
+Windows 直接 Ctrl+V。</h2>
+                <p data-i18n="syncLead">默认关闭、免注册账号的端到端加密剪贴板接力。内置纯内存盲中继开箱即用，也可一键接入自建服务；纯文本离开本机前完成 AES-256-GCM 加密。</p>
+            </div>
+
+            <div class="sync-steps-grid" data-spotlight-group>
+                <article class="sync-step-card reveal-item">
+                    <span class="sync-step-num" data-i18n="syncStep1Num">01</span>
+                    <h3 data-i18n="syncStep1Title">生成并复制同步密钥</h3>
+                    <p data-i18n="syncStep1Body">进入「设置 → 跨设备同步」开启开关，点击「生成新密钥」与「复制密钥」（自动跳过剪贴板历史），然后点击「保存配置」。</p>
+                </article>
+                <article class="sync-step-card reveal-item">
+                    <span class="sync-step-num" data-i18n="syncStep2Num">02</span>
+                    <h3 data-i18n="syncStep2Title">在另一台设备粘贴配对</h3>
+                    <p data-i18n="syncStep2Body">在第二台 Mac 或 Windows 粘贴同一 16–128 位密钥并保存；两端本地通过 HKDF-SHA256 派生房间标识与永不上传的加密密钥。</p>
+                </article>
+                <article class="sync-step-card reveal-item">
+                    <span class="sync-step-num" data-i18n="syncStep3Num">03</span>
+                    <h3 data-i18n="syncStep3Title">即刻加密接力，标记来源</h3>
+                    <p data-i18n="syncStep3Body">纯文本（≤ 64 KiB）经 AES-256-GCM 加密穿过纯内存盲中继，通过 HTTPS 长轮询实时送达对端剪贴板与历史列表，并附 [设备名] 徽章。</p>
+                </article>
+            </div>
+
+            <div class="bento-card sync-demo-card reveal-item" id="sync-demo" data-sync-stage="delivered">
+                <div class="sync-demo-head">
+                    <div>
+                        <h3 data-i18n="syncDemoTitle">交互式端到端同步演示</h3>
+                        <p data-i18n="syncDemoDesc">点击示例剪贴板并触发双向模拟接力，直观查看盲密文载荷、来源设备徽章、仅历史模式与敏感凭证本地拦截保护。</p>
+                    </div>
+                    <button type="button" class="sync-switch-btn" role="switch" aria-checked="true" data-sync-auto-apply>
+                        <span class="sync-switch-track" aria-hidden="true"><span class="sync-switch-thumb"></span></span>
+                        <span class="sync-switch-text" data-i18n="syncAutoApplyLabel">自动写入对端剪贴板（可直接 Ctrl+V / ⌘V）</span>
+                    </button>
+                </div>
+
+                <div class="sync-demo-toolbar">
+                    <div class="sync-sample-group" role="group" aria-label="选择示例剪贴板文本" data-sync-sample-group>
+                        <button type="button" class="sync-chip" data-sync-sample="sql" aria-pressed="true">
+                            <span data-i18n="syncSampleSql">SQL 查询</span>
+                        </button>
+                        <button type="button" class="sync-chip" data-sync-sample="cmd" aria-pressed="false">
+                            <span data-i18n="syncSampleCmd">终端指令</span>
+                        </button>
+                        <button type="button" class="sync-chip" data-sync-sample="url" aria-pressed="false">
+                            <span data-i18n="syncSampleUrl">网页链接</span>
+                        </button>
+                        <button type="button" class="sync-chip sync-chip-secret" data-sync-sample="secret" aria-pressed="false">
+                            <span class="sync-chip-dot" aria-hidden="true"></span>
+                            <span data-i18n="syncSampleSecret">疑似敏感密钥</span>
+                        </button>
+                    </div>
+
+                    <div class="sync-demo-triggers">
+                        <button type="button" class="button button-small" data-sync-trigger="mac-to-win">
+                            <span data-i18n="syncTriggerMacToWin">模拟 Mac ⌘C → Windows</span>
+                        </button>
+                        <button type="button" class="button button-secondary button-small" data-sync-trigger="win-to-mac">
+                            <span data-i18n="syncTriggerWinToMac">模拟 Windows Ctrl+C → Mac</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="sync-status-bar">
+                    <span class="sync-status-dot" aria-hidden="true"></span>
+                    <span class="sync-status-text" data-sync-status aria-live="polite">已模拟送达：MacBook Pro ⌘C → AES-256-GCM 盲中继 → Windows-PC 可直接 Ctrl+V</span>
+                </div>
+
+                <div class="sync-pipeline">
+                    <!-- MacBook Pro -->
+                    <article class="sync-device-card" data-sync-device="mac">
+                        <header class="sync-device-head">
+                            <div class="sync-device-identity">
+                                <span class="sync-os-tag">macOS 15+</span>
+                                <h4>MacBook Pro</h4>
+                            </div>
+                            <span class="sync-role-pill" data-sync-mac-role>发送端 ⌘C</span>
+                        </header>
+                        <div class="sync-clipboard-box">
+                            <div class="sync-box-label">
+                                <span data-sync-mac-clip-label>系统剪贴板</span>
+                                <span class="sync-clip-badge" data-sync-mac-clip-state>已复制</span>
+                            </div>
+                            <pre class="sync-clip-preview" data-sync-mac-clipboard>SELECT id, status FROM orders WHERE paid_at >= CURRENT_DATE LIMIT 20;</pre>
+                        </div>
+                        <div class="sync-history-box">
+                            <div class="sync-history-title" data-sync-mac-history-title>最近剪贴板历史</div>
+                            <ul class="sync-history-list" data-sync-mac-history>
+                                <li class="sync-history-item">
+                                    <span class="sync-history-text">SELECT id, status FROM orders WHERE paid_at >= CURRENT_DATE LIMIT 20;</span>
+                                    <span class="sync-history-meta">本机 · 刚刚</span>
+                                </li>
+                                <li class="sync-history-item">
+                                    <span class="sync-history-text">docker compose logs -f api-gateway</span>
+                                    <span class="sync-device-badge">[Windows-PC]</span>
+                                </li>
+                            </ul>
+                        </div>
+                    </article>
+
+                    <!-- Blind Relay Center -->
+                    <div class="sync-relay-column">
+                        <div class="sync-beam-track is-forward" data-sync-beam aria-hidden="true">
+                            <span class="sync-beam-line"></span>
+                            <span class="sync-beam-pulse"></span>
+                            <span class="sync-beam-dir" data-sync-beam-dir>→</span>
+                        </div>
+                        <div class="sync-relay-box">
+                            <div class="sync-relay-top">
+                                <strong data-i18n="syncRelayTitle">盲中继 · Blind Relay</strong>
+                                <code>tcube.gd306.cn/api/clipboard-sync</code>
+                            </div>
+                            <div class="sync-cipher-inspector" data-sync-cipher-preview>
+                                <div class="sync-cipher-row"><span>roomId</span><code>9f4c2a1b…8e7d6c5a</code></div>
+                                <div class="sync-cipher-row"><span>cipher</span><code>AES-256-GCM · Qk9Y+7vL4mP2nR8xT1wZ9dF3k…</code></div>
+                                <div class="sync-cipher-note">中继仅见盲密文，encKey 永不离开本机</div>
+                            </div>
+                            <div class="sync-guard-actions" data-sync-guard-box hidden>
+                                <p class="sync-guard-note" data-sync-guard-note></p>
+                                <button type="button" class="motion-trigger" data-sync-manual-confirm hidden>
+                                    <span data-i18n="syncManualConfirm">确认手动「发送到同步设备」</span>
+                                </button>
+                            </div>
+                            <p class="sync-relay-badges" data-i18n="syncRelayBadges">仅内存 · 30m TTL · 零落盘 · 零正文日志</p>
+                        </div>
+                    </div>
+
+                    <!-- Windows PC -->
+                    <article class="sync-device-card" data-sync-device="win">
+                        <header class="sync-device-head">
+                            <div class="sync-device-identity">
+                                <span class="sync-os-tag">Windows 10/11</span>
+                                <h4>Windows-PC</h4>
+                            </div>
+                            <span class="sync-role-pill is-target" data-sync-win-role>接收端 Ctrl+V</span>
+                        </header>
+                        <div class="sync-clipboard-box">
+                            <div class="sync-box-label">
+                                <span data-sync-win-clip-label>系统剪贴板</span>
+                                <span class="sync-clip-badge is-ready" data-sync-win-clip-state>可直接 Ctrl+V</span>
+                            </div>
+                            <pre class="sync-clip-preview" data-sync-win-clipboard>SELECT id, status FROM orders WHERE paid_at >= CURRENT_DATE LIMIT 20;</pre>
+                        </div>
+                        <div class="sync-history-box">
+                            <div class="sync-history-title" data-sync-win-history-title>最近剪贴板历史</div>
+                            <ul class="sync-history-list" data-sync-win-history>
+                                <li class="sync-history-item is-highlighted">
+                                    <span class="sync-history-text">SELECT id, status FROM orders WHERE paid_at >= CURRENT_DATE LIMIT 20;</span>
+                                    <span class="sync-device-badge">[MacBook Pro]</span>
+                                </li>
+                                <li class="sync-history-item">
+                                    <span class="sync-history-text">C:\Users\dev\workspace\t-cube\windows</span>
+                                    <span class="sync-history-meta">本机 · 3 分钟前</span>
+                                </li>
+                            </ul>
+                        </div>
+                    </article>
+                </div>
+
+                <div class="sync-demo-footnote">
+                    <span data-i18n="syncSelfHostNote">默认内置官方盲中继（https://tcube.gd306.cn/api/clipboard-sync）；也可在「设置 → 跨设备同步 → 高级设置」填入自建单文件 Python 中继地址。</span>
+                    <a class="text-link" href="https://github.com/gd0306/t-cube/blob/master/server/clipboard-sync/README.md" target="_blank" rel="noopener">
+                        <span data-i18n="syncSelfHostLink">查看自建部署文档</span>
+                        <span aria-hidden="true">→</span>
+                    </a>
                 </div>
             </div>
         </section>
@@ -316,7 +489,9 @@
         <!-- Controls & Gestures Matrix -->
         <section class="section-wrap gestures-section">
             <div class="section-heading-wrap reveal-item">
+                <span class="section-eyebrow" data-i18n="gesturesBadge">操作交互</span>
                 <h2 data-i18n="t118">控制与手势</h2>
+                <p data-i18n="gesturesLead">鼠标、触控板与快捷键配合默契，不打断当前专注。</p>
             </div>
 
             <div class="gestures-grid" data-spotlight-group>
@@ -368,6 +543,7 @@
         <!-- Full Details Accordion -->
         <section class="section-wrap details-section" id="details">
             <div class="section-heading-wrap reveal-item">
+                <span class="section-eyebrow" data-i18n="detailsBadge">完整清单</span>
                 <h2 data-i18n="t113">完整功能</h2>
                 <p><a class="text-link" href="https://github.com/gd0306/t-cube/blob/master/README-CN.md" data-guide-link target="_blank" rel="noopener"><span data-i18n="t117">文档</span> →</a></p>
             </div>
@@ -442,6 +618,20 @@
                     </ul>
                 </details>
 
+                <details class="feature-detail" id="sync-details">
+                    <summary>
+                        <span data-i18n="syncDetailSummary">跨设备加密剪贴板同步</span>
+                        <span class="detail-plus" aria-hidden="true"></span>
+                    </summary>
+                    <ul>
+                        <li data-i18n="syncDetail1">默认关闭、免注册账号，支持 macOS 与 Windows 双向实时同步纯文本（UTF-8 ≤ 64 KiB）；在「设置 → 跨设备同步」一键生成 16–128 位同步密钥并在另一台设备粘贴保存即可配对。</li>
+                        <li data-i18n="syncDetail2">客户端本地使用 HKDF-SHA256 派生域隔离的房间路由、鉴权令牌与 AES-256-GCM 内容密钥（encKey 永不离开本机）；每条消息附随机 12 字节 Nonce 与房间绑定 AAD，防跨房间重放。</li>
+                        <li data-i18n="syncDetail3">官方默认盲中继（https://tcube.gd306.cn/api/clipboard-sync）基于零第三方依赖 Python asyncio，仅在内存暂存密文（每房最多 20 条、30 分钟 TTL、全局 32 MiB / 4,000 房上限），不落盘且不记录正文或密钥日志；高级设置支持接入自建中继。</li>
+                        <li data-i18n="syncDetail4">接收模式可选默认「自动写入本机剪贴板（可直接粘贴）」或关闭改为仅写入历史列表；同时内置自写抑制 + deviceId/messageId 去重防回环、疑似密钥自动跳过（可单条手动确认发送），以及暂停剪贴板记录同步暂停自动外发。</li>
+                        <li data-i18n="syncDetail5">同步配置（clipboard-sync-settings.json）与本机密钥（clipboard-sync-secret.json：macOS 0600 权限文件 / Windows DPAPI 加密）均独立存储且绝不随配置备份导出。</li>
+                    </ul>
+                </details>
+
                 <details class="feature-detail">
                     <summary>
                         <span data-i18n="t29">性能、数据与维护</span>
@@ -452,7 +642,7 @@
                         <li data-i18n="t31">复用纹理并限制缓存；修改外观即时保存，仅重置当前外观，不影响入口和位置。</li>
                         <li data-i18n="t32">配置导入／导出提供预览、自动滚动备份（保留近 10 份并支持删除）、恢复与失效入口重连；损坏配置保留。显示器映射独立保存。</li>
                         <li data-i18n="t33">安装版首次启动默认开启登录自启，可关闭并记住；尊重系统批准和禁用状态。</li>
-                        <li data-i18n="t34">核心功能本地运行，无遥测、无云同步。网页图标直接从已配置站点匿名获取，不使用第三方服务；手动检查或启用默认关闭的 6 小时版本提醒时访问 GitHub；AI 助手仅在触发时直连你配置的本机或远程模型接口。</li>
+                        <li data-i18n="t34">核心功能本地运行，无遥测、无账号体系。跨设备同步默认关闭，开启后仅将本地 AES-256-GCM 加密密文发往盲中继；网页图标从已配置站点匿名获取；版本提醒访问 GitHub；AI 助手仅在触发时直连你配置的模型接口。</li>
                     </ul>
                 </details>
             </div>
@@ -463,6 +653,7 @@
             <canvas id="download-canvas" class="download-canvas" aria-hidden="true"></canvas>
             <div class="section-wrap">
                 <div class="download-heading reveal-item">
+                    <span class="section-eyebrow" data-i18n="downloadBadge">获取应用</span>
                     <h2 data-i18n="t120">把 T-Cube
 放上你的桌面。</h2>
                     <div class="release-note">
@@ -520,6 +711,7 @@
         <!-- FAQ Section -->
         <section class="section-wrap faq-section">
             <div class="section-heading-wrap reveal-item">
+                <span class="section-eyebrow" data-i18n="faqBadge">解答</span>
                 <h2 data-i18n="t135">常见问题</h2>
             </div>
 
@@ -545,7 +737,15 @@
                         <span data-i18n="t51">剪贴板会保存到磁盘吗？</span>
                         <span class="detail-plus" aria-hidden="true"></span>
                     </summary>
-                    <p data-i18n="t52">默认不写磁盘、不云同步，退出即清除。若在「设置 → AI 助手」主动开启本地 7 天归档，仅会保存非敏感纯文本（最多 7 天 / 500 条）用于跨重启分类与每周汇总，且绝不进入配置备份；图片始终仅存内存。主动保存到常用内容的记录会本地持久化。</p>
+                    <p data-i18n="t52">默认不写磁盘、不开启联网同步，退出即清除。开启跨设备同步后也仅在内存盲中继暂存端到端加密密文最多 30 分钟且不落盘。若在「设置 → AI 助手」主动开启本地 7 天归档，仅会保存非敏感纯文本（最多 7 天 / 500 条）用于跨重启分类与每周汇总，且绝不进入配置备份；图片始终仅存内存。主动保存到常用内容的记录会本地持久化。</p>
+                </details>
+
+                <details class="faq">
+                    <summary>
+                        <span data-i18n="syncFaqQ">跨设备剪贴板同步安全吗？中继服务器能看到我复制的内容吗？</span>
+                        <span class="detail-plus" aria-hidden="true"></span>
+                    </summary>
+                    <p data-i18n="syncFaqA">同步功能默认关闭。开启后，只有纯文本和设备名会在客户端本地使用由同步密钥派生的 AES-256-GCM 密钥加密，加密密钥绝不上传。官方盲中继仅在内存中暂存无法解密的密文（最多 30 分钟自动销毁，不写磁盘也不记内容日志），而且默认自动跳过疑似 API Key、Token、JWT 与私钥。同步密钥保存在本机受保护存储中且绝不进配置备份；你也可以随时填入自己部署的中继地址。</p>
                 </details>
 
                 <details class="faq">

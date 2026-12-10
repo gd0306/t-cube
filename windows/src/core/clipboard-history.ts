@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { CLIPBOARD_HISTORY_LIMITS as LIMITS, CLIPBOARD_IMAGE_LIMITS as IMAGES, type ClipboardCategorySource, type ClipboardImageEntry, type ClipboardHistoryEntry } from '../shared/clipboard-history';
+import { CLIPBOARD_HISTORY_LIMITS as LIMITS, CLIPBOARD_IMAGE_LIMITS as IMAGES, normalizeSourceDeviceName, type ClipboardCategorySource, type ClipboardImageEntry, type ClipboardHistoryEntry } from '../shared/clipboard-history';
 import { normalizeClipboardCategory, type ArchivedClipboardEntry } from './ai-core';
 
 /** Session-only clipboard ownership. No persistence or clipboard access belongs in this model. */
@@ -43,17 +43,23 @@ export class ClipboardHistory {
     snapshot(): ClipboardHistoryEntry[] {
         return [...this.entries]
             .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
-            .map(({ id, text, copiedAt, pinned, category, categorySource }) => ({
+            .map(({ id, text, copiedAt, pinned, category, categorySource, sourceDeviceName }) => ({
                 id, text, copiedAt,
                 ...(pinned ? { pinned } : {}),
                 ...(category ? { category, ...(categorySource ? { categorySource } : {}) } : {}),
+                ...(sourceDeviceName ? { sourceDeviceName } : {}),
             }));
     }
     add(text: string): boolean {
+        return this.record(text);
+    }
+    record(text: string, copiedAt = Date.now(), sourceDeviceName?: string): boolean {
         this.blockedByPins = false;
         if (!text.trim() || text.includes('\0')) return false;
         const bytes = Buffer.byteLength(text, 'utf8');
         if (bytes > LIMITS.itemBytes) return false;
+        const timestamp = Number.isFinite(copiedAt) ? copiedAt : Date.now();
+        const normalizedSource = normalizeSourceDeviceName(sourceDeviceName);
         const existing = this.entries.find(entry => entry.text === text);
         if (!existing && (this.entries.length >= LIMITS.entries || this.bytes + bytes > LIMITS.totalBytes)) {
             const pinned = this.entries.filter(entry => entry.pinned);
@@ -64,9 +70,10 @@ export class ClipboardHistory {
         }
         if (existing) this.delete(existing.id);
         this.entries.unshift({
-            id: existing?.id ?? randomUUID(), text, copiedAt: Date.now(), bytes,
+            id: existing?.id ?? randomUUID(), text, copiedAt: timestamp, bytes,
             ...(existing?.pinned ? { pinned: true } : {}),
             ...(existing?.category ? { category: existing.category, categorySource: existing.categorySource } : {}),
+            ...(normalizedSource ? { sourceDeviceName: normalizedSource } : {}),
         });
         this.bytes += bytes;
         while (this.entries.length > LIMITS.entries || this.bytes > LIMITS.totalBytes) {
@@ -103,6 +110,7 @@ export class ClipboardHistory {
             if (bytes > LIMITS.itemBytes || this.bytes + bytes > LIMITS.totalBytes) continue;
             if (seenIds.has(item.id)) continue;
             seenIds.add(item.id);
+            const normalizedSource = normalizeSourceDeviceName(item.sourceDeviceName);
             this.entries.push({
                 id: item.id,
                 text: item.text,
@@ -110,6 +118,7 @@ export class ClipboardHistory {
                 bytes,
                 ...(item.isPinned ? { pinned: true } : {}),
                 ...(item.category ? { category: item.category, categorySource: item.categorySource } : {}),
+                ...(normalizedSource ? { sourceDeviceName: normalizedSource } : {}),
             });
             this.bytes += bytes;
         }

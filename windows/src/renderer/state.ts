@@ -31,6 +31,14 @@ export function formatSettingsError(reason: unknown): string {
     return cleaned;
 }
 
+export function extractSensitiveConfirmPrompt(reason: unknown): string | null {
+    const raw = reason instanceof Error ? reason.message : String(reason ?? '');
+    const cleaned = raw.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '').trim();
+    const index = cleaned.indexOf(SENSITIVE_CONFIRM_PREFIX);
+    if (index === -1) return null;
+    return cleaned.slice(index + SENSITIVE_CONFIRM_PREFIX.length).trim();
+}
+
 type Edit = (config: Configuration) => void;
 interface PendingEdit {
     edit: Edit;

@@ -19,6 +19,7 @@ struct ClipboardPanelView: View {
     @ObservedObject var library: SnippetLibraryModel
     @ObservedObject var history: ClipboardHistoryModel
     var aiAssistant: AIAssistantModel? = nil
+    var clipboardSync: ClipboardSyncModel? = nil
     let useText: (String, Bool) -> Void
     let useImage: (ClipboardHistoryImage, Bool) -> Void
     var requestPasteAccess: (() -> Void)? = nil
@@ -68,6 +69,7 @@ struct ClipboardPanelView: View {
                 ClipboardHistoryView(
                     model: history,
                     aiAssistant: aiAssistant,
+                    clipboardSync: clipboardSync,
                     isActive: navigation.mode == .history,
                     libraryStatus: library.status,
                     canSave: library.mutationsEnabled,
@@ -107,6 +109,135 @@ struct ClipboardPanelView: View {
     }
 }
 
+@MainActor
+final class ClipboardHistoryManualSyncCoordinator: ObservableObject {
+    @Published private(set) var isSending = false
+    @Published var feedback: (ok: Bool, message: String)?
+
+    private weak var history: ClipboardHistoryModel?
+    private var generation = 0
+    private var taskGeneration = 0
+    private var task: Task<Void, Never>?
+
+    init(history: ClipboardHistoryModel? = nil) {
+        self.history = history
+    }
+
+    func cancel() {
+        generation &+= 1
+        taskGeneration &+= 1
+        task?.cancel()
+        task = nil
+        isSending = false
+    }
+
+    /// Returns `true` when explicit sensitive-content confirmation is required before sending.
+    func send(
+        text: String,
+        using sync: ClipboardSyncModel,
+        confirmedSensitive: Bool
+    ) async -> Bool {
+        if !confirmedSensitive,
+           sync.isConfiguredAndEnabled,
+           ClipboardHistory.accepts(text),
+           SensitiveTextFilter.isSensitive(text) {
+            return true
+        }
+
+        generation &+= 1
+        let currentGeneration = generation
+        isSending = true
+        feedback = nil
+
+        do {
+            try await sync.pushManual(text: text, confirmedSensitive: confirmedSensitive)
+            guard !Task.isCancelled, generation == currentGeneration else { return false }
+            isSending = false
+            let message = "已通过端到端加密发送到同步设备。"
+            feedback = (true, message)
+            history?.status = message
+            return false
+        } catch ClipboardSyncError.sensitiveConfirmRequired {
+            guard !Task.isCancelled, generation == currentGeneration else { return false }
+            isSending = false
+            return true
+        } catch ClipboardSyncError.cancelled {
+            guard generation == currentGeneration else { return false }
+            isSending = false
+            return false
+        } catch {
+            guard !Task.isCancelled, generation == currentGeneration else { return false }
+            isSending = false
+            let message = "发送失败：\(error.localizedDescription)"
+            feedback = (false, message)
+            history?.status = message
+            return false
+        }
+    }
+
+    func startSend(
+        text: String,
+        using sync: ClipboardSyncModel,
+        confirmedSensitive: Bool,
+        onSensitiveConfirmRequired: @escaping @MainActor (String) -> Void
+    ) {
+        if !confirmedSensitive,
+           sync.isConfiguredAndEnabled,
+           ClipboardHistory.accepts(text),
+           SensitiveTextFilter.isSensitive(text) {
+            onSensitiveConfirmRequired(text)
+            return
+        }
+        task?.cancel()
+        generation &+= 1
+        taskGeneration &+= 1
+        let expectedTaskGeneration = taskGeneration
+        isSending = true
+        feedback = nil
+        history?.status = "正在加密发送到同步设备…"
+        task = Task { [weak self] in
+            guard let self else { return }
+            guard !Task.isCancelled, self.taskGeneration == expectedTaskGeneration else { return }
+            let needsConfirm = await self.send(
+                text: text,
+                using: sync,
+                confirmedSensitive: confirmedSensitive
+            )
+            guard self.taskGeneration == expectedTaskGeneration else { return }
+            self.task = nil
+            if needsConfirm && !Task.isCancelled {
+                onSensitiveConfirmRequired(text)
+            }
+        }
+    }
+}
+
+struct ClipboardSourceDeviceBadge: View {
+    let deviceName: String
+    var foreground: Color = .secondary
+    var backgroundOpacity: Double = 0.08
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "laptopcomputer")
+                .font(.system(size: 9, weight: .medium))
+            Text(deviceName)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .font(.system(size: 10, weight: .medium))
+        .padding(.horizontal, 6)
+        .padding(.vertical, 1.5)
+        .background(.primary.opacity(backgroundOpacity), in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(.primary.opacity(0.14), lineWidth: 0.5)
+        )
+        .foregroundStyle(foreground)
+        .accessibilityLabel("来自设备 \(deviceName)")
+    }
+}
+
 struct ClipboardHistoryView: View {
     enum Category: String, CaseIterable, Identifiable {
         case text = "文字"
@@ -117,6 +248,7 @@ struct ClipboardHistoryView: View {
 
     @ObservedObject var model: ClipboardHistoryModel
     var aiAssistant: AIAssistantModel? = nil
+    var clipboardSync: ClipboardSyncModel? = nil
     let isActive: Bool
     let libraryStatus: String
     let canSave: Bool
@@ -127,6 +259,7 @@ struct ClipboardHistoryView: View {
     @State var category: Category = .text
     @State var selectedIDs: Set<UUID> = []
     @State var selectedImageID: UUID?
+    @StateObject private var manualSync: ClipboardHistoryManualSyncCoordinator
     @State private var textAction: ClipboardTextAction = .original
     @State private var processingEntryID: UUID?
     @State private var processingDraft = ""
@@ -150,10 +283,51 @@ struct ClipboardHistoryView: View {
     @State private var confirmingClear = false
     @FocusState private var searchFocused: Bool
 
+    init(
+        model: ClipboardHistoryModel,
+        aiAssistant: AIAssistantModel? = nil,
+        clipboardSync: ClipboardSyncModel? = nil,
+        isActive: Bool,
+        libraryStatus: String,
+        canSave: Bool,
+        useText: @escaping (String, Bool) -> Void,
+        useImage: @escaping (ClipboardHistoryImage, Bool) -> Void,
+        saveText: @escaping (String) -> Void,
+        saveTextWithAI: ((String) -> Void)? = nil,
+        category: Category = .text,
+        selectedIDs: Set<UUID> = [],
+        selectedImageID: UUID? = nil,
+        trimLines: Bool = false,
+        collapseBlankLines: Bool = false
+    ) {
+        self.model = model
+        self.aiAssistant = aiAssistant
+        self.clipboardSync = clipboardSync
+        self.isActive = isActive
+        self.libraryStatus = libraryStatus
+        self.canSave = canSave
+        self.useText = useText
+        self.useImage = useImage
+        self.saveText = saveText
+        self.saveTextWithAI = saveTextWithAI
+        _category = State(initialValue: category)
+        _selectedIDs = State(initialValue: selectedIDs)
+        _selectedImageID = State(initialValue: selectedImageID)
+        _trimLines = State(initialValue: trimLines)
+        _collapseBlankLines = State(initialValue: collapseBlankLines)
+        _manualSync = StateObject(wrappedValue: ClipboardHistoryManualSyncCoordinator(history: model))
+    }
+
     private enum PendingSensitiveHistoryAction {
         case builtInAI(UUID, BuiltInAITextAction)
         case customAI(UUID, AICustomTextAction)
         case saveWithAI(String)
+        case syncText(String)
+
+        var isSync: Bool {
+            if case .syncText = self { return true }
+            return false
+        }
     }
 
     private var mergedText: String? {
@@ -248,6 +422,7 @@ struct ClipboardHistoryView: View {
         .onChange(of: selectedIDs) { _, ids in
             if let processingEntryID, ids != [processingEntryID] { cancelProcessing() }
             if let editingEntryID, ids != [editingEntryID] { cancelDirectEditing() }
+            manualSync.feedback = nil
         }
         .onChange(of: model.query) { _, _ in selectedIDs.removeAll() }
         .onChange(of: model.visibleEntries.map(\.id)) { _, ids in
@@ -282,12 +457,16 @@ struct ClipboardHistoryView: View {
             get: { pendingSensitiveAction != nil },
             set: { if !$0 { pendingSensitiveAction = nil } }
         ), titleVisibility: .visible) {
-            Button("仍然发送给模型", role: .destructive) {
+            Button(pendingSensitiveAction?.isSync == true ? "确认加密同步" : "仍然发送给模型", role: .destructive) {
                 confirmPendingSensitiveAction()
             }
             Button("取消", role: .cancel) { pendingSensitiveAction = nil }
         } message: {
-            Text("该条文本疑似包含 API Key、私钥或令牌。确认要将其发送到当前配置的大模型吗？")
+            Text(
+                pendingSensitiveAction?.isSync == true
+                    ? "检测到可能包含密钥、令牌或敏感凭证，确定通过端到端加密同步到其他设备吗？"
+                    : "该条文本疑似包含 API Key、私钥或令牌。确认要将其发送到当前配置的大模型吗？"
+            )
         }
     }
 
@@ -332,47 +511,42 @@ struct ClipboardHistoryView: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(String(entry.text.prefix(160)).replacingOccurrences(of: "\n", with: " "))
                                         .lineLimit(2).foregroundStyle(.primary)
-                                    if let cat = entry.category {
-                                        Text(cat)
-                                            .font(.system(size: 10, weight: .medium))
-                                            .padding(.horizontal, 6).padding(.vertical, 1)
-                                            .background(Color.accentColor.opacity(0.12), in: Capsule())
-                                            .foregroundStyle(Color.accentColor)
+                                    let sourceDevice = ClipboardHistory.normalizedSourceDeviceName(entry.sourceDeviceName)
+                                    if entry.category != nil || sourceDevice != nil {
+                                        HStack(spacing: 5) {
+                                            if let cat = entry.category {
+                                                Text(cat)
+                                                    .font(.system(size: 10, weight: .medium))
+                                                    .padding(.horizontal, 6).padding(.vertical, 1)
+                                                    .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                                    .foregroundStyle(Color.accentColor)
+                                            }
+                                            if let sourceDevice {
+                                                ClipboardSourceDeviceBadge(deviceName: sourceDevice)
+                                            }
+                                        }
                                     }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                Menu {
-                                    ForEach(ClipboardTextAction.allCases) { action in
-                                        Button(action.title) { processEntry(entry.id, action: action) }
+                                if let clipboardSync {
+                                    ObservedClipboardEntryMenu(
+                                        sync: clipboardSync,
+                                        isSending: manualSync.isSending,
+                                        onSendToSync: { requestManualSync(entry.text) }
+                                    ) {
+                                        entryMenuItems(for: entry)
                                     }
-                                    if let aiAssistant {
-                                        Divider()
-                                        ForEach(BuiltInAITextAction.allCases) { aiAction in
-                                            Button("AI · \(aiAction.title)") {
-                                                requestAIProcess(entry.id, builtIn: aiAction)
-                                            }
-                                        }
-                                        if !aiAssistant.settings.customTextActions.isEmpty {
-                                            Divider()
-                                            ForEach(aiAssistant.settings.customTextActions) { custom in
-                                                Button("AI · \(custom.title)") {
-                                                    requestAIProcess(entry.id, custom: custom)
-                                                }
-                                            }
-                                        }
+                                } else {
+                                    Menu {
+                                        entryMenuItems(for: entry)
+                                    } label: {
+                                        Image(systemName: "text.badge.checkmark")
                                     }
-                                    Divider()
-                                    Menu("设置分类") {
-                                        ForEach(ClipboardCategory.defaults, id: \.self) { cat in
-                                            Button(cat) { model.setCategory(cat, source: .manual, for: entry.id) }
-                                        }
-                                        if entry.category != nil {
-                                            Divider()
-                                            Button("清除分类") { model.setCategory(nil, source: nil, for: entry.id) }
-                                        }
-                                    }
-                                } label: { Image(systemName: "text.badge.checkmark") }
-                                .menuStyle(.borderlessButton).fixedSize().help("快捷处理文字与分类").accessibilityLabel("快捷处理文字")
+                                    .menuStyle(.borderlessButton)
+                                    .fixedSize()
+                                    .help("快捷处理文字与分类")
+                                    .accessibilityLabel("快捷处理文字")
+                                }
                             }
                             .padding(.vertical, 5).tag(entry.id)
                         }
@@ -423,6 +597,10 @@ struct ClipboardHistoryView: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(selectedIDs.count > 1 ? "合并预览 · \(selectedIDs.count) 条" : "文字预览").font(.headline)
+                if let entry = selectedSingleEntry,
+                   let sourceDevice = ClipboardHistory.normalizedSourceDeviceName(entry.sourceDeviceName) {
+                    ClipboardSourceDeviceBadge(deviceName: sourceDevice)
+                }
                 Spacer()
                 if let entry = selectedSingleEntry, processingEntryID == nil, editingEntryID == nil {
                     Button(entry.isPinned ? "取消置顶" : "置顶", systemImage: entry.isPinned ? "pin.slash" : "pin") {
@@ -453,7 +631,7 @@ struct ClipboardHistoryView: View {
                 TextEditor(text: $editingDraft).font(InterfaceTypography.body)
                     .accessibilityLabel("编辑历史文字")
             } else {
-                HStack {
+                ClipboardActionFlowLayout(spacing: 8) {
                     Button("粘贴", systemImage: "arrow.up.doc.on.clipboard") { if let output { useText(output, true) } }
                         .buttonStyle(.borderedProminent).disabled(output == nil || isAIProcessing)
                     Button("复制", systemImage: "doc.on.doc") { if let output { useText(output, false) } }.disabled(output == nil || isAIProcessing)
@@ -462,6 +640,26 @@ struct ClipboardHistoryView: View {
                         Button("AI 存为常用", systemImage: "sparkles") {
                             if let output { requestSaveWithAI(output) }
                         }.disabled(!canSave || output == nil || isAIProcessing)
+                    }
+                    if let clipboardSync {
+                        ClipboardSyncSendButton(
+                            sync: clipboardSync,
+                            isSending: manualSync.isSending,
+                            isDisabled: output == nil || isAIProcessing || manualSync.isSending
+                        ) {
+                            if let output { requestManualSync(output) }
+                        }
+                    }
+                }
+                if let syncFeedback = manualSync.feedback {
+                    HStack(spacing: 6) {
+                        Image(systemName: syncFeedback.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(syncFeedback.ok ? .green : .red)
+                        Text(syncFeedback.message)
+                            .font(InterfaceTypography.detail)
+                            .foregroundStyle(syncFeedback.ok ? Color.secondary : Color.red)
+                            .textSelection(.enabled)
+                        Spacer(minLength: 0)
                     }
                 }
                 if let processingEntryID {
@@ -634,7 +832,25 @@ struct ClipboardHistoryView: View {
             }
         case .saveWithAI(let text):
             saveTextWithAI?(text)
+        case .syncText(let text):
+            executeManualSync(text, confirmedSensitive: true)
         }
+    }
+
+    private func requestManualSync(_ text: String) {
+        executeManualSync(text, confirmedSensitive: false)
+    }
+
+    private func executeManualSync(_ text: String, confirmedSensitive: Bool) {
+        guard let clipboardSync else { return }
+        manualSync.startSend(
+            text: text,
+            using: clipboardSync,
+            confirmedSensitive: confirmedSensitive,
+            onSensitiveConfirmRequired: { pendingText in
+                pendingSensitiveAction = .syncText(pendingText)
+            }
+        )
     }
 
     private func executeAIProcess(
@@ -719,6 +935,39 @@ struct ClipboardHistoryView: View {
         }
     }
 
+    @ViewBuilder
+    private func entryMenuItems(for entry: ClipboardHistoryEntry) -> some View {
+        ForEach(ClipboardTextAction.allCases) { action in
+            Button(action.title) { processEntry(entry.id, action: action) }
+        }
+        if let aiAssistant {
+            Divider()
+            ForEach(BuiltInAITextAction.allCases) { aiAction in
+                Button("AI · \(aiAction.title)") {
+                    requestAIProcess(entry.id, builtIn: aiAction)
+                }
+            }
+            if !aiAssistant.settings.customTextActions.isEmpty {
+                Divider()
+                ForEach(aiAssistant.settings.customTextActions) { custom in
+                    Button("AI · \(custom.title)") {
+                        requestAIProcess(entry.id, custom: custom)
+                    }
+                }
+            }
+        }
+        Divider()
+        Menu("设置分类") {
+            ForEach(ClipboardCategory.defaults, id: \.self) { cat in
+                Button(cat) { model.setCategory(cat, source: .manual, for: entry.id) }
+            }
+            if entry.category != nil {
+                Divider()
+                Button("清除分类") { model.setCategory(nil, source: nil, for: entry.id) }
+            }
+        }
+    }
+
     private func emptyState(_ message: String) -> some View {
         Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, maxHeight: .infinity).padding()
@@ -740,6 +989,119 @@ private struct ClipboardHistoryImagePreview: View {
             let pixels = await ClipboardHistoryImageProcessor.shared.preview(data)
             guard !Task.isCancelled, let pixels else { return }
             preview = NSImage(cgImage: pixels, size: NSSize(width: pixels.width, height: pixels.height))
+        }
+    }
+}
+
+private struct ClipboardSyncSendButton: View {
+    @ObservedObject var sync: ClipboardSyncModel
+    let isSending: Bool
+    let isDisabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        if sync.isConfiguredAndEnabled {
+            Button {
+                action()
+            } label: {
+                if isSending {
+                    HStack(spacing: 5) {
+                        ProgressView().controlSize(.small)
+                        Text("正在发送…")
+                    }
+                } else {
+                    Label("发送到同步设备", systemImage: "paperplane")
+                }
+            }
+            .disabled(isDisabled)
+            .help("通过端到端加密将当前文字手动发送到其他同步设备")
+        }
+    }
+}
+
+private struct ObservedClipboardEntryMenu<Content: View>: View {
+    @ObservedObject var sync: ClipboardSyncModel
+    let isSending: Bool
+    let onSendToSync: () -> Void
+    @ViewBuilder let otherItems: () -> Content
+
+    var body: some View {
+        Menu {
+            if sync.isConfiguredAndEnabled {
+                Button("发送到同步设备", systemImage: "paperplane", action: onSendToSync)
+                    .disabled(isSending)
+                Divider()
+            }
+            otherItems()
+        } label: {
+            Image(systemName: "text.badge.checkmark")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("快捷处理文字与分类")
+        .accessibilityLabel("快捷处理文字")
+    }
+}
+
+private struct ClipboardActionFlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .greatestFiniteMagnitude
+        var rows: [[CGSize]] = [[]]
+        var rowWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            let needed = rows[rows.count - 1].isEmpty ? size.width : rowWidth + spacing + size.width
+            if needed > maxWidth && !rows[rows.count - 1].isEmpty {
+                rows.append([size])
+                rowWidth = size.width
+            } else {
+                rows[rows.count - 1].append(size)
+                rowWidth = needed
+            }
+        }
+
+        var totalWidth: CGFloat = 0
+        var totalHeight: CGFloat = 0
+        for (index, row) in rows.enumerated() where !row.isEmpty {
+            let width = row.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(0, row.count - 1))
+            let height = row.map(\.height).max() ?? 0
+            totalWidth = max(totalWidth, width)
+            totalHeight += height
+            if index > 0 {
+                totalHeight += spacing
+            }
+        }
+        return CGSize(width: proposal.width ?? totalWidth, height: totalHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let maxWidth = bounds.width > 0 ? bounds.width : (proposal.width ?? .greatestFiniteMagnitude)
+        var currentX = bounds.minX
+        var currentY = bounds.minY
+        var rowHeight: CGFloat = 0
+        var hasItemInRow = false
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            let nextX = hasItemInRow ? currentX + spacing : currentX
+            if hasItemInRow && (nextX + size.width - bounds.minX) > maxWidth {
+                currentY += rowHeight + spacing
+                currentX = bounds.minX
+                rowHeight = 0
+                hasItemInRow = false
+            }
+            let x = hasItemInRow ? currentX + spacing : currentX
+            subview.place(
+                at: CGPoint(x: x, y: currentY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(size)
+            )
+            currentX = x + size.width
+            rowHeight = max(rowHeight, size.height)
+            hasItemInRow = true
         }
     }
 }
