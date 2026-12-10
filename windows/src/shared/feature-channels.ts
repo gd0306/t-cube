@@ -24,5 +24,9 @@ export const FEATURE_CHANNELS = {
     exportWeeklyDigest:'tcube:ai-digest-export',dismissWeeklyReminder:'tcube:ai-digest-dismiss',
     showWeeklyDigest:'tcube:ai-digest-show',openAISettings:'tcube:ai-settings-open',showLibraryWithAI:'tcube:ai-library-capture',useClipboardQuickText:'tcube:history-quick-text-use',
     aiStateChanged:'tcube:ai-state-changed',showWeeklyDigestMode:'tcube:ai-digest-mode',libraryAICapture:'tcube:ai-library-capture-event',
-    libraryDraft:'tcube:ai-library-draft-event',cubeAIActionOpened:'tcube:cube-ai-opened',selectSettingsPage:'tcube:settings-select-page'
+    libraryDraft:'tcube:ai-library-draft-event',cubeAIActionOpened:'tcube:cube-ai-opened',selectSettingsPage:'tcube:settings-select-page',
+    getClipboardSyncState:'tcube:clipboard-sync-state',saveClipboardSyncSettings:'tcube:clipboard-sync-save',
+    clearClipboardSyncSecret:'tcube:clipboard-sync-clear-secret',generateClipboardSyncKey:'tcube:clipboard-sync-generate-key',
+    copyClipboardSyncDraftKey:'tcube:clipboard-sync-copy-draft-key',testClipboardSyncConnection:'tcube:clipboard-sync-test',
+    pushClipboardEntryToSync:'tcube:clipboard-sync-push-entry',clipboardSyncStateChanged:'tcube:clipboard-sync-state-changed'
 } as const;

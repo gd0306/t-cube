@@ -55,6 +55,7 @@ export interface ClipboardSyncBridge {
     saveClipboardSyncSettings(request: SaveClipboardSyncSettingsRequest): Promise<ClipboardSyncState>;
     clearClipboardSyncSecret(): Promise<ClipboardSyncState>;
     generateClipboardSyncKey(): Promise<string>;
+    copyClipboardSyncDraftKey(key: string): Promise<void>;
     testClipboardSyncConnection(serverURL?: string): Promise<ClipboardSyncConnectionTestResult>;
     pushClipboardEntryToSync(request: { id: string; confirmedSensitive?: boolean }): Promise<void>;
     onClipboardSyncStateChanged(callback: (state: ClipboardSyncState) => void): () => void;

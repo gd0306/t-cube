@@ -24,13 +24,16 @@ import {AIAssistantService} from './ai-service';
 import {AI_LIMITS} from '../core/ai-core';
 import {cubeAIActionPanelBounds} from '../core/cube-ai-layout';
 import {AICredentialsStore,AISettingsStore,ClipboardArchiveStore,WeeklyDigestStore,type SecretCipher} from '../core/ai-stores';
+import {ClipboardSyncSecretStore,ClipboardSyncSettingsStore} from '../core/clipboard-sync-stores';
+import {ClipboardSyncService} from './clipboard-sync-service';
+import type {ClipboardSyncSettings,ClipboardSyncState} from '../shared/clipboard-sync';
 import type {CubeAIActionTarget} from '../shared/shortcut-targets';
 import type {AIAssistantState,AICustomTextAction,AIProviderProfile,CubeAIActionOpenPayload,CubeAITemplateDraftInput,RunAITextActionRequest,RunDirectAITextActionRequest,SaveAIProfileRequest,TestAIConnectionRequest,WeeklyDigestSchedule} from '../shared/ai-assistant';
 const record=(value:unknown):Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Invalid request');return value as Record<string,unknown>;};
 const string=(value:unknown,max=128):string=>{if(typeof value!=='string'||!value.length||value.length>max)throw new Error('Invalid text');return value;};
 const optionalString=(value:unknown,max=128):string=>{if(typeof value!=='string'||value.length>max)throw new Error('Invalid text');return value;};
 const boolean=(value:unknown):boolean=>{if(typeof value!=='boolean')throw new Error('Invalid preference');return value;};
-export interface OfficeOptions {whenLauncherOperationsIdle:()=>Promise<void>;host:LauncherHost;directory:string;rendererPath:string;createLibraryWindow:()=>BrowserWindow;createQuickWindow:()=>BrowserWindow;createCubeAIWindow?:()=>BrowserWindow;role:(id:number)=>WindowRole|null;historyChanged?:()=>void;historyReader?:ClipboardHistoryReader;openAISettings?:()=>void;broadcastAIState?:(state:AIAssistantState)=>void}
+export interface OfficeOptions {whenLauncherOperationsIdle:()=>Promise<void>;host:LauncherHost;directory:string;rendererPath:string;createLibraryWindow:()=>BrowserWindow;createQuickWindow:()=>BrowserWindow;createCubeAIWindow?:()=>BrowserWindow;role:(id:number)=>WindowRole|null;historyChanged?:()=>void;historyReader?:ClipboardHistoryReader;openAISettings?:()=>void;broadcastAIState?:(state:AIAssistantState)=>void;broadcastClipboardSyncState?:(state:ClipboardSyncState)=>void}
 export class OfficeServices {
     libraryWindow:BrowserWindow|null=null;
     quickWindow:BrowserWindow|null=null;
@@ -46,6 +49,7 @@ export class OfficeServices {
     private readonly imageProcessor: ClipboardImageProcessor;
     readonly library:ContentLibraryService;
     readonly ai:AIAssistantService;
+    readonly clipboardSync:ClipboardSyncService;
     readonly maintenance:MaintenanceService;
     readonly performance:PerformanceStore;
     lifecycle!:LifecycleService;
@@ -57,7 +61,9 @@ export class OfficeServices {
     private pasteGeneration=0;
     private shortcutRegistered=false;
     private pending = new Set<Promise<unknown>>();
-    async whenIdle():Promise<void>{while(this.pending.size)await Promise.allSettled([...this.pending]);await this.clipboardHistory.whenArchiveIdle();}
+    async whenIdle():Promise<void>{while(this.pending.size)await Promise.allSettled([...this.pending]);await this.clipboardHistory.whenArchiveIdle();await this.clipboardSync.whenIdle();}
+    handleSystemSuspend():void{this.clipboardSync.handleSleep();}
+    handleSystemResume():void{this.clipboardSync.handleWake();}
     get isRestoring(){return this.quitting||this.restoreGate||this.maintenance.isRestoring;}
     constructor(private readonly options:OfficeOptions){
         this.imageProcessor = new ClipboardImageProcessor(path.dirname(options.rendererPath));
@@ -103,6 +109,19 @@ export class OfficeServices {
                 this.libraryWindow?.webContents.send(C.libraryChanged);
             },
         });
+        this.clipboardSync = new ClipboardSyncService({
+            settingsStore: new ClipboardSyncSettingsStore(path.join(options.directory, 'clipboard-sync-settings.json')),
+            secretStore: new ClipboardSyncSecretStore(path.join(options.directory, 'clipboard-sync-secret.json'), cipher),
+            clipboardHistory: this.clipboardHistory,
+            applyToClipboard: async text => {
+                clipboard.writeText(text);
+            },
+            onStateChanged: state => {
+                this.libraryWindow?.webContents.send(C.clipboardSyncStateChanged, state);
+                this.quickWindow?.webContents.send(C.clipboardSyncStateChanged, state);
+                this.options.broadcastClipboardSyncState?.(state);
+            },
+        });
         this.performance=new PerformanceStore(path.join(options.directory,'performance-preferences.json'));
         this.maintenance=new MaintenanceService({configurationPath,libraryPath,getConfiguration:()=>options.host.snapshot.state.configuration,
             afterRestore:async configuration=>{await options.host.applyImportedConfiguration(configuration);await this.library.reload();this.libraryWindow?.webContents.send(C.libraryChanged);},
@@ -121,6 +140,7 @@ export class OfficeServices {
         this.registerIPC();
         await this.ai.start();
         this.clipboardHistory.setEnabled(true);
+        await this.clipboardSync.start();
         await this.prepareClipboardQuick().catch(error=>this.options.host.reportError(error));
     }
     async showLibrary(text?:string){
@@ -558,6 +578,49 @@ export class OfficeServices {
             openAISettings:value=>{ if (value !== undefined) throw new Error('Invalid settings request'); this.openAISettings(); },
             showLibraryWithAI:value=>this.showLibraryWithAI(string(value, 262144)),
             useClipboardQuickText:value=>this.useQuickText(value),
+            getClipboardSyncState:value=>{ if (value !== undefined) throw new Error('Invalid sync state request'); return this.clipboardSync.getState(); },
+            saveClipboardSyncSettings:value=>{
+                const req = record(value);
+                if (Object.keys(req).some(k => k !== 'settings' && k !== 'newSyncKey' && k !== 'clearSyncKey')) {
+                    throw new Error('Invalid clipboard sync settings request');
+                }
+                const settings = record(req.settings);
+                const newSyncKey = req.newSyncKey === undefined ? undefined : optionalString(req.newSyncKey, 512);
+                if (newSyncKey?.includes('\0')) throw new Error('Invalid sync key');
+                if (req.clearSyncKey !== undefined && typeof req.clearSyncKey !== 'boolean') {
+                    throw new Error('Invalid clipboard sync settings request');
+                }
+                return this.clipboardSync.saveSettings({
+                    settings: settings as unknown as ClipboardSyncSettings,
+                    ...(newSyncKey !== undefined ? { newSyncKey } : {}),
+                    ...(typeof req.clearSyncKey === 'boolean' ? { clearSyncKey: req.clearSyncKey } : {}),
+                });
+            },
+            clearClipboardSyncSecret:value=>{ if (value !== undefined) throw new Error('Invalid sync secret request'); return this.clipboardSync.clearSecret(); },
+            generateClipboardSyncKey:value=>{ if (value !== undefined) throw new Error('Invalid sync key request'); return this.clipboardSync.generateDraftKey(); },
+            copyClipboardSyncDraftKey:value=>this.clipboardSync.copyDraftKey(string(value, 512)),
+            testClipboardSyncConnection:value=>{
+                if (value !== undefined && typeof value !== 'string') throw new Error('Invalid connection test request');
+                if (typeof value === 'string' && value.length > 1024) throw new Error('Invalid server URL');
+                return this.clipboardSync.testConnection(value);
+            },
+            pushClipboardEntryToSync:value=>{
+                const req = record(value);
+                if (Object.keys(req).some(k => k !== 'id' && k !== 'confirmedSensitive')) {
+                    throw new Error('Invalid sync push request');
+                }
+                const id = string(req.id, 64);
+                if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+                    throw new Error('Invalid history ID');
+                }
+                if (req.confirmedSensitive !== undefined && typeof req.confirmedSensitive !== 'boolean') {
+                    throw new Error('Invalid sync push request');
+                }
+                return this.clipboardSync.pushEntry({
+                    id,
+                    ...(typeof req.confirmedSensitive === 'boolean' ? { confirmedSensitive: req.confirmedSensitive } : {}),
+                });
+            },
         };
         const tracked = Object.fromEntries(Object.entries(operations).map(([name,operation]) => [name,(value:unknown) => {
             const pending = Promise.resolve().then(() => operation(value));
@@ -567,5 +630,5 @@ export class OfficeServices {
         }]));
         registerFeatureIPC(ipcMain,this.options.role,tracked,()=>this.isRestoring,error=>this.options.host.reportError(error));
     }
-    dispose(){this.quickGeneration++;this.cubeAIGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.cubeAIWindow?.destroy();this.cubeAIWindow=null;this.imageProcessor.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
+    dispose(){this.quickGeneration++;this.cubeAIGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.cubeAIWindow?.destroy();this.cubeAIWindow=null;this.imageProcessor.dispose();this.clipboardSync.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
 }

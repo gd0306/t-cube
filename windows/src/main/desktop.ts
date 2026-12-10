@@ -55,7 +55,8 @@ export class DesktopApplication {
     private readonly controlHold=new ControlHoldGesture();
     private controlInput:ReturnType<typeof observeControlInterference>|undefined;
     private readonly resetControlHold=()=>{this.controlInput?.baseline();this.controlHold.reset();};
-    private readonly handleSystemResume=()=>{this.resetControlHold();this.scheduleDisplayInputRefresh();};
+    private readonly handleSystemSuspend=()=>{this.resetControlHold();this.office?.handleSystemSuspend();};
+    private readonly handleSystemResume=()=>{this.resetControlHold();this.scheduleDisplayInputRefresh();this.office?.handleSystemResume();};
     private office: OfficeServices | null = null;
     private whenLauncherOperationsIdle: () => Promise<void> = async () => {};
     private reducedMotion = false;
@@ -141,6 +142,7 @@ export class DesktopApplication {
             whenLauncherOperationsIdle:()=>this.whenLauncherOperationsIdle(),historyChanged:()=>this.updateTray(),
             openAISettings:()=>this.showSettings('ai'),
             broadcastAIState:state=>{if(this.settings&&!this.settings.isDestroyed())this.settings.webContents.send(FEATURE_CHANNELS.aiStateChanged,state);},
+            broadcastClipboardSyncState:state=>{if(this.settings&&!this.settings.isDestroyed())this.settings.webContents.send(FEATURE_CHANNELS.clipboardSyncStateChanged,state);},
             createQuickWindow:()=>{
                 const supportsAcrylic=process.platform==='win32'&&Number(release().split('.')[2])>=22621;
                 const window=this.createWindow('clipboard-quick',{title:'T-Cube · 剪贴板历史',width:380,height:520,frame:false,transparent:false,backgroundMaterial:supportsAcrylic?'acrylic':undefined,backgroundColor:nativeTheme.shouldUseDarkColors?'#1b222d':'#f8fafd',resizable:false,movable:true,hasShadow:true,skipTaskbar:true,alwaysOnTop:true,thickFrame:false});
@@ -173,7 +175,7 @@ export class DesktopApplication {
             // Receipt of the physical make packet is a conservative origin, earlier than the next idle poll.
             this.controlHold.update({available:true,controlHeld:true,interrupted:this.host.controlHoldReserved||Boolean(this.office?.isRestoring)||Boolean(this.controlInput?.otherHeld())},performance.now());
         },()=>{if(this.host.controlHoldReserved)this.controlHold.interrupt();});if(process.platform==='win32'&&!this.controlInput.available)throw new Error('Raw Input unavailable');}catch{this.host.reportError('Ctrl 长按快捷历史暂不可用，可从托盘打开剪贴板历史。');}
-        powerMonitor.on('suspend',this.resetControlHold);powerMonitor.on('resume',this.handleSystemResume);
+        powerMonitor.on('suspend',this.handleSystemSuspend);powerMonitor.on('resume',this.handleSystemResume);
         this.widget.once('closed',()=>{this.controlInput?.dispose();this.controlInput=undefined;});
         this.whenLauncherOperationsIdle = registerIPC(ipcMain, this.host, sender => this.roles.get(sender.id) ?? null,
             createApplicationCatalog(this.directory, app.getPath('userData')),()=>this.office?.isRestoring??false);
@@ -539,5 +541,5 @@ export class DesktopApplication {
             { type: 'separator' }, { label: '退出 T-Cube', click: () => app.quit() }
         ]));
     }
-    dispose(): void { if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.resetControlHold); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
+    dispose(): void { if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.handleSystemSuspend); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
 }
