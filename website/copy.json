@@ -136,8 +136,8 @@
     "en": "Installed apps enable login startup by default on first launch. Opt out and the choice is remembered; system approvals and disabled states are respected."
   },
   "t34": {
-    "zh": "核心功能本地运行，无遥测、无云同步。网页图标直接从已配置站点匿名获取，不使用第三方服务；手动检查或启用默认关闭的 6 小时版本提醒时访问 GitHub；AI 助手仅在触发时直连你配置的本机或远程模型接口。",
-    "en": "Core features run locally, with no telemetry or cloud sync. Website icons are fetched anonymously from configured sites without third-party services. Manual checks and optional six-hour release reminders contact GitHub; AI Assistant only connects to your configured local or remote endpoint when triggered."
+    "zh": "核心功能本地运行，无遥测、无账号体系。跨设备同步默认关闭，开启后仅将本地 AES-256-GCM 加密密文发往盲中继；网页图标从已配置站点匿名获取；版本提醒访问 GitHub；AI 助手仅在触发时直连你配置的模型接口。",
+    "en": "Core features run locally with no telemetry or accounts. Cross-device sync is off by default and sends only client-side AES-256-GCM ciphertext through a blind relay when enabled. Website icons fetch anonymously from configured sites, release checks contact GitHub, and AI Assistant connects only to your configured endpoint when triggered."
   },
   "t35": {
     "zh": "悬停 / 移开",
@@ -208,8 +208,8 @@
     "en": "Is clipboard history saved to disk?"
   },
   "t52": {
-    "zh": "默认不写磁盘、不云同步，退出即清除。若在「设置 → AI 助手」主动开启本地 7 天归档，仅会保存非敏感纯文本（最多 7 天 / 500 条）用于跨重启分类与每周汇总，且绝不进入配置备份；图片始终仅存内存。主动保存到常用内容的记录会本地持久化。",
-    "en": "By default, session history is never written to disk or synced, and clears on quit. If you opt in to the local 7-day archive in Settings → AI Assistant, only non-sensitive plain text (up to 7 days / 500 items) is stored locally for classification and weekly digests, excluded from configuration backups. Images always stay in memory; items saved to the content library persist locally."
+    "zh": "默认不写磁盘、不开启联网同步，退出即清除。开启跨设备同步后也仅在内存盲中继暂存端到端加密密文最多 30 分钟且不落盘。若在「设置 → AI 助手」主动开启本地 7 天归档，仅会保存非敏感纯文本（最多 7 天 / 500 条）用于跨重启分类与每周汇总，且绝不进入配置备份；图片始终仅存内存。主动保存到常用内容的记录会本地持久化。",
+    "en": "By default, session history is never written to disk or sent over the network, and clears on quit. Opting into cross-device sync buffers only E2EE ciphertext in relay RAM for up to 30 minutes with zero disk writes. Enabling the local 7-day archive in Settings → AI Assistant stores only non-sensitive plain text (up to 7 days / 500 items), excluded from backups. Images always stay in memory; saved snippets persist locally."
   },
   "t53": {
     "zh": "下载后如何升级？",
@@ -356,12 +356,12 @@
     "en": "Clipboard stays in memory and clears on quit by default. Opt-in 7-day archive stores only non-sensitive plain text outside backups; images always stay in memory."
   },
   "t111": {
-    "zh": "无遥测、无云同步",
-    "en": "No telemetry or cloud sync"
+    "zh": "无遥测、默认纯本地",
+    "en": "No telemetry, local by default"
   },
   "t112": {
-    "zh": "配置、API Key 与周报均保存在本机。AI 请求仅在触发时直连你配置的模型接口，批处理自动跳过密钥与私钥。",
-    "en": "Configuration, API keys and weekly digests stay on your machine. AI requests connect directly to your chosen endpoint only when triggered, and batch tasks skip secrets and private keys."
+    "zh": "配置、API Key、同步密钥与周报均保存在本机且绝不随备份导出。AI 仅在触发时直连模型；跨设备同步默认关闭，开启后纯文本在客户端加密再过盲中继。",
+    "en": "Configuration, API keys, sync keys and weekly digests stay local and never export in backups. AI connects only when triggered; cross-device sync is off by default and encrypts client-side before crossing the blind relay."
   },
   "t113": {
     "zh": "完整功能",
@@ -442,6 +442,10 @@
   "libraryAlt": {
     "zh": "Windows 常用内容库，包含分组与结构化模板",
     "en": "Native Windows content library with groups and structured templates"
+  },
+  "heroAlt": {
+    "zh": "透明 3D 立方体启动器，图标贴合曲面",
+    "en": "Transparent 3D launcher with shortcut icons following the cube’s curved faces"
   },
   "announcement": {
     "zh": "✦ T-Cube v0.25.1 已发布 · 适用于 macOS 与 Windows",
@@ -546,5 +550,169 @@
   "aiFaqA": {
     "zh": "不会。API Key 仅保存在你的本机受保护存储中（macOS 为 0600 文件，Windows 经 DPAPI 加密），不回显、不进备份、不经过任何第三方中转，仅在你触发 AI 功能时直连你配置的接口。批量分类、本地归档与每周汇总会自动跳过疑似密钥、私钥与 JWT；单条手动 AI 操作遇到敏感文本前也会二次确认。",
     "en": "No. API keys stay in local protected storage (0600 file on macOS; DPAPI on Windows), are never displayed back or exported in backups, and go directly to your configured endpoint only when you trigger an AI action. Batch classification, local archiving and weekly digests automatically skip suspected keys, private keys and JWTs, and manual single-item actions ask for confirmation first."
+  },
+  "navSync": {
+    "zh": "跨端同步",
+    "en": "Sync"
+  },
+  "syncBadge": {
+    "zh": "跨设备接力",
+    "en": "Cross-Device Sync"
+  },
+  "detailsBadge": {
+    "zh": "完整清单",
+    "en": "Capabilities"
+  },
+  "expSectionTitle": {
+    "zh": "一个桌面工作台，\n顺手接起全部日常。",
+    "en": "One floating workbench\nfor your daily desktop."
+  },
+  "expSectionLead": {
+    "zh": "从六面入口、贴边与显示器控制，到本机剪贴板、模板库与自带大模型。",
+    "en": "From six-face shortcuts, edge docking and display controls to clipboard history, snippet templates and local AI."
+  },
+  "gesturesLead": {
+    "zh": "鼠标、触控板与快捷键配合默契，不打断当前专注。",
+    "en": "Mouse, trackpad and keyboard shortcuts designed to stay out of the way."
+  },
+  "syncTitle": {
+    "zh": "Mac ⌘C，\nWindows 直接 Ctrl+V。",
+    "en": "Copy on Mac.\nPaste on Windows."
+  },
+  "syncLead": {
+    "zh": "默认关闭、免注册账号的端到端加密剪贴板接力。内置纯内存盲中继开箱即用，也可一键接入自建服务；纯文本离开本机前完成 AES-256-GCM 加密。",
+    "en": "Opt-in, zero-account end-to-end encrypted plain-text clipboard sync. Use the built-in RAM-only blind relay out of the box or point to your own self-hosted server—text is encrypted with AES-256-GCM before leaving your device."
+  },
+  "syncStep1Num": {
+    "zh": "01",
+    "en": "01"
+  },
+  "syncStep1Title": {
+    "zh": "生成并复制同步密钥",
+    "en": "Generate & copy a sync key"
+  },
+  "syncStep1Body": {
+    "zh": "进入「设置 → 跨设备同步」开启开关，点击「生成新密钥」与「复制密钥」（自动跳过剪贴板历史），然后点击「保存配置」。",
+    "en": "Open Settings → Cross-Device Sync, toggle enable, click Generate New Key + Copy Key (skipped from history), then click Save Configuration."
+  },
+  "syncStep2Num": {
+    "zh": "02",
+    "en": "02"
+  },
+  "syncStep2Title": {
+    "zh": "在另一台设备粘贴配对",
+    "en": "Paste on your other device"
+  },
+  "syncStep2Body": {
+    "zh": "在第二台 Mac 或 Windows 粘贴同一 16–128 位密钥并保存；两端本地通过 HKDF-SHA256 派生房间标识与永不上传的加密密钥。",
+    "en": "Paste the same 16–128 char key on your second Mac or Windows PC and save. Both devices derive room IDs and never-uploaded encryption keys locally via HKDF-SHA256."
+  },
+  "syncStep3Num": {
+    "zh": "03",
+    "en": "03"
+  },
+  "syncStep3Title": {
+    "zh": "即刻加密接力，标记来源",
+    "en": "Encrypted relay with device badges"
+  },
+  "syncStep3Body": {
+    "zh": "纯文本（≤ 64 KiB）经 AES-256-GCM 加密穿过纯内存盲中继，0.2 秒内送达对端剪贴板与历史列表，并附 [设备名] 徽章。",
+    "en": "Plain text (≤ 64 KiB) encrypts with AES-256-GCM across the RAM-only relay, arriving in < 0.2s ready to paste with a [Device] history badge."
+  },
+  "syncDemoTitle": {
+    "zh": "交互式端到端同步演示",
+    "en": "Interactive E2EE Sync Preview"
+  },
+  "syncDemoDesc": {
+    "zh": "点击示例剪贴板并触发双向模拟接力，直观查看盲密文载荷、来源设备徽章、仅历史模式与敏感凭证本地拦截保护。",
+    "en": "Pick a sample clipboard item and trigger a simulated transfer to inspect the blind ciphertext payload, device badges, history-only mode and local secret guard."
+  },
+  "syncSampleGroupLabel": {
+    "zh": "选择示例剪贴板文本",
+    "en": "Choose sample clipboard text"
+  },
+  "syncSampleSql": {
+    "zh": "SQL 查询",
+    "en": "SQL Query"
+  },
+  "syncSampleCmd": {
+    "zh": "终端指令",
+    "en": "Shell Command"
+  },
+  "syncSampleUrl": {
+    "zh": "网页链接",
+    "en": "URL"
+  },
+  "syncSampleSecret": {
+    "zh": "疑似敏感密钥",
+    "en": "API Key Guard"
+  },
+  "syncAutoApplyLabel": {
+    "zh": "自动写入对端剪贴板（可直接 Ctrl+V / ⌘V）",
+    "en": "Auto-apply to target clipboard (paste right away)"
+  },
+  "syncHistoryOnlyHint": {
+    "zh": "仅同步到历史列表",
+    "en": "History-only mode"
+  },
+  "syncTriggerMacToWin": {
+    "zh": "模拟 Mac ⌘C → Windows",
+    "en": "Simulate Mac ⌘C → Windows"
+  },
+  "syncTriggerWinToMac": {
+    "zh": "模拟 Windows Ctrl+C → Mac",
+    "en": "Simulate Windows Ctrl+C → Mac"
+  },
+  "syncManualConfirm": {
+    "zh": "确认手动「发送到同步设备」",
+    "en": "Confirm manual \"Send to Sync\""
+  },
+  "syncRelayTitle": {
+    "zh": "盲中继 · Blind Relay",
+    "en": "Blind Relay"
+  },
+  "syncRelayBadges": {
+    "zh": "仅内存 · 30m TTL · 零落盘 · 零正文日志",
+    "en": "RAM-only · 30m TTL · Zero disk · Zero content logs"
+  },
+  "syncSelfHostNote": {
+    "zh": "默认内置官方盲中继（https://tcube.gd306.cn/api/clipboard-sync）；也可在「设置 → 跨设备同步 → 高级设置」填入自建单文件 Python 中继地址。",
+    "en": "Uses the built-in official blind relay (https://tcube.gd306.cn/api/clipboard-sync) by default, or point Advanced Settings to your own self-hosted single-file Python relay."
+  },
+  "syncSelfHostLink": {
+    "zh": "查看自建部署文档",
+    "en": "Self-host relay guide"
+  },
+  "syncDetailSummary": {
+    "zh": "跨设备加密剪贴板同步",
+    "en": "Cross-device encrypted clipboard sync"
+  },
+  "syncDetail1": {
+    "zh": "默认关闭、免注册账号，支持 macOS 与 Windows 双向实时同步纯文本（UTF-8 ≤ 64 KiB）；在「设置 → 跨设备同步」一键生成 16–128 位同步密钥并在另一台设备粘贴保存即可配对。",
+    "en": "Opt-in (off by default) with zero accounts, syncing plain text (UTF-8 ≤ 64 KiB) between macOS and Windows. Generate a 16–128 char sync key on one computer, paste it on the other, and save to pair."
+  },
+  "syncDetail2": {
+    "zh": "客户端本地使用 HKDF-SHA256 派生域隔离的房间路由、鉴权令牌与 AES-256-GCM 内容密钥（encKey 永不离开本机）；每条消息附随机 12 字节 Nonce 与房间绑定 AAD，防跨房间重放。",
+    "en": "Clients derive domain-separated room routing, auth tokens and AES-256-GCM encryption keys locally with HKDF-SHA256 (encKey never leaves the device), using a fresh 12-byte nonce and room-bound AAD per item."
+  },
+  "syncDetail3": {
+    "zh": "官方默认盲中继（https://tcube.gd306.cn/api/clipboard-sync）基于零第三方依赖 Python asyncio，仅在内存暂存密文（每房最多 20 条、30 分钟 TTL、全局 32 MiB / 4,000 房上限），不落盘且不记录正文或密钥日志；高级设置支持接入自建中继。",
+    "en": "The built-in blind relay runs zero-dependency Python asyncio in RAM only (20 items/room, 30-min TTL, 32 MiB / 4,000-room global cap) with zero disk writes or payload/token logs; Advanced Settings supports custom self-hosted relays."
+  },
+  "syncDetail4": {
+    "zh": "接收模式可选默认「自动写入本机剪贴板（可直接粘贴）」或关闭改为仅写入历史列表；同时内置自写抑制 + deviceId/messageId 去重防回环、疑似密钥自动跳过（可单条手动确认发送），以及暂停剪贴板记录同步暂停自动外发。",
+    "en": "Receive items directly into the system clipboard (instant Ctrl+V / Cmd+V) or toggle history-only mode with [Device] badges. Includes own-write loop suppression, deviceId/messageId deduplication, sensitive-text auto-skip (with manual per-entry confirm), and pause coupling."
+  },
+  "syncDetail5": {
+    "zh": "同步配置（clipboard-sync-settings.json）与本机密钥（clipboard-sync-secret.json：macOS 0600 权限文件 / Windows DPAPI 加密）均独立存储且绝不随配置备份导出。",
+    "en": "Sync settings (clipboard-sync-settings.json) and write-only local keys (clipboard-sync-secret.json: 0600 on macOS, DPAPI on Windows) are isolated locally and excluded from configuration backups."
+  },
+  "syncFaqQ": {
+    "zh": "跨设备剪贴板同步安全吗？中继服务器能看到我复制的内容吗？",
+    "en": "Is cross-device clipboard sync private? Can the relay read my clipboard?"
+  },
+  "syncFaqA": {
+    "zh": "同步功能默认关闭。开启后，只有纯文本和设备名会在客户端本地使用由同步密钥派生的 AES-256-GCM 密钥加密，加密密钥绝不上传。官方盲中继仅在内存中暂存无法解密的密文（最多 30 分钟自动销毁，不写磁盘也不记内容日志），而且默认自动跳过疑似 API Key、Token、JWT 与私钥。同步密钥保存在本机受保护存储中且绝不进配置备份；你也可以随时填入自己部署的中继地址。",
+    "en": "Sync is off by default. When enabled, text and device names are encrypted locally with AES-256-GCM using a key derived from your sync key—the encryption key never leaves your computer. The blind relay holds only unreadable ciphertext in RAM (30-minute TTL, zero disk writes, zero payload logs), suspected keys/JWTs/private keys are skipped automatically, local sync keys are excluded from backups, and you can self-host the relay anytime."
   }
 }

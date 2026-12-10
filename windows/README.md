@@ -90,7 +90,7 @@ Windows may impose a wider transparent native window at some display scales; its
 
 ### Session clipboard history
 
-Open history from the tray menu or the content window's **剪贴板历史** tab. Every launch starts recording automatically without importing existing clipboard content. Pause recording for the current session; enabling or resuming starts with the next copy, while existing history stays available. File drops and supported private/history exclusion markers are skipped, but unmarked sensitive content may still be recorded. History stays in memory, is cleared on exit, is excluded from configuration and backups, and has no cloud sync.
+Open history from the tray menu or the content window's **剪贴板历史** tab. Every launch starts recording automatically without importing existing clipboard content. Pause recording for the current session; enabling or resuming starts with the next copy, while existing history stays available (pausing recording also pauses automatic outbound cross-device sync). File drops and supported private/history exclusion markers are skipped, but unmarked sensitive content may still be recorded. Session history itself stays in memory, is cleared on exit, and is excluded from configuration and backups.
 
 Text and image tabs are separate:
 
@@ -124,9 +124,19 @@ Open **常用内容** from the tray or `Ctrl+Shift+Space`. Store reusable text a
 
 Portable library files are limited to 8 MiB, 2,000 entries and 64 fields per entry on both platforms.
 
+### Cross-device encrypted clipboard sync (source)
+
+Available in `master` source builds under Settings → **跨设备同步** (off by default; initiates zero network connections until enabled with a key):
+
+1. **Generate & Save on Device A**: Enable **启用跨设备剪贴板同步（纯文本 · 端到端加密）**, optionally customize **本机设备名称** (1–32 characters), click **生成新密钥** and **复制密钥** (automatically skipped by clipboard history and outbound sync), then click **保存配置**.
+2. **Pair Device B**: On your second Windows PC or Mac, open **跨设备同步**, enable sync, paste the same 16–128 character key, click **保存配置**, and optionally click **测试连接**.
+3. **Sync & Safeguards**: Plain text (`UTF-8 ≤ 64 KiB`) and device names are encrypted locally with **AES-256-GCM** using keys derived via **HKDF-SHA256** (`encKey` never leaves the device) before crossing the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`; max 20 items/room, 30-minute TTL). Turn off **收到其他设备内容时自动写入本机剪贴板（可直接粘贴）** for history-only receiving with `[DeviceName]` badges without overwriting your active clipboard, keep **自动跳过疑似密钥、Token 或私钥等敏感文本（推荐）** on (or use **发送到同步设备** in history or the quick panel with confirmation), or expand **高级设置** to configure a self-hosted [`server/clipboard-sync/`](../server/clipboard-sync/README.md) URL (`https://` or loopback `http://127.0.0.1` / `localhost`) and **恢复默认地址** anytime.
+
+Sync settings (`%APPDATA%\T-Cube\clipboard-sync-settings.json`) and write-only sync keys (`clipboard-sync-secret.json`, encrypted with Electron `safeStorage` DPAPI) are stored locally only and excluded from configuration backups.
+
 ## Settings, backup and startup
 
-Settings use a persistent sidebar with seven pages:
+Settings use a persistent sidebar with eight pages:
 
 | UI label | Purpose |
 | :--- | :--- |
@@ -135,10 +145,11 @@ Settings use a persistent sidebar with seven pages:
 | **交互与位置** | Hover, size, rotation, face expansion and desktop placement |
 | **性能** | Idle power saving |
 | **AI 助手** | Local LLM provider profiles (DPAPI write-only API keys), optional 7-day text archive, weekly digest schedule, and custom AI text actions |
+| **跨设备同步** | Opt-in E2EE plain-text clipboard relay, sync key (DPAPI write-only), device name, privacy guards and custom relay URL |
 | **配置与备份** | Import, export, restore and launcher repair |
 | **启动与更新** | Login startup and release checks |
 
-Changes save immediately. **恢复默认外观** resets only material, colors, optical effects and theme cycling, preserving launchers and interaction settings. Settings follow system light/dark appearance and use native Acrylic on Windows 11 22H2+; older systems, reduced-transparency and high-contrast modes use a solid fallback. The tray icon is a blue/cyan three-face cube with a contrasting outline and multi-resolution ICO artwork.
+Changes save immediately on appearance/launcher/interaction pages (while **跨设备同步** applies via **保存配置**). **恢复默认外观** resets only material, colors, optical effects and theme cycling, preserving launchers and interaction settings. Settings follow system light/dark appearance and use native Acrylic on Windows 11 22H2+; older systems, reduced-transparency and high-contrast modes use a solid fallback. The tray icon is a blue/cyan three-face cube with a contrasting outline and multi-resolution ICO artwork.
 
 ### Configuration and backup
 
