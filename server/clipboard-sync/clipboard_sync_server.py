@@ -129,9 +129,11 @@ class RelayConfig:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class RelayItem:
     """Single encrypted relay item held only in RAM."""
+
+    __slots__ = ("seq", "message_id", "ciphertext", "created_at_ms", "expires_at", "byte_size")
 
     seq: int
     message_id: str
