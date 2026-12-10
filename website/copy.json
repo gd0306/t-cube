@@ -616,8 +616,8 @@
     "en": "Encrypted relay with device badges"
   },
   "syncStep3Body": {
-    "zh": "纯文本（≤ 64 KiB）经 AES-256-GCM 加密穿过纯内存盲中继，0.2 秒内送达对端剪贴板与历史列表，并附 [设备名] 徽章。",
-    "en": "Plain text (≤ 64 KiB) encrypts with AES-256-GCM across the RAM-only relay, arriving in < 0.2s ready to paste with a [Device] history badge."
+    "zh": "纯文本（≤ 64 KiB）经 AES-256-GCM 加密穿过纯内存盲中继，通过 HTTPS 长轮询实时送达对端剪贴板与历史列表，并附 [设备名] 徽章。",
+    "en": "Plain text (≤ 64 KiB) encrypts with AES-256-GCM across the RAM-only relay, arriving over HTTPS long-poll ready to paste with a [Device] history badge."
   },
   "syncDemoTitle": {
     "zh": "交互式端到端同步演示",
@@ -650,10 +650,6 @@
   "syncAutoApplyLabel": {
     "zh": "自动写入对端剪贴板（可直接 Ctrl+V / ⌘V）",
     "en": "Auto-apply to target clipboard (paste right away)"
-  },
-  "syncHistoryOnlyHint": {
-    "zh": "仅同步到历史列表",
-    "en": "History-only mode"
   },
   "syncTriggerMacToWin": {
     "zh": "模拟 Mac ⌘C → Windows",

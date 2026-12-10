@@ -2071,6 +2071,22 @@ kbd {
     color: #fde68a;
 }
 
+.sync-guard-actions .motion-trigger {
+    color: #fde68a;
+    background: rgba(245, 158, 11, 0.2);
+    border-color: rgba(251, 191, 36, 0.55);
+}
+
+.sync-guard-actions .motion-trigger:hover {
+    color: #fef3c7;
+    background: rgba(245, 158, 11, 0.32);
+    border-color: #fde68a;
+}
+
+.sync-guard-actions .motion-trigger:focus-visible {
+    outline-color: #fde68a;
+}
+
 .sync-relay-badges {
     margin: 0;
     font-size: 11.5px;
@@ -2656,7 +2672,7 @@ kbd {
         padding: 0 10px;
         font-size: 12px;
     }
-    .button-small {
+    .site-header .button-small {
         height: 34px;
         padding: 0 14px;
         font-size: 12px;
@@ -2706,6 +2722,10 @@ kbd {
     }
     .sync-demo-triggers .button {
         width: 100%;
+        min-height: 44px;
+        height: auto;
+        padding: 10px 16px;
+        font-size: 14px;
     }
     .sync-device-head {
         flex-wrap: wrap;
@@ -2748,7 +2768,7 @@ kbd {
         padding: 0 7px;
         font-size: 11.5px;
     }
-    .button-small {
+    .site-header .button-small {
         height: 32px;
         padding: 0 9px;
         font-size: 11.5px;
