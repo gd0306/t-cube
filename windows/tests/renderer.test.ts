@@ -286,6 +286,8 @@ test('clipboard-sync-settings renders states, write-only key flows, validation d
                 testConn: [],
             };
             let rejectNextSave = false;
+            let deferTest = false;
+            let resolveDeferredTest: ((value: any) => void) | null = null;
             (window as any).__syncTest = {
                 calls,
                 emit(patch: any) {
@@ -293,6 +295,12 @@ test('clipboard-sync-settings renders states, write-only key flows, validation d
                     listeners.forEach(fn => fn(structuredClone(state)));
                 },
                 setRejectNextSave(v: boolean) { rejectNextSave = v; },
+                setDeferTest(v: boolean) { deferTest = v; },
+                resolveTest(res: any) {
+                    const fn = resolveDeferredTest;
+                    resolveDeferredTest = null;
+                    fn?.(res);
+                },
             };
             (window as any).tcube = {
                 getClipboardSyncState: async () => structuredClone(state),
@@ -332,9 +340,13 @@ test('clipboard-sync-settings renders states, write-only key flows, validation d
                 copyClipboardSyncDraftKey: async (key: string) => {
                     calls.copyDraft.push(key);
                 },
-                testClipboardSyncConnection: async (url?: string) => {
+                testClipboardSyncConnection: (url?: string) => {
                     calls.testConn.push(url);
-                    return { ok: true, latencyMs: 42 };
+                    if (deferTest) {
+                        deferTest = false;
+                        return new Promise(resolve => { resolveDeferredTest = resolve; });
+                    }
+                    return Promise.resolve({ ok: true, latencyMs: 42 });
                 },
             };
         });
@@ -415,6 +427,31 @@ test('clipboard-sync-settings renders states, write-only key flows, validation d
         await page.getByRole('button', { name: '测试连接', exact: true }).click();
         await page.getByText(/42 ms/).waitFor();
         assert.deepEqual(await page.evaluate(() => (window as any).__syncTest.calls.testConn), ['https://relay.example.com/sync']);
+
+        // Clicking 恢复默认地址 clears visible test result and cancels in-flight deferred test
+        await page.getByRole('button', { name: '恢复默认地址', exact: true }).click();
+        assert.equal(await page.locator('.sync-test-result').count(), 0);
+        await urlInput.fill('https://relay.example.com/sync');
+        await page.evaluate(() => (window as any).__syncTest.setDeferTest(true));
+        await page.getByRole('button', { name: '测试连接', exact: true }).click();
+        await keyInput.focus();
+        await keyInput.fill('typing-during-test');
+        await page.evaluate(() => (window as any).__syncTest.resolveTest({ ok: true, latencyMs: 99 }));
+        // Async test completion while typing must NOT steal focus or rebuild DOM prematurely
+        assert.equal(await keyInput.evaluate(el => el === document.activeElement), true);
+        assert.equal(await keyInput.inputValue(), 'typing-during-test');
+        assert.equal(await page.locator('.sync-test-result').count(), 0);
+        // Blurring flushes deferred test result, then restore clears it and bumps testGeneration
+        await page.getByRole('button', { name: '生成新密钥', exact: true }).focus();
+        await page.getByText(/99 ms/).waitFor();
+        await page.evaluate(() => (window as any).__syncTest.setDeferTest(true));
+        await page.getByRole('button', { name: '测试连接', exact: true }).click();
+        await page.getByRole('button', { name: '恢复默认地址', exact: true }).click();
+        await page.evaluate(() => (window as any).__syncTest.resolveTest({ ok: true, latencyMs: 77 }));
+        assert.equal(await page.locator('.sync-test-result').count(), 0);
+        assert.equal(await page.getByRole('button', { name: '测试连接', exact: true }).isEnabled(), true);
+        await urlInput.fill('https://relay.example.com/sync');
+        await keyInput.fill('tcube-aaaaaa-bbbbbb-cccccc-dddddd');
 
         // Save failure preserves draft edits and strips IPC error wrapper
         await page.evaluate(() => (window as any).__syncTest.setRejectNextSave(true));
@@ -589,10 +626,16 @@ test('clipboard-history and clipboard-quick render sourceDeviceName pills, searc
             { id: '22222222-2222-4222-8222-222222222222', confirmedSensitive: true },
         ]);
 
-        // Error strips Electron IPC wrapper cleanly
+        // Error strips Electron IPC wrapper cleanly and sets .error class
         await page.evaluate(() => (window as any).__historyTest.setPushMode('error'));
         await page.getByRole('button', { name: '发送到同步设备', exact: true }).click();
         await page.waitForFunction(() => document.querySelector('#history .history-status')?.textContent === '同步密钥认证失败（HTTP 403）');
+        assert.equal(await page.locator('#history .history-status.error').count(), 1);
+
+        // Non-error status update (e.g. beginProcessing) clears stale .error class
+        await page.locator('#history .clipboard-text-tools').first().selectOption('uppercase');
+        await page.waitForFunction(() => !document.querySelector('#history .history-status')?.classList.contains('error'));
+        await page.getByRole('button', { name: '取消处理', exact: true }).click();
 
         // Disabled or missing key hides manual sync button dynamically
         await page.locator('#history input[type="search"]').fill('');
@@ -601,6 +644,156 @@ test('clipboard-history and clipboard-quick render sourceDeviceName pills, searc
         assert.equal(await page.getByRole('button', { name: '发送到同步设备', exact: true }).count(), 0);
         await page.evaluate(() => (window as any).__historyTest.emitSync({ settings: { enabled: true }, hasSyncKey: false }));
         assert.equal(await page.getByRole('button', { name: '发送到同步设备', exact: true }).count(), 0);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('clipboard-quick supports manual sync push, sensitive confirmation, escape/reset cleanup, and unsubscribe on dispose', async (t) => {
+    const { existsSync } = await import('node:fs');
+    const { build } = await import('esbuild');
+    const { chromium } = await import('playwright');
+    const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+    if (!existsSync(chrome)) {
+        t.skip('Google Chrome not found');
+        return;
+    }
+
+    const built = await build({
+        stdin: {
+            contents: `
+                import { ClipboardQuickPanel } from './src/renderer/clipboard-quick';
+                (window as any).__QuickPanel = ClipboardQuickPanel;
+            `,
+            resolveDir: process.cwd(),
+            loader: 'ts',
+        },
+        bundle: true,
+        write: false,
+        platform: 'browser',
+        format: 'iife',
+    });
+
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(3000);
+        await page.setContent('<div id="quick"></div>');
+        await page.addScriptTag({ content: 'window.__name = (value) => value;' });
+        await page.addScriptTag({ content: built.outputFiles[0].text });
+
+        await page.evaluate(() => {
+            const historyState = {
+                isEnabled: true,
+                totalBytes: 80,
+                entries: [
+                    { id: '11111111-1111-4111-8111-111111111111', text: 'plain quick note', copiedAt: 2 },
+                    { id: '22222222-2222-4222-8222-222222222222', text: 'ghp_1234567890abcdef', copiedAt: 1, sourceDeviceName: 'MacBook Pro' },
+                ],
+                images: [],
+            };
+            const syncState = {
+                settings: {
+                    version: 1,
+                    enabled: true,
+                    deviceId: 'win-1',
+                    deviceName: 'Windows',
+                    autoApplyToClipboard: true,
+                    skipSensitiveText: true,
+                    customServerURL: '',
+                },
+                hasSyncKey: true,
+                keyMask: '••••1234',
+                connectionState: 'connected',
+                isHistoryPaused: false,
+                encryptionAvailable: true,
+            };
+            const pushCalls: any[] = [];
+            const listeners: Array<(s: any) => void> = [];
+            let unsubscribed = false;
+            let pushMode: 'ok' | 'sensitive' | 'error' = 'ok';
+            (window as any).__quickSyncTest = {
+                pushCalls,
+                isUnsubscribed: () => unsubscribed,
+                setPushMode: (m: 'ok' | 'sensitive' | 'error') => { pushMode = m; },
+                emitSync: (patch: any) => {
+                    const next = {
+                        ...syncState,
+                        ...patch,
+                        settings: { ...syncState.settings, ...(patch.settings ?? {}) },
+                    };
+                    listeners.forEach(fn => fn(structuredClone(next)));
+                },
+            };
+            const bridge: any = {
+                getClipboardHistory: async () => structuredClone(historyState),
+                onClipboardHistoryChanged: () => () => {},
+                setClipboardHistoryEnabled: async () => {},
+                editClipboardHistoryEntry: async () => {},
+                deleteClipboardHistoryEntry: async () => {},
+                copyClipboardQuickEntry: async () => {},
+                dismissClipboardQuick: async () => {},
+                showClipboardHistory: async () => {},
+                getClipboardSyncState: async () => structuredClone(syncState),
+                onClipboardSyncStateChanged: (cb: (s: any) => void) => {
+                    listeners.push(cb);
+                    return () => { unsubscribed = true; };
+                },
+                pushClipboardEntryToSync: async (req: any) => {
+                    pushCalls.push(req);
+                    if (pushMode === 'sensitive' && !req.confirmedSensitive) {
+                        throw new Error("Error invoking remote method 'tcube:clipboard-sync-push-entry': Error: SENSITIVE_CONFIRM_REQUIRED:检测到可能包含密钥，确定发送？");
+                    }
+                    if (pushMode === 'error') {
+                        throw new Error("Error invoking remote method 'tcube:clipboard-sync-push-entry': Error: 同步密钥认证失败（HTTP 403）");
+                    }
+                },
+            };
+            (window as any).__panel = new (window as any).__QuickPanel(document.querySelector('#quick'), bridge);
+        });
+
+        await page.getByRole('button', { name: '发送到同步设备', exact: true }).first().waitFor();
+        assert.equal(await page.getByRole('button', { name: '发送到同步设备', exact: true }).count(), 2);
+
+        // Normal push
+        await page.getByRole('button', { name: '发送到同步设备', exact: true }).first().click();
+        await page.waitForFunction(() => document.querySelector('#quick .quick-status')?.textContent === '已通过端到端加密发送到同步设备。');
+
+        // Sensitive push -> inline confirmation -> handleEscape dismisses
+        await page.evaluate(() => (window as any).__quickSyncTest.setPushMode('sensitive'));
+        await page.getByRole('button', { name: '发送到同步设备', exact: true }).nth(1).click();
+        await page.getByRole('button', { name: '确认加密同步', exact: true }).waitFor();
+        assert.match(await page.locator('#quick').innerText(), /检测到可能包含密钥/);
+        assert.equal(await page.evaluate(() => (window as any).__panel.handleEscape()), true);
+        assert.equal(await page.getByRole('button', { name: '确认加密同步', exact: true }).count(), 0);
+
+        // Sensitive push -> resetForShow clears pending confirmation
+        await page.getByRole('button', { name: '发送到同步设备', exact: true }).nth(1).click();
+        await page.getByRole('button', { name: '确认加密同步', exact: true }).waitFor();
+        await page.evaluate(() => (window as any).__panel.resetForShow());
+        assert.equal(await page.getByRole('button', { name: '确认加密同步', exact: true }).count(), 0);
+
+        // Sensitive push -> confirm retry succeeds
+        await page.getByRole('button', { name: '发送到同步设备', exact: true }).nth(1).click();
+        await page.getByRole('button', { name: '确认加密同步', exact: true }).click();
+        await page.waitForFunction(() => document.querySelector('#quick .quick-status')?.textContent === '已通过端到端加密发送到同步设备。');
+        assert.deepEqual(await page.evaluate(() => (window as any).__quickSyncTest.pushCalls.slice(-2)), [
+            { id: '22222222-2222-4222-8222-222222222222', confirmedSensitive: false },
+            { id: '22222222-2222-4222-8222-222222222222', confirmedSensitive: true },
+        ]);
+
+        // Clean error display strips Electron IPC wrapper
+        await page.evaluate(() => (window as any).__quickSyncTest.setPushMode('error'));
+        await page.getByRole('button', { name: '发送到同步设备', exact: true }).first().click();
+        await page.waitForFunction(() => document.querySelector('#quick .quick-status')?.textContent === '同步密钥认证失败（HTTP 403）');
+
+        // Disabled / missing key hides buttons
+        await page.evaluate(() => (window as any).__quickSyncTest.emitSync({ settings: { enabled: false } }));
+        assert.equal(await page.getByRole('button', { name: '发送到同步设备', exact: true }).count(), 0);
+
+        // dispose unsubscribes sync listener
+        await page.evaluate(() => (window as any).__panel.dispose());
+        assert.equal(await page.evaluate(() => (window as any).__quickSyncTest.isUnsubscribed()), true);
     } finally {
         await browser.close();
     }

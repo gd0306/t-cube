@@ -1,8 +1,9 @@
 import { clipboardTextTools, type AITextToolSelection } from './clipboard-text-tools';
 import { CLIPBOARD_TEXT_ACTIONS, processClipboardText, clipboardTextNotice, type ClipboardTextAction } from '../shared/clipboard-text-processing';
 import { normalizeSourceDeviceName, type ClipboardHistoryBridge, type ClipboardHistoryState } from '../shared/clipboard-history';
-import type { ClipboardSyncBridge } from '../shared/clipboard-sync';
+import type { ClipboardSyncBridge, ClipboardSyncState } from '../shared/clipboard-sync';
 import { CLIPBOARD_CATEGORIES, type AIAssistantBridge, type AIAssistantState } from '../shared/ai-assistant';
+import { extractSensitiveConfirmPrompt, formatSettingsError } from './state';
 
 const SENSITIVE_PREFIX = 'SENSITIVE_CONFIRM_REQUIRED:';
 
@@ -57,14 +58,19 @@ interface QuickAIProcessing {
 export class ClipboardQuickPanel {
     private state: ClipboardHistoryState = { isEnabled: false, entries: [], totalBytes: 0 };
     private aiState: AIAssistantState | null = null;
+    private syncState: ClipboardSyncState | null = null;
     private selectedAICategory: string | null = null;
     private editing: { id: string; text: string } | undefined;
     private processing: { id: string; action: ClipboardTextAction; source: string; text: string; editing: boolean } | undefined;
     private aiProcessing: QuickAIProcessing | undefined;
+    private syncConfirm: { id: string; text: string; prompt: string } | undefined;
+    private syncPushingId: string | undefined;
     private aiGen = 0;
+    private syncGen = 0;
     private categorizing = false;
     private categorizeGen = 0;
     private aiVersion = 0;
+    private syncVersion = 0;
     private disposed = false;
     private busy = false;
     private query = '';
@@ -76,6 +82,7 @@ export class ClipboardQuickPanel {
     private version = 0;
     private unsubscribe: () => void;
     private unsubscribeAI: () => void;
+    private unsubscribeSync: () => void;
 
     private readonly onKeyDown = (event: KeyboardEvent) => {
         if (event.isComposing || event.keyCode === 229) return;
@@ -90,7 +97,7 @@ export class ClipboardQuickPanel {
             }
             return;
         }
-        if (this.busy || this.editing || this.processing || this.aiProcessing || !this.visibleIds.length) return;
+        if (this.busy || this.editing || this.processing || this.aiProcessing || this.syncConfirm || !this.visibleIds.length) return;
         const active = document.activeElement;
         if (active && ['SELECT', 'TEXTAREA'].includes(active.tagName)) return;
         if (event.key === 'ArrowDown') {
@@ -127,7 +134,7 @@ export class ClipboardQuickPanel {
         }
         const id = this.pendingPaste;
         this.pendingPaste = undefined;
-        if (!id || this.editing || this.processing || this.aiProcessing || !this.visibleIds.includes(id) || !this.bridge.pasteClipboardQuickEntry) return;
+        if (!id || this.editing || this.processing || this.aiProcessing || this.syncConfirm || !this.visibleIds.includes(id) || !this.bridge.pasteClipboardQuickEntry) return;
         void this.run(async () => { this.message = (await this.bridge.pasteClipboardQuickEntry!(id)).status; });
     };
 
@@ -147,6 +154,17 @@ export class ClipboardQuickPanel {
                 if (!this.editing && !this.processing?.editing && !this.aiProcessing) this.render();
             })
             : () => {};
+        this.unsubscribeSync = typeof bridge.onClipboardSyncStateChanged === 'function'
+            ? bridge.onClipboardSyncStateChanged(sync => {
+                if (this.disposed) return;
+                this.syncVersion++;
+                this.syncState = sync;
+                if (!sync.settings.enabled || !sync.hasSyncKey) {
+                    this.syncConfirm = undefined;
+                }
+                if (!this.editing && !this.processing?.editing && !this.aiProcessing) this.render();
+            })
+            : () => {};
         const version = this.version;
         void bridge.getClipboardHistory().then(state => { if (!this.disposed && version === this.version) this.update(state); }).catch(() => { if (!this.disposed) { this.message = '暂时无法读取历史，请关闭后重试。'; this.render(); } });
         if (bridge.getAIState) {
@@ -154,6 +172,14 @@ export class ClipboardQuickPanel {
             void bridge.getAIState().then(ai => {
                 if (this.disposed || aiVer !== this.aiVersion) return;
                 this.aiState = ai;
+                if (!this.editing && !this.processing?.editing && !this.aiProcessing) this.render();
+            }).catch(() => {});
+        }
+        if (typeof bridge.getClipboardSyncState === 'function') {
+            const syncVer = this.syncVersion;
+            void bridge.getClipboardSyncState().then(sync => {
+                if (this.disposed || syncVer !== this.syncVersion) return;
+                this.syncState = sync;
                 if (!this.editing && !this.processing?.editing && !this.aiProcessing) this.render();
             }).catch(() => {});
         }
@@ -166,9 +192,13 @@ export class ClipboardQuickPanel {
         document.removeEventListener('keyup', this.onKeyUp);
         window.removeEventListener('blur', this.onBlur);
         this.aiGen++;
+        this.syncGen++;
+        this.syncConfirm = undefined;
+        this.syncPushingId = undefined;
         this.categorizeGen++;
         this.unsubscribe();
         this.unsubscribeAI();
+        this.unsubscribeSync();
         this.root.replaceChildren();
     }
 
@@ -194,6 +224,9 @@ export class ClipboardQuickPanel {
         }
         if (this.aiProcessing && state.entries.find(entry => entry.id === this.aiProcessing!.id)?.text !== this.aiProcessing.source) {
             this.cancelAIProcessing(); this.message = '原记录已修改或删除，请重新选择 AI 处理。';
+        }
+        if (this.syncConfirm && state.entries.find(entry => entry.id === this.syncConfirm!.id)?.text !== this.syncConfirm.text) {
+            this.syncConfirm = undefined; this.message = '原记录已修改或删除，请重新选择发送。';
         }
         if (this.editing && state.entries.some(entry => entry.id === this.editing!.id)) return;
         if (this.editing) { this.editing = undefined; this.message = '编辑的记录已删除或过期。'; }
@@ -243,6 +276,7 @@ export class ClipboardQuickPanel {
             return;
         }
         this.processing = undefined;
+        this.syncConfirm = undefined;
         const gen = ++this.aiGen;
         this.aiProcessing = {
             id,
@@ -281,6 +315,13 @@ export class ClipboardQuickPanel {
     }
 
     private render(): void {
+        const active = document.activeElement;
+        const activeSearch =
+            active instanceof HTMLInputElement &&
+            active.classList.contains('quick-search') &&
+            this.root.contains(active)
+                ? ([active.selectionStart ?? active.value.length, active.selectionEnd ?? active.value.length] as const)
+                : null;
         this.root.replaceChildren();
         const header = document.createElement('header'), heading = document.createElement('h1'); heading.textContent = '剪贴板历史';
         const close = this.button('关闭', () => { void this.bridge.dismissClipboardQuick(); }); header.append(heading, close); this.root.append(header);
@@ -293,6 +334,7 @@ export class ClipboardQuickPanel {
         if (this.aiProcessing) { this.renderAIProcessing(); return; }
         if (this.processing) { this.renderProcessing(); return; }
         if (this.editing) { this.renderEditor(); return; }
+        if (this.syncConfirm) { this.renderSyncConfirm(); return; }
 
         const search = document.createElement('input');
         search.type = 'search'; search.className = 'quick-search'; search.placeholder = '搜索历史内容';
@@ -306,6 +348,10 @@ export class ClipboardQuickPanel {
             next?.setSelectionRange(pos, pos);
         };
         this.root.append(search);
+        if (activeSearch) {
+            search.focus();
+            search.setSelectionRange(...activeSearch);
+        }
 
         // Category filter chips (auto-reset when matching entries disappear)
         const presentCategories = new Set(this.state.entries.map(e => e.category).filter((c): c is string => Boolean(c)));
@@ -399,6 +445,14 @@ export class ClipboardQuickPanel {
                             if (!this.disposed) { this.message = err instanceof Error ? err.message : String(err); this.render(); }
                         });
                     }));
+                }
+                if (this.syncState?.settings.enabled && this.syncState.hasSyncKey && typeof this.bridge.pushClipboardEntryToSync === 'function') {
+                    const pushingThis = this.syncPushingId === entry.id;
+                    const syncBtn = this.button(pushingThis ? '正在发送…' : '发送到同步设备', () => {
+                        void this.pushEntryToSync(entry.id, false);
+                    });
+                    syncBtn.disabled = this.busy || Boolean(this.syncPushingId);
+                    actions.append(syncBtn);
                 }
             } else if (this.bridge.saveClipboardHistoryImage) {
                 actions.append(this.button('另存为 PNG…', () => { void this.run(async () => { const res = await this.bridge.saveClipboardHistoryImage!(entry.id); this.message = res.status; }); }));
@@ -534,10 +588,69 @@ export class ClipboardQuickPanel {
         this.renderStatus();
     }
 
+    private async pushEntryToSync(id: string, confirmedSensitive: boolean): Promise<void> {
+        const entry = this.state.entries.find(e => e.id === id);
+        if (!entry || this.disposed || this.busy || this.syncPushingId || typeof this.bridge.pushClipboardEntryToSync !== 'function') return;
+        const gen = ++this.syncGen;
+        this.syncConfirm = undefined;
+        this.syncPushingId = id;
+        this.message = '正在加密发送到同步设备…';
+        this.render();
+        try {
+            await this.bridge.pushClipboardEntryToSync({ id, confirmedSensitive });
+            if (this.disposed || gen !== this.syncGen) return;
+            this.syncPushingId = undefined;
+            this.message = '已通过端到端加密发送到同步设备。';
+            this.render();
+        } catch (err) {
+            if (this.disposed || gen !== this.syncGen) return;
+            this.syncPushingId = undefined;
+            const sensitivePrompt = extractSensitiveConfirmPrompt(err);
+            if (sensitivePrompt !== null) {
+                this.syncConfirm = {
+                    id,
+                    text: entry.text,
+                    prompt: sensitivePrompt || '检测到可能包含密钥、令牌或敏感凭证，确定通过端到端加密同步到其他设备吗？',
+                };
+                this.message = '';
+                this.render();
+                return;
+            }
+            this.message = formatSettingsError(err) || '发送到同步设备失败，请重试。';
+            this.render();
+        }
+    }
+
+    private renderSyncConfirm(): void {
+        const confirm = this.syncConfirm!;
+        const heading = document.createElement('h2');
+        heading.textContent = '确认发送到同步设备';
+        const warn = document.createElement('p');
+        warn.className = 'quick-empty quick-sync-confirm-msg';
+        warn.textContent = confirm.prompt;
+        const preview = document.createElement('pre');
+        preview.className = 'quick-processing-preview';
+        preview.textContent = confirm.text.slice(0, 300);
+        const footer = document.createElement('footer');
+        const confirmBtn = this.button('确认加密同步', () => {
+            void this.pushEntryToSync(confirm.id, true);
+        });
+        confirmBtn.className = 'primary';
+        const cancelBtn = this.button('取消', () => {
+            this.syncConfirm = undefined;
+            this.message = '已取消发送疑似敏感内容。';
+            this.render();
+        });
+        footer.append(confirmBtn, cancelBtn);
+        this.root.append(heading, warn, preview, footer);
+        this.renderStatus();
+    }
+
     private beginProcessing(id: string, action: ClipboardTextAction): void {
         const entry = this.state.entries.find(entry => entry.id === id);
         if (!entry) return;
         this.cancelAIProcessing();
+        this.syncConfirm = undefined;
         this.processing = undefined;
         try {
             const text = processClipboardText(entry.text, action);
@@ -550,6 +663,9 @@ export class ClipboardQuickPanel {
     resetForShow(): void {
         this.pendingPaste = undefined;
         this.cancelAIProcessing();
+        this.syncGen++;
+        this.syncConfirm = undefined;
+        this.syncPushingId = undefined;
         this.categorizeGen++;
         this.categorizing = false;
         this.selectedAICategory = null;
@@ -565,6 +681,7 @@ export class ClipboardQuickPanel {
         if (this.aiProcessing) { this.cancelAIProcessing(); this.message = ''; this.render(); return true; }
         if (this.processing) { this.processing = undefined; this.message = ''; this.render(); return true; }
         if (this.editing) { this.editing = undefined; this.message = ''; this.render(); return true; }
+        if (this.syncConfirm) { this.syncConfirm = undefined; this.message = ''; this.render(); return true; }
         return false;
     }
 

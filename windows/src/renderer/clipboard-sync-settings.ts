@@ -262,13 +262,13 @@ export function renderClipboardSyncSettings(content: HTMLElement): () => void {
                     testResult = res.ok
                         ? { ok: true, text: `中继连接正常 · 响应耗时 ${res.latencyMs} ms` }
                         : { ok: false, text: res.error };
-                    renderBody();
+                    scheduleBodyRender();
                 })
                 .catch(err => {
                     if (disposed || gen !== testGeneration) return;
                     testing = false;
                     testResult = { ok: false, text: formatSettingsError(err) || '测试连接失败。' };
-                    renderBody();
+                    scheduleBodyRender();
                 });
         };
 
@@ -562,13 +562,22 @@ export function renderClipboardSyncSettings(content: HTMLElement): () => void {
             refreshUnsavedNote();
         };
         restoreBtn.onclick = () => {
+            testGeneration++;
+            testing = false;
+            testResult = null;
             d.customServerURL = '';
             urlInput.value = '';
             restoreBtn.disabled = true;
             effectiveNote.textContent = `当前地址：${effectiveDraftRelayURL()}`;
-            testResult = null;
+            body.querySelector('.sync-test-result')?.remove();
+            const testConnBtn = body.querySelector<HTMLButtonElement>('[data-sync-focus="test-conn"]');
+            if (testConnBtn) {
+                testConnBtn.disabled = false;
+                testConnBtn.textContent = '测试连接';
+            }
             setFeedback('');
             refreshUnsavedNote();
+            scheduleBodyRender();
         };
 
         urlActions.append(effectiveNote, restoreBtn);
