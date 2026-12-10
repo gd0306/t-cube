@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { normalizeSourceDeviceName } from '../shared/clipboard-history';
 import {
     defaultAISettings,
     type AISettings,
@@ -189,6 +190,7 @@ export class ClipboardArchiveStore {
             if (!item || typeof item !== 'object') continue;
             const e = item as Record<string, unknown>;
             if (typeof e.id !== 'string' || typeof e.text !== 'string' || typeof e.capturedAt !== 'number') continue;
+            const sourceDeviceName = normalizeSourceDeviceName(e.sourceDeviceName);
             entries.push({
                 id: e.id,
                 text: e.text,
@@ -197,6 +199,7 @@ export class ClipboardArchiveStore {
                 ...(typeof e.category === 'string' ? { category: e.category } : {}),
                 ...(e.categorySource === 'ai' || e.categorySource === 'manual' ? { categorySource: e.categorySource } : {}),
                 ...(typeof e.categorizedAt === 'number' ? { categorizedAt: e.categorizedAt } : {}),
+                ...(sourceDeviceName ? { sourceDeviceName } : {}),
             });
         }
         const archive = new ClipboardArchive(entries);
