@@ -32,13 +32,13 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.25.1` | [T-Cube-0.25.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.25.1/T-Cube-0.25.1-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.25.1` | [T-Cube-0.25.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.25.1/T-Cube-0.25.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
+| **macOS** | `0.26.0` | [T-Cube-0.26.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.26.0/T-Cube-0.26.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.26.0` | [T-Cube-0.26.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.26.0/T-Cube-0.26.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.25.1).
-> - `0.25.1` fixes Windows AI quick-action errors (including sensitive-content confirmation prompts) leaking into the Settings banner across tabs without a dismiss button, and fixes Settings → AI Assistant losing focus when typing or pasting API keys while the cube is over the Settings window (building on `0.25.0` Cube AI Quick Action Slots, the one-click **Communication Face** preset, and the adjacent floating AI result card on both platforms).
-> - See the [release verification record](docs/verification/2026-12-09-0.25.1-release.md).
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.0).
+> - `0.26.0` introduces **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)**: opt-in (off by default) with 3-step key pairing, client-side HKDF-SHA256 + AES-256-GCM encryption for plain text and device names over the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) or a self-hosted `server/clipboard-sync/` server, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry send confirmation.
+> - See the [release verification record](docs/verification/2026-12-10-0.26.0-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
@@ -128,7 +128,7 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 - **Cube AI Quick Action Slots & Adjacent Result Card (macOS / Windows)**: Pin built-in or custom AI actions directly onto cube faces. Copy any text and click a cube AI slot to open a frosted/Acrylic result card beside the cube (12,000-char source cap with sensitive-content confirmation). Edit outputs inline before **Copy** or **Paste** (with safe clipboard fallback), or use **Capture Template** to edit title, group, `{{variable}}` toggle, body, and structured fields right inside the card and save to your library in one click. The card never auto-dismisses on outside clicks so in-flight generations and edits are never lost (closes via `×`, `Esc`, confirmed action, or quit) and keeps the cube from edge-collapsing while open.
 - **Snippet Library, AI Grouping & Structured Capture**: Open from the menu-bar / tray or `Command+Shift+Space` (`Ctrl+Shift+Space` on Windows). Organize snippets with groups, favorites, and standalone JSON library export/import (merge or replace). Template mode supports `{{variable}}`, defaults (`{{var:default}}`), and built-in dynamic values (`{{date}}`, `{{time}}`, `{{datetime}}`, `{{clipboard}}`). Includes preview-confirmed **AI Grouping** (never silently overwrites existing groups) and **AI Autofill / Capture** (extracting title, group, structured fields, and `{{variable}}` templates). Merging preserves local entries with matching IDs on both platforms. Windows resolves `{{clipboard}}` when you use a template.
 - **Local LLM AI Assistant & Weekly Digest (macOS / Windows)**: Configure OpenAI, Anthropic Claude, Google Gemini, DeepSeek, Qwen, Zhipu GLM, Kimi, OpenRouter, local Ollama, or custom endpoints under **Settings → AI Assistant** (OpenAI-compatible, Anthropic, and Gemini protocols; HTTPS or local `localhost` only). Generate natural-week Markdown **Weekly Digests** summarizing non-sensitive clipboard history and updated snippets, retained locally for up to 52 weeks with `.md` export and optional cross-week reminders or auto-generation.
-- **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows · Source)**: Opt-in (default off) end-to-end encrypted plain-text relay (`UTF-8 ≤ 64 KiB`) between macOS and Windows. Enable **Settings → Cross-Device Sync**, click **Generate New Key** (`生成新密钥`) + **Copy Key** (`复制密钥`), paste the same 16–128 character key on your other computer, and click **Save Configuration** (`保存配置`). Uses **HKDF-SHA256** + **AES-256-GCM** locally before leaving your machine through the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`, 20 items/room, 30-minute TTL) or your own self-hosted [`server/clipboard-sync/`](server/clipboard-sync/README.md) instance. Choose auto-apply mode (`⌘C` → instant `Ctrl+V` plus `[DeviceName]` history badge) or history-only mode (`autoApplyToClipboard` off), with built-in loop suppression, sensitive-text guard (skipping suspected keys/tokens/JWTs/PEM keys unless manually sent via **发送到同步设备** with confirmation), and pause coupling (pausing clipboard recording pauses auto outbound sync).
+- **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)**: Opt-in (default off) end-to-end encrypted plain-text relay (`UTF-8 ≤ 64 KiB`) between macOS and Windows. Enable **Settings → Cross-Device Sync**, click **Generate New Key** (`生成新密钥`) + **Copy Key** (`复制密钥`), paste the same 16–128 character key on your other computer, and click **Save Configuration** (`保存配置`). Uses **HKDF-SHA256** + **AES-256-GCM** locally before leaving your machine through the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`, 20 items/room, 30-minute TTL) or your own self-hosted [`server/clipboard-sync/`](server/clipboard-sync/README.md) instance. Choose auto-apply mode (`⌘C` → instant `Ctrl+V` plus `[DeviceName]` history badge) or history-only mode (`autoApplyToClipboard` off), with built-in loop suppression, sensitive-text guard (skipping suspected keys/tokens/JWTs/PEM keys unless manually sent via **发送到同步设备** with confirmation), and pause coupling (pausing clipboard recording pauses auto outbound sync).
 - **Focus-Checked Direct Paste**: Restores previous window focus and pastes directly into the target input field when Accessibility permissions are granted.
 
 <p align="center">
@@ -211,7 +211,7 @@ open /Applications/T-Cube.app
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.25.1.dmg
+open build/T-Cube-0.26.0.dmg
 ```
 
 ### Windows (Electron + Three.js)

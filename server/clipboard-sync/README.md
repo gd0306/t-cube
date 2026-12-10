@@ -1,6 +1,6 @@
 # T-Cube Clipboard Sync Relay Server
 
-Zero-dependency Python 3.10+ `asyncio` blind relay for T-Cube cross-device end-to-end encrypted plain-text clipboard sync.
+Zero-dependency Python 3.8+ `asyncio` blind relay for T-Cube cross-device end-to-end encrypted plain-text clipboard sync.
 
 - **Pure memory, zero disk writes:** Buffered items exist only in RAM with automatic TTL eviction and hard byte/room caps.
 - **Blind to content:** Only receives opaque `roomId`, `authToken`, `messageId`, and Base64 AES-256-GCM ciphertexts. Never logs message bodies, ciphertexts, or auth tokens.

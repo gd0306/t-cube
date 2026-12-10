@@ -1,12 +1,12 @@
 # T-Cube for Windows
 
-Version **0.25.1** targets Windows 10 22H2 / Windows 11, x64. It fixes AI quick-action errors (including sensitive-content confirmation prompts) leaking into the Settings banner across tabs without a dismiss button, adds a dismissible tab-scoped Settings error banner, and prevents **AI 助手** form inputs from losing focus when hovering the cube over Settings or pasting API keys with `Ctrl+V`, building on `0.25.0` **Cube AI Quick Action Slots**, the one-click **Communication Face** preset (`沟通面`), and the **adjacent floating AI result card**. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-09-0.25.1-release.md).
+Version **0.26.0** targets Windows 10 22H2 / Windows 11, x64. It introduces opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步** with 3-step key pairing, local HKDF-SHA256 + AES-256-GCM plain-text encryption, the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) plus self-hosted `server/clipboard-sync/` support, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry confirmation. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-10-0.26.0-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
 ## Installer
 
-Download [T-Cube 0.25.1 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.25.1/T-Cube-0.25.1-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.25.1). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
+Download [T-Cube 0.26.0 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.26.0/T-Cube-0.26.0-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.0). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
 
 ## Preview
 
@@ -124,9 +124,9 @@ Open **常用内容** from the tray or `Ctrl+Shift+Space`. Store reusable text a
 
 Portable library files are limited to 8 MiB, 2,000 entries and 64 fields per entry on both platforms.
 
-### Cross-device encrypted clipboard sync (source)
+### Cross-device encrypted clipboard sync
 
-Available in `master` source builds under Settings → **跨设备同步** (off by default; initiates zero network connections until enabled with a key):
+Available under Settings → **跨设备同步** (off by default; initiates zero network connections until enabled with a key):
 
 1. **Generate & Save on Device A**: Enable **启用跨设备剪贴板同步（纯文本 · 端到端加密）**, optionally customize **本机设备名称** (1–32 characters), click **生成新密钥** and **复制密钥** (automatically skipped by clipboard history and outbound sync), then click **保存配置**.
 2. **Pair Device B**: On your second Windows PC or Mac, open **跨设备同步**, enable sync, paste the same 16–128 character key, click **保存配置**, and optionally click **测试连接**.

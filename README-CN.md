@@ -32,13 +32,13 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.25.1` | [T-Cube-0.25.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.25.1/T-Cube-0.25.1-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.25.1` | [T-Cube-0.25.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.25.1/T-Cube-0.25.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
+| **macOS** | `0.26.0` | [T-Cube-0.26.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.26.0/T-Cube-0.26.0-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.26.0` | [T-Cube-0.26.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.26.0/T-Cube-0.26.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.25.1)。
-> - `0.25.1` 修复了 Windows 端执行中英互译等 AI 快捷指令时报错（含敏感凭证二次确认信号）泄露到设置页所有标签顶部且无法关闭的问题，并修复了立方体位于设置窗口区域内或按 `Ctrl+V` 粘贴 API Key 时输入框频繁失焦的问题（延续 `0.25.0` 双端立方体 AI 快捷指令入口、「沟通面」预设与悬浮结果卡片能力）。
-> - 详见[发布验证记录](docs/verification/2026-12-09-0.25.1-release.md)。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.0)。
+> - `0.26.0` 正式推出**跨设备加密剪贴板同步（macOS ↔ Windows）**：默认关闭、按需启用，3 步密钥配对，文本与设备名在客户端本地经 HKDF-SHA256 + AES-256-GCM 加密后通过内置官方纯内存盲中继（`https://tcube.gd306.cn/api/clipboard-sync`）转发（亦支持自建 `server/clipboard-sync/`），支持默认直接粘贴、仅入历史（带 `[设备名]` 徽章）、自写防回环、敏感凭证自动跳过与单条手动确认发送。
+> - 详见[发布验证记录](docs/verification/2026-12-10-0.26.0-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。
@@ -128,7 +128,7 @@
 - **立方体 AI 快捷入口与贴边浮层卡片（macOS / Windows）**：可将 5 项内置或最多 20 条自定义 AI 快捷指令直接固定到立方体格位。复制文本后轻点对应格位，即在立方体旁展开磨砂／亚克力结果卡片，自动读取剪贴板并调用本地大模型（单次上限 12,000 字符、敏感内容二次确认）。文本类指令支持原地编辑后再**复制**或**粘贴到原输入位置**（焦点不可用时自动保留剪贴板并提示手动粘贴）；「整理成模板」可在同一卡片内编辑标题、分组、`{{变量}}` 开关、正文与独立字段并一键保存到常用内容库。卡片绝不因点击外部误关（仅由 `×`、`Esc`、确认动作或退出关闭），打开期间自动保护立方体不贴边收起。
 - **常用内容库、AI 分组与智能入库**：通过菜单栏／托盘或全局快捷键（macOS `⌘⇧Space`，Windows `Ctrl+Shift+Space`）调出。支持分组、收藏及独立内容库 JSON 导入／导出（合并或替换）；模板模式支持 `{{变量}}`、默认值（`{{变量:默认}}`）及内置动态变量（`{{date}}`、`{{time}}`、`{{datetime}}`、`{{clipboard}}`）。支持**AI 整理分组**（预览勾选后应用，绝不静默覆盖已有分组）与**AI 智能填表 / 一键整理存库**（自动提取标题、分组、独立字段与 `{{变量}}` 模板）。双端合并导入会保留同 ID 的本地条目，Windows 在使用模板时读取 `{{clipboard}}`。
 - **本地大模型 AI 助手与每周汇总（macOS / Windows）**：在「设置 → AI 助手」配置 OpenAI、Anthropic Claude、Google Gemini、DeepSeek、通义千问、智谱 GLM、Kimi、OpenRouter、本地 Ollama 或自定义接口（支持 OpenAI 兼容 / Anthropic / Gemini 三协议，强制 HTTPS 或本机 `localhost`）。支持按自然周将非敏感剪贴板与常用内容变更汇总为 Markdown 周报（本机保留最近 52 周，支持导出 `.md`、跨周提醒或自动生成）。
-- **跨设备加密剪贴板同步（macOS ↔ Windows · 源码版）**：默认关闭、按需开启的纯文本端到端加密跨端同步（UTF-8 ≤ 64 KiB）。进入**设置 → 跨设备同步**，点击**生成新密钥**与**复制密钥**（自动跳过剪贴板历史与外发同步），在另一台电脑粘贴同一 16–128 位密钥并点击**保存配置**即可连通。文本与设备名在离开本机前使用 **HKDF-SHA256** 派生密钥并经 **AES-256-GCM** 加密，直接通过内置官方纯内存盲中继（`https://tcube.gd306.cn/api/clipboard-sync`，每房间最多 20 条、TTL 30 分钟）转发，也可在**高级设置**接入自建 [`server/clipboard-sync/`](server/clipboard-sync/README.md) 中继。支持默认自动写入对端剪贴板（`⌘C` 后对端直接 `Ctrl+V` 并在历史显示 `[设备名]` 徽章）或仅写入历史模式（关闭「收到其他设备内容时自动写入本机剪贴板」），内建自写抑制防回环、敏感凭证过滤（自动跳过疑似密钥／Token／JWT／PEM 私钥，仍可手动点击**发送到同步设备**并二次确认）及暂停联动（暂停剪贴板记录时同步暂停自动外发）。
+- **跨设备加密剪贴板同步（macOS ↔ Windows）**：默认关闭、按需开启的纯文本端到端加密跨端同步（UTF-8 ≤ 64 KiB）。进入**设置 → 跨设备同步**，点击**生成新密钥**与**复制密钥**（自动跳过剪贴板历史与外发同步），在另一台电脑粘贴同一 16–128 位密钥并点击**保存配置**即可连通。文本与设备名在离开本机前使用 **HKDF-SHA256** 派生密钥并经 **AES-256-GCM** 加密，直接通过内置官方纯内存盲中继（`https://tcube.gd306.cn/api/clipboard-sync`，每房间最多 20 条、TTL 30 分钟）转发，也可在**高级设置**接入自建 [`server/clipboard-sync/`](server/clipboard-sync/README.md) 中继。支持默认自动写入对端剪贴板（`⌘C` 后对端直接 `Ctrl+V` 并在历史显示 `[设备名]` 徽章）或仅写入历史模式（关闭「收到其他设备内容时自动写入本机剪贴板」），内建自写抑制防回环、敏感凭证过滤（自动跳过疑似密钥／Token／JWT／PEM 私钥，仍可手动点击**发送到同步设备**并二次确认）及暂停联动（暂停剪贴板记录时同步暂停自动外发）。
 - **焦点感知自动粘贴**：获得系统辅助功能授权后，可一键激活并自动粘贴至唤出前的工作窗口。
 
 <p align="center">
@@ -211,7 +211,7 @@ open /Applications/T-Cube.app
 
 # （可选）打包拖拽式 DMG 安装镜像
 bash scripts/build-dmg.sh
-open build/T-Cube-0.25.1.dmg
+open build/T-Cube-0.26.0.dmg
 ```
 
 ### Windows（Electron + Three.js）
