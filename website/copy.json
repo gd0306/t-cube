@@ -48,8 +48,8 @@
     "en": "Launchers & shortcuts"
   },
   "t12": {
-    "zh": "六个面、每面四项，共 24 个快捷槽位；支持应用、文件夹、文件、网页、13 项系统设置、内置动作与 AI 快捷指令（支持一键「沟通面」预设）。",
-    "en": "Six faces with four slots each: 24 shortcuts for apps, folders, files, websites, 13 system settings, built-in actions and AI quick actions (including a one-click Communication Face preset)."
+    "zh": "六个面各有四个槽位，共 24 个。可放入应用、文件夹、文件、网页、13 项系统设置、内置动作或 AI 快捷指令。",
+    "en": "Each of the six faces holds four shortcuts. Fill the 24 slots with apps, folders, files, websites, 13 system settings, built-in actions or AI shortcuts."
   },
   "t13": {
     "zh": "拖入配置、重命名与跨面移动；可点击直达、展开四图标面板，或一键启动整面入口。移除入口不会删除原文件。",
@@ -244,8 +244,8 @@
     "en": "Six faces.\nA place for every shortcut."
   },
   "t70": {
-    "zh": "应用、文件、网页、系统设置、内置动作与 AI 快捷指令，拖入即配，并支持一键套用「沟通面」预设。",
-    "en": "Drag in apps, files, websites, system settings, built-in actions or AI quick actions—or apply the one-click Communication Face preset."
+    "zh": "把应用、文件和网页放到常用的位置，也可以为整面配置一组 AI 快捷指令。",
+    "en": "Put apps, files and websites within reach, or set up an entire face with AI shortcuts."
   },
   "t71": {
     "zh": "自动获取网页图标，标题清晰可辨。",
@@ -448,8 +448,8 @@
     "en": "Transparent 3D launcher with shortcut icons following the cube’s curved faces"
   },
   "announcement": {
-    "zh": "✦ T-Cube v0.26.2 已发布 · 适用于 macOS 与 Windows",
-    "en": "✦ T-Cube v0.26.2 is live · For macOS & Windows"
+    "zh": "✦ T-Cube v0.27.0 已发布 · 适用于 macOS 与 Windows",
+    "en": "✦ T-Cube v0.27.0 is live · For macOS & Windows"
   },
   "featuresBadge": {
     "zh": "核心特性",
@@ -504,12 +504,12 @@
     "en": "Enable local archiving to auto-classify new clips from this device. Filter by six categories, adjust labels and review suggested snippet groups."
   },
   "aiCard3Title": {
-    "zh": "一键套用「沟通面」",
-    "en": "Communication Face"
+    "zh": "四组 AI 工作面",
+    "en": "Four AI work faces"
   },
   "aiCard3Body": {
-    "zh": "一次放入中英互译、润色改写、提取待办和整理成模板。也可创建最多 20 条自定义指令，按需绑定到格位。",
-    "en": "Add translation, rewriting, task extraction and template capture together. Create up to 20 custom actions and pin the ones you use."
+    "zh": "在设置中选择办公、运维、写作或沟通。确认后会替换当前面的名称和四个入口，套用时不会调用模型。",
+    "en": "Choose Office, Operations, Writing or Communication in Settings. Confirm to replace the face name and all four slots. Setup makes no model requests."
   },
   "aiCard4Title": {
     "zh": "每周汇总",
@@ -536,8 +536,8 @@
     "en": "Optional local 7-day plain-text clipboard archive (off by default, capped at 7 days / 500 items / 4 MiB), with 6 fixed AI categories, manual overrides and low-frequency batch classification (5 items or 10 min). Automatic batches include only new, uncategorized local clips recorded after opt-in that pass the sensitivity check."
   },
   "aiDetail4": {
-    "zh": "支持将 5 项内置 AI 快捷指令（中英互译、润色改写、提炼要点、提取待办、整理成模板）或最多 20 条自定义指令固定到立方体，并一键套用「沟通面」预设；点击后在立方体旁展开磨砂／亚克力结果卡片（12,000 字符上限、敏感内容二次确认、防误关且保护不贴边收起），支持原地编辑后复制／粘贴或同卡片一键存入常用内容库。",
-    "en": "Bind 5 built-in AI quick actions (Translate, Polish, Summarize, Extract Actions, Capture Template) or up to 20 custom prompts to cube slots, or apply the one-click Communication Face preset. Clicking opens a frosted/Acrylic result card beside the cube (12,000-char cap, sensitive guard, no outside-click auto-dismiss, edge-collapse protection) for inline editing, Copy/Paste, or one-click library template capture."
+    "zh": "可将 8 项内置 AI 指令或最多 20 条自定义指令固定到立方体。新增分析日志、故障通报和拟写大纲。从立方体打开前两项或在卡片中重读剪贴板时，可先删去密钥等敏感信息再发送。结果可编辑、复制、粘贴或存入常用内容。",
+    "en": "Pin any of eight built-in AI actions or up to 20 custom prompts to the cube. New actions include Analyze Log, Incident Brief and Outline. When you open either of the first two from a slot or reload the clipboard in that card, you can remove secrets before sending. Edit, copy, paste or save the result to your library."
   },
   "aiDetail5": {
     "zh": "每周汇总按自然周聚合非敏感剪贴板与常用内容变更，生成结构化 Markdown 周报（本机保留近 52 周），支持导出 .md、存入常用内容、跨周定时提醒或自动生成，并可绑定为立方体内置动作。手动生成只需 1 条有效内容，确认预览后才发送。",

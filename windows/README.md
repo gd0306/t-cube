@@ -1,6 +1,6 @@
 # T-Cube for Windows
 
-Source version **0.27.0** targets Windows 10 22H2 / Windows 11, x64. It includes opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步** with 3-step key pairing, local HKDF-SHA256 + AES-256-GCM plain-text encryption, the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) plus self-hosted `server/clipboard-sync/` support, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry confirmation. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-12-0.26.2-release.md).
+T-Cube **0.27.0** targets Windows 10 22H2 / Windows 11, x64. It includes opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步** with 3-step key pairing, local HKDF-SHA256 + AES-256-GCM plain-text encryption, the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) plus self-hosted `server/clipboard-sync/` support, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry confirmation. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-12-0.27.0-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
@@ -8,13 +8,13 @@ Changing the provider, protocol or endpoint requires a new key for authenticated
 
 Under **AI 助手**, switch between **模型配置**, **隐私与自动化** and **快捷指令**. For another model, choose **仅保存** to keep your current selection or **保存并启用** to switch. The action bar stays visible in small settings windows. Automatic classification only includes new local clips after opt-in. Review the week, item counts and model before sending a manual digest. One eligible item is enough for a manual report. Reminders and automatic generation require at least three.
 
-Source version `0.27.0` adds four AI work faces and a more compact content library. Use **导入与导出** to manage the library and the archive status button to review retention details. The published installer remains `0.26.2`. [Screenshots and checks](../docs/verification/2026-12-12-0.27.0-work-faces.md).
+This release adds four AI work faces and a more compact content library. Use **导入与导出** to manage the library and the archive status button to review retention details. [Screenshots and checks](../docs/verification/2026-12-12-0.27.0-work-faces.md).
 
-Since `0.26.3`, automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Stability and performance checks](../docs/verification/2026-12-12-0.26.3-stability.md).
+Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-12-0.27.0-release.md).
 
 ## Installer
 
-Download [T-Cube 0.26.2 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.26.2/T-Cube-0.26.2-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.2). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
+Download [T-Cube 0.27.0 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.27.0/T-Cube-0.27.0-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.27.0). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
 
 ## Preview
 

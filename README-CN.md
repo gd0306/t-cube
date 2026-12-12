@@ -32,15 +32,15 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.26.2` | [T-Cube-0.26.2-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.26.2/T-Cube-0.26.2-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.26.2` | [T-Cube-0.26.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.26.2/T-Cube-0.26.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
+| **macOS** | `0.27.0` | [T-Cube-0.27.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.27.0/T-Cube-0.27.0-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.27.0` | [T-Cube-0.27.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.27.0/T-Cube-0.27.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - 源码版 `0.27.0` 提供四组 AI 工作面，并优化了 Windows 界面。双端公开安装包仍为 `0.26.2`。查看[界面截图与验证记录](docs/verification/2026-12-12-0.27.0-work-faces.md)。
-> - `0.26.2` 新增手动周报发送前预览。已开启自动分类的用户请注意，macOS 在前台任务结束后会继续处理等待中的批次。
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.2)。
-> - `0.26.0` 正式推出**跨设备加密剪贴板同步（macOS ↔ Windows）**：默认关闭、按需启用，3 步密钥配对，文本与设备名在客户端本地经 HKDF-SHA256 + AES-256-GCM 加密后通过内置官方纯内存盲中继（`https://tcube.gd306.cn/api/clipboard-sync`）转发（亦支持自建 `server/clipboard-sync/`），支持默认直接粘贴、仅入历史（带 `[设备名]` 徽章）、自写防回环、敏感凭证自动跳过与单条手动确认发送。
-> - 详见[发布验证记录](docs/verification/2026-12-12-0.26.2-release.md)。
+> - `0.27.0` 新增四组 AI 工作面，优化了 Windows 设置、剪贴板历史和常用内容库。查看[界面截图与验证记录](docs/verification/2026-12-12-0.27.0-work-faces.md)。
+> - 从立方体打开「分析日志」或「故障通报」时，请先核对原文，删去密钥等敏感信息，再发送给所选模型。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.27.0)。
+> - 升级前请退出 T-Cube，已有配置会保留。套用 AI 工作面时，确认后会替换所选面的名称和四个入口。
+> - 详见[发布验证记录](docs/verification/2026-12-12-0.27.0-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。

@@ -32,15 +32,15 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.26.2` | [T-Cube-0.26.2-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.26.2/T-Cube-0.26.2-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.26.2` | [T-Cube-0.26.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.26.2/T-Cube-0.26.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
+| **macOS** | `0.27.0` | [T-Cube-0.27.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.27.0/T-Cube-0.27.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.27.0` | [T-Cube-0.27.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.27.0/T-Cube-0.27.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - Source version `0.27.0` adds four AI work face presets and updates the Windows interface. Both published installers remain at `0.26.2`. [Screenshots and verification](docs/verification/2026-12-12-0.27.0-work-faces.md).
-> - `0.26.2` adds a preview before sending manual digests. If you use automatic classification, macOS now resumes queued batches after foreground work finishes.
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.2).
-> - `0.26.0` introduces **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)**: opt-in (off by default) with 3-step key pairing, client-side HKDF-SHA256 + AES-256-GCM encryption for plain text and device names over the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) or a self-hosted `server/clipboard-sync/` server, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry send confirmation.
-> - See the [release verification record](docs/verification/2026-12-12-0.26.2-release.md).
+> - `0.27.0` adds four AI work faces and updates Windows settings, clipboard history and the content library. [Screenshots and checks](docs/verification/2026-12-12-0.27.0-work-faces.md).
+> - When you launch Analyze Log or Incident Brief from a cube slot, review the text and remove secrets before sending it to your model.
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.27.0).
+> - Quit T-Cube before upgrading. Your existing settings are preserved. Applying an AI work face replaces the selected face name and its four slots after confirmation.
+> - See the [release verification record](docs/verification/2026-12-12-0.27.0-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
