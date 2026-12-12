@@ -8,7 +8,7 @@ async function pickSlotAction(settings: Page, slot: number, label: string): Prom
 
 /** Exercises the shipped add/replace controls without launching a browser or Settings. */
 export async function verifyShortcutTargetsSmoke(settings: Page): Promise<string[]> {
-    await settings.getByRole('button', { name: '更多', exact: true }).click();
+    await settings.getByRole('button', { name: /^更多\s*底面 · [0-4]\/4$/ }).click();
     for (let slot = 0; slot < 4; slot++) {
         await pickSlotAction(settings, slot, '添加网站');
         const dialog = settings.getByRole('dialog', { name: '添加网站', exact: true });
@@ -43,6 +43,6 @@ export async function verifyShortcutTargetsSmoke(settings: Page): Promise<string
             try { await window.tcube.addURLTarget(request as never); return false; } catch { return true; }
         }, request), true);
     }
-    await settings.getByRole('button', { name: '开发', exact: true }).click();
+    await settings.getByRole('button', { name: /^开发\s*右面 · [0-4]\/4$/ }).click();
     return ['Website add/replace passed for all four slots; credential and unsafe-URI validation, curated settings selection and bundled URL icons passed without opening external apps.'];
 }

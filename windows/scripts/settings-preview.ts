@@ -49,6 +49,11 @@ try {
         }, config);
         await page.goto(`http://127.0.0.1:${address.port}/renderer/settings.html`);
         await page.getByRole('heading', { name: '立方体入口' }).waitFor();
+        for (const name of [/^开发\s*右面 · [0-4]\/4$/, /^更多\s*底面 · [0-4]\/4$/, /^保留我的入口\s*正面 · [0-4]\/4$/]) {
+            const tab = page.getByRole('button', { name });
+            await tab.click({ timeout: 3000 });
+            await page.getByRole('button', { name, pressed: true }).waitFor();
+        }
         const preset = page.getByLabel('AI 工作面');
         page.once('dialog', async dialog => { await dialog.dismiss(); });
         await preset.selectOption('writing');

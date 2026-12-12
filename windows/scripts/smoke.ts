@@ -298,7 +298,7 @@ try {
     await settings.locator('nav [data-page="groups"]').click();
     const nameInput = settings.locator('#group-name');
     await nameInput.fill('Edited group');
-    const tab = settings.getByRole('button', { name: '开发', exact: true });
+    const tab = settings.getByRole('button', { name: /^开发\s*右面 · [0-4]\/4$/ });
     const tabBounds = await tab.boundingBox();
     assert.ok(tabBounds);
     // One actual press/release, without locator retries that can mask a lost click.
