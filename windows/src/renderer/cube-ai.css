@@ -106,3 +106,8 @@ textarea:focus, input[type="text"]:focus { border-color: var(--accent); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn.warn-primary { background: #ea580c; border-color: #ea580c; color: #fff; }
 .btn.small { padding: 4px 8px; font-size: 11px; }
+
+:root { font-family: var(--ui-font); --accent: var(--ui-accent); --muted: var(--ui-muted); }
+.model-pill { color: var(--ui-accent); background: var(--ui-selected); }
+.header-title { font-size: 14px; }
+.footer .btn { border-radius: 7px; }

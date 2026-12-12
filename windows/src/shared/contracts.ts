@@ -1,3 +1,4 @@
+import type { AIWorkFaceID } from './shortcut-targets';
 import type { ClipboardHistoryBridge } from './clipboard-history';
 import type { ClipboardSyncBridge } from './clipboard-sync';
 import type { ProductivityBridge } from './productivity';
@@ -80,7 +81,7 @@ export interface DesktopBridge extends ProductivityBridge, MaintenanceBridge, Li
     renameTarget(request: { face: Face; slot: number; name: string }): Promise<void>;
     moveTargetToFace(request: { sourceFace: Face; sourceSlot: number; targetFace: Face }): Promise<void>;
     renameGroup(request: { face: Face; name: string }): Promise<void>;
-    applyCommunicationPreset(face: Face): Promise<void>;
+    applyWorkFace(face: Face, preset: AIWorkFaceID): Promise<void>;
     pinAIAction(request: { face: Face; actionUri: string; name: string }): Promise<void>;
     launch(request: { face: Face; slot: number }): Promise<void>;
     launchFace(face: Face): Promise<void>;

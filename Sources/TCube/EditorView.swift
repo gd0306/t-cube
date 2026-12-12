@@ -203,7 +203,7 @@ private struct FaceSettingsView: View {
     var openAISettings: (() -> Void)? = nil
     @State private var title = ""
     @State private var dropTargetSlot: Int?
-    @State private var confirmingCommunicationPreset = false
+    @State private var pendingWorkFace: AIWorkFace?
     private var face: CubeFace { model.selectedFace }
     private var group: FaceGroup { model.configuration.group(for: face) }
     private var customAIActions: [AICustomTextAction] {
@@ -224,15 +224,13 @@ private struct FaceSettingsView: View {
                             .accessibilityLabel("分组名称")
                         Button("保存名称") { saveTitle() }
                             .disabled(!canSaveTitle)
-                        Button("套用沟通面", systemImage: "sparkles") {
-                            if group.slots.contains(where: { $0 != nil }) {
-                                confirmingCommunicationPreset = true
-                            } else {
-                                model.applyCommunicationPreset(to: face)
+                        Menu("AI 工作面", systemImage: "sparkles") {
+                            ForEach(AIWorkFace.allCases, id: \.self) { preset in
+                                Button(preset.title) { pendingWorkFace = preset }
                             }
                         }
                         .fixedSize()
-                        .help("中英互译、润色改写、提取待办、整理成模板")
+                        .help("选择预设，预览四个入口后再套用")
                     }
                     Text("为\(face.displayName)设置四个常用入口。支持应用、文件夹、文件、网页、系统设置、内置功能与 AI 快捷指令。")
                         .font(.callout).foregroundStyle(.secondary)
@@ -263,13 +261,20 @@ private struct FaceSettingsView: View {
             title = group.name
         }
         .onChange(of: group.name) { _, value in title = value }
-        .confirmationDialog("将「\(group.name)」替换为「沟通面」预设？", isPresented: $confirmingCommunicationPreset, titleVisibility: .visible) {
-            Button("替换为「沟通面」", role: .destructive) {
-                model.applyCommunicationPreset(to: face)
+        .onChange(of: model.selectedFace) { _, _ in pendingWorkFace = nil }
+        .confirmationDialog(
+            "将「\(pendingWorkFace?.title ?? "")」套用到\(face.displayName)？",
+            isPresented: Binding(get: { pendingWorkFace != nil }, set: { if !$0 { pendingWorkFace = nil } }),
+            titleVisibility: .visible, presenting: pendingWorkFace
+        ) { preset in
+            let occupied = group.slots.contains { $0 != nil }
+            Button(occupied ? "替换当前面" : "套用工作面", role: occupied ? .destructive : nil) {
+                model.applyWorkFace(preset, to: face)
             }
             Button("取消", role: .cancel) {}
-        } message: {
-            Text("当前面的 4 个槽位将替换为：中英互译、润色改写、提取待办、整理成模板（不会删除本地文件）。")
+        } message: { preset in
+            let names = preset.actions.map(\.defaultTitle).joined(separator: "、")
+            Text("将更新「\(group.name)」的名称和四个入口。\n\(names)\n不会删除本地文件，也不会调用模型。")
         }
     }
 

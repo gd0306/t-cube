@@ -1,6 +1,6 @@
 # T-Cube for Windows
 
-Source version **0.26.3** targets Windows 10 22H2 / Windows 11, x64. It includes opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步** with 3-step key pairing, local HKDF-SHA256 + AES-256-GCM plain-text encryption, the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) plus self-hosted `server/clipboard-sync/` support, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry confirmation. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-12-0.26.2-release.md).
+Source version **0.27.0** targets Windows 10 22H2 / Windows 11, x64. It includes opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步** with 3-step key pairing, local HKDF-SHA256 + AES-256-GCM plain-text encryption, the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) plus self-hosted `server/clipboard-sync/` support, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry confirmation. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-12-0.26.2-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
@@ -8,7 +8,9 @@ Changing the provider, protocol or endpoint requires a new key for authenticated
 
 Under **AI 助手**, switch between **模型配置**, **隐私与自动化** and **快捷指令**. For another model, choose **仅保存** to keep your current selection or **保存并启用** to switch. The action bar stays visible in small settings windows. Automatic classification only includes new local clips after opt-in. Review the week, item counts and model before sending a manual digest. One eligible item is enough for a manual report. Reminders and automatic generation require at least three.
 
-In `0.26.3`, automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. The published installer remains `0.26.2`. [Stability and performance checks](../docs/verification/2026-12-12-0.26.3-stability.md).
+Source version `0.27.0` adds four AI work faces and a more compact content library. Use **导入与导出** to manage the library and the archive status button to review retention details. The published installer remains `0.26.2`. [Screenshots and checks](../docs/verification/2026-12-12-0.27.0-work-faces.md).
+
+Since `0.26.3`, automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Stability and performance checks](../docs/verification/2026-12-12-0.26.3-stability.md).
 
 ## Installer
 
@@ -59,7 +61,7 @@ Each of six faces holds four shortcuts. Open **立方体入口** in settings. Us
 | **选择文件** | Choose a file, opened with its associated application |
 | **添加网站** | Add an HTTP/HTTPS website, opened in the default browser |
 | **系统设置** | Choose from 13 built-in Windows settings pages |
-| **AI 快捷指令** | Bind 5 built-in AI quick actions (Translate, Polish, Summarize, Extract Actions, Capture Template) or up to 20 custom AI prompts; click **✦ 套用「沟通面」预设** to fill a face with four everyday communication actions |
+| **AI 快捷指令** | Bind eight built-in AI actions or up to 20 custom prompts. Select **AI 工作面** and confirm the new name and four slots for Office, Operations, Writing or Communication. When launched from a cube slot, **分析日志** and **故障通报** let you edit the input before sending. |
 | **内置动作** | Open clipboard history, reusable content, or weekly digest, or hide the cube |
 
 Drag applications, folders or files from Explorer onto a settings slot. The 3D cube accepts plain-text drops to open a reusable-content draft; add file targets through settings.

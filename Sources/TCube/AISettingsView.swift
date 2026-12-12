@@ -68,7 +68,7 @@ struct AISettingsView: View {
                     case .profiles:
                         if showSetupShortcut, model.isConfigured, let openLaunchers {
                             HStack {
-                                Text("下一步，在立方体入口选择一个面，再点「套用沟通面」。").font(.callout)
+                                Text("下一步，在立方体入口选择一个面，再点「AI 工作面」选择预设。").font(.callout)
                                 Spacer()
                                 Button("前往立方体入口", action: openLaunchers)
                             }

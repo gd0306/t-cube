@@ -10,6 +10,9 @@ struct CubeAIActionView: View {
         case .builtIn(.translate): .blue
         case .builtIn(.polish): .purple
         case .builtIn(.summarize): .teal
+        case .builtIn(.analyzeLog): .teal
+        case .builtIn(.incidentBrief): .orange
+        case .builtIn(.outline): .indigo
         case .builtIn(.extractActions): .orange
         case .captureTemplate: .green
         case .custom: .pink
@@ -135,7 +138,7 @@ struct CubeAIActionView: View {
         case .awaitingInput:
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
-                    Text("输入或粘贴需要处理的原文")
+                    Text(controller.requiresSourceReview ? "发送前请移除密钥等敏感信息" : "输入或粘贴需要处理的原文")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -144,6 +147,10 @@ struct CubeAIActionView: View {
                     }
                     .buttonStyle(.borderless)
                     .font(.system(size: 11, weight: .medium))
+                }
+                if controller.sourceWasTruncated {
+                    Text("原文过长，已截取前 \(CubeAIActionController.maxSourceCharacters) 个字符。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 editorBox(text: $controller.sourceText, placeholder: "当前剪贴板无纯文本，可在此粘贴（⌘V）或输入内容后点击运行…")
             }

@@ -199,7 +199,7 @@ export function renderAISettings(content: HTMLElement, openLaunchers?: () => voi
                 const line = el('div', undefined, 'ai-confirm-bar');
                 const button = el('button', '前往立方体入口');
                 button.onclick = openLaunchers;
-                line.append(el('span', '选择一个面，再点「套用沟通面」即可添加四个常用指令。'), button);
+                line.append(el('span', '选择一个面，再点「AI 工作面」选择预设。'), button);
                 body.append(line);
             }
             body.append(buildProfilesCard(state));

@@ -19,6 +19,7 @@ await page.exposeFunction('operation',async(name:string,value:any)=>{
 });
 try {
     await page.setContent('<main id="root"></main>'); await page.addScriptTag({content:'window.__name=value=>value;'});
+    await page.addStyleTag({content:await readFile('src/renderer/controls.css','utf8')});
     await page.addStyleTag({content:await readFile('src/renderer/clipboard-quick.css','utf8')});
     await page.addScriptTag({content:bundled.outputFiles[0].text});
     await page.evaluate(()=>{

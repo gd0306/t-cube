@@ -277,7 +277,7 @@ struct CubeAIActionTests {
         model.onAIAction = { target, _ in launchedAI.append(target) }
         model.onBuiltInAction = { target in launchedBuiltIn.append(target) }
 
-        model.applyCommunicationPreset(to: .front)
+        model.applyWorkFace(.communication, to: .front)
         #expect(model.configuration.group(for: .front).name == "沟通面")
         #expect(model.launchAll(in: .front) == 0)
         #expect(launchedAI.isEmpty)
@@ -351,5 +351,42 @@ extension CubeAIActionTests {
         let frame = CubeAIActionLayout.panelFrame(
             cubeFrame: NSRect(x: -200, y: -100, width: 64, height: 64), visibleFrame: compact)
         #expect(compact.contains(frame))
+    }
+}
+
+extension CubeAIActionTests {
+    @Test func workFacesReplaceOnlySelectedGroupAndNeverRunInBulk() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ConfigurationStore(url: dir.appendingPathComponent("configuration.json"))
+        try store.save(CubeConfiguration())
+        let model = AppModel(store: store)
+        defer { model.stopThemeCycle() }
+        let untouched = model.configuration.group(for: .back)
+        #expect(AIWorkFace.allCases.map(\.title) == ["办公面", "运维面", "写作面", "沟通面"])
+        for preset in AIWorkFace.allCases {
+            model.applyWorkFace(preset, to: .front)
+            let saved = try store.load().group(for: .front)
+            #expect(saved.name == preset.title)
+            #expect(saved.slots.compactMap { $0.flatMap { AIActionTarget.match($0.url) } } == preset.actions)
+            #expect(Set(preset.actions).count == 4)
+            #expect(model.launchAll(in: .front) == 0)
+            #expect(model.configuration.group(for: .back) == untouched)
+        }
+    }
+
+    @Test func operationsCardsWaitForExplicitRunEvenAfterClipboardRefresh() throws {
+        let (dir, controller, _, _, pasteboard, transport, _) = try makeFixture(configured: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for action in [BuiltInAITextAction.analyzeLog, .incidentBrief] {
+            pasteboard.clearContents()
+            pasteboard.setString("Request timed out", forType: .string)
+            controller.trigger(target: .builtIn(action), slotTitle: action.title, anchorFrame: .zero, presentPanel: false)
+            #expect(controller.phase == .awaitingInput)
+            #expect(controller.sourceText == "Request timed out")
+            controller.rereadClipboardAndRun()
+            #expect(controller.phase == .awaitingInput)
+            #expect(transport.callCount == 0)
+        }
     }
 }

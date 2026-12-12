@@ -36,6 +36,9 @@ try {
             const listeners: Array<(value: unknown) => void> = [];
             (window as any).setSummonUnavailable = () => { summonShortcut = 'unavailable'; for (const fn of listeners) fn(state()); };
             (window as any).tcube = {
+                getAIState: async () => ({ settings: { customTextActions: [] } }),
+                onAIStateChanged: () => () => {}, onSelectSettingsPage: () => () => {},
+                applyWorkFace: async (face: string, id: string) => { (window as any).applied = { face, id }; },
                 onError: () => {}, onIcons: () => {}, onState: (fn: (value: unknown) => void) => listeners.push(fn),
                 getSnapshot: async () => ({ state: state(), icons: {} }),
                 applyConfiguration: async (next: typeof configuration) => { fixture.configuration = next; fixture.saves++; for (const fn of listeners) fn(state()); },
@@ -46,6 +49,15 @@ try {
         }, config);
         await page.goto(`http://127.0.0.1:${address.port}/renderer/settings.html`);
         await page.getByRole('heading', { name: '立方体入口' }).waitFor();
+        const preset = page.getByLabel('AI 工作面');
+        page.once('dialog', async dialog => { await dialog.dismiss(); });
+        await preset.selectOption('writing');
+        assert.equal(await page.evaluate(() => (window as any).applied), undefined);
+        let preview = '';
+        page.once('dialog', async dialog => { preview = dialog.message(); await dialog.accept(); });
+        await preset.selectOption('operations');
+        assert.match(preview, /分析日志 · 故障通报 · 提取待办 · 提炼要点/);
+        assert.deepEqual(await page.evaluate(() => (window as any).applied), { face: 'front', id: 'operations' });
         for (const id of ['groups', 'appearance', 'behavior', 'performance', 'maintenance', 'lifecycle']) {
             await page.locator(`nav [data-page="${id}"]`).click();
             assert.equal(await page.locator('nav [aria-current="page"]').count(), 1);

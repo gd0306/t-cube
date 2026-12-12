@@ -28,16 +28,22 @@ export const AI_ACTIONS = [
     { id: 'polish', name: '润色改写', uri: 'tcube-action:ai/polish' },
     { id: 'summarize', name: '提炼要点', uri: 'tcube-action:ai/summarize' },
     { id: 'extractActions', name: '提取待办', uri: 'tcube-action:ai/extract-actions' },
+    { id: 'analyzeLog', name: '分析日志', uri: 'tcube-action:ai/analyze-log' },
+    { id: 'incidentBrief', name: '故障通报', uri: 'tcube-action:ai/incident-brief' },
+    { id: 'outline', name: '拟写大纲', uri: 'tcube-action:ai/outline' },
     { id: 'captureTemplate', name: '整理成模板', uri: 'tcube-action:ai/capture-template' },
 ] as const;
 export type BuiltInCubeAIActionId = typeof AI_ACTIONS[number]['id'];
 
-export const COMMUNICATION_FACE_PRESET: readonly BuiltInCubeAIActionId[] = [
-    'translate',
-    'polish',
-    'extractActions',
-    'captureTemplate',
-];
+export const AI_WORK_FACES = [
+    { id: 'office', name: '办公面', actions: ['summarize', 'extractActions', 'polish', 'captureTemplate'] },
+    { id: 'operations', name: '运维面', actions: ['analyzeLog', 'incidentBrief', 'extractActions', 'summarize'] },
+    { id: 'writing', name: '写作面', actions: ['outline', 'polish', 'summarize', 'translate'] },
+    { id: 'communication', name: '沟通面', actions: ['translate', 'polish', 'extractActions', 'captureTemplate'] },
+] as const satisfies readonly { id: string; name: string; actions: readonly [
+    BuiltInCubeAIActionId, BuiltInCubeAIActionId, BuiltInCubeAIActionId, BuiltInCubeAIActionId,
+] }[];
+export type AIWorkFaceID = typeof AI_WORK_FACES[number]['id'];
 
 export type CubeAIActionTarget =
     | { kind: 'builtIn'; actionId: BuiltInCubeAIActionId; name: string; uri: string }

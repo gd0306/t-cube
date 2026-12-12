@@ -35,7 +35,7 @@ const server=createServer((request,response)=>{
     if(pathname==='/fixture.js'){response.writeHead(200,{'content-type':'text/javascript'}).end(fixture.outputFiles[0].contents);return;}
     if(pathname==='/fixture.html'){
         const css=url.searchParams.get('mode')==='quick'?'clipboard-quick':'library';
-        response.writeHead(200,{'content-type':'text/html'}).end(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="/${css}.css"></head><body><main></main><script type="module" src="/fixture.js"></script></body></html>`);return;
+        response.writeHead(200,{'content-type':'text/html'}).end(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="/controls.css"><link rel="stylesheet" href="/${css}.css"></head><body><main></main><script type="module" src="/fixture.js"></script></body></html>`);return;
     }
     const file=path.join('dist/renderer',path.basename(pathname));
     void readFile(file).then(data=>response.writeHead(200,{'content-type':'text/css'}).end(data),()=>response.writeHead(404).end());

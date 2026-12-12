@@ -73,6 +73,9 @@ public enum AIActionTarget: Equatable, Hashable, Sendable {
         .builtIn(.polish),
         .builtIn(.summarize),
         .builtIn(.extractActions),
+        .builtIn(.analyzeLog),
+        .builtIn(.incidentBrief),
+        .builtIn(.outline),
         .captureTemplate
     ]
 
@@ -89,6 +92,7 @@ public enum AIActionTarget: Equatable, Hashable, Sendable {
         case .builtIn(.polish): "润色改写"
         case .builtIn(.summarize): "提炼要点"
         case .builtIn(.extractActions): "提取待办"
+        case .builtIn(let action): action.title
         case .captureTemplate: "整理成模板"
         case .custom: "自定义 AI 指令"
         }
@@ -100,6 +104,7 @@ public enum AIActionTarget: Equatable, Hashable, Sendable {
         case .builtIn(.polish): "wand.and.stars"
         case .builtIn(.summarize): "list.bullet.rectangle.portrait.fill"
         case .builtIn(.extractActions): "checklist"
+        case .builtIn(let action): action.symbol
         case .captureTemplate: "doc.badge.plus"
         case .custom: "sparkles"
         }
@@ -213,4 +218,27 @@ public enum SystemSettingsTarget: String, CaseIterable, Identifiable, Sendable {
         return URL(string: "x-apple.systempreferences:\(identifier)")!
     }
     public var item: LauncherItem { LauncherItem(url: url, name: title, kind: .systemSettings) }
+}
+
+/// Presets expand to ordinary slots. No provider, credential or prompt is stored on a face.
+public enum AIWorkFace: String, CaseIterable, Sendable {
+    case office, operations, writing, communication
+
+    public var title: String {
+        switch self {
+        case .office: "办公面"
+        case .operations: "运维面"
+        case .writing: "写作面"
+        case .communication: "沟通面"
+        }
+    }
+
+    public var actions: [AIActionTarget] {
+        switch self {
+        case .office: [.builtIn(.summarize), .builtIn(.extractActions), .builtIn(.polish), .captureTemplate]
+        case .operations: [.builtIn(.analyzeLog), .builtIn(.incidentBrief), .builtIn(.extractActions), .builtIn(.summarize)]
+        case .writing: [.builtIn(.outline), .builtIn(.polish), .builtIn(.summarize), .builtIn(.translate)]
+        case .communication: AIActionTarget.communicationFacePreset
+        }
+    }
 }

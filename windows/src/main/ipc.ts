@@ -1,4 +1,4 @@
-import { BUILT_IN_ACTIONS, matchAIActionTarget, SYSTEM_SETTINGS, websiteURL } from '../shared/shortcut-targets';
+import { AI_WORK_FACES, BUILT_IN_ACTIONS, matchAIActionTarget, SYSTEM_SETTINGS, websiteURL } from '../shared/shortcut-targets';
 import { normalizeConfiguration } from '../core/configuration';
 import { FACES } from '../shared/contracts';
 import type { Configuration, Face, Hit, Placement, TargetRequest } from '../shared/contracts';
@@ -10,7 +10,7 @@ export const CHANNELS = {
     beginPointer: 'tcube:pointer-begin', endPointer: 'tcube:pointer-end', applyConfiguration: 'tcube:configure',
     chooseTarget: 'tcube:choose', addURLTarget: 'tcube:add-url-target', dropTargets: 'tcube:drop', removeTarget: 'tcube:remove', moveTarget: 'tcube:move',
     renameTarget: 'tcube:rename-target', moveTargetToFace: 'tcube:move-target-face',
-    renameGroup: 'tcube:rename', applyCommunicationPreset: 'tcube:apply-communication-preset', pinAIAction: 'tcube:pin-ai-action',
+    renameGroup: 'tcube:rename', applyWorkFace: 'tcube:apply-work-face', pinAIAction: 'tcube:pin-ai-action',
     launch: 'tcube:launch', launchFace: 'tcube:launch-face', place: 'tcube:place', showSettings: 'tcube:settings',
     quit: 'tcube:quit', closeExpanded: 'tcube:close-expanded',
     listApplications: 'tcube:applications', applicationIcons: 'tcube:application-icons', addApplication: 'tcube:add-application'
@@ -115,7 +115,12 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
     handle(CHANNELS.renameTarget, ['settings'], value => { const request = record(value); return host.renameTarget({ face: face(request.face), slot: slot(request.slot), name: text(request.name, 120) }); });
     handle(CHANNELS.moveTargetToFace, ['settings'], value => { const request = record(value); return host.moveTargetToFace({ sourceFace: face(request.sourceFace), sourceSlot: slot(request.sourceSlot), targetFace: face(request.targetFace) }); });
     handle(CHANNELS.renameGroup, ['settings'], value => { const request = record(value); return host.renameGroup({ face: face(request.face), name: text(request.name, 120) }); });
-    handle(CHANNELS.applyCommunicationPreset, ['settings'], value => host.applyCommunicationPreset(face(value)));
+    handle(CHANNELS.applyWorkFace, ['settings'], value => {
+        const request = record(value);
+        const preset = AI_WORK_FACES.find(item => item.id === request.preset);
+        if (!preset) return invalid();
+        return host.applyWorkFace(face(request.face), preset.id);
+    });
     handle(CHANNELS.pinAIAction, ['settings'], value => {
         const request = record(value);
         const actionUri = text(request.actionUri, 160);

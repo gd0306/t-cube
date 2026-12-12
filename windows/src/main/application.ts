@@ -1,4 +1,4 @@
-import { AI_ACTIONS, BUILT_IN_ACTIONS, builtInActionTarget, COMMUNICATION_FACE_PRESET, isBatchLaunchableItem, isURLTarget, matchAIActionTarget, SYSTEM_SETTINGS, type BuiltInActionId, type CubeAIActionTarget } from '../shared/shortcut-targets';
+import { AI_ACTIONS, BUILT_IN_ACTIONS, builtInActionTarget, AI_WORK_FACES, type AIWorkFaceID, isBatchLaunchableItem, isURLTarget, matchAIActionTarget, SYSTEM_SETTINGS, type BuiltInActionId, type CubeAIActionTarget } from '../shared/shortcut-targets';
 import { validateTarget } from './targets';
 import { addTarget, moveTarget, moveTargetToFace, normalizeConfiguration, removeTarget, renameGroup, renameTarget, replaceGroup, resolveAppearance } from '../core/configuration';
 import { emptyDisplayPositionMemory, rememberDisplayPosition, restoreDisplayPosition, type DisplayDescriptor, type DisplayPositionMemory } from '../core/display-placement';
@@ -324,14 +324,16 @@ export class LauncherHost {
         await this.update(config => addTarget(config, request.face, item, request.slot, true));
         await this.refreshIcons();
     }
-    async applyCommunicationPreset(face: Face): Promise<void> {
+    async applyWorkFace(face: Face, presetId: AIWorkFaceID): Promise<void> {
+        const preset = AI_WORK_FACES.find(item => item.id === presetId);
+        if (!preset) throw new Error('未知的 AI 工作面。');
         const slots = await Promise.all(
-            COMMUNICATION_FACE_PRESET.map(async id => {
+            preset.actions.map(id => {
                 const entry = AI_ACTIONS.find(action => action.id === id)!;
                 return validateTarget(entry.uri, 'action');
             }),
         );
-        await this.update(config => replaceGroup(config, face, '沟通面', [slots[0], slots[1], slots[2], slots[3]]));
+        await this.update(config => replaceGroup(config, face, preset.name, [slots[0], slots[1], slots[2], slots[3]]));
         await this.refreshIcons();
     }
     async pinAIAction(request: { face: Face; actionUri: string; name: string }): Promise<void> {

@@ -184,7 +184,7 @@ final class CubeAIActionController: ObservableObject {
     }
 
     var canRegenerate: Bool {
-        guard phase != .loading, phase != .notConfigured, phase != .missingCustomAction else { return false }
+        guard phase != .awaitingInput, phase != .loading, phase != .notConfigured, phase != .missingCustomAction else { return false }
         return !sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -373,6 +373,10 @@ final class CubeAIActionController: ObservableObject {
         readClipboardAndStart()
     }
 
+    var requiresSourceReview: Bool {
+        target == .builtIn(.analyzeLog) || target == .builtIn(.incidentBrief)
+    }
+
     private func readClipboardAndStart() {
         let sequence = pasteboard.changeCount
         let excluded = !ClipboardHistoryRecorder.excludedTypes.isDisjoint(with: pasteboard.types ?? [])
@@ -390,6 +394,13 @@ final class CubeAIActionController: ObservableObject {
         }
         sourceWasTruncated = false
         applySourceText(raw)
+        if requiresSourceReview {
+            activeTask?.cancel()
+            requestGeneration += 1
+            isSourceExpanded = true
+            phase = .awaitingInput
+            return
+        }
         isSourceExpanded = false
         runCurrentAction(bypassSensitive: false)
     }

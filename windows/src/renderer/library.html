@@ -4,12 +4,30 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
+    <link rel="stylesheet" href="controls.css" />
     <link rel="stylesheet" href="library.css" />
     <title>T-Cube · 常用内容</title>
 </head>
 <body>
-    <header><div><small>T-CUBE · 本机资料库</small><h1>常用内容</h1></div><div id="snippet-actions" class="actions"><button id="ai-group-snippets">✦ AI 整理分组</button><button id="export-library">导出库…</button><button id="import-merge">合并导入…</button><button id="import-replace">替换导入…</button><button id="capture">从剪贴板收录</button><button id="add" class="primary">＋ 新建内容</button></div></header>
-    <nav class="library-modes" aria-label="内容模式"><button id="library-mode" aria-pressed="true">常用内容</button><button id="history-mode" aria-pressed="false">剪贴板历史</button><button id="digest-mode" aria-pressed="false">每周汇总</button></nav>
+    <header>
+        <h1 class="visually-hidden">常用内容</h1>
+        <nav class="library-modes" aria-label="内容模式">
+            <button id="library-mode" aria-pressed="true">常用内容</button>
+            <button id="history-mode" aria-pressed="false">剪贴板历史</button>
+            <button id="digest-mode" aria-pressed="false">每周汇总</button>
+        </nav>
+        <div id="snippet-actions" class="actions">
+            <button popovertarget="library-transfer">导入与导出 ▾</button>
+            <div id="library-transfer" popover>
+                <button id="export-library">导出库…</button>
+                <button id="import-merge">合并导入…</button>
+                <button id="import-replace">替换导入…</button>
+            </div>
+            <button id="ai-group-snippets">✦ AI 整理分组</button>
+            <button id="capture">从剪贴板收录</button>
+            <button id="add" class="primary">＋ 新建内容</button>
+        </div>
+    </header>
     <div id="history-panel" hidden></div>
     <div id="digest-panel" hidden></div>
     <div id="error" role="alert" hidden></div>
@@ -22,7 +40,7 @@
         </aside>
         <section id="detail" aria-label="内容详情"></section>
     </main>
-    <footer><span id="status" role="status">选择内容，复制或粘贴到原来的输入框。</span><small>Ctrl+Shift+Space 呼出 · 内容仅保存在本机</small></footer>
+    <footer><span id="status" role="status">选择内容，复制或粘贴到原来的输入框。</span><small>Ctrl+Shift+Space 呼出常用内容</small></footer>
     <script type="module" src="library.js"></script>
 </body>
 </html>

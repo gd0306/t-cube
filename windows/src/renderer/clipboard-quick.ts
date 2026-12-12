@@ -1,3 +1,4 @@
+import { formatTextRow, iconButton } from './clipboard-row';
 import { clipboardTextTools, type AITextToolSelection } from './clipboard-text-tools';
 import { CLIPBOARD_TEXT_ACTIONS, processClipboardText, clipboardTextNotice, type ClipboardTextAction } from '../shared/clipboard-text-processing';
 import { normalizeSourceDeviceName, type ClipboardHistoryBridge, type ClipboardHistoryState } from '../shared/clipboard-history';
@@ -114,7 +115,7 @@ export class ClipboardQuickPanel {
             const id = this.visibleIds[this.selectedIndex];
             if (!id || event.repeat) return;
             if (event.ctrlKey) this.pendingPaste = id;
-            else void this.run(() => this.bridge.copyClipboardQuickEntry(id));
+            else void this.copyEntry(id);
         }
     };
 
@@ -238,7 +239,11 @@ export class ClipboardQuickPanel {
         button.onclick = () => { if (!this.busy) action(); }; return button;
     }
 
-    private async run(action: () => Promise<unknown>): Promise<void> {
+    private copyEntry(id: string): Promise<void> {
+        return this.run(() => this.bridge.copyClipboardQuickEntry(id), '复制未完成，请重试。记录可能已删除或剪贴板暂不可用。');
+    }
+
+    private async run(action: () => Promise<unknown>, failureMessage?: string): Promise<void> {
         const editor = this.root.querySelector('textarea'), selection = editor ? [editor.selectionStart, editor.selectionEnd] as const : undefined;
         let failed = false;
         if (this.busy) return; this.busy = true; this.message = ''; this.render();
@@ -246,7 +251,7 @@ export class ClipboardQuickPanel {
             failed = true;
             this.message = this.editing
                 ? '操作未完成：文字不能为空或包含空字符，每条最多 64 KiB、合计最多 2 MiB；记录也可能已删除。'
-                : (err instanceof Error && err.message ? err.message : '操作未完成，请重试；记录可能已删除或剪贴板暂不可用。');
+                : failureMessage ?? (formatSettingsError(err) || '操作未完成，请重试。');
         } finally {
             this.busy = false; this.render();
             if (failed && (this.editing || this.processing?.editing)) {
@@ -324,7 +329,7 @@ export class ClipboardQuickPanel {
                 : null;
         this.root.replaceChildren();
         const header = document.createElement('header'), heading = document.createElement('h1'); heading.textContent = '剪贴板历史';
-        const close = this.button('关闭', () => { void this.bridge.dismissClipboardQuick(); }); header.append(heading, close); this.root.append(header);
+        const close = iconButton(this.button('关闭', () => { void this.bridge.dismissClipboardQuick(); }), 'close'); header.append(heading, close); this.root.append(header);
         const note = document.createElement('p'); note.className = 'quick-note';
         const archiveTag = this.state.archiveEnabled ? ' · 7天归档已开' : '';
         note.textContent = this.state.isEnabled
@@ -408,28 +413,13 @@ export class ClipboardQuickPanel {
             row.className = `quick-row${entry.pinned ? ' is-pinned' : ''}${index === this.selectedIndex ? ' is-selected' : ''}`;
             row.onpointerenter = () => { this.selectedIndex = index; this.syncSelection(); };
             const label = image ? `${entry.width} × ${entry.height}` : entry.text.slice(0, 180).replace(/\s+/g, ' ');
-            const copy = this.button(label, () => { void this.run(() => this.bridge.copyClipboardQuickEntry(entry.id)); });
+            const copy = this.button(label, () => { void this.copyEntry(entry.id); });
             copy.className = 'quick-copy'; copy.setAttribute('aria-label', `${image ? '复制图片' : '复制文字'}：${label}`);
             if (image) { const thumb = document.createElement('img'); thumb.src = entry.thumbnail; thumb.alt = '历史图片'; thumb.className = 'quick-thumbnail'; copy.prepend(thumb); }
-            else {
-                const sourceDevice = normalizeSourceDeviceName(entry.sourceDeviceName);
-                if (sourceDevice) {
-                    const deviceBadge = document.createElement('span');
-                    deviceBadge.className = 'quick-device-badge';
-                    deviceBadge.textContent = sourceDevice;
-                    deviceBadge.title = `来自设备：${sourceDevice}`;
-                    copy.prepend(deviceBadge);
-                }
-                if (entry.category) {
-                    const badge = document.createElement('span');
-                    badge.className = 'quick-cat-badge';
-                    badge.textContent = entry.category;
-                    copy.prepend(badge);
-                }
-            }
+            else formatTextRow(copy, entry, 'quick');
             row.append(copy);
             const actions = document.createElement('div'); actions.className = 'quick-actions';
-            if (this.bridge.togglePinClipboardEntry) actions.append(this.button(entry.pinned ? '取消置顶' : '置顶', () => { void this.run(() => this.bridge.togglePinClipboardEntry!(entry.id)); }));
+            if (this.bridge.togglePinClipboardEntry) actions.append(iconButton(this.button(entry.pinned ? '取消置顶' : '置顶', () => { void this.run(() => this.bridge.togglePinClipboardEntry!(entry.id)); }), entry.pinned ? 'unpin' : 'pin'));
             if (!image) {
                 actions.append(
                     clipboardTextTools(
@@ -437,7 +427,7 @@ export class ClipboardQuickPanel {
                         action => this.beginProcessing(entry.id, action),
                         aiToolsOptions ? { customActions: customAIActions, chooseAI: selection => this.beginAIProcessing(entry.id, selection) } : undefined,
                     ),
-                    this.button('编辑文字', () => { this.editing = { id: entry.id, text: entry.text }; this.render(); this.root.querySelector('textarea')?.focus(); }),
+                    iconButton(this.button('编辑文字', () => { this.editing = { id: entry.id, text: entry.text }; this.render(); this.root.querySelector('textarea')?.focus(); }), 'edit'),
                 );
                 if (this.bridge.showLibraryWithAI) {
                     actions.append(this.button('✦ 存库', () => {
@@ -452,12 +442,12 @@ export class ClipboardQuickPanel {
                         void this.pushEntryToSync(entry.id, false);
                     });
                     syncBtn.disabled = this.busy || Boolean(this.syncPushingId);
-                    actions.append(syncBtn);
+                    actions.append(iconButton(syncBtn, 'send'));
                 }
             } else if (this.bridge.saveClipboardHistoryImage) {
                 actions.append(this.button('另存为 PNG…', () => { void this.run(async () => { const res = await this.bridge.saveClipboardHistoryImage!(entry.id); this.message = res.status; }); }));
             }
-            actions.append(this.button(image ? '删除图片' : '删除文字', () => { void this.run(() => this.bridge.deleteClipboardHistoryEntry(entry.id)); }));
+            actions.append(iconButton(this.button(image ? '删除图片' : '删除文字', () => { void this.run(() => this.bridge.deleteClipboardHistoryEntry(entry.id)); }), 'delete'));
             row.append(actions);
             list.append(row);
         });

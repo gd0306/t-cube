@@ -21,7 +21,7 @@ import type { LauncherItem } from '../src/shared/contracts';
 import {
     AI_ACTIONS,
     BUILT_IN_ACTIONS,
-    COMMUNICATION_FACE_PRESET,
+    AI_WORK_FACES,
     canonicalActionURI,
     customAIActionURI,
     isBatchLaunchableItem,
@@ -43,8 +43,8 @@ function makeItem(name: string, itemPath: string, kind: LauncherItem['kind']): L
 
 test('AI action URI parsing, canonicalization, validation and batch-launch filtering', () => {
     assert.equal(BUILT_IN_ACTIONS.length, 4);
-    assert.equal(AI_ACTIONS.length, 5);
-    assert.equal(COMMUNICATION_FACE_PRESET.length, 4);
+    assert.equal(AI_ACTIONS.length, 8);
+    assert.deepEqual(AI_WORK_FACES.map(p => p.name), ['办公面', '运维面', '写作面', '沟通面']);
 
     for (const action of AI_ACTIONS) {
         const matched = matchAIActionTarget(action.uri);
@@ -122,7 +122,7 @@ test('replaceGroup swaps face atomically and cubeAIActionPanelBounds clamps with
     assert.ok(clampedBottom.y >= workArea.y + 12);
 });
 
-test('LauncherHost applies communication preset, pins custom AI actions, renders distinct SVGs, and skips AI slots in launchFace', async () => {
+test('LauncherHost applies work face presets, pins custom AI actions, renders distinct SVGs, and skips AI slots in launchFace', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'tcube-cube-ai-host-'));
     try {
         const store = new ConfigurationStore(path.join(dir, 'configuration.json'));
@@ -152,11 +152,18 @@ test('LauncherHost applies communication preset, pins custom AI actions, renders
             refreshIcons: config => new IconCache().forConfiguration(config),
         });
 
-        await host.applyCommunicationPreset('back');
-        const backGroup = host.snapshot.state.configuration.groups.back;
-        assert.equal(backGroup.name, '沟通面');
-        const expectedPresetURIs = COMMUNICATION_FACE_PRESET.map(id => AI_ACTIONS.find(a => a.id === id)!.uri);
-        assert.deepEqual(backGroup.slots.map(s => s?.path), expectedPresetURIs);
+        const front = structuredClone(host.snapshot.state.configuration.groups.front);
+        for (const preset of AI_WORK_FACES) {
+            await host.applyWorkFace('back', preset.id);
+            const group = host.snapshot.state.configuration.groups.back;
+            assert.equal(group.name, preset.name);
+            assert.equal(new Set(preset.actions).size, 4);
+            assert.deepEqual(group.slots.map(s => s?.path), preset.actions.map(id => AI_ACTIONS.find(a => a.id === id)!.uri));
+            assert.ok(group.slots.every(s => s && !isBatchLaunchableItem(s)));
+            assert.deepEqual(host.snapshot.state.configuration.groups.front, front);
+        }
+        await assert.rejects(host.applyWorkFace('back', 'unknown' as never));
+        assert.equal(host.snapshot.state.configuration.groups.back.name, '沟通面');
 
         // Pin custom AI action to an empty face
         const customUri = customAIActionURI('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
@@ -172,7 +179,7 @@ test('LauncherHost applies communication preset, pins custom AI actions, renders
 
         // Distinct SVG icons for all 4 communication preset slots + custom AI action
         const icons = await new IconCache().forConfiguration(host.snapshot.state.configuration);
-        const backIcons = backGroup.slots.map(s => icons[s!.id]);
+        const backIcons = host.snapshot.state.configuration.groups.back.slots.map(s => icons[s!.id]);
         assert.equal(new Set(backIcons).size, 4);
         for (const icon of backIcons) assert.ok(icon?.startsWith('data:image/svg+xml;charset=utf-8,'));
         const customSlot = host.snapshot.state.configuration.groups.top.slots[0]!;

@@ -237,9 +237,9 @@ final class AppModel: ObservableObject {
         return launched
     }
 
-    func applyCommunicationPreset(to face: CubeFace) {
-        let items: [LauncherItem?] = AIActionTarget.communicationFacePreset.map { $0.item() }
-        change { try $0.replaceGroup(face, name: "沟通面", slots: items) }
+    func applyWorkFace(_ preset: AIWorkFace, to face: CubeFace) {
+        let items: [LauncherItem?] = preset.actions.map { $0.item() }
+        change { try $0.replaceGroup(face, name: preset.title, slots: items) }
     }
 
     @discardableResult
@@ -319,6 +319,9 @@ enum LauncherService {
                     case .builtIn(.translate): tint = .systemBlue
                     case .builtIn(.polish): tint = .systemPurple
                     case .builtIn(.summarize): tint = .systemTeal
+                    case .builtIn(.analyzeLog): tint = .systemTeal
+                    case .builtIn(.incidentBrief): tint = .systemOrange
+                    case .builtIn(.outline): tint = .systemIndigo
                     case .builtIn(.extractActions): tint = .systemOrange
                     case .captureTemplate: tint = .systemGreen
                     case .custom: tint = .systemPink

@@ -9,7 +9,9 @@ const SENSITIVE_PREFIX = 'SENSITIVE_CONFIRM_REQUIRED:';
 const bridge = window.tcube;
 let mode: 'library' | 'history' | 'digest' = 'library';
 function setMode(next: typeof mode) {
+    document.querySelector<HTMLElement>('#library-transfer:popover-open')?.hidePopover();
     mode = next;
+    document.querySelector<HTMLElement>('footer #status')!.hidden = next !== 'library';
     const title = document.querySelector<HTMLElement>('header h1');
     if (title) title.textContent = next === 'library' ? '常用内容' : next === 'history' ? '剪贴板历史' : '每周汇总';
     document.querySelector<HTMLElement>('#library-panel')!.hidden = next !== 'library';
@@ -25,6 +27,10 @@ const historyPanel = new ClipboardHistoryPanel(document.querySelector<HTMLElemen
 });
 const digestPanel = new WeeklyDigestPanel(document.querySelector<HTMLElement>('#digest-panel')!, bridge, (title, body) => {
     if (newDraft(body, title)) setMode('library');
+});
+const transfer = document.querySelector<HTMLElement>('#library-transfer')!;
+transfer.addEventListener('click', event => {
+    if (event.target instanceof HTMLButtonElement) transfer.hidePopover();
 });
 document.querySelector<HTMLButtonElement>('#library-mode')!.onclick = () => setMode('library');
 document.querySelector<HTMLButtonElement>('#history-mode')!.onclick = () => setMode('history');
@@ -46,7 +52,10 @@ function actions(...nodes: HTMLElement[]) { const node = element('div', undefine
 function setError(reason?: unknown) { error.hidden = !reason; error.textContent = reason instanceof Error ? reason.message : reason ? String(reason) : ''; }
 const priorDisabled = new WeakMap<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement, boolean>();
 function updateBusyControls() {
-    document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>('input, textarea, select, button').forEach(control => {
+    // History and digest render independently while the snippet store is loading.
+    document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>(
+        ':is(#library-panel, #snippet-actions, .library-modes) :is(input, textarea, select, button)',
+    ).forEach(control => {
         if (busy) {
             if (!priorDisabled.has(control)) priorDisabled.set(control, control.disabled);
             control.disabled = true;
@@ -211,14 +220,16 @@ function renderDetail() {
     title.append(element('div', snippet.group || '未分组', 'group-name'), element('h2', snippet.title));
     const favorite = button(snippet.isFavorite ? '★ 已收藏' : '☆ 收藏', () => void run(async () => update(await bridge.saveSnippet({ ...snippet, isFavorite: !snippet.isFavorite }))));
     const edit = button('编辑', () => { aiFillGen++; aiFillingDraftId = null; draft = structuredClone(snippet); render(); }); favorite.disabled = edit.disabled = blocked;
-    heading.append(title, actions(favorite, edit)); detail.append(heading, actions(button('粘贴全部', () => prepareText(fullSnippetText(snippet), true, !!snippet.isTemplate), 'primary'), button('复制全部', () => prepareText(fullSnippetText(snippet), false, !!snippet.isTemplate))));
-    if (snippet.body.trim()) detail.append(element('h3', '正文'), element('pre', snippet.body));
-    if (snippet.fields.length) detail.append(element('h3', '独立字段'));
+    heading.append(title, actions(favorite, edit));
+    const content = element('div', undefined, 'snippet-content');
+    detail.append(heading, content);
+    if (snippet.body.trim()) content.append(element('h3', '正文'), element('pre', snippet.body));
+    if (snippet.fields.length) content.append(element('h3', '独立字段'));
     for (const field of snippet.fields) {
         const row = element('div', undefined, 'field-row'), value = element('div', undefined, 'field-copy'); value.append(element('small', field.label || '未命名字段'), element('div', field.value || '（空）', 'field-value'));
         const copy = button('复制', () => prepareText(field.value, false, !!snippet.isTemplate)), paste = button('粘贴', () => prepareText(field.value, true, !!snippet.isTemplate));
         copy.setAttribute('aria-label', `复制字段：${field.label}`); paste.setAttribute('aria-label', `粘贴字段：${field.label}`); copy.disabled = paste.disabled = !field.value;
-        row.append(value, actions(copy, paste)); detail.append(row);
+        row.append(value, actions(copy, paste)); content.append(row);
     }
     const footer = element('div', undefined, 'detail-footer'), movements = actions();
     for (const [offset, label] of [[-1, '↑ 前移'], [1, '↓ 后移']] as const) {
@@ -227,7 +238,14 @@ function renderDetail() {
     }
     const remove = button('删除', () => {
         if (window.confirm(`删除「${snippet.title}」？此操作无法撤销。`)) void run(async () => { update(await bridge.deleteSnippet(snippet.id)); status.textContent = '已删除内容。'; });
-    }, 'danger'); remove.disabled = blocked; footer.append(movements, remove); detail.append(footer);
+    }, 'danger');
+    remove.disabled = blocked;
+    movements.append(remove);
+    footer.append(movements, actions(
+        button('复制全部', () => prepareText(fullSnippetText(snippet), false, !!snippet.isTemplate)),
+        button('粘贴全部', () => prepareText(fullSnippetText(snippet), true, !!snippet.isTemplate), 'primary'),
+    ));
+    detail.append(footer);
 }
 function renderEditor(snippet: TextSnippet) {
     const isFilling = aiFillingDraftId === snippet.id;

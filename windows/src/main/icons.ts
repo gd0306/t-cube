@@ -98,6 +98,15 @@ function shortcutIcon(kind: string, path = ''): string {
         } else if (path === 'tcube-action:ai/extract-actions') {
             fill = '#EA580C';
             drawing = '<path d="M17 23l3 3 6-6M31 23h16M17 34l3 3 6-6M31 34h16M17 45l3 3 6-6M31 45h12"/>';
+        } else if (path === 'tcube-action:ai/analyze-log') {
+            fill = '#087F8C';
+            drawing = '<path d="M14 19h30M14 28h17M14 37h11"/><circle cx="37" cy="37" r="9"/><path d="m44 44 7 7"/>';
+        } else if (path === 'tcube-action:ai/incident-brief') {
+            fill = '#BE641A';
+            drawing = '<path d="M14 16h36v27H32l-10 8v-8h-8Z M32 23v8 M32 36v1"/>';
+        } else if (path === 'tcube-action:ai/outline') {
+            fill = '#5859B0';
+            drawing = '<path d="M16 19h32M22 28h21M22 37h21M16 46h32"/>';
         } else if (path === 'tcube-action:ai/capture-template') {
             fill = '#16A34A';
             drawing = '<path d="M19 16h18l8 8v24a3 3 0 0 1-3 3H19a3 3 0 0 1-3-3V19a3 3 0 0 1 3-3Z"/><path d="M36 16v9h9M25 36h14M32 29v14"/>';

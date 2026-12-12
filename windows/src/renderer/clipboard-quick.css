@@ -48,3 +48,29 @@ textarea{display:block;width:100%;height:clamp(90px,42vh,220px);resize:vertical;
 .quick-sync-confirm-msg{margin:8px 0}
 button.primary{background:var(--accent);color:light-dark(#fff,#0c1726);font-weight:600}
 button.primary:hover:not(:disabled){filter:brightness(1.06);background:var(--accent)}
+
+/* Keep the drag handle outside the list, even with long categories and device names. */
+:root { --ink: var(--ui-ink); --muted: var(--ui-muted); --accent: var(--ui-accent); font-family: var(--ui-font); }
+.quick-panel { padding: 12px 14px; }
+.quick-panel h1 { font-size: 16px; }
+.quick-note { margin: 1px 0 10px; }
+.quick-search { min-height: 34px; padding-inline: 11px; }
+.quick-search:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.quick-list { padding: 1px 3px; margin-inline: -3px; }
+.quick-row { padding: 5px 6px; border-bottom: 0; }
+.quick-row + .quick-row { margin-top: 3px; }
+.quick-copy { padding: 3px 4px; overflow: hidden; min-width: 0; gap: 5px; }
+.quick-copy:has(.clip-label) { display: block; text-align: left; }
+.quick-row.is-pinned .quick-copy:has(.clip-label)::before { content: none; }
+.quick-row.is-pinned .clip-label::before { content: '★ '; color: var(--accent); }
+.quick-copy .clip-label { font-size: 13.5px; font-weight: 500; }
+.quick-copy .clip-info { margin-top: 3px; }
+.quick-copy .clip-info > span { background: transparent; border: 0; padding: 0; color: inherit; font-size: inherit; font-weight: 400; }
+.quick-copy .clip-info > span::before { content: '· '; }
+.quick-actions { align-items: center; gap: 3px; margin: 1px 0 0; }
+.quick-actions .clipboard-text-tools { width: 77px; margin-right: auto; background: transparent; border-color: transparent; color: var(--muted); }
+.quick-actions button:hover:not(:disabled), .quick-actions .clipboard-text-tools:hover { background: var(--hover); }
+.quick-actions button.clip-icon { width: 28px; min-height: 28px; }
+.quick-actions button.clip-delete:hover { color: var(--ui-danger); }
+.quick-panel footer { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }
+.quick-panel footer button { font-size: 13px; min-height: 30px; padding: 6px 9px; }

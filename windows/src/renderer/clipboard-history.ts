@@ -1,3 +1,4 @@
+import { formatTextRow, iconButton } from './clipboard-row';
 import { clipboardTextTools, type AITextToolSelection } from './clipboard-text-tools';
 import { CLIPBOARD_TEXT_ACTIONS, processClipboardText, clipboardTextNotice, type ClipboardTextAction } from '../shared/clipboard-text-processing';
 import type { DesktopBridge } from '../shared/contracts';
@@ -31,6 +32,7 @@ export class ClipboardHistoryPanel {
     private trimLines = false;
     private collapseBlankLines = false;
     private privacy = document.createElement('p');
+    private archiveInfo = document.createElement('button');
     private list = document.createElement('div');
     private detail = document.createElement('section');
     private search = document.createElement('input');
@@ -75,9 +77,12 @@ export class ClipboardHistoryPanel {
             if (window.confirm(msg)) void this.run(() => bridge.clearClipboardHistory());
         };
         this.categorizeBtn.onclick = () => { void this.runCategorize(); };
-        controls.append(this.toggle, this.clear, this.categorizeBtn, this.count);
+        this.privacy.popover = 'auto';
+        this.archiveInfo.type = 'button';
+        this.archiveInfo.className = 'archive-info';
+        this.archiveInfo.popoverTargetElement = this.privacy;
 
-        const tabs = document.createElement('div'); tabs.className = 'history-controls'; tabs.setAttribute('aria-label', '历史分类');
+        const tabs = document.createElement('div'); tabs.className = 'history-tabs'; tabs.setAttribute('aria-label', '历史分类');
         for (const [label, category] of [['文字', 'text'], ['图片', 'images']] as const) {
             const button = this.button(label, () => {
                 this.category = category;
@@ -104,7 +109,8 @@ export class ClipboardHistoryPanel {
         this.detail.className = 'history-detail'; this.detail.setAttribute('aria-label', '历史详情');
         aside.append(this.search, this.categoryFilters, this.list); columns.append(aside, this.detail);
         this.status.setAttribute('role', 'status'); this.status.className = 'history-status';
-        root.append(this.privacy, controls, tabs, columns, this.status);
+        controls.append(tabs, this.toggle, this.clear, this.categorizeBtn, this.count, this.archiveInfo);
+        root.append(controls, this.privacy, columns, this.status);
 
         this.unsubscribe = bridge.onClipboardHistoryChanged(state => { this.version++; this.update(state); });
         this.unsubscribeAI = bridge.onAIStateChanged
@@ -323,6 +329,7 @@ export class ClipboardHistoryPanel {
 
     private render(): void {
         const previewVersion = ++this.previewVersion;
+        this.archiveInfo.textContent = this.state.archiveEnabled ? '本机归档 7 天 ⓘ' : '退出清空 ⓘ';
         this.privacy.textContent = this.state.archiveEnabled
             ? '已开启剪贴板本地 7 天归档：非敏感纯文本在本地最多保留 7 天 / 500 条，用于跨重启 AI 分类与每周汇总，绝不进入配置备份；图片仍仅保留在本次运行内存中。清空历史将同时清除本地归档。'
             : '每次启动自动记录新复制的文字和图片；暂停后停止读取。历史默认仅保存在本次运行的内存中，退出即清空，不进入备份（可在「设置 → AI 助手」中按需开启本地 7 天纯文本归档）。文字最多 100 条，图片最多 10 张。';
@@ -381,22 +388,7 @@ export class ClipboardHistoryPanel {
             const pinMark = entry.pinned ? '★ ' : '';
             const row = this.button(image ? `${pinMark}${entry.width} × ${entry.height}` : `${pinMark}${entry.text.slice(0, 160).replace(/\s+/g, ' ')}`, () => { this.processing = undefined; this.syncConfirm = undefined; this.cancelAIProcessing(); this.selectedId = entry.id; this.render(); });
             if (image) { const thumbnail = document.createElement('img'); thumbnail.src = entry.thumbnail; thumbnail.alt = '历史图片缩略图'; row.prepend(thumbnail); }
-            else {
-                const sourceDevice = normalizeSourceDeviceName(entry.sourceDeviceName);
-                if (sourceDevice) {
-                    const deviceBadge = document.createElement('span');
-                    deviceBadge.className = 'history-device-badge';
-                    deviceBadge.textContent = sourceDevice;
-                    deviceBadge.title = `来自设备：${sourceDevice}`;
-                    row.prepend(deviceBadge);
-                }
-                if (entry.category) {
-                    const badge = document.createElement('span');
-                    badge.className = 'history-cat-badge';
-                    badge.textContent = entry.category;
-                    row.prepend(badge);
-                }
-            }
+            else formatTextRow(row, entry, 'history');
             row.disabled ||= Boolean(this.editDraft);
             row.className = `item${entry.id === this.selectedId ? ' active' : ''}`; row.setAttribute('aria-pressed', String(entry.id === this.selectedId)); wrapper.append(row);
             if (!image) {
@@ -426,15 +418,26 @@ export class ClipboardHistoryPanel {
         }
         const image = 'thumbnail' in selected, heading = document.createElement('h2');
         heading.textContent = image ? '历史图片' : '历史文字';
-        const actions = document.createElement('div'); actions.className = 'actions';
+        const title = document.createElement('div');
+        title.className = 'history-title';
+        title.append(heading);
+        const actions = document.createElement('div');
+        actions.className = 'actions history-tools';
         const use = (paste: boolean) => { void this.run(async () => { const result = await this.bridge.useClipboardHistoryEntry({ id: selected.id, paste }); this.setStatus(result.status); }); };
-        actions.append(this.button(image ? '复制历史图片' : '复制历史文字', () => use(false)), this.button(image ? '粘贴历史图片' : '粘贴历史文字', () => use(true)));
-        if (this.bridge.togglePinClipboardEntry) actions.append(this.button(selected.pinned ? '取消置顶' : '置顶', () => { void this.run(() => this.bridge.togglePinClipboardEntry(selected.id)); }));
+        const copy = this.button('复制', () => use(false));
+        copy.className = 'primary';
+        copy.setAttribute('aria-label', image ? '复制历史图片' : '复制历史文字');
+        const paste = this.button('粘贴', () => use(true));
+        paste.setAttribute('aria-label', image ? '粘贴历史图片' : '粘贴历史文字');
+        actions.append(copy, paste);
+        if (this.bridge.togglePinClipboardEntry) actions.append(iconButton(this.button(selected.pinned ? '取消置顶' : '置顶', () => { void this.run(() => this.bridge.togglePinClipboardEntry(selected.id)); }), selected.pinned ? 'unpin' : 'pin'));
         if (image && this.bridge.saveClipboardHistoryImage) actions.append(this.button('另存为 PNG…', () => { void this.run(async () => { const res = await this.bridge.saveClipboardHistoryImage(selected.id); this.setStatus(res.status); }); }));
         if (!image) {
+            const capture = this.button('存为常用', () => this.saveDraft(selected.text));
+            capture.setAttribute('aria-label', '整理为常用内容');
             actions.append(
-                this.button('编辑历史文字', () => { this.editDraft = { id: selected.id, text: selected.text }; this.setStatus(''); this.render(); this.detail.querySelector('textarea')?.focus(); }),
-                this.button('整理为常用内容', () => this.saveDraft(selected.text)),
+                iconButton(this.button('编辑历史文字', () => { this.editDraft = { id: selected.id, text: selected.text }; this.setStatus(''); this.render(); this.detail.querySelector('textarea')?.focus(); }), 'edit'),
+                capture,
             );
             if (this.bridge.showLibraryWithAI) {
                 actions.append(this.button('✦ AI 整理存库', () => {
@@ -453,7 +456,7 @@ export class ClipboardHistoryPanel {
                     void this.pushEntryToSync(selected.id, false);
                 });
                 syncBtn.disabled = this.busy || Boolean(this.syncPushingId);
-                actions.append(syncBtn);
+                actions.append(iconButton(syncBtn, 'send'));
             }
             const catSelect = document.createElement('select');
             catSelect.className = 'history-cat-select';
@@ -469,10 +472,10 @@ export class ClipboardHistoryPanel {
             catSelect.onchange = () => {
                 void this.run(() => this.bridge.setClipboardEntryCategory({ id: selected.id, category: catSelect.value || null }));
             };
-            actions.append(catSelect);
+            title.append(catSelect);
         }
-        actions.append(this.button('删除历史', () => { void this.run(() => this.bridge.deleteClipboardHistoryEntry(selected.id)); }));
-        this.detail.append(heading, actions);
+        actions.append(iconButton(this.button('删除历史', () => { void this.run(() => this.bridge.deleteClipboardHistoryEntry(selected.id)); }), 'delete'));
+        this.detail.append(title);
         if (!image && this.syncConfirm?.id === selected.id) {
             const confirmBar = document.createElement('div');
             confirmBar.className = 'history-sync-confirm';
@@ -497,6 +500,7 @@ export class ClipboardHistoryPanel {
             if (this.imagePreview?.id !== selected.id) this.imagePreview = { id: selected.id, pending: this.bridge.getClipboardHistoryImage(selected.id) };
             void this.imagePreview.pending.then(source => { if (this.previewVersion === previewVersion) { if (source) preview.src = source; else { this.imagePreview = undefined; preview.alt = '图片暂不可用，请重新选择'; } } }).catch(() => { if (this.previewVersion === previewVersion) preview.alt = '图片已删除或暂不可用'; });
         } else { const text = document.createElement('pre'); text.textContent = selected.text; this.detail.append(text); }
+        this.detail.append(actions);
     }
 
     private renderAIProcessing(): void {
@@ -638,7 +642,11 @@ export class ClipboardHistoryPanel {
         this.detail.append(heading, options);
         try { preview.textContent = mergeHistoryText(entries.filter(entry => this.selected.has(entry.id)).map(entry => entry.text), request); }
         catch (error) { preview.textContent = String((error as Error).message); this.detail.append(preview); return; }
-        const actions = document.createElement('div'); actions.className = 'actions';
+        const title = document.createElement('div');
+        title.className = 'history-title';
+        title.append(heading);
+        const actions = document.createElement('div');
+        actions.className = 'actions history-tools';
         const use = (paste: boolean) => { void this.run(async () => { const result = await this.bridge.useClipboardHistoryMerge({ ...request, paste }); this.setStatus(result.status); }); };
         actions.append(this.button('复制合并文字', () => use(false)), this.button('粘贴合并文字', () => use(true)), this.button('整理为常用内容', () => { void this.run(async () => this.saveDraft(await this.bridge.previewClipboardHistoryMerge(request))); }), this.button('取消多选', () => { this.selected.clear(); this.render(); }));
         this.detail.append(actions, preview);

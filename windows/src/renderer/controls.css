@@ -1,0 +1,37 @@
+/* Shared desktop palette. Keep material and transparency decisions on each window. */
+:root {
+    color-scheme: light dark;
+    --ui-font: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    --ui-ink: light-dark(#202731, #f2f3f6);
+    --ui-muted: light-dark(#566376, #b6c0cd);
+    --ui-pane: light-dark(#fff, #24262b);
+    --ui-base: light-dark(#f6f8fb, #1b1d22);
+    --ui-layer: light-dark(#ecf0f5, #30333a);
+    --ui-rule: light-dark(#d8dfe7, #3c414a);
+    --ui-accent: light-dark(#1164ae, #91caff);
+    --ui-selected: light-dark(#dcecfb, #284460);
+    --ui-danger: light-dark(#b42318, #ffa599);
+    accent-color: var(--ui-accent);
+}
+button, select, input, textarea { font-family: inherit; }
+button.clip-icon, .quick-actions button.clip-icon {
+    display: inline-grid; place-items: center; width: 30px; min-height: 30px;
+    flex: none; padding: 0; background: transparent; color: var(--ui-muted); border: 0;
+}
+.clip-icon svg {
+    width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.7;
+    stroke-linejoin: round; stroke-linecap: round; fill: none; pointer-events: none;
+}
+button.clip-icon:hover:not(:disabled) { background: var(--ui-layer); color: var(--ui-ink); }
+button.clip-delete:hover:not(:disabled) { color: var(--ui-danger); }
+button.clip-unpin { color: var(--ui-accent); }
+.clip-info {
+    display: flex; gap: 6px; align-items: center; font-size: 11.5px;
+    font-weight: 400; font-variant-numeric: tabular-nums; color: var(--ui-muted);
+}
+.clip-info > span + span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.clip-label { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (forced-colors: active) {
+    button.clip-icon { border: 1px solid ButtonText; color: ButtonText; }
+    button[aria-pressed=true], .quick-row.is-selected { outline: 2px solid Highlight; outline-offset: -2px; }
+}

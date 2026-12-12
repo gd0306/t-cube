@@ -45,6 +45,9 @@ function accentForTarget(current: CubeAIActionOpenPayload['target'] | null): { c
         case 'polish': return { color: '#8B5CF6', badge: '润' };
         case 'summarize': return { color: '#0D9488', badge: '要' };
         case 'extractActions': return { color: '#EA580C', badge: '办' };
+        case 'analyzeLog': return { color: '#087F8C', badge: '志' };
+        case 'incidentBrief': return { color: '#BE641A', badge: '报' };
+        case 'outline': return { color: '#5859B0', badge: '纲' };
         case 'captureTemplate': return { color: '#16A34A', badge: '模' };
     }
 }
@@ -153,24 +156,30 @@ async function runAction(confirmedSensitive = false): Promise<void> {
     }
 }
 
+function requiresSourceReview(): boolean {
+    return target?.kind === 'builtIn' && (target.actionId === 'analyzeLog' || target.actionId === 'incidentBrief');
+}
+
+function startFromClipboard(): void {
+    if (!sourceText.trim() || requiresSourceReview()) {
+        sourceExpanded = true;
+        phase = 'awaitingInput';
+        render();
+        return;
+    }
+    sourceExpanded = false;
+    void runAction(false);
+}
+
 async function rereadClipboardAndRun(): Promise<void> {
     statusMessage = '';
     const generation = ++requestGeneration;
     try {
         const clip = await window.tcube.readCubeAIClipboard();
         if (generation !== requestGeneration) return;
-        if (!clip.text.trim()) {
-            sourceText = '';
-            sourceTruncated = false;
-            sourceExpanded = true;
-            phase = 'awaitingInput';
-            render();
-            return;
-        }
         sourceText = clip.text;
         sourceTruncated = clip.truncated;
-        sourceExpanded = false;
-        void runAction(false);
+        startFromClipboard();
     } catch (error) {
         if (generation !== requestGeneration) return;
         statusMessage = cleanError(error);
@@ -311,7 +320,7 @@ function render(): void {
     regenBtn.type = 'button';
     regenBtn.title = '基于当前原文重新生成';
     regenBtn.setAttribute('aria-label', '重新生成');
-    regenBtn.disabled = phase === 'loading' || phase === 'notConfigured' || phase === 'missingCustomAction' || !sourceText.trim();
+    regenBtn.disabled = phase === 'awaitingInput' || phase === 'loading' || phase === 'notConfigured' || phase === 'missingCustomAction' || !sourceText.trim();
     regenBtn.onclick = () => { void runAction(false); };
 
     const closeBtn = el('button', 'icon-btn', '✕');
@@ -351,7 +360,7 @@ function render(): void {
         body.append(card);
     } else if (phase === 'awaitingInput') {
         const topRow = el('div', 'source-actions');
-        topRow.append(el('span', 'field-label', '输入或粘贴需要处理的原文'));
+        topRow.append(el('span', 'field-label', requiresSourceReview() ? '发送前请移除密钥等敏感信息' : '输入或粘贴需要处理的原文'));
         const rereadBtn = el('button', 'btn small', '重读剪贴板');
         rereadBtn.type = 'button';
         rereadBtn.onclick = () => { void rereadClipboardAndRun(); };
@@ -366,7 +375,9 @@ function render(): void {
             const runBtn = document.getElementById('run-manual-btn') as HTMLButtonElement | null;
             if (runBtn) runBtn.disabled = !sourceText.trim();
         };
-        body.append(topRow, ta);
+        body.append(topRow);
+        if (sourceTruncated) body.append(el('span', 'trunc-tag', `已截取前 ${MAX_SOURCE_CHARS} 个字符`));
+        body.append(ta);
         queueMicrotask(() => ta.focus());
     } else if (phase === 'confirmingSensitive') {
         const src = buildSourceSection();
@@ -655,14 +666,7 @@ window.tcube.onCubeAIActionOpened(payload => {
         render();
         return;
     }
-    if (!sourceText.trim()) {
-        sourceExpanded = true;
-        phase = 'awaitingInput';
-        render();
-        return;
-    }
-    sourceExpanded = false;
-    void runAction(false);
+    startFromClipboard();
 });
 
 render();

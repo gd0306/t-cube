@@ -5,7 +5,7 @@ import { renderAISettings } from './ai-settings';
 import { renderClipboardSyncSettings } from './clipboard-sync-settings';
 import { defaultConfiguration, THEMES } from '../core/configuration';
 import type { AICustomTextAction } from '../shared/ai-assistant';
-import { matchAIActionTarget } from '../shared/shortcut-targets';
+import { AI_ACTIONS, AI_WORK_FACES, matchAIActionTarget, type BuiltInCubeAIActionId } from '../shared/shortcut-targets';
 import {
     FACES,
     type Configuration,
@@ -228,10 +228,22 @@ function targetKindMenuEntries(targetFace: Face, slot: number, item: Snapshot['s
         { type: 'item', label: '内置动作', action: () => openURLTargetPicker(targetFace, slot, 'action', item) },
     ];
 }
+const actionDescriptions: Record<BuiltInCubeAIActionId, string> = {
+    translate: '中英文互译，保留原意',
+    polish: '修正语病，改善表达',
+    summarize: '将原文整理为 3–5 条要点',
+    extractActions: '提取行动项、负责人和时间',
+    captureTemplate: '提取可复用的正文和字段',
+    analyzeLog: '先核对原文，再分析异常和可能原因',
+    incidentBrief: '先核对原文，再整理影响、进展和下一步',
+    outline: '按主题梳理标题、章节和论点',
+};
+
 function renderGroups(data: Snapshot) {
     closeSlotMenu(false);
     heading('立方体入口', '为六个面安排应用、文件夹、文件、网站、系统设置、AI 快捷指令或内置动作。');
     const tabs = element('div', undefined, 'tabs');
+    const directions = { front: '正面', right: '右面', back: '背面', left: '左面', top: '顶面', bottom: '底面' };
     FACES.forEach((f) => {
         const b = button(
             data.state.configuration.groups[f].name,
@@ -241,6 +253,10 @@ function renderGroups(data: Snapshot) {
             },
             f === face ? 'active' : '',
         );
+        const group = data.state.configuration.groups[f];
+        const info = `${directions[f]} · ${group.slots.filter(Boolean).length}/4`;
+        b.title = `${group.name}（${info}）`;
+        b.replaceChildren(element('span', group.name), element('small', info));
         b.setAttribute('aria-pressed', String(f === face));
         tabs.append(b);
     });
@@ -268,16 +284,21 @@ function renderGroups(data: Snapshot) {
     input.onblur = () => {
         if (!contentPointerActive) setTimeout(render, 0);
     };
-    const presetBtn = button('✦ 套用「沟通面」预设', () => {
-        const hasSlots = group.slots.some(Boolean);
-        if (hasSlots && !window.confirm(`将覆盖当前面「${group.name}」的现有 4 个入口，替换为「沟通面」（中英互译 · 润色改写 · 提取待办 · 整理成模板），是否继续？`)) {
-            return;
-        }
+    const presetMenu = element('select', undefined, 'work-face');
+    presetMenu.setAttribute('aria-label', 'AI 工作面');
+    presetMenu.append(new Option('AI 工作面', ''));
+    for (const preset of AI_WORK_FACES) presetMenu.append(new Option(preset.name, preset.id));
+    presetMenu.onchange = () => {
+        const preset = AI_WORK_FACES.find(item => item.id === presetMenu.value);
+        presetMenu.value = '';
+        if (!preset) return;
+        const actions = preset.actions.map(id => AI_ACTIONS.find(action => action.id === id)!.name);
+        const change = group.slots.some(Boolean) ? '将替换当前面的名称和四个入口' : '将更新名称并填入四个入口';
+        if (!window.confirm(`将「${preset.name}」套用到「${group.name}」？\n\n${actions.join(' · ')}\n\n${change}。不会删除本地文件，也不会调用模型。`)) return;
         nameDraft.clear(editingFace);
-        run(window.tcube.applyCommunicationPreset(editingFace));
-    }, 'quiet');
-    presetBtn.title = '一键填入中英互译、润色改写、提取待办、整理成模板';
-    nameRow.append(label, input, presetBtn);
+        run(window.tcube.applyWorkFace(editingFace, preset.id));
+    };
+    nameRow.append(label, input, presetMenu);
     content.append(nameRow);
     const slots = element('div', undefined, 'slots');
     group.slots.forEach((item, slot) => {
@@ -293,7 +314,9 @@ function renderGroups(data: Snapshot) {
             const meta = element('div', undefined, 'slot-meta');
             meta.append(element('span', item.name, 'item'));
             const aiMatch = item.kind === 'action' ? matchAIActionTarget(item.path) : null;
-            const pathLabel = aiMatch ? `AI 快捷指令 · ${aiMatch.name}` : item.path;
+            const pathLabel = aiMatch?.kind === 'builtIn' && aiMatch.name === item.name
+                ? actionDescriptions[aiMatch.actionId]
+                : aiMatch ? `AI 快捷指令 · ${aiMatch.name}` : item.path;
             const detail = element('small', pathLabel, 'item-path');
             detail.title = item.path;
             meta.append(detail);
@@ -376,7 +399,7 @@ function renderGroups(data: Snapshot) {
         };
         slots.append(line);
     });
-    content.append(slots, element('p', '也可以将应用、文件夹或文件拖放到位置中。网站使用默认浏览器，文件使用默认应用打开。'));
+    content.append(slots, element('p', '可拖入应用、文件夹或文件。网站和文件使用系统默认程序打开。'));
 }
 function renderAppearance(data: Snapshot) {
     const config = data.state.configuration;

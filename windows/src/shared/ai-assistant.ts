@@ -54,12 +54,15 @@ export const CLIPBOARD_CATEGORIES = [
     '其他',
 ] as const;
 
-export type BuiltInAITextActionId = 'translate' | 'summarize' | 'polish' | 'extractActions';
+export type BuiltInAITextActionId = 'translate' | 'summarize' | 'polish' | 'extractActions' | 'analyzeLog' | 'incidentBrief' | 'outline';
 
 export const BUILT_IN_AI_TEXT_ACTIONS: ReadonlyArray<{ id: BuiltInAITextActionId; title: string }> = [
     { id: 'translate', title: '中英互译' },
     { id: 'summarize', title: '提炼要点' },
     { id: 'polish', title: '润色改写' },
+    { id: 'analyzeLog', title: '分析日志' },
+    { id: 'incidentBrief', title: '故障通报' },
+    { id: 'outline', title: '拟写大纲' },
     { id: 'extractActions', title: '提取待办与关键信息' },
 ] as const;
 
