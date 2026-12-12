@@ -36,6 +36,7 @@
 | **Windows** | `0.26.2` | [T-Cube-0.26.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.26.2/T-Cube-0.26.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
+> - 源码版 `0.26.3` 合并了同一批分类结果的写入，改善了窄屏上 AI 卡片的位置。双端公开安装包仍为 `0.26.2`。查看[稳定性与性能验证](docs/verification/2026-12-12-0.26.3-stability.md)。
 > - `0.26.2` 新增手动周报发送前预览。已开启自动分类的用户请注意，macOS 在前台任务结束后会继续处理等待中的批次。
 > - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.2)。
 > - `0.26.0` 正式推出**跨设备加密剪贴板同步（macOS ↔ Windows）**：默认关闭、按需启用，3 步密钥配对，文本与设备名在客户端本地经 HKDF-SHA256 + AES-256-GCM 加密后通过内置官方纯内存盲中继（`https://tcube.gd306.cn/api/clipboard-sync`）转发（亦支持自建 `server/clipboard-sync/`），支持默认直接粘贴、仅入历史（带 `[设备名]` 徽章）、自写防回环、敏感凭证自动跳过与单条手动确认发送。
@@ -212,7 +213,7 @@ open /Applications/T-Cube.app
 
 # （可选）打包拖拽式 DMG 安装镜像
 bash scripts/build-dmg.sh
-open build/T-Cube-0.26.2.dmg
+open build/T-Cube-0.26.3.dmg
 ```
 
 ### Windows（Electron + Three.js）

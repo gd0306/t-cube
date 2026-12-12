@@ -13,8 +13,8 @@ enum CubeAIActionLayout {
         visibleFrame: NSRect,
         panelSize: NSSize = defaultSize
     ) -> NSRect {
-        let maxWidth = max(320, visibleFrame.width - margin * 2)
-        let maxHeight = max(320, visibleFrame.height - margin * 2)
+        let maxWidth = max(1, visibleFrame.width - margin * 2)
+        let maxHeight = max(1, visibleFrame.height - margin * 2)
         let width = min(panelSize.width, maxWidth)
         let height = min(panelSize.height, maxHeight)
 
@@ -23,18 +23,23 @@ enum CubeAIActionLayout {
         let minX = visibleFrame.minX + margin
         let maxX = visibleFrame.maxX - width - margin
 
+        let minY = visibleFrame.minY + margin
+        let maxY = visibleFrame.maxY - height - margin
+        var idealY = cubeFrame.midY - height / 2
         let x: CGFloat
-        if rightX + width <= visibleFrame.maxX - margin {
+        if rightX <= maxX {
             x = max(minX, rightX)
         } else if leftX >= minX {
             x = min(maxX, leftX)
         } else {
             x = max(minX, min(cubeFrame.midX - width / 2, maxX))
+            // On portrait displays neither side may fit. Prefer below, then above.
+            let below = cubeFrame.minY - gap - height
+            let above = cubeFrame.maxY + gap
+            if below >= minY { idealY = below }
+            else if above <= maxY { idealY = above }
         }
 
-        let idealY = cubeFrame.midY - height / 2
-        let minY = visibleFrame.minY + margin
-        let maxY = visibleFrame.maxY - height - margin
         let y = max(minY, min(idealY, maxY))
         return NSRect(x: round(x), y: round(y), width: round(width), height: round(height))
     }
@@ -165,7 +170,9 @@ final class CubeAIActionController: ObservableObject {
 
     var activeProfileBadge: String {
         guard let profile = aiAssistant.settings.activeProfile else { return "" }
-        return (profile.isLoopbackEndpoint ? "本机 · " : "远端 · ") + profile.name
+        let name = profile.preset == .ollama && profile.name == AIProviderPreset.ollama.displayName
+            ? "Ollama" : profile.name
+        return (profile.isLoopbackEndpoint ? "本机 · " : "远端 · ") + name
     }
 
     var actionSymbol: String {

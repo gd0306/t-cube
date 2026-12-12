@@ -174,8 +174,9 @@ export class AIAssistantService {
 
     private autoCategorizeBuffer = new Set<string>();
     private autoCategorizeTimer: NodeJS.Timeout | null = null;
-    private autoCategorizeInFlight = false;
-    private queueEpoch = 0;
+    private autoCategorizeRequest?: AbortController;
+    private autoBatchDue = false;
+    private activeRequests = 0;
     private weeklyScheduleStop: (() => void) | null = null;
     private weeklyAutoGenerating = false;
     private disposed = false;
@@ -226,7 +227,10 @@ export class AIAssistantService {
             this.archiveLoadError = error instanceof Error ? error.message : String(error);
         }
 
-        this.options.clipboardHistory.setNewTextListener(entry => this.notifyNewClipboardEntry(entry));
+        this.options.clipboardHistory.setNewTextListener(
+            entry => this.notifyNewClipboardEntry(entry),
+            () => this.clearAutoCategorizeQueue(),
+        );
 
         this.weeklyScheduleStop?.();
         this.weeklyScheduleStop = this.scheduleInterval(() => {
@@ -240,7 +244,7 @@ export class AIAssistantService {
     getState(): AIAssistantState {
         const now = this.now();
         const active = this.activeProfile();
-        const isConfigured = active !== undefined && (!active.requiresAPIKey || Object.hasOwn(this.keyMasks, active.id));
+        const isConfigured = this.isConfigured(active);
         return {
             settings: structuredClone(this.settings),
             keyMasks: { ...this.keyMasks },
@@ -392,12 +396,16 @@ export class AIAssistantService {
                     throw error;
                 }
                 this.archiveLoadError = undefined;
+                this.settings = nextSettings;
             } else {
                 await this.options.settingsStore.save(nextSettings);
+                // Captures can arrive while settings are being saved. Drop those IDs before
+                // queued credential reads resume, even when the user keeps the archive.
+                this.settings = nextSettings;
+                this.clearAutoCategorizeQueue();
                 await this.options.clipboardHistory.setArchiveEnabled(false, Boolean(request.clearExistingArchive));
                 if (request.clearExistingArchive) this.archiveLoadError = undefined;
             }
-            this.settings = nextSettings;
             this.settingsLoadError = undefined;
             this.publish();
             return this.getState();
@@ -478,9 +486,9 @@ export class AIAssistantService {
         });
     }
 
-    async categorizeClipboardEntries(targetIds?: Set<string>, epoch = this.queueEpoch): Promise<ClipboardCategorizeSummary> {
+    async categorizeClipboardEntries(targetIds?: Set<string>, signal?: AbortSignal): Promise<ClipboardCategorizeSummary> {
         const { profile, apiKey } = await this.requireActiveCredentials();
-        if (targetIds && epoch !== this.queueEpoch) return { categorizedCount: 0, skippedSensitiveCount: 0 };
+        if (signal?.aborted) return { categorizedCount: 0, skippedSensitiveCount: 0 };
         const entries = this.options.clipboardHistory.state.entries;
         const candidates: Array<{ id: string; text: string }> = [];
         let skippedSensitiveCount = 0;
@@ -501,20 +509,13 @@ export class AIAssistantService {
         }
 
         const request = AIPromptBuilder.clipboardCategorizeRequest(candidates);
-        const response = await this.transport.send(profile, apiKey, request);
-        if (targetIds && epoch !== this.queueEpoch) return { categorizedCount: 0, skippedSensitiveCount };
+        const response = await this.sendRequest(profile, apiKey, request, { signal });
+        if (signal?.aborted) return { categorizedCount: 0, skippedSensitiveCount };
         const validIds = new Set(candidates.map(c => c.id));
         const candidateTextById = new Map(candidates.map(c => [c.id, c.text]));
         const assignments = AIPromptBuilder.parseCategoryAssignments(response.text, validIds);
-        const currentById = new Map(this.options.clipboardHistory.state.entries.map(e => [e.id, e]));
-        let applied = 0;
-        for (const [entryId, category] of assignments) {
-            const current = currentById.get(entryId);
-            if (!current || current.category || current.sourceDeviceName || current.text !== candidateTextById.get(entryId)) continue;
-            this.options.clipboardHistory.setCategory(entryId, category, 'ai');
-            applied++;
-        }
-        return { categorizedCount: applied, skippedSensitiveCount };
+        const categorizedCount = this.options.clipboardHistory.applyAICategories(assignments, candidateTextById);
+        return { categorizedCount, skippedSensitiveCount };
     }
 
     setClipboardEntryCategory(request: { id: string; category: string | null }): void {
@@ -548,7 +549,7 @@ export class AIAssistantService {
         }
 
         const request = AIPromptBuilder.snippetGroupRequest(candidates, existingGroups);
-        const response = await this.transport.send(profile, apiKey, request);
+        const response = await this.sendRequest(profile, apiKey, request);
         const suggestions = AIPromptBuilder.parseSnippetGroupSuggestions(response.text, candidates);
         return { suggestions, skippedSensitiveCount };
     }
@@ -569,7 +570,7 @@ export class AIAssistantService {
         const existingGroups = [...new Set(library.items.map(item => item.group.trim()).filter(Boolean))];
         const prompt = AIPromptBuilder.structuredSnippetRequest(text, existingGroups);
         if (signal?.aborted) throw new Error('请求已取消。');
-        const response = await this.transport.send(profile, apiKey, prompt, { signal });
+        const response = await this.sendRequest(profile, apiKey, prompt, { signal });
         if (signal?.aborted) throw new Error('请求已取消。');
         return AIPromptBuilder.parseStructuredSnippet(response.text, text);
     }
@@ -607,7 +608,7 @@ export class AIAssistantService {
             throw new Error('未指定 AI 快捷处理操作。');
         }
         if (signal?.aborted) throw new Error('请求已取消。');
-        const response = await this.transport.send(profile, apiKey, prompt, { signal });
+        const response = await this.sendRequest(profile, apiKey, prompt, { signal });
         if (signal?.aborted) throw new Error('请求已取消。');
         return { output: response.text };
     }
@@ -679,7 +680,7 @@ export class AIAssistantService {
             bundle.snippetContext,
         );
         if (signal?.aborted) throw new Error('请求已取消。');
-        const response = await this.transport.send(profile, apiKey, prompt, { signal });
+        const response = await this.sendRequest(profile, apiKey, prompt, { signal });
         if (signal?.aborted) throw new Error('请求已取消。');
 
         const record: WeeklyDigestRecord = {
@@ -800,7 +801,7 @@ export class AIAssistantService {
     notifyNewClipboardEntry(entry: ClipboardHistoryEntry): void {
         if (this.disposed) return;
         if (!this.settings.clipboardArchiveEnabled || !this.settings.autoCategorizeEnabled) return;
-        if (!this.getState().isConfigured) return;
+        if (!this.isConfigured(this.activeProfile())) return;
         if (entry.sourceDeviceName || entry.category || isSensitiveText(entry.text)) return;
 
         if (this.autoCategorizeBuffer.size >= CLIPBOARD_HISTORY_LIMITS.entries) {
@@ -809,10 +810,12 @@ export class AIAssistantService {
         }
         this.autoCategorizeBuffer.add(entry.id);
         if (this.autoCategorizeBuffer.size >= 5) {
+            this.autoBatchDue = true;
             void this.flushAutoCategorize();
         } else if (!this.autoCategorizeTimer) {
             this.autoCategorizeTimer = setTimeout(() => {
                 this.autoCategorizeTimer = null;
+                this.autoBatchDue = true;
                 void this.flushAutoCategorize();
             }, 10 * 60 * 1000);
             this.autoCategorizeTimer.unref?.();
@@ -828,7 +831,8 @@ export class AIAssistantService {
     }
 
     private clearAutoCategorizeQueue(): void {
-        this.queueEpoch++;
+        this.autoCategorizeRequest?.abort();
+        this.autoBatchDue = false;
         this.autoCategorizeBuffer.clear();
         if (this.autoCategorizeTimer) {
             clearTimeout(this.autoCategorizeTimer);
@@ -837,32 +841,38 @@ export class AIAssistantService {
     }
 
     private async flushAutoCategorize(): Promise<void> {
-        if (this.disposed || this.autoCategorizeInFlight || !this.autoCategorizeBuffer.size) return;
+        if (this.disposed || this.activeRequests || this.autoCategorizeRequest || !this.autoBatchDue) return;
         if (this.autoCategorizeTimer) {
             clearTimeout(this.autoCategorizeTimer);
             this.autoCategorizeTimer = null;
         }
         const batch = new Set([...this.autoCategorizeBuffer].slice(0, AI_LIMITS.maxBatchCategorize));
         for (const id of batch) this.autoCategorizeBuffer.delete(id);
-        this.autoCategorizeInFlight = true;
+        // A ready backlog may span several requests. Its tail has already met the trigger.
+        this.autoBatchDue = this.autoCategorizeBuffer.size > 0;
+        this.autoCategorizeRequest = new AbortController();
         try {
-            await this.categorizeClipboardEntries(batch);
+            await this.categorizeClipboardEntries(batch, this.autoCategorizeRequest.signal);
         } catch {
-            // Silent background failure; user can still trigger categorization manually.
+            // Failed batches are not retried automatically. Manual classification remains available.
         } finally {
-            this.autoCategorizeInFlight = false;
-            if (!this.disposed && this.settings.clipboardArchiveEnabled && this.settings.autoCategorizeEnabled && this.autoCategorizeBuffer.size > 0) {
-                if (this.autoCategorizeBuffer.size >= 5) {
-                    void this.flushAutoCategorize();
-                } else if (!this.autoCategorizeTimer) {
-                    this.autoCategorizeTimer = setTimeout(() => {
-                        this.autoCategorizeTimer = null;
-                        void this.flushAutoCategorize();
-                    }, 10 * 60 * 1000);
-                    this.autoCategorizeTimer.unref?.();
-                }
-            }
+            this.autoCategorizeRequest = undefined;
+            void this.flushAutoCategorize();
         }
+    }
+
+    private async sendRequest(...args: Parameters<AIChatTransport['send']>): Promise<AIChatResponse> {
+        this.activeRequests++;
+        try {
+            return await this.transport.send(...args);
+        } finally {
+            this.activeRequests--;
+            if (!this.activeRequests && this.autoBatchDue) void this.flushAutoCategorize();
+        }
+    }
+
+    private isConfigured(profile: AIProviderProfile | undefined): boolean {
+        return profile !== undefined && (!profile.requiresAPIKey || Object.hasOwn(this.keyMasks, profile.id));
     }
 
     private activeProfile(): AIProviderProfile | undefined {

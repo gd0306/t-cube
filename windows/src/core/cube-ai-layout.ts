@@ -10,8 +10,8 @@ export function cubeAIActionPanelBounds(
     workArea: Rect,
     panelSize: Size = CUBE_AI_PANEL_SIZE,
 ): Rect {
-    const maxWidth = Math.max(320, workArea.width - CUBE_AI_PANEL_MARGIN * 2);
-    const maxHeight = Math.max(320, workArea.height - CUBE_AI_PANEL_MARGIN * 2);
+    const maxWidth = Math.max(1, workArea.width - CUBE_AI_PANEL_MARGIN * 2);
+    const maxHeight = Math.max(1, workArea.height - CUBE_AI_PANEL_MARGIN * 2);
     const width = Math.min(panelSize.width, maxWidth);
     const height = Math.min(panelSize.height, maxHeight);
 
@@ -20,18 +20,22 @@ export function cubeAIActionPanelBounds(
     const rightX = cubeFrame.x + cubeFrame.width + CUBE_AI_PANEL_GAP;
     const leftX = cubeFrame.x - width - CUBE_AI_PANEL_GAP;
 
+    const minY = workArea.y + CUBE_AI_PANEL_MARGIN;
+    const maxY = workArea.y + workArea.height - height - CUBE_AI_PANEL_MARGIN;
+    let idealY = cubeFrame.y + cubeFrame.height / 2 - height / 2;
     let x: number;
-    if (rightX + width <= workArea.x + workArea.width - CUBE_AI_PANEL_MARGIN) {
+    if (rightX <= maxX) {
         x = Math.max(minX, rightX);
     } else if (leftX >= minX) {
         x = Math.min(maxX, leftX);
     } else {
         x = Math.max(minX, Math.min(cubeFrame.x + cubeFrame.width / 2 - width / 2, maxX));
+        const below = cubeFrame.y + cubeFrame.height + CUBE_AI_PANEL_GAP;
+        const above = cubeFrame.y - height - CUBE_AI_PANEL_GAP;
+        if (below <= maxY) idealY = below;
+        else if (above >= minY) idealY = above;
     }
 
-    const minY = workArea.y + CUBE_AI_PANEL_MARGIN;
-    const maxY = workArea.y + workArea.height - height - CUBE_AI_PANEL_MARGIN;
-    const idealY = cubeFrame.y + cubeFrame.height / 2 - height / 2;
     const y = Math.max(minY, Math.min(idealY, maxY));
 
     return {

@@ -1,4 +1,4 @@
-import { modelEndpointLabel, type AIAssistantState, type BuiltInAITextActionId, type CubeAIActionOpenPayload } from '../shared/ai-assistant';
+import { AI_PROVIDER_PRESETS, modelEndpointLabel, type AIAssistantState, type BuiltInAITextActionId, type CubeAIActionOpenPayload } from '../shared/ai-assistant';
 import type { SnippetField } from '../shared/productivity';
 import { templateVariables } from '../core/snippet-template';
 
@@ -284,7 +284,10 @@ function updateModelLabel(model: HTMLElement): void {
     const settings = aiState?.settings;
     const active = settings?.profiles.find(profile => profile.id === settings.activeProfileID);
     model.hidden = !aiState?.activeProfileName;
-    model.textContent = active ? modelEndpointLabel(active) + ' · ' + active.name : aiState?.activeProfileName ?? '';
+    const isDefaultOllama = active?.preset === 'ollama'
+        && active.name === AI_PROVIDER_PRESETS.find(preset => preset.id === 'ollama')?.displayName;
+    const name = isDefaultOllama ? 'Ollama' : active?.name;
+    model.textContent = active ? modelEndpointLabel(active) + ' · ' + name : aiState?.activeProfileName ?? '';
     model.title = active ? new URL(active.baseURL).host : '';
 }
 
@@ -297,6 +300,7 @@ function render(): void {
     const icon = el('span', 'badge-icon', accent.badge);
     icon.style.background = accent.color;
     const title = el('span', 'header-title', actionTitle);
+    title.title = actionTitle;
     header.append(icon, title);
     const model = el('span', 'model-pill');
     updateModelLabel(model);
@@ -541,6 +545,7 @@ function render(): void {
             footer.append(el('span', 'footer-hint', '支持 Ctrl+V 粘贴 · Ctrl+Enter 运行'), el('span', 'spacer'));
             const runBtn = el('button', 'btn primary', `执行 ${actionTitle}`);
             runBtn.id = 'run-manual-btn';
+            runBtn.title = runBtn.textContent ?? '';
             runBtn.type = 'button';
             runBtn.disabled = !sourceText.trim();
             runBtn.onclick = () => { sourceExpanded = false; void runAction(false); };

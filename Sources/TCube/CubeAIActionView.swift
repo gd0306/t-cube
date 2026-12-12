@@ -65,6 +65,8 @@ struct CubeAIActionView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
+                        .frame(maxWidth: 116)
+                        .layoutPriority(1)
                         .background(.primary.opacity(0.08), in: Capsule())
                         .lineLimit(1)
                         .allowsHitTesting(false)

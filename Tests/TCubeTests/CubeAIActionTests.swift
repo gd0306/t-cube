@@ -320,3 +320,36 @@ extension CubeAIActionTests {
         controller.dismiss()
     }
 }
+
+extension CubeAIActionTests {
+    @Test func ollamaBadgeReportsActualDestinationAndPreservesCustomNames() throws {
+        let fixture = try makeFixture(configured: false)
+        defer { try? FileManager.default.removeItem(at: fixture.dir) }
+        var profile = AIProviderPreset.ollama.makeDefaultProfile()
+        try #require(fixture.assistant.saveProfile(profile, newAPIKey: "", clearAPIKey: false))
+        #expect(fixture.controller.activeProfileBadge == "本机 · Ollama")
+        profile.baseURL = "https://example.invalid/v1"
+        try #require(fixture.assistant.saveProfile(profile, newAPIKey: "", clearAPIKey: false))
+        #expect(fixture.controller.activeProfileBadge == "远端 · Ollama")
+        profile.name = "工作站"
+        try #require(fixture.assistant.saveProfile(profile, newAPIKey: "", clearAPIKey: false))
+        #expect(fixture.controller.activeProfileBadge == "远端 · 工作站")
+    }
+
+    @Test func narrowSecondaryDisplayUsesFreeVerticalSpaceAndKeepsCardOnScreen() {
+        let portrait = NSRect(x: -720, y: -180, width: 720, height: 1180)
+        let main = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        for y in [-140, 800] {
+            let cube = NSRect(x: -442, y: y, width: 164, height: 164)
+            #expect(WindowPlacement.visibleScreen(for: cube, screens: [main, portrait]) == portrait)
+            let card = CubeAIActionLayout.panelFrame(cubeFrame: cube, visibleFrame: portrait)
+            #expect(portrait.contains(card))
+            #expect(!cube.intersects(card))
+            #expect(card.size == CubeAIActionLayout.defaultSize)
+        }
+        let compact = NSRect(x: -320, y: -300, width: 320, height: 300)
+        let frame = CubeAIActionLayout.panelFrame(
+            cubeFrame: NSRect(x: -200, y: -100, width: 64, height: 64), visibleFrame: compact)
+        #expect(compact.contains(frame))
+    }
+}

@@ -300,3 +300,20 @@ test('FEATURE_ROLES authorizes cube-ai strictly to cube-ai operations and blocks
     assert.equal(FEATURE_ROLES.saveAIProfile?.includes('cube-ai'), false);
     assert.equal(FEATURE_ROLES.deleteAIProfile?.includes('cube-ai'), false);
 });
+
+test('AI card uses free vertical space on a portrait secondary display and stays inside compact work areas', () => {
+    const portrait = { x: -720, y: -180, width: 720, height: 1180 };
+    for (const y of [-140, 800]) {
+        const cube = { x: -442, y, width: 164, height: 164 };
+        const card = cubeAIActionPanelBounds(cube, portrait);
+        assert.ok(card.y + card.height <= cube.y || card.y >= cube.y + cube.height);
+        assert.ok(card.y >= -180 && card.y + card.height <= 1000);
+        assert.ok(card.x >= -720 && card.x + card.width <= 0);
+        assert.equal(card.width, 420);
+        assert.equal(card.height, 460);
+    }
+    const compact = { x: -320, y: -300, width: 320, height: 300 };
+    const card = cubeAIActionPanelBounds({ x: -200, y: -100, width: 64, height: 64 }, compact);
+    assert.ok(card.x >= -320 && card.x + card.width <= 0);
+    assert.ok(card.y >= -300 && card.y + card.height <= 0);
+});

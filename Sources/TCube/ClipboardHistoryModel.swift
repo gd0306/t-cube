@@ -13,6 +13,7 @@ final class ClipboardHistoryModel: ObservableObject {
     @Published var selectedCategory: String? = nil
     @Published var status = "应用启动后自动记录新复制的文本和图片；可随时暂停。"
     @Published private(set) var recordingNotice: String?
+    var onArchiveCleared: (() -> Void)?
     var onArchiveEntryRecorded: ((UUID) -> Void)?
     var onLocalTextCaptured: ((String) -> Void)?
     var onRecordingStateChanged: ((Bool) -> Void)?
@@ -70,6 +71,7 @@ final class ClipboardHistoryModel: ObservableObject {
     }
 
     func clearArchiveOnly() {
+        onArchiveCleared?()
         archive.clear()
         try? archiveStore?.removeFile()
     }
@@ -165,6 +167,27 @@ final class ClipboardHistoryModel: ObservableObject {
         return true
     }
 
+    /// Commit a response together so filters and the on-disk archive never see a partial batch.
+    func applyAICategories(_ assignments: [UUID: String], originalTexts: [UUID: String]) -> Int {
+        var applied = 0
+        var archiveChanged = false
+        for (id, category) in assignments {
+            guard let current = history.entries.first(where: { $0.id == id }),
+                  current.category == nil, current.sourceDeviceName == nil,
+                  current.text == originalTexts[id],
+                  history.setCategory(category, source: .ai, for: id) else { continue }
+            applied += 1
+            if archiveEnabled, archive.setCategory(category, source: .ai, for: id) {
+                archiveChanged = true
+            }
+        }
+        guard applied > 0 else { return 0 }
+        if archiveChanged { persistArchive() }
+        entries = history.entries
+        reconcileSelectedCategory()
+        return applied
+    }
+
     private func reconcileSelectedCategory() {
         guard let selected = selectedCategory else { return }
         if availableCategories.isEmpty {
@@ -250,6 +273,7 @@ final class ClipboardHistoryModel: ObservableObject {
         entries = []
         selectedCategory = nil
         if archiveEnabled {
+            onArchiveCleared?()
             archive.clear()
             persistArchive()
         }
@@ -272,6 +296,7 @@ final class ClipboardHistoryModel: ObservableObject {
         entries = []
         images = []
         if archiveEnabled {
+            onArchiveCleared?()
             archive.clear()
             persistArchive()
         }

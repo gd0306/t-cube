@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CubeCore
 import Foundation
 import Testing
@@ -431,5 +432,146 @@ extension AIAssistantModelTests {
         let latest = try #require(ai.digestPreview(for: week))
         let record = try await ai.generateWeeklyDigest(for: week, preview: latest).get()
         #expect(record.clipboardItemCount == 2)
+    }
+}
+
+extension AIAssistantModelTests {
+    @Test func classificationPublishesOneConsistentSnapshotAndPersistsAllMatches() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (ai, history, _, _) = makeFixture(dir: dir) { profile, _, request in
+            let ids = request.userPrompt.matches(of: /[0-9A-F-]{36}/).map { String($0.output) }
+            let data = try JSONSerialization.data(withJSONObject: ids.map { ["id": $0, "category": "开发与代码"] })
+            return AIChatResponse(text: String(decoding: data, as: UTF8.self), model: profile.model)
+        }
+        try #require(ai.saveProfile(AIProviderPreset.ollama.makeDefaultProfile(), newAPIKey: "", clearAPIKey: false))
+        ai.setClipboardArchiveEnabled(true, clearExistingArchive: false)
+        for n in 1...30 { history.recordTextForTesting("sample code change \(n)") }
+        var snapshots: [Int] = []
+        let subscription = history.$entries.dropFirst().sink { entries in
+            snapshots.append(entries.filter { $0.categorySource == .ai }.count)
+        }
+        defer { subscription.cancel() }
+        let result = try await ai.categorizeUncategorizedClipboardEntries().get()
+        #expect(result.categorizedCount == 30)
+        #expect(snapshots == [30])
+        let store = ClipboardArchiveStore(url: dir.appendingPathComponent("clipboard-archive.json"))
+        let saved = try store.load()
+        #expect(saved.entries.filter { $0.categorySource == .ai }.count == 30)
+    }
+
+    @Test func clearingArchiveOrReplacingActiveKeyDiscardsWaitingEntries() async throws {
+        for replaceKey in [false, true] {
+            let dir = try makeTempDir()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let (ai, history, _, transport) = makeFixture(dir: dir) { profile, _, _ in
+                AIChatResponse(text: "[]", model: profile.model)
+            }
+            let profile = AIProviderPreset.openai.makeDefaultProfile()
+            try #require(ai.saveProfile(profile, newAPIKey: "demo-a", clearAPIKey: false))
+            ai.setClipboardArchiveEnabled(true, clearExistingArchive: false)
+            ai.setAutoCategorizeEnabled(true)
+            for n in 1...4 { history.recordTextForTesting("withdrawn text \(n)") }
+            if replaceKey {
+                try #require(ai.saveProfile(profile, newAPIKey: "demo-b", clearAPIKey: false))
+            } else {
+                ai.clearClipboardArchive()
+            }
+            for n in 1...5 { history.recordTextForTesting("approved text \(n)") }
+            for _ in 0..<100 where transport.calls.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+            let prompt = try #require(transport.calls.first?.request.userPrompt)
+            #expect(!prompt.contains("withdrawn text"))
+            #expect(prompt.contains("approved text 5"))
+        }
+    }
+
+    @Test func readyBacklogDrainsShortTailAfterThirtyItems() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (ai, history, _, transport) = makeFixture(dir: dir) { profile, _, _ in
+            AIChatResponse(text: "[]", model: profile.model)
+        }
+        try #require(ai.saveProfile(AIProviderPreset.ollama.makeDefaultProfile(), newAPIKey: "", clearAPIKey: false))
+        ai.setClipboardArchiveEnabled(true, clearExistingArchive: false)
+        ai.setAutoCategorizeEnabled(true)
+        for n in 1...32 { history.recordTextForTesting("burst clip \(n)") }
+        for _ in 0..<100 where transport.calls.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        let sizes = transport.calls.map { $0.request.userPrompt.matches(of: /burst clip/).count }
+        #expect(sizes == [30, 2])
+    }
+}
+
+extension AIAssistantModelTests {
+    @Test func clearedTextHistoryCannotTriggerAPrematureBatch() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (ai, history, _, transport) = makeFixture(dir: dir) { profile, _, _ in
+            AIChatResponse(text: "[]", model: profile.model)
+        }
+        try #require(ai.saveProfile(AIProviderPreset.ollama.makeDefaultProfile(), newAPIKey: "", clearAPIKey: false))
+        ai.setClipboardArchiveEnabled(true, clearExistingArchive: false)
+        ai.setAutoCategorizeEnabled(true)
+        for n in 1...4 { history.recordTextForTesting("prior \(n)") }
+        history.clearText()
+        history.recordTextForTesting("first new clip")
+        #expect(!ai.isWaitingToCategorize)
+        for n in 1...4 { history.recordTextForTesting("subsequent \(n)") }
+        for _ in 0..<100 where transport.calls.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        let prompt = try #require(transport.calls.first?.request.userPrompt)
+        #expect(prompt.contains("first new clip"))
+        #expect(prompt.contains("subsequent 4"))
+    }
+}
+
+extension AIAssistantModelTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TCUBE_AI_BATCH_PROBE"] == "1"))
+    func automaticClassificationPersistsFiveHundredClips() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (ai, history, _, transport) = makeFixture(dir: dir) { profile, _, request in
+            let items = request.userPrompt.matches(of: /[0-9A-F-]{36}/).map {
+                ["id": String($0.output), "category": "开发与代码"]
+            }
+            let data = try JSONSerialization.data(withJSONObject: items)
+            return AIChatResponse(text: String(decoding: data, as: UTF8.self), model: profile.model)
+        }
+        try #require(ai.saveProfile(AIProviderPreset.ollama.makeDefaultProfile(), newAPIKey: "", clearAPIKey: false))
+        ai.setClipboardArchiveEnabled(true, clearExistingArchive: false)
+        for n in 1...25 { history.recordTextForTesting("prior-\(n) sampled local note in existing history") }
+        ai.setAutoCategorizeEnabled(true)
+
+        func usage() -> (cpuMS: Double, maxRSS: Int) {
+            var value = rusage()
+            getrusage(RUSAGE_SELF, &value)
+            let seconds = Double(value.ru_utime.tv_sec + value.ru_stime.tv_sec)
+            let micros = Double(value.ru_utime.tv_usec + value.ru_stime.tv_usec)
+            return (seconds * 1000 + micros / 1000, value.ru_maxrss)
+        }
+        let before = usage()
+        let start = ProcessInfo.processInfo.systemUptime
+        var durations: [Double] = []
+        for batch in 0..<100 {
+            let batchStart = ProcessInfo.processInfo.systemUptime
+            for n in 1...5 { history.recordTextForTesting("new-\(batch)-\(n) 记录部署窗口和应用服务信息") }
+            while ai.isWorking || transport.calls.count <= batch {
+                guard ProcessInfo.processInfo.systemUptime - batchStart < 5 else {
+                    Issue.record("Batch \(batch) did not finish")
+                    return
+                }
+                await Task.yield()
+            }
+            durations.append((ProcessInfo.processInfo.systemUptime - batchStart) * 1000)
+        }
+        let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+        let after = usage()
+        let prompts = transport.calls.map { $0.request.userPrompt }
+        print("AI batch probe", "totalMS", elapsed, "cpuMS", after.cpuMS - before.cpuMS,
+              "rssMax", after.maxRSS, "p95MS", durations.sorted()[94],
+              "promptBytes", prompts.reduce(0) { $0 + $1.utf8.count })
+        #expect(prompts.count == 100)
+        #expect(!prompts.contains { $0.contains("prior-") })
+        let archive = try ClipboardArchiveStore(url: dir.appendingPathComponent("clipboard-archive.json")).load()
+        #expect(archive.entries.count == 500)
+        #expect(archive.entries.allSatisfy { $0.categorySource == .ai })
     }
 }

@@ -39,6 +39,7 @@ function makeFakeReader() {
 
 async function makeHarness(options?: {
     transport?: AIChatTransport;
+    historyChanged?: () => void;
     now?: () => number;
     corruptCreds?: boolean;
 }) {
@@ -53,7 +54,7 @@ async function makeHarness(options?: {
     const digestStore = new WeeklyDigestStore(path.join(dir, 'weekly-digests.json'));
     const library = new ContentLibraryService(new SnippetStore(path.join(dir, 'content-library.json')));
     const fake = makeFakeReader();
-    const recorder = new ClipboardHistoryRecorder(fake.reader, () => {}, () => () => {});
+    const recorder = new ClipboardHistoryRecorder(fake.reader, options?.historyChanged ?? (() => {}), () => () => {});
     recorder.setEnabled(true);
     await recorder.poll(); // Establish baseline sequence
 
@@ -92,6 +93,7 @@ async function makeHarness(options?: {
         cleanup: async () => {
             service.dispose();
             recorder.dispose();
+            await recorder.whenArchiveIdle();
             await rm(dir, { recursive: true, force: true });
         },
     };
@@ -502,5 +504,231 @@ test('cancelled manual generation cannot persist a late digest', async () => {
         await assert.rejects(h.service.generateWeeklyDigest(request, controller.signal), /取消/);
         assert.equal(h.service.getState().digests.length, 0);
         assert.equal(requests, 1);
+    } finally { await h.cleanup(); }
+});
+
+type AIHarness = Awaited<ReturnType<typeof makeHarness>>;
+
+async function enableBatches(h: AIHarness) {
+    await h.service.saveProfile({ profile: makeDefaultAIProfile('ollama') });
+    await h.service.setClipboardArchiveEnabled({ enabled: true, clearExistingArchive: false });
+    await h.service.setAutoCategorizeEnabled(true);
+}
+
+async function captureClips(h: AIHarness, label: string, count: number) {
+    for (let i = 1; i <= count; i++) {
+        h.fake.push(label + ' ' + i);
+        await h.recorder.poll();
+    }
+}
+
+async function waitForBatch(done: () => boolean) {
+    const deadline = Date.now() + 1500;
+    while (!done() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.ok(done(), 'automatic batch did not start');
+}
+
+test('one classification batch publishes one snapshot and saves the archive once', async () => {
+    let snapshots = 0;
+    const h = await makeHarness({
+        historyChanged: () => { snapshots++; },
+        transport: {
+            async send(profile, _, req) {
+                const items = [...req.userPrompt.matchAll(/"id":"([^"]+)"/g)].map(m => ({ id: m[1], category: '开发与代码' }));
+                return { model: profile.model, text: JSON.stringify(items) };
+            },
+        },
+    });
+    try {
+        await h.service.saveProfile({ profile: makeDefaultAIProfile('ollama') });
+        await h.service.setClipboardArchiveEnabled({ enabled: true, clearExistingArchive: false });
+        await captureClips(h, 'sample code change', 30);
+        await h.recorder.whenArchiveIdle();
+        snapshots = 0;
+        let saves = 0;
+        const save = h.archiveStore.save.bind(h.archiveStore);
+        h.archiveStore.save = entries => { saves++; return save(entries); };
+        assert.equal((await h.service.categorizeClipboardEntries()).categorizedCount, 30);
+        await h.recorder.whenArchiveIdle();
+        assert.equal((await h.archiveStore.load()).filter(item => item.categorySource === 'ai').length, 30);
+        assert.deepEqual({ snapshots, saves }, { snapshots: 1, saves: 1 });
+    } finally { await h.cleanup(); }
+});
+
+test('a busy foreground action holds automatic work, then a timeout releases the whole ready backlog', async () => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const sizes: number[] = [];
+    let started = false;
+    const h = await makeHarness({ transport: {
+        async send(profile, _, request) {
+            if (request.userPrompt.includes('foreground')) {
+                started = true;
+                await held;
+                throw new Error('timeout');
+            }
+            sizes.push(request.userPrompt.match(/burst clip/g)?.length ?? 0);
+            return { text: '[]', model: profile.model };
+        },
+    } });
+    try {
+        await enableBatches(h);
+        const pending = assert.rejects(h.service.runDirectAITextAction({ text: 'foreground', builtInAction: 'translate' }), /timeout/);
+        await waitForBatch(() => started);
+        await captureClips(h, 'burst clip', 32);
+        await h.recorder.whenArchiveIdle();
+        assert.deepEqual(sizes, []);
+        release();
+        await pending;
+        await waitForBatch(() => sizes.length >= 2);
+        assert.deepEqual(sizes, [30, 2]);
+    } finally { release(); await h.cleanup(); }
+});
+
+test('a short remainder drains after an automatic batch but later clips wait for a fresh trigger', async () => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const sizes: number[] = [];
+    const h = await makeHarness({ transport: {
+        async send(profile, _, request) {
+            sizes.push(request.userPrompt.match(/sample clip/g)?.length ?? 0);
+            if (sizes.length === 1) await held;
+            return { text: '[]', model: profile.model };
+        },
+    } });
+    try {
+        await enableBatches(h);
+        await captureClips(h, 'first sample clip', 5);
+        await waitForBatch(() => sizes.length === 1);
+        await captureClips(h, 'queued sample clip', 32);
+        release();
+        await waitForBatch(() => sizes.length >= 3);
+        await captureClips(h, 'next sample clip', 1);
+        await h.recorder.whenArchiveIdle();
+        assert.deepEqual(sizes, [5, 30, 2]);
+    } finally { release(); await h.cleanup(); }
+});
+
+test('disabling auto classification aborts the transport and discards any late result', async () => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let signal: AbortSignal | undefined;
+    let sent = false;
+    const h = await makeHarness({ transport: {
+        async send(profile, _, request, options) {
+            signal = options?.signal;
+            sent = true;
+            await held;
+            const id = request.userPrompt.match(/"id":"([^"]+)"/)?.[1];
+            return { text: JSON.stringify([{ id, category: '其他' }]), model: profile.model };
+        },
+    } });
+    try {
+        await enableBatches(h);
+        await captureClips(h, 'abort sample', 5);
+        await waitForBatch(() => sent);
+        await h.service.setAutoCategorizeEnabled(false);
+        release();
+        await h.recorder.whenArchiveIdle();
+        assert.equal(signal?.aborted, true);
+        assert.ok(h.recorder.state.entries.every(item => !item.category));
+    } finally { release(); await h.cleanup(); }
+});
+
+test('clearing the archive drops queued identifiers without deleting session history', async () => {
+    const h = await makeHarness();
+    try {
+        await enableBatches(h);
+        await captureClips(h, 'withdrawn', 4);
+        await h.service.clearClipboardArchive();
+        await captureClips(h, 'approved', 5);
+        await waitForBatch(() => h.sent.length > 0);
+        assert.equal(h.recorder.state.entries.length, 9);
+        assert.doesNotMatch(h.sent[0].request.userPrompt, /withdrawn/);
+        assert.match(h.sent[0].request.userPrompt, /approved 5/);
+    } finally { await h.cleanup(); }
+});
+
+test('slow archive storage coalesces pending snapshots without losing edits or resurrecting cleared entries', async () => {
+    for (const clear of [false, true]) {
+        const h = await makeHarness();
+        let release!: () => void;
+        const held = new Promise<void>(resolve => { release = resolve; });
+        try {
+            await h.service.setClipboardArchiveEnabled({ enabled: true, clearExistingArchive: false });
+            const save = h.archiveStore.save.bind(h.archiveStore);
+            let saves = 0;
+            h.archiveStore.save = async entries => {
+                if (++saves === 1) await held;
+                await save(entries);
+            };
+            await captureClips(h, 'original', 1);
+            await waitForBatch(() => saves === 1);
+            await captureClips(h, 'queued', 25);
+            const latest = h.recorder.state.entries[0];
+            h.recorder.edit(latest.id, 'edited sample');
+            h.recorder.setCategory(latest.id, '其他', 'manual');
+            const cleared = clear ? h.service.clearClipboardArchive() : undefined;
+            await captureClips(h, 'new arrival', 1);
+            release();
+            await cleared;
+            await h.recorder.whenArchiveIdle();
+            const entries = await h.archiveStore.load();
+            assert.equal(entries.length, clear ? 1 : 27);
+            assert.ok(entries.some(item => item.text === 'new arrival 1'));
+            if (!clear) assert.equal(entries.find(item => item.text === 'edited sample')?.categorySource, 'manual');
+            assert.equal(saves, 2);
+        } finally { release(); await h.cleanup(); }
+    }
+});
+
+test('sensitive clips do not enqueue unchanged archive writes', async () => {
+    const h = await makeHarness();
+    try {
+        await h.service.setClipboardArchiveEnabled({ enabled: true, clearExistingArchive: false });
+        const save = h.archiveStore.save.bind(h.archiveStore);
+        let saves = 0;
+        h.archiveStore.save = entries => { saves++; return save(entries); };
+        h.fake.push('sk-123456789012345678901234');
+        await h.recorder.poll();
+        await h.recorder.whenArchiveIdle();
+        assert.equal(h.recorder.state.entries.length, 1);
+        assert.deepEqual(await h.archiveStore.load(), []);
+        assert.equal(saves, 0);
+    } finally { await h.cleanup(); }
+});
+
+test('clearing history resets the automatic batch threshold', async () => {
+    const h = await makeHarness();
+    try {
+        await enableBatches(h);
+        await captureClips(h, 'previous', 4);
+        h.recorder.clear();
+        await captureClips(h, 'single', 1);
+        await h.recorder.whenArchiveIdle();
+        assert.equal(h.sent.length, 0);
+        await captureClips(h, 'next', 4);
+        await waitForBatch(() => h.sent.length === 1);
+        assert.match(h.sent[0].request.userPrompt, /next 4/);
+    } finally { await h.cleanup(); }
+});
+
+test('clips copied while archive opt-out is being saved never reach the model', async () => {
+    const h = await makeHarness();
+    try {
+        await enableBatches(h);
+        const save = h.settingsStore.save.bind(h.settingsStore);
+        h.settingsStore.save = async settings => {
+            if (!settings.clipboardArchiveEnabled) await captureClips(h, 'during opt-out', 6);
+            await save(settings);
+        };
+        await h.service.setClipboardArchiveEnabled({ enabled: false, clearExistingArchive: false });
+        await h.service.setClipboardArchiveEnabled({ enabled: true, clearExistingArchive: false });
+        await h.service.setAutoCategorizeEnabled(true);
+        await captureClips(h, 'after opt-in', 5);
+        await waitForBatch(() => h.sent.some(s => s.request.userPrompt.includes('after opt-in')));
+        assert.equal(h.sent.length, 1);
+        assert.doesNotMatch(h.sent[0].request.userPrompt, /during opt-out/);
+        assert.match(h.sent[0].request.userPrompt, /after opt-in 5/);
     } finally { await h.cleanup(); }
 });

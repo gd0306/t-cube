@@ -25,13 +25,18 @@ export class ClipboardHistoryRecorder {
     private archiveEnabled = false;
     private archive = new ClipboardArchive();
     private archiveWriteChain: Promise<void> = Promise.resolve();
+    private pendingArchiveSave?: ClipboardArchive;
+    private onArchiveCleared?: () => void;
     private onNewTextRecorded: ((entry: ClipboardHistoryEntry) => void) | undefined;
     private readonly newTextListeners = new Set<(entry: ClipboardHistoryEntry) => void>();
     private readonly enabledListeners = new Set<(enabled: boolean) => void>();
     constructor(private readonly reader: ClipboardHistoryReader, private readonly changed: (state: ClipboardHistoryState) => void,
                 private readonly schedule: HistoryScheduler = schedulePolling) {}
     get state(): ClipboardHistoryState { return { isEnabled: this.enabled, entries: this.history.snapshot(), totalBytes: this.history.totalBytes, images: this.history.imageSnapshot(), totalImageBytes: this.history.totalImageBytes, imageNotice: this.imageNotice, recordingNotice: this.recordingNotice, archiveEnabled: this.archiveEnabled }; }
-    setNewTextListener(listener: ((entry: ClipboardHistoryEntry) => void) | undefined): void { this.onNewTextRecorded = listener; }
+    setNewTextListener(listener: ((entry: ClipboardHistoryEntry) => void) | undefined, onArchiveCleared?: () => void): void {
+        this.onNewTextRecorded = listener;
+        this.onArchiveCleared = onArchiveCleared;
+    }
     addNewTextListener(listener: (entry: ClipboardHistoryEntry) => void): () => void {
         this.newTextListeners.add(listener);
         return () => { this.newTextListeners.delete(listener); };
@@ -62,6 +67,7 @@ export class ClipboardHistoryRecorder {
     }
     async setArchiveEnabled(enabled: boolean, clearExisting: boolean): Promise<void> {
         if (enabled) {
+            await this.whenArchiveIdle();
             const loaded = this.archiveStore ? await this.archiveStore.load(Date.now()) : [];
             const nextArchive = new ClipboardArchive(loaded);
             const current = this.history.snapshot();
@@ -84,7 +90,9 @@ export class ClipboardHistoryRecorder {
         this.publish();
     }
     async clearArchiveOnly(): Promise<void> {
-        this.archive.clear();
+        this.onArchiveCleared?.();
+        this.pendingArchiveSave = undefined;
+        this.archive = new ClipboardArchive();
         const store = this.archiveStore;
         const next = this.archiveWriteChain.catch(() => {}).then(async () => {
             if (store) await store.removeFile();
@@ -101,12 +109,17 @@ export class ClipboardHistoryRecorder {
         await this.archiveWriteChain.catch(() => {});
     }
     private queueArchiveSave(): void {
-        if (!this.archiveEnabled || !this.archiveStore) return;
-        const snapshot = this.archive.snapshot();
+        if (!this.archiveEnabled || !this.archiveStore || this.pendingArchiveSave === this.archive) return;
+        // Capture the latest snapshot when the write starts, not once per queued edit.
+        const archive = this.archive;
+        this.pendingArchiveSave = archive;
         const store = this.archiveStore;
         this.archiveWriteChain = this.archiveWriteChain
-            .catch(() => {})
-            .then(() => store.save(snapshot))
+            .then(() => {
+                if (this.pendingArchiveSave !== archive) return;
+                this.pendingArchiveSave = undefined;
+                return store.save(archive.snapshot());
+            })
             .catch(() => { /* Keep memory state intact if archive disk save fails. */ });
     }
     private async persistArchiveNow(): Promise<void> {
@@ -149,8 +162,10 @@ export class ClipboardHistoryRecorder {
                     if (isText) {
                         const recorded = this.history.snapshot().find(entry => entry.text === text);
                         if (recorded) {
-                            if (this.archiveEnabled) {
-                                this.archive.record({ id: recorded.id, text: recorded.text, capturedAt: recorded.copiedAt, isPinned: Boolean(recorded.pinned), category: recorded.category, categorySource: recorded.categorySource });
+                            if (this.archiveEnabled && this.archive.record({
+                                id: recorded.id, text: recorded.text, capturedAt: recorded.copiedAt,
+                                isPinned: Boolean(recorded.pinned), category: recorded.category, categorySource: recorded.categorySource,
+                            })) {
                                 this.queueArchiveSave();
                             }
                             this.onNewTextRecorded?.(recorded);
@@ -183,16 +198,15 @@ export class ClipboardHistoryRecorder {
         this.imageNotice = undefined;
         this.recordingNotice = undefined;
         const recorded = this.history.snapshot().find(entry => entry.text === text);
-        if (recorded && this.archiveEnabled) {
-            this.archive.record({
-                id: recorded.id,
-                text: recorded.text,
-                capturedAt: recorded.copiedAt,
-                isPinned: Boolean(recorded.pinned),
-                category: recorded.category,
-                categorySource: recorded.categorySource,
-                sourceDeviceName: recorded.sourceDeviceName,
-            });
+        if (recorded && this.archiveEnabled && this.archive.record({
+            id: recorded.id,
+            text: recorded.text,
+            capturedAt: recorded.copiedAt,
+            isPinned: Boolean(recorded.pinned),
+            category: recorded.category,
+            categorySource: recorded.categorySource,
+            sourceDeviceName: recorded.sourceDeviceName,
+        })) {
             this.queueArchiveSave();
         }
         this.publish();
@@ -219,6 +233,21 @@ export class ClipboardHistoryRecorder {
         }
         if (updated || archiveUpdated) this.publish();
     }
+    applyAICategories(assignments: ReadonlyMap<string, string>, originalTexts: ReadonlyMap<string, string>): number {
+        if (!assignments.size) return 0;
+        let applied = 0;
+        let archiveChanged = false;
+        for (const entry of this.history.snapshot()) {
+            const category = assignments.get(entry.id);
+            if (!category || entry.category || entry.sourceDeviceName || entry.text !== originalTexts.get(entry.id)) continue;
+            if (!this.history.setCategory(entry.id, category, 'ai')) continue;
+            applied++;
+            if (this.archiveEnabled && this.archive.setCategory(entry.id, category, 'ai')) archiveChanged = true;
+        }
+        if (archiveChanged) this.queueArchiveSave();
+        if (applied) this.publish();
+        return applied;
+    }
     delete(id: string): void {
         this.history.delete(id);
         this.recordingNotice = undefined;
@@ -229,11 +258,7 @@ export class ClipboardHistoryRecorder {
         this.generation++; this.lastSequence = this.sequence();
         this.history.clear();
         if (this.archiveEnabled) {
-            this.archive.clear();
-            const store = this.archiveStore;
-            if (store) {
-                this.archiveWriteChain = this.archiveWriteChain.catch(() => {}).then(() => store.removeFile()).catch(() => {});
-            }
+            void this.clearArchiveOnly().catch(() => {});
         }
         this.imageNotice = undefined; this.recordingNotice = undefined;
         this.publish();
@@ -254,7 +279,7 @@ export class ClipboardHistoryRecorder {
     }
     dispose(): void {
         this.generation++; this.enabled = false; this.disposed = true;
-        this.onNewTextRecorded = undefined;
+        this.setNewTextListener(undefined);
         this.newTextListeners.clear();
         this.enabledListeners.clear();
         this.stopTimer?.(); this.stopTimer = undefined; this.history.clear();

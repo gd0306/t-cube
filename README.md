@@ -36,6 +36,7 @@ Published releases provide ready-to-run installation packages:
 | **Windows** | `0.26.2` | [T-Cube-0.26.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.26.2/T-Cube-0.26.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
+> - The `0.26.3` source batches classification results into one update and improves AI card placement on narrow displays. Both published installers are still `0.26.2`. [Stability and performance checks](docs/verification/2026-12-12-0.26.3-stability.md).
 > - `0.26.2` adds a preview before sending manual digests. If you use automatic classification, macOS now resumes queued batches after foreground work finishes.
 > - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.2).
 > - `0.26.0` introduces **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)**: opt-in (off by default) with 3-step key pairing, client-side HKDF-SHA256 + AES-256-GCM encryption for plain text and device names over the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) or a self-hosted `server/clipboard-sync/` server, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry send confirmation.
@@ -212,7 +213,7 @@ open /Applications/T-Cube.app
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.26.2.dmg
+open build/T-Cube-0.26.3.dmg
 ```
 
 ### Windows (Electron + Three.js)

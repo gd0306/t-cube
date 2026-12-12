@@ -41,10 +41,10 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
 .header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); -webkit-app-region: drag; user-select: none; flex-shrink: 0; }
 .header button { -webkit-app-region: no-drag; }
 .badge-icon { width: 24px; height: 24px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: #fff; font-weight: 700; font-size: 12px; }
-.header-title { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.model-pill { font-size: 10px; padding: 2px 7px; border-radius: 999px; background: var(--surface-subtle); color: var(--muted); white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.header-title { min-width: 0; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.model-pill { flex-shrink: 0; font-size: 10px; padding: 2px 7px; border-radius: 999px; background: var(--surface-subtle); color: var(--muted); white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 .spacer { flex: 1; }
-.icon-btn { width: 26px; height: 26px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font: inherit; }
+.icon-btn { flex-shrink: 0; width: 26px; height: 26px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font: inherit; }
 .icon-btn:hover:not(:disabled) { background: var(--surface-subtle); color: var(--text); }
 .icon-btn:disabled { opacity: 0.4; cursor: default; }
 
@@ -93,6 +93,11 @@ textarea:focus, input[type="text"]:focus { border-color: var(--accent); }
 
 .status-bar { padding: 6px 12px; font-size: 11px; color: var(--muted); background: var(--surface-subtle); border-top: 1px solid var(--border); flex-shrink: 0; }
 .footer { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); flex-shrink: 0; }
+#run-manual-btn { max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 340px) {
+    .footer { gap: 4px; padding-inline: 8px; }
+    .footer .btn { padding-inline: 7px; }
+}
 .footer-hint { font-size: 11px; color: var(--muted); }
 
 .btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 8px; padding: 5px 11px; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }

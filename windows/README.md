@@ -1,12 +1,14 @@
 # T-Cube for Windows
 
-Version **0.26.2** targets Windows 10 22H2 / Windows 11, x64. It includes opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步** with 3-step key pairing, local HKDF-SHA256 + AES-256-GCM plain-text encryption, the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) plus self-hosted `server/clipboard-sync/` support, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry confirmation. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-12-0.26.2-release.md).
+Source version **0.26.3** targets Windows 10 22H2 / Windows 11, x64. It includes opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步** with 3-step key pairing, local HKDF-SHA256 + AES-256-GCM plain-text encryption, the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) plus self-hosted `server/clipboard-sync/` support, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry confirmation. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-12-0.26.2-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
 Changing the provider, protocol or endpoint requires a new key for authenticated requests. Keyless requests omit the key. The selected endpoint receives the text being processed and required authentication data, including background requests for opt-in classification and weekly digests. Batch classification and digests exclude clipboard entries tagged with a source device. Sensitive-text detection covers only some formats.
 
 Under **AI 助手**, switch between **模型配置**, **隐私与自动化** and **快捷指令**. For another model, choose **仅保存** to keep your current selection or **保存并启用** to switch. The action bar stays visible in small settings windows. Automatic classification only includes new local clips after opt-in. Review the week, item counts and model before sending a manual digest. One eligible item is enough for a manual report. Reminders and automatic generation require at least three.
+
+In `0.26.3`, automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. The published installer remains `0.26.2`. [Stability and performance checks](../docs/verification/2026-12-12-0.26.3-stability.md).
 
 ## Installer
 

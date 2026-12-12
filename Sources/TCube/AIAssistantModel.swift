@@ -114,6 +114,7 @@ final class AIAssistantModel: ObservableObject {
         self.history = history
         self.library = library
         history.attachArchive(store: archiveStore, enabled: settings.clipboardArchiveEnabled)
+        history.onArchiveCleared = { [weak self] in self?.resetAutoQueue() }
         history.onArchiveEntryRecorded = { [weak self] id in
             self?.handleNewArchivedEntry(id)
         }
@@ -214,6 +215,9 @@ final class AIAssistantModel: ObservableObject {
                 try settingsStore.save(previousSettings)
                 if changed, let oldKey { try credentialsStore.setAPIKey(oldKey, for: cleaned.id) }
                 throw error
+            }
+            if previousSettings.activeProfile?.id == cleaned.id && (clearAPIKey || !trimmedKey.isEmpty) {
+                resetAutoQueue()
             }
             settings = candidate
             settingsLoadError = nil
@@ -376,12 +380,7 @@ final class AIAssistantModel: ObservableObject {
                 let validIDs = Set(candidates.map(\.id))
                 let assignments = try AIPromptBuilder.parseCategoryAssignments(response.text, validIDs: validIDs)
                 let originals = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0.text) })
-                var applied = 0
-                for (id, category) in assignments {
-                    guard let current = history.entries.first(where: { $0.id == id }),
-                          current.text == originals[id], current.category == nil, current.sourceDeviceName == nil else { continue }
-                    if history.setCategory(category, source: .ai, for: id) { applied += 1 }
-                }
+                let applied = history.applyAICategories(assignments, originalTexts: originals)
                 let summary = ClipboardCategorizeSummary(categorizedCount: applied, skippedSensitiveCount: skippedSensitive)
                 return .success(summary)
             } catch let error as AIError {
