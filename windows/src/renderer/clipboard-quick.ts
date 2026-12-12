@@ -489,7 +489,7 @@ export class ClipboardQuickPanel {
                     if (this.disposed || gen !== this.categorizeGen) return;
                     this.message = summary.categorizedCount > 0
                         ? `已分类 ${summary.categorizedCount} 条。`
-                        : '暂无需要分类的新记录。';
+                        : '暂无可批量分类的本机记录。';
                 }).catch(err => {
                     if (this.disposed || gen !== this.categorizeGen) return;
                     this.message = err instanceof Error ? err.message : String(err);
@@ -499,6 +499,7 @@ export class ClipboardQuickPanel {
                     this.render();
                 });
             });
+            catBtn.title = '仅批量处理本机未分类记录，跳过带设备来源的记录和疑似敏感内容';
             catBtn.disabled = this.busy || this.categorizing;
             footer.append(catBtn);
         }

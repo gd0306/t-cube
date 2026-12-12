@@ -4,6 +4,7 @@ import Foundation
 public enum SensitiveTextFilter {
     private static let patterns: [NSRegularExpression] = {
         let rawPatterns = [
+            #"tcube-(?:[a-z0-9]{6}-){3}[a-z0-9]{6}"#,
             // PEM private keys
             #"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"#,
             // OpenAI / Anthropic / common sk- tokens (at least 20 trailing token chars)
@@ -34,7 +35,7 @@ public enum SensitiveTextFilter {
     }
 
     public static func isSensitive(_ snippet: TextSnippet) -> Bool {
-        if isSensitive(snippet.body) { return true }
-        return snippet.fields.contains { isSensitive($0.value) }
+        if isSensitive(snippet.title) || isSensitive(snippet.group) || isSensitive(snippet.body) { return true }
+        return snippet.fields.contains { isSensitive($0.label) || isSensitive($0.value) }
     }
 }

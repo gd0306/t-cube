@@ -1,0 +1,65 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { chromium } = require("../../windows/node_modules/playwright");
+
+const root = path.resolve(__dirname, "..");
+const base = "https://preview.invalid";
+const copy = require("../copy.json");
+const release = require("../release.json");
+
+async function run() {
+    const script = await fs.readFile(path.join(root, "app.js"), "utf8");
+    assert.deepEqual(JSON.parse(script.match(/^const translations = (.*);$/m)[1]), copy);
+    const browser = await chromium.launch({ channel: process.env.TCUBE_BROWSER_CHANNEL || "chrome" });
+    try {
+        const page = await browser.newPage({ reducedMotion: "reduce", locale: "zh-CN" });
+        const errors = [];
+        page.on("pageerror", error => errors.push(error.message));
+        await page.route("**/*", async route => {
+            const url = new URL(route.request().url());
+            const file = path.resolve(root, "." + url.pathname);
+            if (url.origin !== base || !file.startsWith(root + path.sep)) return route.abort();
+            return route.fulfill({ path: file });
+        });
+        await page.goto(base + "/index.html#ai-details");
+        const details = page.locator("#ai-details");
+        assert.ok(await details.evaluate(node => node.open));
+        for (const lang of ["zh", "en"]) {
+            if (lang === "en") await page.locator("[data-language]").click();
+            for (const width of [1440, 1024, 768, 390, 320]) {
+                await page.setViewportSize({ width, height: 860 });
+                for (const colorScheme of ["light", "dark"]) {
+                    await page.emulateMedia({ colorScheme });
+                    await page.evaluate(() => document.fonts.ready);
+                    assert.equal(await page.locator("#ai h3").innerText(), copy.aiTitle[lang]);
+                    const example = page.locator(".ai-example");
+                    await example.locator("summary").click();
+                    assert.ok(await example.locator("li").first().isVisible());
+                    assert.equal(await example.locator("li").first().innerText(), copy.aiFirst[lang]);
+                    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+                        'Page overflow at ' + width + ' / ' + lang);
+                    if (process.env.TCUBE_SITE_SCREENSHOTS && [1440, 390].includes(width)) {
+                        await page.locator("#ai").screenshot({ path: path.join(process.env.TCUBE_SITE_SCREENSHOTS,
+                            'ai-' + width + '-' + lang + '-' + colorScheme + '.png') });
+                    }
+                    await example.locator("summary").click();
+                }
+            }
+            await details.locator("summary").click();
+            assert.equal(await details.evaluate(node => node.open), false);
+            await page.locator('a[href="#ai-details"]').click();
+            assert.ok(await details.evaluate(node => node.open));
+            assert.equal(await page.evaluate(() => document.activeElement?.parentElement?.id), "ai-details");
+        }
+        for (const asset of release.assets.filter(a => /[.](exe|dmg)$/.test(a.name))) {
+            assert.ok(await page.locator('a[data-download]').evaluateAll((nodes, url) =>
+                nodes.some(node => node.href === url), asset.url));
+        }
+        assert.deepEqual(errors, []);
+        console.log("AI section, sample, deep links, downloads and layout passed in 20 configurations.");
+    } finally {
+        await browser.close();
+    }
+}
+run().catch(error => { console.error(error); process.exitCode = 1; });

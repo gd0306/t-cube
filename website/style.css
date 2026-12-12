@@ -1456,6 +1456,18 @@ kbd {
     margin: 0 0 20px 0;
 }
 
+.ai-example {
+    margin: 22px 0;
+    padding-left: 16px;
+    border-left: 2px solid var(--border-subtle);
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.ai-example p { margin: 4px 0 8px; font-size: inherit; }
+.ai-example summary { cursor: pointer; font-weight: 600; color: var(--text-primary); }
+.ai-example ul { margin: 8px 0 0; padding-left: 18px; color: var(--text-secondary); }
+
 .privacy-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;

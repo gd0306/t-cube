@@ -811,3 +811,43 @@ test('clipboard-quick supports manual sync push, sensitive confirmation, escape/
         await browser.close();
     }
 });
+
+test('closing the AI card discards pending input and reopening preserves host truncation', async t => {
+    const { existsSync } = await import('node:fs');
+    const { build } = await import('esbuild');
+    const { chromium } = await import('playwright');
+    const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+    if (!existsSync(chrome)) return t.skip('Google Chrome not found');
+    const bundle = await build({
+        entryPoints: ['src/renderer/cube-ai.ts'], bundle: true, write: false, platform: 'browser',
+    });
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(3000);
+        await page.setContent('<main id="app"></main>');
+        await page.addScriptTag({ content: `
+            window.sent = [];
+            window.tcube = {
+                onAIStateChanged(handler) { window.change = handler; },
+                onCubeAIActionOpened(handler) { window.openCard = handler; },
+                async dismissCubeAI() {},
+                async runDirectAITextAction({ text }) { sent.push(text); return { output: 'result' }; }
+            };
+            window.demo = (isConfigured, sourceText, truncated) => openCard({
+                target: {kind:'builtIn', actionId:'translate', name:'中英互译'},
+                slotTitle:'中英互译', aiState:{isConfigured}, existingGroups:[], sourceText, truncated
+            });
+        ` });
+        await page.addScriptTag({ content: bundle.outputFiles[0].text });
+        await page.evaluate("demo(false, 'previous text', false)");
+        await page.getByRole('button', { name: '关闭', exact: true }).click();
+        await page.evaluate('change({isConfigured:true})');
+        assert.equal(await page.evaluate('sent.length'), 0);
+        await page.evaluate("demo(true, '长'.repeat(12000), true)");
+        assert.deepEqual(await page.evaluate('sent.map(text => text.length)'), [12000]);
+        assert.match(await page.locator('#app').innerText(), /已截取/);
+    } finally {
+        await browser.close();
+    }
+});

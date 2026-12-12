@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <title>T-Cube — 3D 桌面启动器</title>
-    <meta name="description" content="T-Cube 是一款适用于 macOS 和 Windows 的透明 3D 桌面启动器。六面快捷入口、剪贴板、常用内容、本地 AI 助手与显示器控制，尽在一个立方体。">
+    <meta name="description" content="T-Cube 是一款适用于 macOS 和 Windows 的透明 3D 桌面启动器。六面快捷入口、剪贴板、常用内容、AI 快捷指令与显示器控制，尽在一个立方体。">
     <link rel="canonical" href="https://tcube.gd306.cn/">
     <meta property="og:type" content="website">
     <meta property="og:title" content="T-Cube — 3D 桌面启动器">
@@ -30,8 +30,8 @@
             root.style.colorScheme = resolved;
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=20261210-sync">
-    <script src="app.js?v=20261210-sync" defer></script>
+    <link rel="stylesheet" href="style.css?v=20261212-ai">
+    <script src="app.js?v=20261212-ai" defer></script>
 </head>
 <body>
     <a class="skip-link" href="#main"><span data-i18n="t55">跳到主要内容</span></a>
@@ -45,6 +45,7 @@
             </a>
             <nav aria-label="主要导航 / Main navigation">
                 <a href="#experience"><span data-i18n="t0">产品</span></a>
+                <a href="#ai">AI</a>
                 <a href="#sync"><span data-i18n="navSync">跨端同步</span></a>
                 <a href="#details"><span data-i18n="t2">功能</span></a>
                 <a href="#download"><span data-i18n="t56">下载</span></a>
@@ -92,7 +93,7 @@
                     <h1 data-i18n="heroTitle">常用的一切，
 就在手边。</h1>
 
-                    <p data-i18n="t59" class="hero-description">应用、文件、剪贴板、显示器与本地 AI 助手。
+                    <p data-i18n="t59" class="hero-description">应用、文件、剪贴板、显示器与 AI 快捷指令。
 一个悬浮立方体，接起桌面日常。</p>
 
                     <div class="hero-actions">
@@ -145,7 +146,7 @@
                 <span class="section-eyebrow" data-i18n="featuresBadge">核心特性</span>
                 <h2 data-i18n="expSectionTitle">一个桌面工作台，
 顺手接起全部日常。</h2>
-                <p data-i18n="expSectionLead">从六面入口、贴边与显示器控制，到本机剪贴板、模板库与自带大模型。</p>
+                <p data-i18n="expSectionLead">从六面快捷入口、贴边与显示器控制，到剪贴板、模板库和可选的 AI 助手。</p>
             </div>
 
             <div class="bento-grid" data-spotlight-group>
@@ -258,12 +259,23 @@
                     </div>
                 </div>
 
-                <!-- Bento 5: Local LLM AI Assistant (Span 12) -->
+                <!-- Bento 5: AI Assistant (Span 12) -->
                 <div class="bento-card bento-col-12 privacy-bento reveal-item" id="ai">
                     <div class="privacy-copy">
-                        <h3 data-i18n="aiTitle">本机大模型，
-直接钉在立方体上。</h3>
-                        <p data-i18n="aiLead">在设置中配置自有 API Key 或本地 Ollama：既可一键配出「沟通面」与贴边悬浮结果卡片，也能为剪贴板与常用内容带来智能分类和每周汇总。</p>
+                        <h3 data-i18n="aiTitle">复制一段消息，
+提取待办。</h3>
+                        <p data-i18n="aiLead">配置模型后，把「提取待办」放到立方体上。复制消息，点一下格位，在旁边的卡片里编辑结果，再复制或粘贴到原处。</p>
+                        <div class="ai-example">
+                            <strong data-i18n="aiSample">示例消息</strong>
+                            <p data-i18n="aiMessage">“周四下班前把发布说明发给小林，周五上午再确认回滚方案。”</p>
+                            <details>
+                                <summary data-i18n="aiExtract">查看提取结果</summary>
+                                <ul>
+                                    <li data-i18n="aiFirst">周四下班前 · 将发布说明发给小林</li>
+                                    <li data-i18n="aiSecond">周五上午 · 确认回滚方案</li>
+                                </ul>
+                            </details>
+                        </div>
                         <a class="text-link" href="#ai-details">
                             <span data-i18n="aiMore">协议与隐私边界</span>
                             <span aria-hidden="true">→</span>
@@ -271,20 +283,20 @@
                     </div>
                     <div class="privacy-grid">
                         <div class="privacy-card">
-                            <h4 data-i18n="aiCard1Title">多供应商与本机密钥</h4>
-                            <p data-i18n="aiCard1Body">内置 OpenAI、Claude、Gemini、DeepSeek、通义千问、智谱 GLM、Kimi、OpenRouter、Ollama 与自定义入口；API Key 只写不回显并仅留本机，绝不随备份导出。</p>
+                            <h4 data-i18n="aiCard1Title">选择本机或远端模型</h4>
+                            <p data-i18n="aiCard1Body">可连接本机 Ollama，也可使用 OpenAI、Claude、Gemini、DeepSeek 等服务。远端服务会收到处理内容和必要的鉴权信息。</p>
                         </div>
                         <div class="privacy-card">
                             <h4 data-i18n="aiCard2Title">智能分类与可选 7 天归档</h4>
-                            <p data-i18n="aiCard2Body">按需开启非敏感纯文本 7 天归档（默认关闭），剪贴板支持 6 类 AI 筛选与低频自动分类，常用内容支持预览确认式 AI 分组。</p>
+                            <p data-i18n="aiCard2Body">按 6 类筛选剪贴板记录。可选低频自动分类和本地 7 天纯文本归档。常用内容的分组建议由你预览确认。</p>
                         </div>
                         <div class="privacy-card">
-                            <h4 data-i18n="aiCard3Title">立方体 AI 入口与「沟通面」</h4>
-                            <p data-i18n="aiCard3Body">一键套用「沟通面」（中英互译 · 润色改写 · 提取待办 · 整理成模板）或将最多 20 条自定义指令固定到立方体；复制后轻点即在旁展开磨砂结果卡片，可原地编辑后再复制、粘贴或一键存为模板，且不因点外部误关。</p>
+                            <h4 data-i18n="aiCard3Title">一键套用「沟通面」</h4>
+                            <p data-i18n="aiCard3Body">一次放入中英互译、润色改写、提取待办和整理成模板。也可创建最多 20 条自定义指令，按需绑定到格位。</p>
                         </div>
                         <div class="privacy-card">
-                            <h4 data-i18n="aiCard4Title">每周汇总总结</h4>
-                            <p data-i18n="aiCard4Body">按自然周汇总非敏感剪贴板与常用内容变更，生成本机 Markdown 周报（保留近 52 周），支持导出 .md、定时提醒与立方体一键直达。</p>
+                            <h4 data-i18n="aiCard4Title">每周汇总</h4>
+                            <p data-i18n="aiCard4Body">按周整理剪贴板和常用内容变更。本机保留最近 52 期，可导出 Markdown。可选定时提醒或后台自动生成。</p>
                         </div>
                     </div>
                 </div>
@@ -306,8 +318,8 @@
                             <p data-i18n="t110">剪贴板默认仅存内存、退出即清；开启 7 天归档后仅留非敏感纯文本且不进配置备份。图片始终纯内存。</p>
                         </div>
                         <div class="privacy-card">
-                            <h4 data-i18n="t111">无遥测、默认纯本地</h4>
-                            <p data-i18n="t112">配置、API Key、同步密钥与周报均保存在本机且绝不随备份导出。AI 仅在触发时直连模型；跨设备同步默认关闭，开启后纯文本在客户端加密再过盲中继。</p>
+                            <h4 data-i18n="t111">本机存储与配置备份</h4>
+                            <p data-i18n="t112">可导出启动器配置。备份不含 AI 设置、API Key、同步密钥、剪贴板归档和周报。跨设备同步默认关闭。</p>
                         </div>
                     </div>
                 </div>
@@ -606,12 +618,12 @@ Windows 直接 Ctrl+V。</h2>
 
                 <details class="feature-detail" id="ai-details">
                     <summary>
-                        <span data-i18n="aiDetailSummary">本地 AI 助手与每周汇总</span>
+                        <span data-i18n="aiDetailSummary">AI 助手与每周汇总</span>
                         <span class="detail-plus" aria-hidden="true"></span>
                     </summary>
                     <ul>
-                        <li data-i18n="aiDetail1">内置 10 个供应商预设与自定义配置，原生支持 OpenAI 兼容、Anthropic 与 Google Gemini 三种协议，强制 HTTPS 或本机 localhost，兼容深度思考模型。</li>
-                        <li data-i18n="aiDetail2">API Key 只写不回显并仅留本机（macOS 采用 0600 权限受限文件，Windows 采用 DPAPI safeStorage 加密），与 AI 设置、归档和周报一样绝不随配置备份导出。</li>
+                        <li data-i18n="aiDetail1">提供 9 个供应商预设和自定义配置，支持 OpenAI 兼容、Anthropic 和 Google Gemini 三种协议。远端接口须使用 HTTPS，本机回环地址也可使用 HTTP。</li>
+                        <li data-i18n="aiDetail2">API Key 保存在本机，鉴权时发送到配置的接口。macOS 使用 0600 权限文件。Windows 优先使用 DPAPI 加密，不可用时改用受限文件。配置备份不含 AI 设置、密钥、归档和周报。</li>
                         <li data-i18n="aiDetail3">可选剪贴板本地 7 天纯文本归档（默认关闭，最多 7 天 / 500 条 / 4 MiB），支持固定 6 类 AI 分类筛选、手动调整与低频批量自动分类（5 条或 10 分钟）。</li>
                         <li data-i18n="aiDetail4">支持将 5 项内置 AI 快捷指令（中英互译、润色改写、提炼要点、提取待办、整理成模板）或最多 20 条自定义指令固定到立方体，并一键套用「沟通面」预设；点击后在立方体旁展开磨砂／亚克力结果卡片（12,000 字符上限、敏感内容二次确认、防误关且保护不贴边收起），支持原地编辑后复制／粘贴或同卡片一键存入常用内容库。</li>
                         <li data-i18n="aiDetail5">每周汇总按自然周聚合非敏感剪贴板与常用内容变更，生成结构化 Markdown 周报（本机保留近 52 周），支持导出 .md、存入常用内容、跨周定时提醒或自动生成，并可绑定为立方体内置动作。</li>
@@ -642,7 +654,7 @@ Windows 直接 Ctrl+V。</h2>
                         <li data-i18n="t31">复用纹理并限制缓存；修改外观即时保存，仅重置当前外观，不影响入口和位置。</li>
                         <li data-i18n="t32">配置导入／导出提供预览、自动滚动备份（保留近 10 份并支持删除）、恢复与失效入口重连；损坏配置保留。显示器映射独立保存。</li>
                         <li data-i18n="t33">安装版首次启动默认开启登录自启，可关闭并记住；尊重系统批准和禁用状态。</li>
-                        <li data-i18n="t34">核心功能本地运行，无遥测、无账号体系。跨设备同步默认关闭，开启后仅将本地 AES-256-GCM 加密密文发往盲中继；网页图标从已配置站点匿名获取；版本提醒访问 GitHub；AI 助手仅在触发时直连你配置的模型接口。</li>
+                        <li data-i18n="t34">核心功能本地运行，无遥测、无需账号。网页图标从已配置站点获取，版本检查访问 GitHub。跨设备同步默认关闭。AI 请求发给所选接口，启用自动分类或自动周报后也会在后台发送。</li>
                     </ul>
                 </details>
             </div>
@@ -750,10 +762,10 @@ Windows 直接 Ctrl+V。</h2>
 
                 <details class="faq">
                     <summary>
-                        <span data-i18n="aiFaqQ">AI 助手会上传我的 API Key 或敏感信息吗？</span>
+                        <span data-i18n="aiFaqQ">使用 AI 时，哪些内容会发送给模型服务？</span>
                         <span class="detail-plus" aria-hidden="true"></span>
                     </summary>
-                    <p data-i18n="aiFaqA">不会。API Key 仅保存在你的本机受保护存储中（macOS 为 0600 文件，Windows 经 DPAPI 加密），不回显、不进备份、不经过任何第三方中转，仅在你触发 AI 功能时直连你配置的接口。批量分类、本地归档与每周汇总会自动跳过疑似密钥、私钥与 JWT；单条手动 AI 操作遇到敏感文本前也会二次确认。</p>
+                    <p data-i18n="aiFaqA">测试连接会向配置的接口发送测试请求和必要的鉴权信息。使用 AI 时，接口还会收到指令及处理所需的文本，例如剪贴板内容或常用片段。开启自动分类或自动周报后，应用会在后台发送相关内容。敏感检测只能识别部分格式，请勿提交机密信息。若希望内容留在本机，请使用在本机运行且不转发请求的模型服务。</p>
                 </details>
 
                 <details class="faq">

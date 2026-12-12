@@ -88,8 +88,7 @@ final class ClipboardSyncSettingsDraftController: ObservableObject {
         if let history {
             ok = history.copyTextWithoutRecording(key)
         } else {
-            pasteboard.clearContents()
-            ok = pasteboard.setString(key, forType: .string)
+            ok = ClipboardHistoryModel.writePrivateText(key, to: pasteboard)
         }
         localFeedback = ok
             ? "已复制同步密钥（已跳过剪贴板历史，不会同步到其他设备）。"

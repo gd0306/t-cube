@@ -298,3 +298,14 @@ test('stores encrypt credentials via cipher, cap digests at 52, refuse corrupt w
         await rm(dir, { recursive: true, force: true });
     }
 });
+
+test('sync keys, snippet metadata and group hints are protected', () => {
+    const secret = 'tcube-123abc-de4567-123abc-abcd12';
+    assert.ok(isSensitiveText(secret));
+    const item = { id: 'one', body: 'safe', title: 'note', group: '', fields: [], isFavorite: false };
+    assert.ok(isSensitiveSnippet({ ...item, title: secret }));
+    assert.ok(isSensitiveSnippet({ ...item, group: secret }));
+    assert.ok(isSensitiveSnippet({ ...item, fields: [{ id: 'two', label: secret, value: 'safe' }] }));
+    assert.ok(!AIPromptBuilder.structuredSnippetRequest('safe', [secret]).systemPrompt.includes(secret));
+    assert.ok(!AIPromptBuilder.snippetGroupRequest([item], [secret]).systemPrompt.includes(secret));
+});

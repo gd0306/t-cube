@@ -1,4 +1,4 @@
-import type { AIAssistantState, BuiltInAITextActionId, CubeAIActionOpenPayload } from '../shared/ai-assistant';
+import { modelEndpointLabel, type AIAssistantState, type BuiltInAITextActionId, type CubeAIActionOpenPayload } from '../shared/ai-assistant';
 import type { SnippetField } from '../shared/productivity';
 import { templateVariables } from '../core/snippet-template';
 
@@ -66,7 +66,6 @@ function normalizeSource(raw: string): void {
         sourceTruncated = true;
     } else {
         sourceText = raw;
-        sourceTruncated = false;
     }
 }
 
@@ -156,8 +155,10 @@ async function runAction(confirmedSensitive = false): Promise<void> {
 
 async function rereadClipboardAndRun(): Promise<void> {
     statusMessage = '';
+    const generation = ++requestGeneration;
     try {
         const clip = await window.tcube.readCubeAIClipboard();
+        if (generation !== requestGeneration) return;
         if (!clip.text.trim()) {
             sourceText = '';
             sourceTruncated = false;
@@ -171,6 +172,7 @@ async function rereadClipboardAndRun(): Promise<void> {
         sourceExpanded = false;
         void runAction(false);
     } catch (error) {
+        if (generation !== requestGeneration) return;
         statusMessage = cleanError(error);
         render();
     }
@@ -278,6 +280,14 @@ function buildSourceSection(): HTMLElement | null {
     return box;
 }
 
+function updateModelLabel(model: HTMLElement): void {
+    const settings = aiState?.settings;
+    const active = settings?.profiles.find(profile => profile.id === settings.activeProfileID);
+    model.hidden = !aiState?.activeProfileName;
+    model.textContent = active ? modelEndpointLabel(active) + ' · ' + active.name : aiState?.activeProfileName ?? '';
+    model.title = active ? new URL(active.baseURL).host : '';
+}
+
 function render(): void {
     app.replaceChildren();
     const accent = accentForTarget(target);
@@ -288,9 +298,9 @@ function render(): void {
     icon.style.background = accent.color;
     const title = el('span', 'header-title', actionTitle);
     header.append(icon, title);
-    if (aiState?.activeProfileName) {
-        header.append(el('span', 'model-pill', aiState.activeProfileName));
-    }
+    const model = el('span', 'model-pill');
+    updateModelLabel(model);
+    header.append(model);
     header.append(el('span', 'spacer'));
 
     const regenBtn = el('button', 'icon-btn', '↻');
@@ -305,7 +315,7 @@ function render(): void {
     closeBtn.title = '关闭（Esc）';
     closeBtn.setAttribute('aria-label', '关闭');
     closeBtn.onclick = () => {
-        requestGeneration++;
+        resetCard();
         void window.tcube.dismissCubeAI();
     };
     header.append(regenBtn, closeBtn);
@@ -316,12 +326,12 @@ function render(): void {
     if (phase === 'notConfigured') {
         const card = el('div', 'prompt-card');
         card.append(
-            el('h2', undefined, '尚未配置本地 AI 助手'),
+            el('h2', undefined, '尚未配置 AI 助手'),
             el('p', undefined, '请先在「设置 → AI 助手」配置模型接口与 API Key（或本地 Ollama），配置后即可一键使用立方体 AI 动作。'),
         );
         const openBtn = el('button', 'btn primary', '打开 AI 助手设置');
         openBtn.type = 'button';
-        openBtn.onclick = () => { void window.tcube.openAISettings(); };
+        openBtn.onclick = () => { resetCard(); void window.tcube.openAISettings(); };
         card.append(openBtn);
         body.append(card);
     } else if (phase === 'missingCustomAction') {
@@ -332,7 +342,7 @@ function render(): void {
         );
         const openBtn = el('button', 'btn primary', '前往 AI 助手配置');
         openBtn.type = 'button';
-        openBtn.onclick = () => { void window.tcube.openAISettings(); };
+        openBtn.onclick = () => { resetCard(); void window.tcube.openAISettings(); };
         card.append(openBtn);
         body.append(card);
     } else if (phase === 'awaitingInput') {
@@ -399,7 +409,7 @@ function render(): void {
         retryBtn.onclick = () => { void runAction(false); };
         const settingsBtn = el('button', 'btn small', 'AI 助手设置');
         settingsBtn.type = 'button';
-        settingsBtn.onclick = () => { void window.tcube.openAISettings(); };
+        settingsBtn.onclick = () => { resetCard(); void window.tcube.openAISettings(); };
         actions.append(retryBtn, settingsBtn);
         banner.append(actions);
         body.append(banner);
@@ -565,7 +575,7 @@ document.addEventListener('keydown', event => {
     if (event.isComposing) return;
     if (event.key === 'Escape') {
         event.preventDefault();
-        requestGeneration++;
+        resetCard();
         void window.tcube.dismissCubeAI();
         return;
     }
@@ -584,12 +594,26 @@ document.addEventListener('keydown', event => {
     }
 });
 
+function resetCard(): void {
+    requestGeneration++;
+    target = null;
+    aiState = null;
+    phase = 'idle';
+    sourceText = resultText = draftTitle = draftGroup = draftBody = '';
+    sourceExpanded = sourceTruncated = draftIsTemplate = false;
+    draftFields = [];
+    existingGroups = [];
+    app.replaceChildren();
+}
+
 window.tcube.onAIStateChanged(nextState => {
+    if (!target) return;
     aiState = nextState;
-    if (phase === 'notConfigured' && nextState.isConfigured && target) {
-        if (sourceText.trim()) void runAction(false);
-        else { phase = 'awaitingInput'; sourceExpanded = true; render(); }
-    } else {
+    const model = app.querySelector<HTMLElement>('.model-pill');
+    if (model) updateModelLabel(model);
+    if (phase === 'notConfigured' && nextState.isConfigured) {
+        phase = 'awaitingInput';
+        sourceExpanded = true;
         render();
     }
 });
@@ -612,6 +636,8 @@ window.tcube.onCubeAIActionOpened(payload => {
     draftFields = [];
 
     if (!aiState.isConfigured) {
+        sourceText = '';
+        sourceTruncated = false;
         sourceExpanded = false;
         phase = 'notConfigured';
         render();

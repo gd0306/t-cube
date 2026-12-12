@@ -4,7 +4,7 @@ import { ClipboardHistoryRecorder, clipboardHistoryOperations, type ClipboardHis
 import { readHistoryClipboardContent } from './history-clipboard-reader';
 import { clipboardHistoryFormatsAllowed, clipboardHistoryImageFormatsAllowed } from '../native/clipboard-history';
 import {app,BrowserWindow,clipboard,dialog,globalShortcut,ipcMain,safeStorage,screen,ClipboardItem} from 'electron';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { open, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {LauncherHost} from './application';
@@ -184,8 +184,15 @@ export class OfficeServices {
         this.libraryWindow?.hide();
         this.options.openAISettings?.();
     }
+    private copiedSyncKeyHash?: string;
+
     private async readCubeAIClipboardSnapshot(): Promise<{ text: string; truncated: boolean }> {
+        const sequence = clipboardSequenceNumber();
+        const empty = { text: '', truncated: false };
+        if (sequence === null || !clipboardHistoryFormatsAllowed()) return empty;
         const raw = await clipboard.readText();
+        if (sequence !== clipboardSequenceNumber() || !clipboardHistoryFormatsAllowed()) return empty;
+        if (this.copiedSyncKeyHash && createHash('sha256').update(raw).digest('hex') === this.copiedSyncKeyHash) return empty;
         if (raw.length > AI_LIMITS.maxCubeSourceChars) {
             return { text: raw.slice(0, AI_LIMITS.maxCubeSourceChars), truncated: true };
         }
@@ -219,7 +226,8 @@ export class OfficeServices {
         const display = screen.getDisplayMatching(anchorFrame);
         const bounds = cubeAIActionPanelBounds(anchorFrame, display.workArea, { width: 420, height: 460 });
         window.setBounds(bounds);
-        const clip = await this.readCubeAIClipboardSnapshot();
+        const clip = this.ai.getState().isConfigured
+            ? await this.readCubeAIClipboardSnapshot() : { text: '', truncated: false };
         const lib = await this.library.get().catch(() => ({ version: 1 as const, items: [] }));
         if (generation !== this.cubeAIGeneration || this.isRestoring || window.isDestroyed()) return;
         const existingGroups = [...new Set(lib.items.map(item => item.group).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
@@ -232,8 +240,8 @@ export class OfficeServices {
             existingGroups,
         };
         this.cubeAITarget = capturedTarget;
-        window.webContents.send(C.cubeAIActionOpened, payload);
         window.show();
+        window.webContents.send(C.cubeAIActionOpened, payload);
         window.focus();
     }
     dismissCubeAI(): void {
@@ -603,7 +611,11 @@ export class OfficeServices {
             },
             clearClipboardSyncSecret:value=>{ if (value !== undefined) throw new Error('Invalid sync secret request'); return this.clipboardSync.clearSecret(); },
             generateClipboardSyncKey:value=>{ if (value !== undefined) throw new Error('Invalid sync key request'); return this.clipboardSync.generateDraftKey(); },
-            copyClipboardSyncDraftKey:value=>this.clipboardSync.copyDraftKey(string(value, 512)),
+            copyClipboardSyncDraftKey:async value=>{
+                const key = string(value, 512).trim();
+                this.copiedSyncKeyHash = createHash('sha256').update(key).digest('hex');
+                await this.clipboardSync.copyDraftKey(key);
+            },
             testClipboardSyncConnection:value=>{
                 if (value !== undefined && typeof value !== 'string') throw new Error('Invalid connection test request');
                 if (typeof value === 'string' && value.length > 1024) throw new Error('Invalid server URL');
@@ -633,7 +645,8 @@ export class OfficeServices {
             void pending.then(() => this.pending.delete(pending), () => this.pending.delete(pending));
             return pending;
         }]));
-        registerFeatureIPC(ipcMain,this.options.role,tracked,()=>this.isRestoring,error=>this.options.host.reportError(error));
+        registerFeatureIPC(ipcMain, this.options.role, tracked, () => this.isRestoring,
+            error => this.options.host.reportError(error), () => this.isCubeAIVisible);
     }
     dispose(){this.quickGeneration++;this.cubeAIGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.cubeAIWindow?.destroy();this.cubeAIWindow=null;this.imageProcessor.dispose();this.clipboardSync.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
 }

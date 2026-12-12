@@ -394,7 +394,7 @@ struct ClipboardHistoryView: View {
                         }
                         .buttonStyle(.bordered)
                         .disabled(model.entries.isEmpty)
-                        .help("对尚未分类的非敏感剪贴板记录进行批量 AI 分类（每次最多 30 条）")
+                        .help("对本机尚未分类的非敏感剪贴板记录进行批量 AI 分类（每次最多 30 条）")
                     }
                 }
                 Button(model.isEnabled ? "暂停记录" : "启用记录") {
@@ -780,8 +780,8 @@ struct ClipboardHistoryView: View {
             isCategorizing = false
             categorizeTask = nil
             switch result {
-            case .success:
-                model.status = ai.status
+            case .success(let summary):
+                model.status = "已分类 \(summary.categorizedCount) 条本机记录，跳过 \(summary.skippedSensitiveCount) 条疑似敏感内容。"
             case .failure(let error):
                 model.status = error.localizedDescription
             }

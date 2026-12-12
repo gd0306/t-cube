@@ -172,6 +172,11 @@ public struct AIProviderProfile: Identifiable, Codable, Equatable, Sendable {
         return trimmed
     }
 
+    public func sharesCredentialScope(with other: AIProviderProfile) -> Bool {
+        id == other.id && preset == other.preset && protocolKind == other.protocolKind
+            && normalizedBaseURL == other.normalizedBaseURL
+    }
+
     public var isLoopbackEndpoint: Bool {
         guard let components = URLComponents(string: normalizedBaseURL),
               let host = components.host?.lowercased() else { return false }
@@ -193,7 +198,8 @@ public struct AIProviderProfile: Identifiable, Codable, Equatable, Sendable {
               let scheme = components.scheme?.lowercased(),
               let host = components.host, !host.isEmpty,
               !host.contains(where: { $0.isWhitespace }),
-              components.user == nil, components.password == nil else {
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil, !cleanedURL.contains("\\") else {
             throw AISettingsError.invalidEndpoint("请填写完整的 HTTPS 地址（或本地 http://localhost 地址）。")
         }
         if let port = components.port, !(1...65535).contains(port) {

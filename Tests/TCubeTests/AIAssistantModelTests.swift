@@ -263,3 +263,98 @@ struct AIAssistantModelTests {
         #expect(assistant.settings.profiles.isEmpty)
     }
 }
+
+extension AIAssistantModelTests {
+    @Test func changedServiceCannotReuseSavedKeyAndAnonymousRequestsOmitIt() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (ai, _, _, transport) = makeFixture(dir: dir) { profile, _, _ in
+            AIChatResponse(text: "OK", model: profile.model)
+        }
+        let profile = AIProviderPreset.openai.makeDefaultProfile()
+        #expect(ai.saveProfile(profile, newAPIKey: "test-original", clearAPIKey: false))
+        var changed = profile
+        changed.baseURL = "https://example.org/v1"
+        let result = await ai.testConnection(profile: changed, draftAPIKey: "", clearAPIKey: false)
+        #expect(result == .failure(.missingAPIKey))
+        #expect(transport.calls.isEmpty)
+        #expect(!ai.saveProfile(changed, newAPIKey: "", clearAPIKey: false))
+        #expect(ai.settings.activeProfile == profile)
+        #expect(ai.saveProfile(changed, newAPIKey: "test-new", clearAPIKey: false))
+        _ = await ai.testConnection(profile: changed, draftAPIKey: "", clearAPIKey: false)
+        #expect(transport.calls.last?.apiKey == "test-new")
+        changed.requiresAPIKey = false
+        _ = await ai.testConnection(profile: changed, draftAPIKey: "ignored", clearAPIKey: false)
+        #expect(transport.calls.last?.apiKey == nil)
+        #expect(ai.saveProfile(changed, newAPIKey: "", clearAPIKey: false))
+        _ = await ai.runTextAction(.translate, on: "hello")
+        #expect(transport.calls.last?.apiKey == nil)
+    }
+
+    @Test func batchProcessingExcludesRemoteHistoryAndSensitiveSnippetMetadata() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (ai, history, _, transport) = makeFixture(dir: dir) { profile, _, _ in
+            AIChatResponse(text: "[]", model: profile.model)
+        }
+        #expect(ai.saveProfile(AIProviderPreset.ollama.makeDefaultProfile(), newAPIKey: "", clearAPIKey: false))
+        ai.setClipboardArchiveEnabled(true, clearExistingArchive: false)
+        history.enable()
+        #expect(history.receiveRemoteText("remote only", sourceDeviceName: "demo", writeToPasteboard: false))
+        history.recordTextForTesting("local only")
+        _ = await ai.categorizeUncategorizedClipboardEntries()
+        let prompt = try #require(transport.calls.first?.request.userPrompt)
+        #expect(prompt.contains("local only") && !prompt.contains("remote only"))
+        let source = ai.sourceBundle(for: .current())
+        #expect(source.clipboardItemCount == 1 && !source.clipboardContext.contains("remote only"))
+        let secret = ClipboardSyncCrypto.generateSyncKey()
+        #expect(SensitiveTextFilter.isSensitive(secret))
+        #expect(SensitiveTextFilter.isSensitive(TextSnippet(title: secret, body: "normal")))
+        #expect(SensitiveTextFilter.isSensitive(TextSnippet(title: "normal", group: secret, body: "normal")))
+        #expect(SensitiveTextFilter.isSensitive(TextSnippet(body: "normal", fields: [.init(label: secret, value: "v")])))
+        #expect(!AIPromptBuilder.structuredSnippetRequest(text: "test", existingGroups: [secret]).systemPrompt.contains(secret))
+        #expect(!AIPromptBuilder.snippetGroupRequest(snippets: [], existingGroups: [secret]).systemPrompt.contains(secret))
+    }
+
+    @Test func delayedCategoriesRespectEditsAndManualAssignments() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (ai, history, _, transport) = makeFixture(dir: dir) { profile, _, request in
+            try await Task.sleep(for: .milliseconds(120))
+            let ids = request.userPrompt.matches(of: /[0-9A-F-]{36}/).map { String($0.output) }
+            let data = try JSONSerialization.data(withJSONObject: ids.map { ["id": $0, "category": "开发与代码"] })
+            return AIChatResponse(text: String(decoding: data, as: UTF8.self), model: profile.model)
+        }
+        #expect(ai.saveProfile(AIProviderPreset.ollama.makeDefaultProfile(), newAPIKey: "", clearAPIKey: false))
+        for item in ["git status", "git diff", "git log"] { history.recordTextForTesting(item) }
+        let ids = history.entries.map(\.id)
+        let task = Task { await ai.categorizeUncategorizedClipboardEntries() }
+        for _ in 0..<100 where transport.calls.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(history.updateText(id: ids[0], text: "明天开会"))
+        #expect(history.setCategory("其他", source: .manual, for: ids[1]))
+        let summary = try await task.value.get()
+        #expect(summary.categorizedCount == 1)
+        #expect(history.entries[0].category == nil)
+        #expect(history.entries[1].categorySource == .manual)
+        #expect(history.entries[2].categorySource == .ai)
+    }
+
+    @Test func failedAutoDigestKeepsReminderAndAllowsNextCheckToRetry() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (ai, history, _, transport) = makeFixture(dir: dir) { _, _, _ in throw AIError.networkUnavailable }
+        #expect(ai.saveProfile(AIProviderPreset.ollama.makeDefaultProfile(), newAPIKey: "", clearAPIKey: false))
+        ai.updateWeeklySchedule(.init(mode: .autoGenerate, weekday: 6, hour: 0))
+        for item in ["A", "B", "C"] { history.recordTextForTesting(item) }
+        let week = CalendarWeekRange.current()
+        for count in 1...2 {
+            let time = week.end.addingTimeInterval(Double(count - 3) * 1800)
+            ai.checkWeeklySchedule(now: time)
+            ai.checkWeeklySchedule(now: time)
+            for _ in 0..<100 where transport.calls.count < count { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(transport.calls.count == count)
+            #expect(ai.settings.weeklyDigestSchedule.lastTriggeredWeekKey == nil)
+            #expect(ai.pendingReminderWeek?.weekKey == week.weekKey)
+        }
+    }
+}

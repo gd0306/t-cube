@@ -262,6 +262,21 @@ export function makeDefaultAIProfile(presetId: AIProviderPresetId, id = crypto.r
     };
 }
 
+export function isLoopbackHost(host: string): boolean {
+    const lower = host.toLowerCase();
+    return lower === 'localhost' || lower === '127.0.0.1' || lower === '::1' || lower === '[::1]';
+}
+
+export function modelEndpointLabel(profile: AIProviderProfile): string {
+    const host = new URL(profile.baseURL).hostname;
+    return isLoopbackHost(host) ? '本机' : '远端';
+}
+
+export function sharesCredentialScope(saved: AIProviderProfile | undefined, next: AIProviderProfile): boolean {
+    return saved?.id === next.id && saved.preset === next.preset && saved.protocolKind === next.protocolKind
+        && saved.baseURL.replace(/\/+$/, '') === next.baseURL.trim().replace(/\/+$/, '');
+}
+
 export function defaultAISettings(): AISettings {
     return {
         version: 1,

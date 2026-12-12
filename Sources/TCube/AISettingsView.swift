@@ -60,6 +60,11 @@ struct AISettingsView: View {
         }
         .onAppear { syncSelectionFromModel() }
         .onDisappear { cancelConnectionTest() }
+        .onChange(of: draftAPIKey) { _, key in
+            if !key.isEmpty { pendingClearAPIKey = false }
+            cancelConnectionTest()
+            testFeedback = nil
+        }
         .onChange(of: model.settings.profiles) { _, _ in syncSelectionFromModel() }
         .confirmationDialog("关闭本地 7 天归档？", isPresented: $confirmingDisableArchive, titleVisibility: .visible) {
             Button("关闭并清空本地归档", role: .destructive) {
@@ -105,35 +110,25 @@ struct AISettingsView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("模型与 API 配置").font(.headline)
-                    Text("API Key 仅保存在本机受保护文件（0600 权限），绝不随配置备份导出。")
+                    Text("密钥保存在本机受保护文件中，不随配置备份导出。")
                         .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Menu {
-                    ForEach(AIProviderPreset.allCases) { preset in
-                        Button(preset.displayName) {
-                            addDraft(for: preset)
-                        }
-                    }
-                } label: {
-                    Label("添加模型配置", systemImage: "plus")
+                if draftProfile != nil || !model.settings.profiles.isEmpty {
+                    addProfileMenu
                 }
-                .fixedSize()
             }
 
             Divider()
 
-            HStack(alignment: .top, spacing: 16) {
-                profileList
-                    .frame(width: 215)
-                Divider()
-                if draftProfile != nil {
-                    profileEditor
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                } else {
-                    emptyProfileState
-                        .frame(maxWidth: .infinity, minHeight: 260)
+            if draftProfile != nil {
+                HStack(alignment: .top, spacing: 16) {
+                    profileList.frame(width: 194)
+                    Divider()
+                    profileEditor.frame(maxWidth: .infinity, alignment: .topLeading)
                 }
+            } else {
+                emptyProfileState.frame(maxWidth: .infinity, minHeight: 164)
             }
         }
         .padding(18)
@@ -156,7 +151,12 @@ struct AISettingsView: View {
                                 .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
                                 .font(.system(size: 13))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(profile.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                HStack(spacing: 5) {
+                                    Text(profile.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                    if isActive {
+                                        Text("当前使用").font(.caption).foregroundStyle(Color.accentColor).fixedSize()
+                                    }
+                                }
                                 Text(profile.model).font(InterfaceTypography.detail).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer(minLength: 0)
@@ -184,14 +184,36 @@ struct AISettingsView: View {
         }
     }
 
+    private var addProfileMenu: some View {
+        Menu {
+            ForEach(AIProviderPreset.allCases) { preset in
+                Button(preset.displayName) { addDraft(for: preset) }
+            }
+        } label: {
+            Label("添加模型配置", systemImage: "plus")
+        }
+        .fixedSize()
+    }
+
     private var emptyProfileState: some View {
         VStack(spacing: 12) {
-            Image(systemName: "sparkles").font(.system(size: 32)).foregroundStyle(.secondary)
-            Text("还没有配置大模型").font(.headline)
-            Text("点击右上角「添加模型配置」，选择常用供应商或自定义 OpenAI 兼容 / Anthropic / Gemini 接口。")
+            Text("选择第一个模型").font(.headline)
+            Text("已在本机运行 Ollama，可直接填写模型名。使用远端服务时，处理内容和鉴权信息会发给该服务。")
                 .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                .frame(maxWidth: 360)
+                .frame(maxWidth: 420)
+            HStack(spacing: 12) {
+                Button("配置本机 Ollama") { addDraft(for: .ollama) }
+                addProfileMenu
+            }
         }
+    }
+
+    private func resetEndpointDraft() {
+        draftAPIKey = ""
+        revealDraftKey = false
+        pendingClearAPIKey = false
+        testFeedback = nil
+        cancelConnectionTest()
     }
 
     @ViewBuilder
@@ -199,7 +221,8 @@ struct AISettingsView: View {
         if let profile = draftProfile {
             let isSavedProfile = model.settings.profiles.contains(where: { $0.id == profile.id })
             let isActive = model.settings.activeProfile?.id == profile.id
-            let savedMask = isSavedProfile && !pendingClearAPIKey ? model.maskedKey(for: profile.id) : nil
+            let changed = isSavedProfile && !model.settings.profiles.contains { $0.sharesCredentialScope(with: profile) }
+            let savedMask = isSavedProfile && !changed && !pendingClearAPIKey ? model.maskedKey(for: profile.id) : nil
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
@@ -230,7 +253,7 @@ struct AISettingsView: View {
                         Text("接口协议").font(InterfaceTypography.detail).foregroundStyle(.secondary)
                         Picker("接口协议", selection: Binding(
                             get: { profile.protocolKind },
-                            set: { draftProfile?.protocolKind = $0 }
+                            set: { resetEndpointDraft(); draftProfile?.protocolKind = $0 }
                         )) {
                             ForEach(AIProtocolKind.allCases) { kind in
                                 Text(kind.displayName).tag(kind)
@@ -242,7 +265,7 @@ struct AISettingsView: View {
                         Text("模型名称").font(InterfaceTypography.detail).foregroundStyle(.secondary)
                         TextField("例如：deepseek-chat / gpt-4o-mini", text: Binding(
                             get: { profile.model },
-                            set: { draftProfile?.model = $0 }
+                            set: { cancelConnectionTest(); testFeedback = nil; draftProfile?.model = $0 }
                         ))
                         .textFieldStyle(.roundedBorder)
                     }
@@ -253,7 +276,7 @@ struct AISettingsView: View {
                         .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                     TextField("https://api.deepseek.com/v1", text: Binding(
                         get: { profile.baseURL },
-                        set: { draftProfile?.baseURL = $0 }
+                        set: { resetEndpointDraft(); draftProfile?.baseURL = $0 }
                     ))
                     .textFieldStyle(.roundedBorder)
                 }
@@ -275,7 +298,7 @@ struct AISettingsView: View {
                             Text("保存后将清除已存密钥")
                                 .font(InterfaceTypography.detail).foregroundStyle(.orange)
                         } else {
-                            Text(profile.requiresAPIKey ? "未保存密钥" : "本地模型可留空")
+                            Text(profile.requiresAPIKey ? (changed ? "服务已变更，请重新填写" : "未保存密钥") : "不发送密钥")
                                 .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                         }
                     }
@@ -295,12 +318,13 @@ struct AISettingsView: View {
                         .buttonStyle(.bordered)
                         .help("仅切换当前新输入草稿的可见性")
                     }
+                    .disabled(!profile.requiresAPIKey)
                 }
 
                 HStack(spacing: 16) {
                     Toggle("需要 API Key 鉴权", isOn: Binding(
                         get: { profile.requiresAPIKey },
-                        set: { draftProfile?.requiresAPIKey = $0 }
+                        set: { resetEndpointDraft(); draftProfile?.requiresAPIKey = $0 }
                     ))
                     Spacer()
                     Stepper("超时：\(profile.timeoutSeconds) 秒", value: Binding(
@@ -338,6 +362,7 @@ struct AISettingsView: View {
                         Button("设为当前模型") {
                             model.setActiveProfile(profile.id)
                         }
+                        .disabled(!model.settings.profiles.contains(profile) || !draftAPIKey.isEmpty || pendingClearAPIKey)
                     }
 
                     Spacer()
@@ -348,10 +373,11 @@ struct AISettingsView: View {
                         }
                     }
 
-                    Button("保存配置") {
+                    Button(model.settings.profiles.isEmpty ? "保存并启用" : "保存配置") {
                         cancelConnectionTest()
                         if model.saveProfile(profile, newAPIKey: draftAPIKey, clearAPIKey: pendingClearAPIKey) {
                             selectedProfileID = profile.id
+                            draftProfile = model.settings.profiles.first { $0.id == profile.id }
                             draftAPIKey = ""
                             pendingClearAPIKey = false
                             revealDraftKey = false
@@ -368,6 +394,13 @@ struct AISettingsView: View {
     private var privacyAndAutomationCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("隐私与自动化策略").font(.headline)
+            if let active = model.settings.activeProfile {
+                let host = URLComponents(string: active.normalizedBaseURL)?.host ?? active.name
+                Text("当前使用 · \(active.name) · \(active.isLoopbackEndpoint ? "本机" : "远端") \(host)")
+                    .font(.callout.weight(.medium)).textSelection(.enabled)
+            }
+            Text("请求内容及必要的鉴权信息会发送至当前接口。开启自动分类或自动周报后，应用会在后台发送内容。批量分类和周报排除带设备来源的剪贴板记录，敏感检测仅覆盖部分格式。")
+                .font(InterfaceTypography.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
 
             HStack(alignment: .top) {
@@ -415,7 +448,7 @@ struct AISettingsView: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("每周汇总总结").font(.callout.weight(.medium))
+                Text("每周汇总").font(.callout.weight(.medium))
                 HStack(spacing: 12) {
                     Picker("触发模式", selection: Binding(
                         get: { model.settings.weeklyDigestSchedule.mode },
@@ -589,7 +622,7 @@ struct AISettingsView: View {
     }
 
     private func applyPreset(_ preset: AIProviderPreset) {
-        cancelConnectionTest()
+        resetEndpointDraft()
         guard var current = draftProfile else { return }
         let previousDefaultName = current.preset.displayName
         current.preset = preset

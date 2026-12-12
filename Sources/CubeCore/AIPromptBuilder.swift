@@ -151,7 +151,7 @@ public enum AIPromptBuilder {
     }
 
     public static func snippetGroupRequest(snippets: [TextSnippet], existingGroups: [String]) -> AIChatRequest {
-        let payloadItems: [[String: String]] = snippets.map { snippet in
+        let payloadItems: [[String: String]] = snippets.filter { !SensitiveTextFilter.isSensitive($0) }.map { snippet in
             [
                 "id": snippet.id.uuidString,
                 "title": truncate(snippet.title, maxChars: 120),
@@ -161,6 +161,7 @@ public enum AIPromptBuilder {
         }
         let jsonData = (try? JSONSerialization.data(withJSONObject: payloadItems, options: [.sortedKeys])) ?? Data("[]".utf8)
         let jsonText = String(decoding: jsonData, as: UTF8.self)
+        let existingGroups = existingGroups.filter { !SensitiveTextFilter.isSensitive($0) }
         let groupHint = existingGroups.isEmpty
             ? "当前暂无已有分组，请给出简洁统一的中文分组名（2～6字）。"
             : "已有分组：\(existingGroups.joined(separator: "、"))。请优先复用已有分组，确有必要时再建议简洁的新中文分组名（2～6字）。"
@@ -212,6 +213,7 @@ public enum AIPromptBuilder {
     }
 
     public static func structuredSnippetRequest(text: String, existingGroups: [String]) -> AIChatRequest {
+        let existingGroups = existingGroups.filter { !SensitiveTextFilter.isSensitive($0) }
         let groupHint = existingGroups.isEmpty
             ? "可建议一个简洁的中文分组名（2～6字）。"
             : "优先从已有分组中选择：\(existingGroups.joined(separator: "、"))；若不合适可建议简洁的新分组名。"

@@ -32,9 +32,9 @@ struct WeeklyDigestView: View {
             }
             Divider()
             HStack {
-                Text(errorMessage ?? (aiAssistant.status.isEmpty ? "每周汇总仅保存在本机，随时可复制或导出 Markdown。" : aiAssistant.status))
+                Text(errorMessage ?? aiAssistant.digestError ?? (aiAssistant.digestStatus.isEmpty ? "每周汇总仅保存在本机，随时可复制或导出 Markdown。" : aiAssistant.digestStatus))
                     .font(InterfaceTypography.detail)
-                    .foregroundStyle(errorMessage != nil ? Color.red : Color.secondary)
+                    .foregroundStyle(errorMessage != nil || aiAssistant.digestError != nil ? Color.red : Color.secondary)
                 Spacer()
             }
             .padding(.horizontal, 22).padding(.vertical, 10)
@@ -74,8 +74,8 @@ struct WeeklyDigestView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("每周汇总总结").font(.headline)
-                    Text("聚合自然周内的剪贴板非敏感记录与常用内容变更，生成结构化复盘。")
+                    Text("每周汇总").font(.headline)
+                    Text("按自然周汇总本机剪贴板记录与常用内容变更。")
                         .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -131,7 +131,7 @@ struct WeeklyDigestView: View {
                     Text("\(reminderWeek.displayLabel) 周报已到汇总时间，点击即可生成。")
                         .font(.callout)
                     Spacer()
-                    Button("稍后") { aiAssistant.dismissReminder() }
+                    Button("本周不再提醒") { aiAssistant.dismissReminder() }
                         .buttonStyle(.bordered).controlSize(.small)
                     Button("立即生成") { triggerGeneration(for: reminderWeek) }
                         .buttonStyle(.borderedProminent).controlSize(.small)
@@ -302,7 +302,7 @@ struct WeeklyDigestView: View {
         let header = "# T-Cube 每周汇总（\(digest.weekRange.displayLabel)）\n\n"
         do {
             try Data((header + digest.summaryMarkdown).utf8).write(to: url, options: .atomic)
-            aiAssistant.status = "已导出周报到 \(url.lastPathComponent)。"
+            aiAssistant.digestStatus = "已导出周报到 \(url.lastPathComponent)。"
         } catch {
             errorMessage = "导出失败：\(error.localizedDescription)"
         }

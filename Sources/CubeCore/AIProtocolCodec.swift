@@ -77,7 +77,7 @@ public enum AIProtocolCodec {
         } catch {
             throw AIError.invalidEndpoint(error.localizedDescription)
         }
-        let cleanedKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanedKey = profile.requiresAPIKey ? apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         if profile.requiresAPIKey, (cleanedKey == nil || cleanedKey!.isEmpty) {
             throw AIError.missingAPIKey
         }

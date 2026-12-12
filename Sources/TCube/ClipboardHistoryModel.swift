@@ -36,7 +36,7 @@ final class ClipboardHistoryModel: ObservableObject {
         let present = Set(entries.compactMap(\.category))
         return ClipboardCategory.defaults.filter { present.contains($0) }
     }
-    var hasUncategorizedEntries: Bool { entries.contains { $0.category == nil } }
+    var hasUncategorizedEntries: Bool { entries.contains { $0.category == nil && $0.sourceDeviceName == nil } }
     var totalUTF8Bytes: Int { history.totalUTF8Bytes }
     var totalImageBytes: Int { history.totalImageBytes }
 
@@ -124,11 +124,17 @@ final class ClipboardHistoryModel: ObservableObject {
 
     @discardableResult
     func copyTextWithoutRecording(_ text: String) -> Bool {
-        guard !text.isEmpty else { return false }
-        pasteboard.clearContents()
-        let written = pasteboard.setString(text, forType: .string)
+        let written = Self.writePrivateText(text, to: pasteboard)
         recorder?.markSelfWrite()
         return written
+    }
+
+    static func writePrivateText(_ text: String, to pasteboard: NSPasteboard) -> Bool {
+        let item = NSPasteboardItem()
+        guard !text.isEmpty, item.setString(text, forType: .string),
+              item.setData(Data(), forType: ClipboardHistoryRecorder.concealedType) else { return false }
+        pasteboard.clearContents()
+        return pasteboard.writeObjects([item])
     }
 
     @discardableResult
@@ -355,7 +361,7 @@ final class ClipboardHistoryModel: ObservableObject {
             sourceDeviceName: recorded.sourceDeviceName
         ) {
             persistArchive()
-            onArchiveEntryRecorded?()
+            if recorded.sourceDeviceName == nil { onArchiveEntryRecorded?() }
         }
     }
 

@@ -85,3 +85,18 @@ test('feature IPC rejections return to the caller without broadcasting global er
 
     assert.deepEqual(reported, []);
 });
+
+test('a hidden AI card cannot read or send text but can hand off its result to the library', async () => {
+    const handlers = new Map<string, (event: any, value?: unknown) => Promise<unknown>>();
+    const operations = Object.fromEntries(Object.keys(FEATURE_ROLES).map(name => [name, () => name]));
+    let visible = false;
+    registerFeatureIPC({ handle: (channel, operation) => handlers.set(channel, operation) },
+        () => 'cube-ai', operations, () => false, undefined, () => visible);
+    const frame = {}, event = { sender: { id: 1, mainFrame: frame }, senderFrame: frame };
+    for (const channel of [C.readCubeAIClipboard, C.runDirectAITextAction, C.generateStructuredSnippet]) {
+        await assert.rejects(handlers.get(channel)!(event), /Not authorized/);
+    }
+    assert.equal(await handlers.get(C.showLibrary)!(event), 'showLibrary');
+    visible = true;
+    assert.equal(await handlers.get(C.runDirectAITextAction)!(event), 'runDirectAITextAction');
+});

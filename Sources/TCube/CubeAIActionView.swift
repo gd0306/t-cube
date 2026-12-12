@@ -112,7 +112,7 @@ struct CubeAIActionView: View {
             centeredPrompt(
                 symbol: "sparkles",
                 tint: .indigo,
-                title: "尚未配置本地 AI 助手",
+                title: "尚未配置 AI 助手",
                 message: "请先在「设置 → AI 助手」配置模型接口与 API Key（或本地 Ollama），配置后即可一键使用立方体 AI 动作。",
                 buttonTitle: "打开 AI 助手设置"
             ) {
@@ -293,7 +293,7 @@ struct CubeAIActionView: View {
                         .foregroundStyle(.tertiary)
 
                     if controller.sourceWasTruncated {
-                        Text("已截取")
+                        Text("仅前 12,000 字")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.orange)
                     }

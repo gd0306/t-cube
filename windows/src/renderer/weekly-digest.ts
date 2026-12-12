@@ -230,7 +230,7 @@ export class WeeklyDigestPanel {
                     const target = rem.weekKey === state.currentWeek.weekKey ? 'current' : 'previous';
                     void this.runGenerate(target);
                 }, 'primary'),
-                this.button('稍后', () => {
+                this.button('本周不再提醒', () => {
                     void this.bridge.dismissWeeklyReminder().then(next => {
                         if (this.disposed) return;
                         this.aiState = next;
@@ -265,7 +265,7 @@ export class WeeklyDigestPanel {
             empty.append(
                 el('small', 'T-CUBE / 每周汇总'),
                 el('h2', '沉淀每一周的高价值信息'),
-                el('p', '汇总本周非敏感剪贴板记录与常用内容变更，自动提炼主题、关键链接与待办事项。所有数据仅保存在本机。'),
+                el('p', '由所选模型汇总本机剪贴板记录与常用内容变更，提炼主题、关键链接与待办事项。生成的周报保存在本机。'),
             );
             this.detail.append(empty);
             return;

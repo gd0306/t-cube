@@ -154,7 +154,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .launchers: "把常用的应用、文件与网页，放到顺手的一面。"
         case .appearance: "选择材质、颜色与动效，打造你的桌面立方体。"
         case .desktop: "让立方体融入桌面，兼顾流畅与节能。"
-        case .aiAssistant: "配置本机大模型 API，赋能智能分类、快捷处理与每周汇总。"
+        case .aiAssistant: "选择本机或远端模型，管理快捷指令、剪贴板分类与每周汇总。"
         case .clipboardSync: "通过端到端加密中继，在多台电脑间实时同步纯文本剪贴板。"
         case .maintenance: "备份你的设置，管理与修复本地入口。"
         case .lifecycle: "管理登录启动，获取 T-Cube 的新版本。"
@@ -224,22 +224,15 @@ private struct FaceSettingsView: View {
                             .accessibilityLabel("分组名称")
                         Button("保存名称") { saveTitle() }
                             .disabled(!canSaveTitle)
-                        Menu {
-                            Button("套用「沟通面」预设（4 项 AI 动作）", systemImage: "sparkles") {
-                                if group.slots.contains(where: { $0 != nil }) {
-                                    confirmingCommunicationPreset = true
-                                } else {
-                                    model.applyCommunicationPreset(to: face)
-                                }
+                        Button("套用沟通面", systemImage: "sparkles") {
+                            if group.slots.contains(where: { $0 != nil }) {
+                                confirmingCommunicationPreset = true
+                            } else {
+                                model.applyCommunicationPreset(to: face)
                             }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                                .font(.system(size: 16))
                         }
-                        .menuStyle(.borderlessButton)
                         .fixedSize()
-                        .help("更多分组预设")
-                        .accessibilityLabel("更多分组预设")
+                        .help("中英互译、润色改写、提取待办、整理成模板")
                     }
                     Text("为\(face.displayName)设置四个常用入口。支持应用、文件夹、文件、网页、系统设置、内置功能与 AI 快捷指令。")
                         .font(.callout).foregroundStyle(.secondary)

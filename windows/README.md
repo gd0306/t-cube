@@ -1,8 +1,10 @@
 # T-Cube for Windows
 
-Version **0.26.0** targets Windows 10 22H2 / Windows 11, x64. It introduces opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步** with 3-step key pairing, local HKDF-SHA256 + AES-256-GCM plain-text encryption, the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) plus self-hosted `server/clipboard-sync/` support, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry confirmation. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-10-0.26.0-release.md).
+The current source version is **0.26.1** (unreleased). Published version **0.26.0** targets Windows 10 22H2 / Windows 11, x64. It introduces opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步** with 3-step key pairing, local HKDF-SHA256 + AES-256-GCM plain-text encryption, the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) plus self-hosted `server/clipboard-sync/` support, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry confirmation. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-10-0.26.0-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
+
+In source version **0.26.1**, changing the provider, protocol or endpoint requires a new key for authenticated requests. Keyless requests omit the key. The selected endpoint receives the text being processed and required authentication data, including background requests for opt-in classification and weekly digests. Batch classification and digests exclude clipboard entries tagged with a source device. Sensitive-text detection covers only some formats.
 
 ## Installer
 
@@ -144,7 +146,7 @@ Settings use a persistent sidebar with eight pages:
 | **外观与主题** | Material, colors, optical effects and theme cycling |
 | **交互与位置** | Hover, size, rotation, face expansion and desktop placement |
 | **性能** | Idle power saving |
-| **AI 助手** | Local LLM provider profiles (DPAPI write-only API keys), optional 7-day text archive, weekly digest schedule, and custom AI text actions |
+| **AI 助手** | Local or remote models (DPAPI when available, restricted file otherwise), optional 7-day text archive, weekly digest schedule, and custom AI text actions |
 | **跨设备同步** | Opt-in E2EE plain-text clipboard relay, sync key (DPAPI write-only), device name, privacy guards and custom relay URL |
 | **配置与备份** | Import, export, restore and launcher repair |
 | **启动与更新** | Login startup and release checks |

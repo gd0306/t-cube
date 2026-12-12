@@ -295,3 +295,28 @@ struct CubeAIActionTests {
         #expect(launchedAI == [.builtIn(.translate)])
     }
 }
+
+extension CubeAIActionTests {
+    @Test func privateCopyIsNeverReadByCubeAndTruncationSurvivesRetry() async throws {
+        let (dir, controller, _, _, board, transport, _) = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let history = ClipboardHistoryModel(pasteboard: board, schedulesPolling: false)
+        #expect(history.copyTextWithoutRecording("custom pairing secret"))
+        controller.trigger(target: .builtIn(.translate), slotTitle: "", anchorFrame: .zero, presentPanel: false)
+        #expect(controller.phase == .awaitingInput)
+        #expect(controller.sourceText.isEmpty)
+        controller.rereadClipboardAndRun()
+        #expect(controller.phase == .awaitingInput)
+        #expect(transport.callCount == 0)
+        board.clearContents()
+        board.setString(String(repeating: "字", count: 12_001), forType: .string)
+        controller.rereadClipboardAndRun()
+        await waitUntil { controller.phase == .readyText }
+        controller.regenerate()
+        #expect(controller.sourceWasTruncated)
+        controller.sourceText = "修改后的原文"
+        controller.runFromEditedSource()
+        #expect(!controller.sourceWasTruncated)
+        controller.dismiss()
+    }
+}

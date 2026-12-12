@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
     AI_PROVIDER_PRESETS,
+    isLoopbackHost,
     CLIPBOARD_CATEGORIES,
     type AICustomTextAction,
     type AIProtocolKind,
@@ -76,6 +77,7 @@ export interface WeeklyDigestSourceBundle {
 }
 
 const SENSITIVE_PATTERNS: readonly RegExp[] = [
+    /tcube-(?:[a-z0-9]{6}-){3}[a-z0-9]{6}/,
     /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,
     /\bsk-(?:proj-|ant-[a-z0-9-]+-)?[A-Za-z0-9_-]{20,}\b/,
     /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}\b/,
@@ -92,8 +94,8 @@ export function isSensitiveText(text: string): boolean {
 }
 
 export function isSensitiveSnippet(snippet: TextSnippet): boolean {
-    if (isSensitiveText(snippet.body)) return true;
-    return snippet.fields.some(field => isSensitiveText(field.value));
+    if (isSensitiveText(snippet.title) || isSensitiveText(snippet.group) || isSensitiveText(snippet.body)) return true;
+    return snippet.fields.some(field => isSensitiveText(field.label) || isSensitiveText(field.value));
 }
 
 export function normalizeBaseURL(raw: string): string {
@@ -102,10 +104,7 @@ export function normalizeBaseURL(raw: string): string {
     return trimmed;
 }
 
-export function isLoopbackHost(host: string): boolean {
-    const lower = host.toLowerCase();
-    return lower === 'localhost' || lower === '127.0.0.1' || lower === '::1' || lower === '[::1]';
-}
+export { isLoopbackHost } from '../shared/ai-assistant';
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -252,7 +251,7 @@ export function buildAIRequest(
     timeoutOverrideMs?: number,
 ): BuiltAIHTTPRequest {
     const validated = validateAIProfile(profile);
-    const cleanedKey = apiKey?.trim();
+    const cleanedKey = validated.requiresAPIKey ? apiKey?.trim() : undefined;
     if (validated.requiresAPIKey && !cleanedKey) {
         throw new Error('当前模型需要填写 API Key，请前往「设置 → AI 助手」配置。');
     }
@@ -528,12 +527,13 @@ export const AIPromptBuilder = {
         return result;
     },
     snippetGroupRequest(snippets: TextSnippet[], existingGroups: string[]): AIChatRequest {
-        const payload = snippets.map(s => ({
+        const payload = snippets.filter(s => !isSensitiveSnippet(s)).map(s => ({
             id: s.id,
             title: truncateText(s.title, 120),
             currentGroup: s.group,
             preview: truncateText(fullSnippetText(s), 400),
         }));
+        existingGroups = existingGroups.filter(group => !isSensitiveText(group));
         const groupHint = existingGroups.length
             ? `已有分组：${existingGroups.join('、')}。请优先复用已有分组，确有必要时再建议简洁的新中文分组名（2～6字）。`
             : '当前暂无已有分组，请给出简洁统一的中文分组名（2～6字）。';
@@ -566,6 +566,7 @@ export const AIPromptBuilder = {
         return suggestions;
     },
     structuredSnippetRequest(text: string, existingGroups: string[]): AIChatRequest {
+        existingGroups = existingGroups.filter(group => !isSensitiveText(group));
         const groupHint = existingGroups.length
             ? `优先从已有分组中选择：${existingGroups.join('、')}；若不合适可建议简洁的新分组名。`
             : '可建议一个简洁的中文分组名（2～6字）。';

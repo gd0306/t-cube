@@ -20,6 +20,8 @@ final class AIAssistantModel: ObservableObject {
     @Published private(set) var isWorking = false
     @Published private(set) var activeTaskLabel = ""
     @Published var status = ""
+    @Published var digestStatus = ""
+    @Published private(set) var digestError: String?
     @Published var lastError: String?
     @Published private(set) var settingsLoadError: String?
     @Published private(set) var credentialsLoadError: String?
@@ -40,6 +42,7 @@ final class AIAssistantModel: ObservableObject {
     private var weeklyCheckTimer: Task<Void, Never>?
     private var pendingAutoCategorizeCount = 0
     private var isAutoCategorizing = false
+    private var autoDigestWeekKey: String?
     private let schedulesTimers: Bool
 
     init(
@@ -78,7 +81,7 @@ final class AIAssistantModel: ObservableObject {
         do {
             digests = try digestStore.load()
         } catch {
-            lastError = "无法读取周报存档：\(error.localizedDescription)"
+            digestError = "无法读取周报存档：\(error.localizedDescription)"
         }
 
         if let history {
@@ -175,11 +178,22 @@ final class AIAssistantModel: ObservableObject {
 
         let previousSettings = settings
         do {
-            let trimmedKey = newAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            if clearAPIKey || !trimmedKey.isEmpty {
-                try credentialsStore.validateReadable()
+            let trimmedKey = cleaned.requiresAPIKey ? newAPIKey.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            let previous = settings.profiles.first { $0.id == cleaned.id }
+            let changed = previous?.sharesCredentialScope(with: cleaned) != true
+            if changed && previous != nil && cleaned.requiresAPIKey && trimmedKey.isEmpty && !clearAPIKey {
+                lastError = "模型服务已更改，请重新输入该服务的 API Key。"
+                return false
             }
-            try settingsStore.save(candidate)
+            // Never leave an old key paired with a new destination, even between file writes.
+            let oldKey = try credentialsStore.apiKey(for: cleaned.id)
+            if changed && oldKey != nil { try credentialsStore.removeAPIKey(for: cleaned.id) }
+            do {
+                try settingsStore.save(candidate)
+            } catch {
+                if changed, let oldKey { try? credentialsStore.setAPIKey(oldKey, for: cleaned.id) }
+                throw error
+            }
             do {
                 if clearAPIKey {
                     try credentialsStore.removeAPIKey(for: cleaned.id)
@@ -187,14 +201,16 @@ final class AIAssistantModel: ObservableObject {
                     try credentialsStore.setAPIKey(trimmedKey, for: cleaned.id)
                 }
             } catch {
-                try? settingsStore.save(previousSettings)
+                if changed { try credentialsStore.removeAPIKey(for: cleaned.id) }
+                try settingsStore.save(previousSettings)
+                if changed, let oldKey { try credentialsStore.setAPIKey(oldKey, for: cleaned.id) }
                 throw error
             }
             settings = candidate
             settingsLoadError = nil
             credentialsLoadError = nil
             lastError = nil
-            status = "已保存模型配置「\(cleaned.name)」。"
+            status = "已保存「\(cleaned.name)」。当前使用「\(activeProfileDisplayName)」。"
             objectWillChange.send()
             return true
         } catch {
@@ -239,12 +255,14 @@ final class AIAssistantModel: ObservableObject {
 
         let resolvedKey: String?
         let trimmedDraft = draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedDraft.isEmpty {
-            resolvedKey = trimmedDraft
-        } else if clearAPIKey {
+        if !cleaned.requiresAPIKey || clearAPIKey {
             resolvedKey = nil
-        } else {
+        } else if !trimmedDraft.isEmpty {
+            resolvedKey = trimmedDraft
+        } else if settings.profiles.contains(where: { $0.sharesCredentialScope(with: cleaned) }) {
             resolvedKey = try? credentialsStore.apiKey(for: cleaned.id)
+        } else {
+            resolvedKey = nil
         }
 
         if cleaned.requiresAPIKey, (resolvedKey == nil || resolvedKey!.isEmpty) {
@@ -337,7 +355,7 @@ final class AIAssistantModel: ObservableObject {
 
     func categorizeUncategorizedClipboardEntries(limit: Int = AIPromptBuilder.maxClipboardCategorizeBatchSize) async -> Result<ClipboardCategorizeSummary, AIError> {
         guard let history else { return .success(ClipboardCategorizeSummary(categorizedCount: 0, skippedSensitiveCount: 0)) }
-        let uncategorized = history.entries.filter { $0.category == nil }
+        let uncategorized = history.entries.filter { $0.category == nil && $0.sourceDeviceName == nil }
         var candidates: [(id: UUID, text: String)] = []
         var skippedSensitive = 0
         for entry in uncategorized {
@@ -350,7 +368,6 @@ final class AIAssistantModel: ObservableObject {
         }
         guard !candidates.isEmpty else {
             let summary = ClipboardCategorizeSummary(categorizedCount: 0, skippedSensitiveCount: skippedSensitive)
-            status = skippedSensitive > 0 ? "没有可分类的普通记录（已跳过 \(skippedSensitive) 条疑似敏感内容）。" : "当前列表中的记录已全部分类。"
             return .success(summary)
         }
 
@@ -363,20 +380,19 @@ final class AIAssistantModel: ObservableObject {
             do {
                 let validIDs = Set(candidates.map(\.id))
                 let assignments = try AIPromptBuilder.parseCategoryAssignments(response.text, validIDs: validIDs)
+                let originals = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0.text) })
+                var applied = 0
                 for (id, category) in assignments {
-                    history.setCategory(category, source: .ai, for: id)
+                    guard let current = history.entries.first(where: { $0.id == id }),
+                          current.text == originals[id], current.category == nil, current.sourceDeviceName == nil else { continue }
+                    if history.setCategory(category, source: .ai, for: id) { applied += 1 }
                 }
-                let summary = ClipboardCategorizeSummary(categorizedCount: assignments.count, skippedSensitiveCount: skippedSensitive)
-                status = skippedSensitive > 0
-                    ? "已分类 \(assignments.count) 条（跳过 \(skippedSensitive) 条疑似敏感内容）。"
-                    : "已完成 \(assignments.count) 条剪贴板 AI 分类。"
+                let summary = ClipboardCategorizeSummary(categorizedCount: applied, skippedSensitiveCount: skippedSensitive)
                 return .success(summary)
             } catch let error as AIError {
-                lastError = error.localizedDescription
                 return .failure(error)
             } catch {
                 let mapped = AIError.invalidResponse(error.localizedDescription)
-                lastError = mapped.localizedDescription
                 return .failure(mapped)
             }
         }
@@ -410,11 +426,9 @@ final class AIAssistantModel: ObservableObject {
                 let suggestions = try AIPromptBuilder.parseSnippetGroupSuggestions(response.text, snippets: candidates)
                 return .success(SnippetGroupPreview(suggestions: suggestions, skippedSensitiveCount: skippedSensitive))
             } catch let error as AIError {
-                lastError = error.localizedDescription
                 return .failure(error)
             } catch {
                 let mapped = AIError.invalidResponse(error.localizedDescription)
-                lastError = mapped.localizedDescription
                 return .failure(mapped)
             }
         }
@@ -424,9 +438,6 @@ final class AIAssistantModel: ObservableObject {
     func applySnippetGroupSuggestions(_ updates: [UUID: String]) -> Int {
         guard let library else { return 0 }
         let count = library.applyGroupUpdates(updates)
-        if count > 0 {
-            status = "已更新 \(count) 条常用内容的分组。"
-        }
         return count
     }
 
@@ -442,11 +453,9 @@ final class AIAssistantModel: ObservableObject {
                 let draft = try AIPromptBuilder.parseStructuredSnippet(response.text, fallbackText: text)
                 return .success(draft)
             } catch let error as AIError {
-                lastError = error.localizedDescription
                 return .failure(error)
             } catch {
                 let mapped = AIError.invalidResponse(error.localizedDescription)
-                lastError = mapped.localizedDescription
                 return .failure(mapped)
             }
         }
@@ -470,8 +479,8 @@ final class AIAssistantModel: ObservableObject {
         let snippets = library?.items ?? []
         return WeeklyDigestPlanner.buildSourceBundle(
             week: week,
-            sessionEntries: sessionEntries,
-            archivedEntries: archivedEntries,
+            sessionEntries: sessionEntries.filter { $0.sourceDeviceName == nil },
+            archivedEntries: archivedEntries.filter { $0.sourceDeviceName == nil },
             snippets: snippets,
             includeSnippetOverviewIfEmpty: includeSnippetOverview
         )
@@ -515,11 +524,12 @@ final class AIAssistantModel: ObservableObject {
                     pendingReminderWeek = nil
                 }
                 markWeekTriggered(week.weekKey)
-                status = "已生成 \(week.shortLabel) 每周汇总。"
+                digestError = nil
+                digestStatus = "已生成 \(week.shortLabel) 每周汇总。"
                 return .success(record)
             } catch {
                 let err = AIError.invalidResponse("保存周报失败：\(error.localizedDescription)")
-                lastError = err.localizedDescription
+                digestError = err.localizedDescription
                 return .failure(err)
             }
         }
@@ -529,9 +539,10 @@ final class AIAssistantModel: ObservableObject {
         do {
             try digestStore.delete(id: id)
             digests = try digestStore.load()
-            status = "已删除该份周报。"
+            digestError = nil
+            digestStatus = "已删除该份周报。"
         } catch {
-            lastError = "删除周报失败：\(error.localizedDescription)"
+            digestError = "删除周报失败：\(error.localizedDescription)"
         }
     }
 
@@ -555,6 +566,7 @@ final class AIAssistantModel: ObservableObject {
             now: now,
             calendar: calendar
         ) else {
+            pendingReminderWeek = nil
             return
         }
 
@@ -568,9 +580,18 @@ final class AIAssistantModel: ObservableObject {
                 pendingReminderWeek = targetWeek
                 return
             }
-            markWeekTriggered(targetWeek.weekKey)
+            guard autoDigestWeekKey == nil else { return }
+            autoDigestWeekKey = targetWeek.weekKey
             Task { [weak self] in
-                _ = await self?.generateWeeklyDigest(for: targetWeek, includeSnippetOverview: false)
+                guard let self else { return }
+                defer { self.autoDigestWeekKey = nil }
+                guard self.settings.weeklyDigestSchedule.mode == .autoGenerate else { return }
+                let result = await self.generateWeeklyDigest(for: targetWeek)
+                if case .failure(let error) = result, self.settings.weeklyDigestSchedule.mode == .autoGenerate,
+                   self.settings.weeklyDigestSchedule.lastTriggeredWeekKey != targetWeek.weekKey {
+                    self.digestError = "自动汇总失败，稍后会重试。\(error.localizedDescription)"
+                    self.pendingReminderWeek = targetWeek
+                }
             }
         }
     }
@@ -607,7 +628,7 @@ final class AIAssistantModel: ObservableObject {
         guard settings.weeklyDigestSchedule.lastTriggeredWeekKey != weekKey else { return }
         var candidate = settings
         candidate.weeklyDigestSchedule.lastTriggeredWeekKey = weekKey
-        _ = persistSettings(candidate, status: status)
+        _ = persistSettings(candidate, status: "")
     }
 
     private func sendTextTransform(request: AIChatRequest, label: String) async -> Result<String, AIError> {
@@ -622,26 +643,23 @@ final class AIAssistantModel: ObservableObject {
 
     private func sendWithActiveProfile(request: AIChatRequest, taskLabel: String) async -> Result<AIChatResponse, AIError> {
         guard let profile = settings.activeProfile else {
-            lastError = AIError.notConfigured.localizedDescription
             return .failure(.notConfigured)
         }
         let apiKey: String?
         do {
-            apiKey = try credentialsStore.apiKey(for: profile.id)
+            apiKey = profile.requiresAPIKey ? try credentialsStore.apiKey(for: profile.id) : nil
         } catch {
             credentialsLoadError = error.localizedDescription
             lastError = "无法读取本机 API 密钥：\(error.localizedDescription)"
             return .failure(.invalidResponse(error.localizedDescription))
         }
         if profile.requiresAPIKey, (apiKey == nil || apiKey!.isEmpty) {
-            lastError = AIError.missingAPIKey.localizedDescription
             return .failure(.missingAPIKey)
         }
 
         activeRequestCount += 1
         isWorking = activeRequestCount > 0
         activeTaskLabel = taskLabel
-        lastError = nil
         defer {
             activeRequestCount = max(0, activeRequestCount - 1)
             isWorking = activeRequestCount > 0
@@ -652,14 +670,10 @@ final class AIAssistantModel: ObservableObject {
             let response = try await transport.send(profile: profile, apiKey: apiKey, request: request)
             return .success(response)
         } catch let error as AIError {
-            if error != .cancelled {
-                lastError = error.localizedDescription
-            }
             return .failure(error)
         } catch is CancellationError {
             return .failure(.cancelled)
         } catch {
-            lastError = AIError.networkUnavailable.localizedDescription
             return .failure(.networkUnavailable)
         }
     }

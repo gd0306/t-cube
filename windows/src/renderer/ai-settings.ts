@@ -3,6 +3,8 @@ import {
     AI_PROVIDER_PRESETS,
     MAX_AI_CUSTOM_ACTIONS,
     makeDefaultAIProfile,
+    sharesCredentialScope,
+    modelEndpointLabel,
     type AIAssistantState,
     type AICustomTextAction,
     type AIProtocolKind,
@@ -49,7 +51,7 @@ export function renderAISettings(content: HTMLElement): () => void {
 
     root.append(
         el('h2', 'AI 助手'),
-        el('p', '配置本机大模型 API，赋能智能分类、快捷处理与每周汇总。API Key 仅保存在本机，绝不随配置备份导出。'),
+        el('p', '选择本机或远端模型，管理快捷指令、剪贴板分类与每周汇总。'),
         warnings,
         feedback,
         body,
@@ -99,6 +101,9 @@ export function renderAISettings(content: HTMLElement): () => void {
         testGeneration++;
         testing = false;
         testResult = null;
+        body.querySelector('.ai-test-result')?.remove();
+        const button = body.querySelector<HTMLButtonElement>('.ai-test-connection');
+        if (button) { button.disabled = false; button.textContent = '测试连接'; }
     }
 
     function selectProfile(profile: AIProviderProfile, asNew = false) {
@@ -185,8 +190,8 @@ export function renderAISettings(content: HTMLElement): () => void {
         headText.append(
             el('h3', '模型与 API 配置'),
             el('p', current.encryptionAvailable
-                ? 'API Key 经 Windows 系统安全加密（DPAPI）后仅保存在本机，绝不随配置备份导出。'
-                : 'API Key 仅保存在本机受保护文件中，绝不随配置备份导出。', 'ai-sub'),
+                ? '密钥经 Windows DPAPI 加密保存，鉴权时发给所选接口，不随备份导出。'
+                : '密钥保存在本机受限文件中，鉴权时发给所选接口，不随备份导出。', 'ai-sub'),
         );
 
         const addWrap = el('div', undefined, 'ai-add-preset');
@@ -207,15 +212,21 @@ export function renderAISettings(content: HTMLElement): () => void {
             setFeedback('');
             selectProfile(makeDefaultAIProfile(presetId), true);
         };
+        if (!current.settings.profiles.length && !draft) {
+            const local = el('button', '配置本机 Ollama');
+            local.type = 'button';
+            local.onclick = () => selectProfile(makeDefaultAIProfile('ollama'), true);
+            const choices = el('div', undefined, 'ai-schedule-row');
+            choices.append(local, presetSelect);
+            card.append(headText, el('p', '选择第一个模型。使用远端服务时，处理内容会发给该服务。'), choices);
+            return card;
+        }
         addWrap.append(presetSelect);
         head.append(headText, addWrap);
         card.append(head);
 
         const layout = el('div', undefined, 'ai-profile-layout');
         const list = el('div', undefined, 'ai-profile-list');
-        if (!current.settings.profiles.length && !isNewDraft) {
-            list.append(el('p', '尚未添加模型配置。点击右上角选择供应商或自定义配置。', 'ai-empty'));
-        }
         for (const profile of current.settings.profiles) {
             const isSelected = !isNewDraft && draft?.id === profile.id;
             const isActive = current.settings.activeProfileID === profile.id;
@@ -243,11 +254,15 @@ export function renderAISettings(content: HTMLElement): () => void {
         }
 
         const form = el('div', undefined, 'ai-profile-form');
-        if (!draft) {
-            form.append(el('p', '请从右侧下拉菜单添加一个模型配置，例如 OpenAI、Google Gemini、DeepSeek、通义千问或本地 Ollama。', 'ai-empty'));
-        } else {
+        if (draft) {
             const d = draft;
-            const savedMask = !isNewDraft ? current.keyMasks[d.id] : undefined;
+            const saved = current.settings.profiles.find(p => p.id === d.id);
+            function resetKeyDraft() {
+                draftAPIKey = '';
+                clearAPIKey = false;
+                revealDraftKey = false;
+                cancelInFlightTest();
+            }
             const isActive = !isNewDraft && current.settings.activeProfileID === d.id;
 
             const grid = el('div', undefined, 'ai-form-grid');
@@ -271,7 +286,7 @@ export function renderAISettings(content: HTMLElement): () => void {
                 d.model = spec.model;
                 d.requiresAPIKey = spec.requiresAPIKey;
                 if (isNewDraft) d.name = spec.displayName;
-                cancelInFlightTest();
+                resetKeyDraft();
                 renderBody();
             };
             presetField.append(presetInput);
@@ -298,7 +313,8 @@ export function renderAISettings(content: HTMLElement): () => void {
             protoSelect.value = d.protocolKind;
             protoSelect.onchange = () => {
                 d.protocolKind = protoSelect.value as AIProtocolKind;
-                cancelInFlightTest();
+                resetKeyDraft();
+                renderBody();
             };
             protoField.append(protoSelect);
 
@@ -321,7 +337,14 @@ export function renderAISettings(content: HTMLElement): () => void {
             urlInput.type = 'text';
             urlInput.value = d.baseURL;
             urlInput.placeholder = 'https://api.openai.com/v1';
-            urlInput.oninput = () => { d.baseURL = urlInput.value; cancelInFlightTest(); };
+            urlInput.oninput = () => {
+                d.baseURL = urlInput.value;
+                resetKeyDraft();
+                keyInput.value = '';
+                keyInput.type = 'password';
+                eyeBtn.textContent = '显示';
+                refreshKeyStatus();
+            };
             urlField.append(urlInput);
             grid.append(urlField);
 
@@ -330,19 +353,6 @@ export function renderAISettings(content: HTMLElement): () => void {
             const keyHeader = el('div', undefined, 'ai-key-header');
             keyHeader.append(el('span', 'API Key（只写不回显）'));
             const keyStatus = el('div', undefined, 'ai-key-status');
-            if (savedMask && !clearAPIKey) {
-                keyStatus.append(el('span', `已保存：${savedMask}`, 'ai-mask'));
-                const clearBtn = el('button', '清除密钥', 'quiet ai-link-btn');
-                clearBtn.type = 'button';
-                clearBtn.onclick = () => { clearAPIKey = true; draftAPIKey = ''; cancelInFlightTest(); renderBody(); };
-                keyStatus.append(clearBtn);
-            } else if (savedMask && clearAPIKey) {
-                keyStatus.append(el('span', '保存后将清除已存密钥', 'ai-mask warn'));
-                const undoBtn = el('button', '撤销', 'quiet ai-link-btn');
-                undoBtn.type = 'button';
-                undoBtn.onclick = () => { clearAPIKey = false; cancelInFlightTest(); renderBody(); };
-                keyStatus.append(undoBtn);
-            }
             keyHeader.append(keyStatus);
 
             const keyRow = el('div', undefined, 'ai-key-input-row');
@@ -351,10 +361,33 @@ export function renderAISettings(content: HTMLElement): () => void {
             keyInput.autocomplete = 'off';
             keyInput.spellcheck = false;
             keyInput.value = draftAPIKey;
-            keyInput.placeholder = savedMask && !clearAPIKey ? '输入新密钥以覆盖，留空保持不变' : '填写 API Key';
+            function refreshKeyStatus() {
+                keyStatus.replaceChildren();
+                const same = sharesCredentialScope(saved, d);
+                const savedMask = same ? current.keyMasks[d.id] : undefined;
+                keyInput.placeholder = !d.requiresAPIKey ? '免密钥模式不会发送密钥'
+                    : savedMask && !clearAPIKey ? '输入新密钥以覆盖，留空保持不变' : '填写 API Key';
+                if (saved && !same) {
+                    keyStatus.append(el('span', d.requiresAPIKey ? '接口已更改，请重新填写密钥' : '保存后移除原接口密钥', 'ai-mask warn'));
+                }
+                if (savedMask && !clearAPIKey) {
+                    keyStatus.append(el('span', `已保存：${savedMask}`, 'ai-mask'));
+                    const clearBtn = el('button', '清除密钥', 'quiet ai-link-btn');
+                    clearBtn.type = 'button';
+                    clearBtn.onclick = () => { clearAPIKey = true; draftAPIKey = ''; cancelInFlightTest(); renderBody(); };
+                    keyStatus.append(clearBtn);
+                } else if (savedMask && clearAPIKey) {
+                    keyStatus.append(el('span', '保存后将清除已存密钥', 'ai-mask warn'));
+                    const undoBtn = el('button', '撤销', 'quiet ai-link-btn');
+                    undoBtn.type = 'button';
+                    undoBtn.onclick = () => { clearAPIKey = false; cancelInFlightTest(); renderBody(); };
+                    keyStatus.append(undoBtn);
+                }
+            }
+            refreshKeyStatus();
             keyInput.oninput = () => {
                 draftAPIKey = keyInput.value;
-                if (draftAPIKey.trim()) clearAPIKey = false;
+                if (draftAPIKey.trim() && clearAPIKey) { clearAPIKey = false; refreshKeyStatus(); }
                 cancelInFlightTest();
             };
             const eyeBtn = el('button', revealDraftKey ? '隐藏' : '显示', 'ai-eye-btn');
@@ -365,6 +398,7 @@ export function renderAISettings(content: HTMLElement): () => void {
                 keyInput.type = revealDraftKey ? 'text' : 'password';
                 eyeBtn.textContent = revealDraftKey ? '隐藏' : '显示';
             };
+            keyInput.disabled = eyeBtn.disabled = !d.requiresAPIKey;
             keyRow.append(keyInput, eyeBtn);
             keyField.append(keyHeader, keyRow);
             grid.append(keyField);
@@ -375,7 +409,7 @@ export function renderAISettings(content: HTMLElement): () => void {
             const authCheck = el('input');
             authCheck.type = 'checkbox';
             authCheck.checked = d.requiresAPIKey;
-            authCheck.onchange = () => { d.requiresAPIKey = authCheck.checked; cancelInFlightTest(); };
+            authCheck.onchange = () => { d.requiresAPIKey = authCheck.checked; resetKeyDraft(); renderBody(); };
             authLabel.append(authCheck, el('span', '需要 API Key 鉴权'));
 
             const timeoutWrap = el('label', undefined, 'ai-timeout-label');
@@ -404,6 +438,7 @@ export function renderAISettings(content: HTMLElement): () => void {
             const actions = el('div', undefined, 'ai-form-actions');
             const testBtn = el('button', testing ? '正在测试连接…' : '测试连接');
             testBtn.type = 'button';
+            testBtn.className = 'ai-test-connection';
             testBtn.disabled = testing;
             testBtn.onclick = () => {
                 const gen = ++testGeneration;
@@ -431,13 +466,13 @@ export function renderAISettings(content: HTMLElement): () => void {
             actions.append(testBtn);
 
             if (!isNewDraft && !isActive) {
-                const useBtn = el('button', '设为当前模型');
+                const useBtn = el('button', '启用已保存配置');
                 useBtn.type = 'button';
                 useBtn.onclick = () => {
                     setFeedback('');
                     void window.tcube.setActiveAIProfile(d.id).then(next => {
                         if (disposed) return;
-                        setFeedback(`已切换当前模型为「${d.name}」。`, 'ok');
+                        setFeedback(`已切换当前模型为「${next.activeProfileName}」。`, 'ok');
                         syncSelectionFromState(next);
                     }).catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
                 };
@@ -479,7 +514,7 @@ export function renderAISettings(content: HTMLElement): () => void {
                 actions.append(deleteBtn);
             }
 
-            const saveBtn = el('button', '保存配置', 'primary');
+            const saveBtn = el('button', !current.settings.profiles.length ? '保存并启用' : '保存配置', 'primary');
             saveBtn.type = 'button';
             saveBtn.onclick = () => {
                 const epoch = selectionEpoch;
@@ -502,7 +537,7 @@ export function renderAISettings(content: HTMLElement): () => void {
                         clearAPIKey = false;
                         revealDraftKey = false;
                     }
-                    setFeedback(`已保存模型配置「${savedProfile.name}」。`, 'ok');
+                    setFeedback(`已保存「${savedProfile.name}」。当前使用「${next.activeProfileName ?? "未选择"}」。`, 'ok');
                     syncSelectionFromState(next);
                 }).catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
             };
@@ -518,6 +553,11 @@ export function renderAISettings(content: HTMLElement): () => void {
     function buildPrivacyCard(current: AIAssistantState): HTMLElement {
         const card = el('div', undefined, 'settings-group ai-card');
         card.append(el('h3', '隐私与自动化策略'));
+        const active = current.settings.profiles.find(profile => profile.id === current.settings.activeProfileID);
+        if (active) {
+            card.append(el('strong', '当前使用 · ' + active.name + ' · ' + modelEndpointLabel(active) + ' ' + new URL(active.baseURL).host));
+        }
+        card.append(el('p', '处理内容和必要的鉴权信息会发给当前接口。开启自动分类或自动周报后，应用会在后台发送内容。批量分类与周报排除带设备来源的剪贴板记录，敏感检测仅覆盖部分格式。', 'ai-sub'));
 
         const archiveRow = el('div', undefined, 'row ai-policy-row');
         const archiveLeft = el('div', undefined, 'ai-policy-text');

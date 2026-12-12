@@ -124,7 +124,11 @@ final class CubeAIActionController: ObservableObject {
     @Published private(set) var target: AIActionTarget?
     @Published private(set) var actionTitle: String = ""
     @Published private(set) var phase: Phase = .idle
-    @Published var sourceText: String = ""
+    @Published var sourceText: String = "" {
+        didSet {
+            if sourceText != oldValue { sourceWasTruncated = false }
+        }
+    }
     @Published private(set) var sourceWasTruncated = false
     @Published var isSourceExpanded = false
     @Published var resultText: String = ""
@@ -160,7 +164,8 @@ final class CubeAIActionController: ObservableObject {
     var isVisible: Bool { panel?.isVisible == true }
 
     var activeProfileBadge: String {
-        aiAssistant.settings.activeProfile?.name ?? ""
+        guard let profile = aiAssistant.settings.activeProfile else { return "" }
+        return (profile.isLoopbackEndpoint ? "本机 · " : "远端 · ") + profile.name
     }
 
     var actionSymbol: String {
@@ -362,14 +367,21 @@ final class CubeAIActionController: ObservableObject {
     }
 
     private func readClipboardAndStart() {
-        guard let raw = pasteboard.string(forType: .string),
+        let sequence = pasteboard.changeCount
+        let excluded = !ClipboardHistoryRecorder.excludedTypes.isDisjoint(with: pasteboard.types ?? [])
+        guard !excluded, let raw = pasteboard.string(forType: .string),
+              pasteboard.changeCount == sequence,
               !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            activeTask?.cancel()
+            requestGeneration += 1
+            if excluded { statusMessage = "已跳过受保护或非文本剪贴板内容。" }
             sourceText = ""
             sourceWasTruncated = false
             isSourceExpanded = true
             phase = .awaitingInput
             return
         }
+        sourceWasTruncated = false
         applySourceText(raw)
         isSourceExpanded = false
         runCurrentAction(bypassSensitive: false)
@@ -381,7 +393,6 @@ final class CubeAIActionController: ObservableObject {
             sourceWasTruncated = true
         } else {
             sourceText = raw
-            sourceWasTruncated = false
         }
     }
 

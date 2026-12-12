@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
     BUILT_IN_AI_TEXT_ACTIONS,
     defaultAISettings,
+    sharesCredentialScope,
     type AIAssistantState,
     type AICustomTextAction,
     type AIProviderProfile,
@@ -266,10 +267,14 @@ export class AIAssistantService {
     saveProfile(request: SaveAIProfileRequest): Promise<AIAssistantState> {
         return this.runSettingsMutation(async () => {
             const validated = validateAIProfile(request.profile);
-            const wantsKeyChange = Boolean(request.clearAPIKey) || Boolean(request.newAPIKey?.trim());
-            if (wantsKeyChange) {
-                await this.options.credentialsStore.validateReadable();
+            const saved = this.settings.profiles.find(p => p.id === validated.id);
+            const changed = !sharesCredentialScope(saved, validated);
+            const newKey = validated.requiresAPIKey ? request.newAPIKey?.trim() : undefined;
+            if (saved && changed && validated.requiresAPIKey && !newKey && !request.clearAPIKey) {
+                throw new Error('模型服务已更改，请重新输入该服务的 API Key。');
             }
+            const credentials = this.options.credentialsStore;
+            const oldKey = await credentials.getAPIKey(validated.id);
 
             const previousSettings = structuredClone(this.settings);
             const nextSettings = structuredClone(this.settings);
@@ -278,19 +283,22 @@ export class AIAssistantService {
             else nextSettings.profiles.push(validated);
             if (!nextSettings.activeProfileID) nextSettings.activeProfileID = validated.id;
 
-            await this.options.settingsStore.save(nextSettings);
-
-            if (wantsKeyChange) {
-                try {
-                    if (request.clearAPIKey) {
-                        await this.options.credentialsStore.removeAPIKey(validated.id);
-                    } else if (request.newAPIKey?.trim()) {
-                        await this.options.credentialsStore.setAPIKey(validated.id, request.newAPIKey.trim());
-                    }
-                } catch (error) {
-                    await this.options.settingsStore.save(previousSettings).catch(() => {});
-                    throw error;
-                }
+            // Detach the old credential before publishing a different destination to disk.
+            if (changed && oldKey) await credentials.removeAPIKey(validated.id);
+            try {
+                await this.options.settingsStore.save(nextSettings);
+            } catch (error) {
+                if (changed && oldKey) await credentials.setAPIKey(validated.id, oldKey);
+                throw error;
+            }
+            try {
+                if (request.clearAPIKey) await credentials.removeAPIKey(validated.id);
+                else if (newKey) await credentials.setAPIKey(validated.id, newKey);
+            } catch (error) {
+                if (changed) await credentials.removeAPIKey(validated.id);
+                await this.options.settingsStore.save(previousSettings);
+                if (changed && oldKey) await credentials.setAPIKey(validated.id, oldKey);
+                throw error;
             }
 
             this.settings = nextSettings;
@@ -338,14 +346,14 @@ export class AIAssistantService {
         const start = Date.now();
         try {
             const validated = validateAIProfile(request.profile);
-            let apiKey: string | undefined;
-            if (request.clearAPIKey) {
-                apiKey = undefined;
-            } else if (request.draftAPIKey?.trim()) {
-                apiKey = request.draftAPIKey.trim();
-            } else {
-                apiKey = await this.options.credentialsStore.getAPIKey(validated.id);
-            }
+            const apiKey = await this.runSettingsMutation(async () => {
+                if (!validated.requiresAPIKey || request.clearAPIKey) return undefined;
+                if (request.draftAPIKey?.trim()) return request.draftAPIKey.trim();
+                const saved = this.settings.profiles.find(p => p.id === validated.id);
+                if (!sharesCredentialScope(saved, validated)) return undefined;
+                return this.options.credentialsStore.getAPIKey(validated.id);
+            });
+            if (validated.requiresAPIKey && !apiKey) throw new Error('请填写当前模型服务的 API Key。');
             await this.transport.send(validated, apiKey, AIPromptBuilder.connectionTestRequest(), {
                 timeoutOverrideMs: validated.timeoutSeconds * 1000,
             });
@@ -407,8 +415,8 @@ export class AIAssistantService {
         });
     }
 
-    updateWeeklyDigestSchedule(schedule: WeeklyDigestSchedule): Promise<AIAssistantState> {
-        return this.runSettingsMutation(async () => {
+    async updateWeeklyDigestSchedule(schedule: WeeklyDigestSchedule): Promise<AIAssistantState> {
+        await this.runSettingsMutation(async () => {
             const validated = validateWeeklySchedule(schedule);
             const nextSettings = structuredClone(this.settings);
             nextSettings.weeklyDigestSchedule = {
@@ -421,10 +429,11 @@ export class AIAssistantService {
             };
             await this.options.settingsStore.save(nextSettings);
             this.settings = nextSettings;
-            await this.evaluateWeeklySchedule();
-            this.publish();
-            return this.getState();
         });
+        // Generating a digest also writes settings. Never wait for it inside the write queue.
+        await this.evaluateWeeklySchedule();
+        this.publish();
+        return this.getState();
     }
 
     saveCustomAction(action: AICustomTextAction): Promise<AIAssistantState> {
@@ -466,7 +475,7 @@ export class AIAssistantService {
 
         for (const entry of entries) {
             if (targetIds && !targetIds.has(entry.id)) continue;
-            if (entry.category) continue;
+            if (entry.category || entry.sourceDeviceName) continue;
             if (isSensitiveText(entry.text)) {
                 skippedSensitiveCount++;
                 continue;
@@ -484,10 +493,11 @@ export class AIAssistantService {
         const validIds = new Set(candidates.map(c => c.id));
         const candidateTextById = new Map(candidates.map(c => [c.id, c.text]));
         const assignments = AIPromptBuilder.parseCategoryAssignments(response.text, validIds);
-        const currentById = new Map(this.options.clipboardHistory.state.entries.map(e => [e.id, e.text]));
+        const currentById = new Map(this.options.clipboardHistory.state.entries.map(e => [e.id, e]));
         let applied = 0;
         for (const [entryId, category] of assignments) {
-            if (currentById.get(entryId) !== candidateTextById.get(entryId)) continue;
+            const current = currentById.get(entryId);
+            if (!current || current.category || current.sourceDeviceName || current.text !== candidateTextById.get(entryId)) continue;
             this.options.clipboardHistory.setCategory(entryId, category, 'ai');
             applied++;
         }
@@ -602,10 +612,10 @@ export class AIAssistantService {
             }
         }
 
-        const sessionEntries = this.options.clipboardHistory.state.entries;
+        const sessionEntries = this.options.clipboardHistory.state.entries.filter(entry => !entry.sourceDeviceName);
         // Never read disk archive when clipboardArchiveEnabled is false.
         const archivedEntries = this.settings.clipboardArchiveEnabled
-            ? this.options.clipboardHistory.getArchivedEntries(now)
+            ? this.options.clipboardHistory.getArchivedEntries(now).filter(entry => !entry.sourceDeviceName)
             : [];
         const snippets = (await this.options.library.get()).items;
 
@@ -690,9 +700,9 @@ export class AIAssistantService {
         }
         const now = this.now();
         const existingKeys = new Set(this.digests.map(d => d.weekKey));
-        const sessionEntries = this.options.clipboardHistory.state.entries;
+        const sessionEntries = this.options.clipboardHistory.state.entries.filter(entry => !entry.sourceDeviceName);
         const archivedEntries = this.settings.clipboardArchiveEnabled
-            ? this.options.clipboardHistory.getArchivedEntries(now)
+            ? this.options.clipboardHistory.getArchivedEntries(now).filter(entry => !entry.sourceDeviceName)
             : [];
         const snippets = await this.options.library.get().then(l => l.items).catch(() => []);
 
@@ -747,7 +757,7 @@ export class AIAssistantService {
         if (this.disposed) return;
         if (!this.settings.clipboardArchiveEnabled || !this.settings.autoCategorizeEnabled) return;
         if (!this.getState().isConfigured) return;
-        if (entry.category || isSensitiveText(entry.text)) return;
+        if (entry.sourceDeviceName || entry.category || isSensitiveText(entry.text)) return;
 
         this.autoCategorizeBuffer.add(entry.id);
         if (this.autoCategorizeBuffer.size >= 5) {
@@ -815,15 +825,15 @@ export class AIAssistantService {
     }
 
     private async requireActiveCredentials(): Promise<{ profile: AIProviderProfile; apiKey: string | undefined }> {
-        const profile = this.activeProfile();
-        if (!profile) {
-            throw new Error('尚未配置大模型，请前往「设置 → AI 助手」添加模型配置。');
-        }
-        const apiKey = await this.options.credentialsStore.getAPIKey(profile.id);
-        if (profile.requiresAPIKey && !apiKey) {
-            throw new Error(`模型「${profile.name}」尚未保存 API Key，请前往「设置 → AI 助手」填写。`);
-        }
-        return { profile, apiKey };
+        return this.runSettingsMutation(async () => {
+            const profile = this.activeProfile();
+            if (!profile) throw new Error('尚未配置大模型，请前往「设置 → AI 助手」添加模型配置。');
+            const apiKey = profile.requiresAPIKey ? await this.options.credentialsStore.getAPIKey(profile.id) : undefined;
+            if (profile.requiresAPIKey && !apiKey) {
+                throw new Error(`模型「${profile.name}」尚未保存 API Key，请前往「设置 → AI 助手」填写。`);
+            }
+            return { profile, apiKey };
+        });
     }
 
     private async refreshKeyMasks(): Promise<void> {

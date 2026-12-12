@@ -66,6 +66,7 @@ export class ClipboardHistoryPanel {
         this.toggle.type = this.clear.type = this.categorizeBtn.type = 'button';
         this.clear.textContent = '清空历史';
         this.categorizeBtn.textContent = '✦ AI 分类';
+        this.categorizeBtn.title = '仅批量处理本机未分类记录，跳过带设备来源的记录和疑似敏感内容';
         this.toggle.onclick = () => { void this.run(() => bridge.setClipboardHistoryEnabled(!this.state.isEnabled)); };
         this.clear.onclick = () => {
             const msg = this.state.archiveEnabled
@@ -222,7 +223,7 @@ export class ClipboardHistoryPanel {
         await this.run(async () => {
             const summary = await this.bridge.categorizeClipboardEntries();
             if (summary.categorizedCount === 0 && summary.skippedSensitiveCount === 0) {
-                this.setStatus('当前所有非敏感文字均已分类，无需重复处理。');
+                this.setStatus('暂无可批量分类的本机记录。');
             } else {
                 const skipText = summary.skippedSensitiveCount > 0 ? `，已跳过 ${summary.skippedSensitiveCount} 条疑似敏感内容` : '';
                 this.setStatus(`已完成 ${summary.categorizedCount} 条 AI 分类${skipText}。`);

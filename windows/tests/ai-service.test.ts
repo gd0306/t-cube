@@ -382,3 +382,67 @@ test('validateAIProfile rejects prototype keys and trailing ?/# URLs, and concur
         await h.cleanup();
     }
 });
+
+test('changing a profile endpoint never reuses an existing secret and anonymous calls omit keys', async () => {
+    const h = await makeHarness();
+    try {
+        const original = makeDefaultAIProfile('openai');
+        await h.service.saveProfile({ profile: original, newAPIKey: 'test-original' });
+        const profile = { ...original, baseURL: 'https://example.org/v1' };
+        assert.equal((await h.service.testConnection({ profile })).ok, false);
+        assert.equal(h.sent.length, 0);
+        await assert.rejects(h.service.saveProfile({ profile }));
+        await h.service.saveProfile({ profile, newAPIKey: 'test-new' });
+        await h.service.testConnection({ profile });
+        assert.equal(h.sent.at(-1)?.apiKey, 'test-new');
+        profile.requiresAPIKey = false;
+        await h.service.testConnection({ profile, draftAPIKey: 'ignored' });
+        assert.equal(h.sent.at(-1)?.apiKey, undefined);
+        await h.service.saveProfile({ profile });
+        await h.service.runDirectAITextAction({ text: 'normal', builtInAction: 'translate' });
+        assert.equal(h.sent.at(-1)?.apiKey, undefined);
+    } finally { await h.cleanup(); }
+});
+
+test('batch AI omits incoming device text and preserves a manual category set while waiting', async () => {
+    let override: (req: AIChatRequest) => string = () => '[]';
+    const h = await makeHarness({ transport: {
+        async send(profile, _, req) { return { model: profile.model, text: override(req) }; },
+    } });
+    try {
+        await h.service.saveProfile({ profile: makeDefaultAIProfile('ollama') });
+        await h.service.setClipboardArchiveEnabled({ enabled: true, clearExistingArchive: false });
+        h.recorder.recordRemoteText('from-device', 'desk');
+        h.fake.push('local-edit');
+        await h.recorder.poll();
+        const id = h.recorder.state.entries[0].id;
+        override = req => {
+            assert.ok(!req.userPrompt.includes('from-device'));
+            assert.ok(req.userPrompt.includes('local-edit'));
+            h.recorder.setCategory(id, '其他', 'manual');
+            return JSON.stringify([{ id, category: '开发与代码' }]);
+        };
+        assert.equal((await h.service.categorizeClipboardEntries()).categorizedCount, 0);
+        assert.equal(h.recorder.state.entries[0].categorySource, 'manual');
+        for (const clearExistingArchive of [false, true]) {
+            if (clearExistingArchive) await h.service.setClipboardArchiveEnabled({ enabled: false, clearExistingArchive });
+            await h.service.generateWeeklyDigest({ target: 'current', includeSnippetOverview: false });
+        }
+    } finally { await h.cleanup(); }
+});
+
+test('enabling an already due automatic digest completes outside the settings write queue', { timeout: 2500 }, async () => {
+    const now = Date.now();
+    const sunday = new Date(now);
+    sunday.setDate(sunday.getDate() + (7 - sunday.getDay()) % 7);
+    sunday.setHours(23, 59, 59, 999);
+    const h = await makeHarness({ now: () => sunday.getTime() });
+    try {
+        await h.service.saveProfile({ profile: makeDefaultAIProfile('ollama') });
+        h.fake.push('work item');
+        await h.recorder.poll();
+        const state = await h.service.updateWeeklyDigestSchedule({ mode: 'autoGenerate', weekday: 6, hour: 0 });
+        assert.equal(state.digests.length, 1);
+        assert.equal(state.digests[0].weekKey, state.settings.weeklyDigestSchedule.lastTriggeredWeekKey);
+    } finally { await h.cleanup(); }
+});
