@@ -1,32 +1,32 @@
 {
-  "version": "0.26.0",
-  "page": "https://github.com/gd0306/t-cube/releases/tag/v0.26.0",
-  "publishedAt": "2026-12-10T05:31:42Z",
-  "refreshedAt": "2026-12-12T05:01:16.593334+00:00",
+  "version": "0.26.1",
+  "page": "https://github.com/gd0306/t-cube/releases/tag/v0.26.1",
+  "publishedAt": "2026-12-12T06:08:17Z",
+  "refreshedAt": "2026-12-12T06:08:52.811012+00:00",
   "assets": [
     {
-      "name": "T-Cube-0.26.0-macos-arm64.dmg",
-      "url": "https://github.com/gd0306/t-cube/releases/download/v0.26.0/T-Cube-0.26.0-macos-arm64.dmg",
-      "size": 6566487,
-      "sha256": "4c0c2420c694d663bdd3dad2ccb09ecb43d0a4345467847e0061b0d94b303769"
+      "name": "T-Cube-0.26.1-macos-arm64.dmg",
+      "url": "https://github.com/gd0306/t-cube/releases/download/v0.26.1/T-Cube-0.26.1-macos-arm64.dmg",
+      "size": 5687721,
+      "sha256": "59105795df55c5b008dc03032d6b8bfec0c2f3a4396430aaa531a682c41648b9"
     },
     {
-      "name": "T-Cube-0.26.0-windows-x64-setup.exe",
-      "url": "https://github.com/gd0306/t-cube/releases/download/v0.26.0/T-Cube-0.26.0-windows-x64-setup.exe",
-      "size": 126094784,
-      "sha256": "a178bea9b4c91e0116a1cf5067e15fbf48ce380f983b413f50d315330f8bbaef"
+      "name": "T-Cube-0.26.1-windows-x64-setup.exe",
+      "url": "https://github.com/gd0306/t-cube/releases/download/v0.26.1/T-Cube-0.26.1-windows-x64-setup.exe",
+      "size": 126098802,
+      "sha256": "3cc9570aec70913ff687a8ebd8561dea93be7a93be7671a9455a30501eec108e"
     },
     {
       "name": "SHA256SUMS.txt",
-      "url": "https://github.com/gd0306/t-cube/releases/download/v0.26.0/SHA256SUMS.txt",
+      "url": "https://github.com/gd0306/t-cube/releases/download/v0.26.1/SHA256SUMS.txt",
       "size": 198,
-      "sha256": "b3ad021ea16587e25072ab89c9b0e01130a32dab2f70eb70aab6a9cb1d4226e3"
+      "sha256": "16cf677052b93e232c674c6828a342069b49c3b2262fe7aa2131ae0cfba715ac"
     },
     {
       "name": "SOURCE_COMMIT.txt",
-      "url": "https://github.com/gd0306/t-cube/releases/download/v0.26.0/SOURCE_COMMIT.txt",
+      "url": "https://github.com/gd0306/t-cube/releases/download/v0.26.1/SOURCE_COMMIT.txt",
       "size": 41,
-      "sha256": "a7839ca245ebd2b534f4dbeca709510236aef7ac70c43c94b54026f9509afdf8"
+      "sha256": "093bd1f43d86fde59023c10ec2a7f4d877ad55f2cb2175fa24b3adc1d6521fb0"
     }
   ]
 }

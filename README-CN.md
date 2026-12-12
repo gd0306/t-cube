@@ -32,14 +32,14 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.26.0` | [T-Cube-0.26.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.26.0/T-Cube-0.26.0-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.26.0` | [T-Cube-0.26.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.26.0/T-Cube-0.26.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
+| **macOS** | `0.26.1` | [T-Cube-0.26.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.26.1/T-Cube-0.26.1-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.26.1` | [T-Cube-0.26.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.26.1/T-Cube-0.26.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - 两端源码版本为 `0.26.1`（尚未发布）。上表仍提供已发布的 `0.26.0` 安装包。下文标明的 `0.26.1` 改动仅适用于源码构建。
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.0)。
+> - `0.26.1` 修复了更换模型接口时复用旧密钥、关闭 AI 卡片后处理旧文本以及周报重试问题。升级后，如需更换模型服务，请重新填写对应的 API Key。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.1)。
 > - `0.26.0` 正式推出**跨设备加密剪贴板同步（macOS ↔ Windows）**：默认关闭、按需启用，3 步密钥配对，文本与设备名在客户端本地经 HKDF-SHA256 + AES-256-GCM 加密后通过内置官方纯内存盲中继（`https://tcube.gd306.cn/api/clipboard-sync`）转发（亦支持自建 `server/clipboard-sync/`），支持默认直接粘贴、仅入历史（带 `[设备名]` 徽章）、自写防回环、敏感凭证自动跳过与单条手动确认发送。
-> - 详见[发布验证记录](docs/verification/2026-12-10-0.26.0-release.md)。
+> - 详见[发布验证记录](docs/verification/2026-12-12-0.26.1-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。
@@ -167,7 +167,7 @@
 
 首次启动应用时会自动打开设置窗口，后续也可通过右键单击立方体或点击状态栏图标进入：
 
-1. **配置快捷入口**：在「立方体入口」中为各个面分配应用、文件夹、文件、网页、系统设置、内置动作或 **AI 快捷指令**，也可点击 **套用沟通面**（macOS 源码版）或 **套用「沟通面」预设**（Windows）快速填入中英互译、润色改写、提取待办与整理成模板。支持从 Finder／资源管理器直接拖入设置槽位（macOS 也可拖到 3D 立方体正面添加；向 Windows 立方体拖入纯文本会打开常用内容草稿）。
+1. **配置快捷入口**：在「立方体入口」中为各个面分配应用、文件夹、文件、网页、系统设置、内置动作或 **AI 快捷指令**，也可点击 **套用沟通面**（macOS）或 **套用「沟通面」预设**（Windows）快速填入中英互译、润色改写、提取待办与整理成模板。支持从 Finder／资源管理器直接拖入设置槽位（macOS 也可拖到 3D 立方体正面添加；向 Windows 立方体拖入纯文本会打开常用内容草稿）。
 2. **个性化外观**：在 macOS「外观」或 Windows「外观与主题」中挑选材质（**玻璃**或**史莱姆**）、色彩主题与主题轮换间隔；悬停放大倍率位于 macOS「外观 → 交互与动画」或 Windows「交互与位置」。修改后立即生效并保存，「恢复默认外观」只重置外观页。
 3. **启动行为**：macOS 打开「外观 → 交互与动画」，切换「点击面展开放大」；Windows 打开「交互与位置」，切换「点击展开面」，选择先展开面板或直接打开入口。
 4. **桌面停靠与避让**：在 macOS「桌面与性能」或 Windows「交互与位置」中配置贴边收起、全屏隐藏、快捷键与屏幕四角／正中央放置。
@@ -266,7 +266,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/install.ps1
 
 **AI 数据流向**。测试连接会向配置的接口发出测试请求及必要的鉴权信息。使用 AI 时，所选接口还会收到指令和处理所需的内容。启用自动分类或自动周报后，应用也会在后台发起请求。批量分类与周报会跳过检测到的敏感文本，单条操作会要求确认。检测只覆盖部分格式，请勿提交机密信息。
 
-**源码版 `0.26.1`** 在更换模型供应商、接口协议或服务地址后不再复用旧密钥。免密钥模式不会附带 API Key。带设备来源的剪贴板记录不参与批量分类与周报，仍可手动处理单条记录。
+**`0.26.1`** 在更换模型供应商、接口协议或服务地址后不再复用旧密钥。免密钥模式不会附带 API Key。带设备来源的剪贴板记录不参与批量分类与周报，仍可手动处理单条记录。
 
 网页入口会在后台匿名访问网站源站及其声明的图标地址，不携带浏览器 Cookie、凭据或入口页面的查询参数，也不使用第三方图标服务。响应大小受限，图标仅做会话内缓存；获取失败保留原默认图标。手动或主动开启版本检查时访问 GitHub。
 

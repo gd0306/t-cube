@@ -1,14 +1,14 @@
 # T-Cube for Windows
 
-The current source version is **0.26.1** (unreleased). Published version **0.26.0** targets Windows 10 22H2 / Windows 11, x64. It introduces opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步** with 3-step key pairing, local HKDF-SHA256 + AES-256-GCM plain-text encryption, the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) plus self-hosted `server/clipboard-sync/` support, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry confirmation. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-10-0.26.0-release.md).
+Version **0.26.1** targets Windows 10 22H2 / Windows 11, x64. It includes opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步** with 3-step key pairing, local HKDF-SHA256 + AES-256-GCM plain-text encryption, the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) plus self-hosted `server/clipboard-sync/` support, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry confirmation. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-10-0.26.1-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
-In source version **0.26.1**, changing the provider, protocol or endpoint requires a new key for authenticated requests. Keyless requests omit the key. The selected endpoint receives the text being processed and required authentication data, including background requests for opt-in classification and weekly digests. Batch classification and digests exclude clipboard entries tagged with a source device. Sensitive-text detection covers only some formats.
+In version **0.26.1**, changing the provider, protocol or endpoint requires a new key for authenticated requests. Keyless requests omit the key. The selected endpoint receives the text being processed and required authentication data, including background requests for opt-in classification and weekly digests. Batch classification and digests exclude clipboard entries tagged with a source device. Sensitive-text detection covers only some formats.
 
 ## Installer
 
-Download [T-Cube 0.26.0 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.26.0/T-Cube-0.26.0-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.0). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
+Download [T-Cube 0.26.1 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.26.1/T-Cube-0.26.1-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.1). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
 
 ## Preview
 

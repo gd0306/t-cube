@@ -32,14 +32,14 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.26.0` | [T-Cube-0.26.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.26.0/T-Cube-0.26.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.26.0` | [T-Cube-0.26.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.26.0/T-Cube-0.26.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
+| **macOS** | `0.26.1` | [T-Cube-0.26.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.26.1/T-Cube-0.26.1-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.26.1` | [T-Cube-0.26.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.26.1/T-Cube-0.26.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - The source version for both platforms is `0.26.1` (unreleased). The installers above are the published `0.26.0` builds. Changes marked `0.26.1` below apply only to source builds.
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.0).
+> - `0.26.1` fixes credential reuse after changing endpoints, stale requests from closed AI cards and weekly digest retries. Enter a new API key when switching to another authenticated service.
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.26.1).
 > - `0.26.0` introduces **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)**: opt-in (off by default) with 3-step key pairing, client-side HKDF-SHA256 + AES-256-GCM encryption for plain text and device names over the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`) or a self-hosted `server/clipboard-sync/` server, auto-apply or history-only receiving with `[DeviceName]` badges, own-write loop suppression, and automatic sensitive-text skipping with manual per-entry send confirmation.
-> - See the [release verification record](docs/verification/2026-12-10-0.26.0-release.md).
+> - See the [release verification record](docs/verification/2026-12-12-0.26.1-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
@@ -167,7 +167,7 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 
 Settings open automatically on first launch, or reopen them anytime by right-clicking the cube or using the menu-bar icon.
 
-1. **Cube Entries**: Assign apps, folders, files, websites, system settings, built-in actions, or AI quick actions to each face—or click **Apply "Communication Face" Preset** (`套用沟通面` in the macOS source build, `套用「沟通面」预设` on Windows) to fill a face with Translate, Polish, Extract Actions, and Capture Template. Drag items from Finder / Explorer directly onto settings slots—or onto the 3D cube on macOS to add to the front face. Dropping plain text onto the Windows cube opens a reusable-content draft.
+1. **Cube Entries**: Assign apps, folders, files, websites, system settings, built-in actions, or AI quick actions to each face—or click **Apply "Communication Face" Preset** (`套用沟通面` on macOS, `套用「沟通面」预设` on Windows) to fill a face with Translate, Polish, Extract Actions, and Capture Template. Drag items from Finder / Explorer directly onto settings slots—or onto the 3D cube on macOS to add to the front face. Dropping plain text onto the Windows cube opens a reusable-content draft.
 2. **Appearance**: Choose materials (**Glass** or **Slime**), color themes, and theme cycling under **Appearance** on macOS or **Appearance & Themes** on Windows. Hover zoom is under **Appearance → Interaction & Animation** on macOS or **Interaction & Placement** on Windows. Changes take effect and save immediately; **Restore Default Appearance** resets only the appearance page.
 3. **Launch Behavior**: On macOS, open **Appearance → Interaction & Animation** and toggle **Expand faces on click (点击面展开放大)**; on Windows, open **Interaction & Placement** and toggle **Expand face on click (点击展开面)**. Choose panel expansion or direct launching.
 4. **Desktop & Placement**: Open **Desktop & Performance** on macOS or **Interaction & Placement** on Windows to configure edge collapse, fullscreen hiding, shortcuts, or corner/center placement.
@@ -266,7 +266,7 @@ Core launching, local clipboard, and content tools run locally with no telemetry
 
 **AI data flow**. Connection tests send a test request and required authentication data to the configured endpoint. AI actions also send instructions and the content needed for the task. Opting into automatic classification or weekly digests enables background requests. Batch classification and digests skip detected sensitive text. Individual actions ask for confirmation when a match is found. Detection covers only some formats. Avoid confidential input.
 
-**Source version `0.26.1`** stops reusing stored credentials after a change of provider, protocol or endpoint. Keyless requests omit the API key. Clipboard entries tagged with a source device are excluded from batch classification and weekly digests. You can still process them individually.
+**Version `0.26.1`** stops reusing stored credentials after a change of provider, protocol or endpoint. Keyless requests omit the API key. Clipboard entries tagged with a source device are excluded from batch classification and weekly digests. You can still process them individually.
 
 Website shortcuts request their site icon anonymously in the background; the site origin and its declared icon URL are contacted without browser cookies, credentials, page query parameters, or third-party favicon services. Icon responses are bounded and held in session memory; unavailable icons keep the existing default. Manual/optional version checks contact GitHub.
 
