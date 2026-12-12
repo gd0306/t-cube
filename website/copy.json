@@ -448,8 +448,8 @@
     "en": "Transparent 3D launcher with shortcut icons following the cube’s curved faces"
   },
   "announcement": {
-    "zh": "✦ T-Cube v0.26.1 已发布 · 适用于 macOS 与 Windows",
-    "en": "✦ T-Cube v0.26.1 is live · For macOS & Windows"
+    "zh": "✦ T-Cube v0.26.2 已发布 · 适用于 macOS 与 Windows",
+    "en": "✦ T-Cube v0.26.2 is live · For macOS & Windows"
   },
   "featuresBadge": {
     "zh": "核心特性",
@@ -500,8 +500,8 @@
     "en": "Smart categories & opt-in archive"
   },
   "aiCard2Body": {
-    "zh": "按 6 类筛选剪贴板记录。可选低频自动分类和本地 7 天纯文本归档。常用内容的分组建议由你预览确认。",
-    "en": "Filter clipboard history by six categories. Opt into batch classification or a seven-day local text archive. Review suggested snippet groups before applying them."
+    "zh": "开启本地归档后，可为新增的本机记录自动分类。按 6 类筛选，或手动调整分类。常用内容分组建议由你确认。",
+    "en": "Enable local archiving to auto-classify new clips from this device. Filter by six categories, adjust labels and review suggested snippet groups."
   },
   "aiCard3Title": {
     "zh": "一键套用「沟通面」",
@@ -516,8 +516,8 @@
     "en": "Weekly digest"
   },
   "aiCard4Body": {
-    "zh": "按周整理剪贴板和常用内容变更。本机保留最近 52 期，可导出 Markdown。可选定时提醒或后台自动生成。",
-    "en": "Review clipboard activity and snippet changes by week. Keep up to 52 reports locally, export Markdown, or opt into reminders or automatic generation."
+    "zh": "手动生成前，先核对周期、条数和模型。定时提醒或自动生成至少需要 3 条内容。本机保留近 52 期，支持导出 Markdown。",
+    "en": "Check the week, item counts and model before sending. Scheduled reminders and generation need at least three items. Keep up to 52 reports locally and export Markdown."
   },
   "aiDetailSummary": {
     "zh": "AI 助手与每周汇总",
@@ -532,16 +532,16 @@
     "en": "API keys are stored locally and sent to the configured endpoint for authentication. macOS uses a restricted 0600 file. Windows uses DPAPI when available and a restricted file otherwise. Backups exclude AI settings, keys, archives and digests."
   },
   "aiDetail3": {
-    "zh": "可选剪贴板本地 7 天纯文本归档（默认关闭，最多 7 天 / 500 条 / 4 MiB），支持固定 6 类 AI 分类筛选、手动调整与低频批量自动分类（5 条或 10 分钟）。",
-    "en": "Optional local 7-day plain-text clipboard archive (off by default, capped at 7 days / 500 items / 4 MiB), with 6 fixed AI categories, manual overrides and low-frequency batch classification (5 items or 10 min)."
+    "zh": "可选剪贴板本地 7 天纯文本归档（默认关闭，最多 7 天 / 500 条 / 4 MiB），支持固定 6 类 AI 分类筛选、手动调整与低频批量自动分类（5 条或 10 分钟）。自动分类只处理开启后新增、未分类且未被识别为敏感的本机记录。",
+    "en": "Optional local 7-day plain-text clipboard archive (off by default, capped at 7 days / 500 items / 4 MiB), with 6 fixed AI categories, manual overrides and low-frequency batch classification (5 items or 10 min). Automatic batches include only new, uncategorized local clips recorded after opt-in that pass the sensitivity check."
   },
   "aiDetail4": {
     "zh": "支持将 5 项内置 AI 快捷指令（中英互译、润色改写、提炼要点、提取待办、整理成模板）或最多 20 条自定义指令固定到立方体，并一键套用「沟通面」预设；点击后在立方体旁展开磨砂／亚克力结果卡片（12,000 字符上限、敏感内容二次确认、防误关且保护不贴边收起），支持原地编辑后复制／粘贴或同卡片一键存入常用内容库。",
     "en": "Bind 5 built-in AI quick actions (Translate, Polish, Summarize, Extract Actions, Capture Template) or up to 20 custom prompts to cube slots, or apply the one-click Communication Face preset. Clicking opens a frosted/Acrylic result card beside the cube (12,000-char cap, sensitive guard, no outside-click auto-dismiss, edge-collapse protection) for inline editing, Copy/Paste, or one-click library template capture."
   },
   "aiDetail5": {
-    "zh": "每周汇总按自然周聚合非敏感剪贴板与常用内容变更，生成结构化 Markdown 周报（本机保留近 52 周），支持导出 .md、存入常用内容、跨周定时提醒或自动生成，并可绑定为立方体内置动作。",
-    "en": "Weekly digests aggregate non-sensitive clipboard entries and snippet changes by calendar week into local Markdown reports (retains 52 weeks), with .md export, save-to-snippets, weekly reminders/auto-generation and a bindable cube action."
+    "zh": "每周汇总按自然周聚合非敏感剪贴板与常用内容变更，生成结构化 Markdown 周报（本机保留近 52 周），支持导出 .md、存入常用内容、跨周定时提醒或自动生成，并可绑定为立方体内置动作。手动生成只需 1 条有效内容，确认预览后才发送。",
+    "en": "Weekly digests aggregate non-sensitive clipboard entries and snippet changes by calendar week into local Markdown reports (retains 52 weeks), with .md export, save-to-snippets, weekly reminders/auto-generation and a bindable cube action. Manual generation needs just one eligible item and sends only after you confirm the preview."
   },
   "aiFaqQ": {
     "zh": "使用 AI 时，哪些内容会发送给模型服务？",
@@ -720,8 +720,8 @@
     "en": "“Send Lin the release notes by Thursday evening and confirm the rollback plan on Friday morning.”"
   },
   "aiExtract": {
-    "zh": "查看提取结果",
-    "en": "Show extracted tasks"
+    "zh": "试用结果卡",
+    "en": "Try the result card"
   },
   "aiFirst": {
     "zh": "周四下班前 · 将发布说明发给小林",
@@ -730,5 +730,41 @@
   "aiSecond": {
     "zh": "周五上午 · 确认回滚方案",
     "en": "Friday morning · Confirm the rollback plan"
+  },
+  "aiDemoNote": {
+    "zh": "固定示例，不读取剪贴板，不调用模型。",
+    "en": "Sample only. No clipboard reads or model calls."
+  },
+  "aiTasks": {
+    "zh": "提取待办",
+    "en": "Extract tasks"
+  },
+  "aiSummary": {
+    "zh": "提炼要点",
+    "en": "Summarize"
+  },
+  "aiSummaryResult": {
+    "zh": "本周发布准备：周四前发出发布说明，周五确认回滚方案。",
+    "en": "Release prep this week: send the notes by Thursday evening and confirm rollback on Friday morning."
+  },
+  "aiEdit": {
+    "zh": "编辑示例结果",
+    "en": "Edit the sample result"
+  },
+  "aiCopy": {
+    "zh": "复制结果",
+    "en": "Copy result"
+  },
+  "aiReset": {
+    "zh": "重置",
+    "en": "Reset"
+  },
+  "aiCopied": {
+    "zh": "已复制",
+    "en": "Copied"
+  },
+  "aiCopyFailed": {
+    "zh": "请选中文字手动复制。",
+    "en": "Select the text and copy it manually."
   }
 }

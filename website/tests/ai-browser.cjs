@@ -15,6 +15,12 @@ async function run() {
     try {
         const page = await browser.newPage({ reducedMotion: "reduce", locale: "zh-CN" });
         const errors = [];
+        await page.addInitScript(() => {
+            window.written = [];
+            Object.defineProperty(navigator, "clipboard", {
+                value: { writeText: async text => { window.written.push(text); } },
+            });
+        });
         page.on("pageerror", error => errors.push(error.message));
         await page.route("**/*", async route => {
             const url = new URL(route.request().url());
@@ -35,8 +41,23 @@ async function run() {
                     assert.equal(await page.locator("#ai h3").innerText(), copy.aiTitle[lang]);
                     const example = page.locator(".ai-example");
                     await example.locator("summary").click();
-                    assert.ok(await example.locator("li").first().isVisible());
-                    assert.equal(await example.locator("li").first().innerText(), copy.aiFirst[lang]);
+                    const output = example.locator("textarea");
+                    const original = [copy.aiFirst[lang], copy.aiSecond[lang]].join("\n");
+                    assert.equal(await output.inputValue(), original);
+                    const save = example.locator('[data-i18n="aiCopy"]');
+                    await output.fill("  ");
+                    assert.ok(await save.isDisabled());
+                    await output.fill("Edited text");
+                    await example.locator('[data-i18n="aiSummary"]').click();
+                    assert.equal(await output.inputValue(), copy.aiSummaryResult[lang]);
+                    await example.locator('[data-i18n="aiTasks"]').click();
+                    assert.equal(await output.inputValue(), "Edited text");
+                    assert.equal(await page.evaluate(() => window.written.length), 0);
+                    await save.click();
+                    assert.deepEqual(await page.evaluate(() => window.written.splice(0)), ["Edited text"]);
+                    assert.equal(await example.locator('[role="status"]').innerText(), copy.aiCopied[lang]);
+                    await example.locator('[data-i18n="aiReset"]').click();
+                    assert.equal(await output.inputValue(), original);
                     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
                         'Page overflow at ' + width + ' / ' + lang);
                     if (process.env.TCUBE_SITE_SCREENSHOTS && [1440, 390].includes(width)) {
@@ -52,6 +73,19 @@ async function run() {
             assert.ok(await details.evaluate(node => node.open));
             assert.equal(await page.evaluate(() => document.activeElement?.parentElement?.id), "ai-details");
         }
+        const example = page.locator(".ai-example");
+        await example.locator("summary").press("Enter");
+        await example.locator("textarea").fill("Keep this draft");
+        await page.locator("[data-language]").click();
+        assert.equal(await example.locator("textarea").inputValue(), [copy.aiFirst.zh, copy.aiSecond.zh].join("\n"));
+        await page.locator("[data-language]").click();
+        assert.equal(await example.locator("textarea").inputValue(), "Keep this draft");
+        await page.evaluate(() => {
+            navigator.clipboard.writeText = async () => { throw new Error("Clipboard access denied"); };
+        });
+        await example.locator('[data-i18n="aiCopy"]').click();
+        assert.equal(await example.locator('[role="status"]').innerText(), copy.aiCopyFailed.en);
+        assert.equal(await example.locator("textarea").inputValue(), "Keep this draft");
         for (const asset of release.assets.filter(a => /[.](exe|dmg)$/.test(a.name))) {
             assert.ok(await page.locator('a[data-download]').evaluateAll((nodes, url) =>
                 nodes.some(node => node.href === url), asset.url));

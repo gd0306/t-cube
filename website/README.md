@@ -14,6 +14,10 @@ Chinese-first bilingual product website for https://tcube.gd306.cn/, with static
 - `nginx/`, `configure-domain.sh`: dedicated-domain routing templates and HTTP bootstrap.
 - `prepare-https.sh`, `enable-https.sh`: stage TLS configuration and install the server activation helper, then enable HTTPS after certificates are supplied.
 
+The interactive result card at `#ai` uses fixed bilingual examples. It keeps edits in page memory for each language and action. It never reads the clipboard or calls a model. Only **Copy result** writes to the clipboard. If the browser blocks access, the text stays editable for manual copying.
+
+With the Windows workspace dev dependencies and Chrome installed, run `node website/tests/ai-browser.cjs` to check the sample, language changes, keyboard access, clipboard fallback, layout and download links. The test replaces the clipboard with an in-memory stub. Set `TCUBE_SITE_SCREENSHOTS` to an output directory to capture desktop and mobile examples.
+
 Preview:
 
 ```bash
