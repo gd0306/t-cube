@@ -20,6 +20,7 @@ export const FEATURE_CHANNELS = {
     suggestSnippetGroups:'tcube:ai-snippet-groups-suggest',applySnippetGroups:'tcube:ai-snippet-groups-apply',generateStructuredSnippet:'tcube:ai-snippet-generate',
     runAITextAction:'tcube:ai-text-action',runDirectAITextAction:'tcube:ai-direct-text-action',readCubeAIClipboard:'tcube:cube-ai-clipboard',
     useCubeAIText:'tcube:cube-ai-use-text',dismissCubeAI:'tcube:cube-ai-dismiss',saveCubeAITemplate:'tcube:cube-ai-save-template',openCubeAIDraftInLibrary:'tcube:cube-ai-open-draft',
+    previewWeeklyDigest:'tcube:ai-digest-preview',cancelWeeklyDigest:'tcube:ai-digest-cancel',cancelCubeAIRequest:'tcube:cube-ai-cancel',
     generateWeeklyDigest:'tcube:ai-digest-generate',deleteWeeklyDigest:'tcube:ai-digest-delete',
     exportWeeklyDigest:'tcube:ai-digest-export',dismissWeeklyReminder:'tcube:ai-digest-dismiss',
     showWeeklyDigest:'tcube:ai-digest-show',openAISettings:'tcube:ai-settings-open',showLibraryWithAI:'tcube:ai-library-capture',useClipboardQuickText:'tcube:history-quick-text-use',

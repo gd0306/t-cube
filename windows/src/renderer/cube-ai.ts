@@ -391,6 +391,7 @@ function render(): void {
         cancelBtn.type = 'button';
         cancelBtn.onclick = () => {
             requestGeneration++;
+            void window.tcube.cancelCubeAIRequest();
             statusMessage = '已取消生成。';
             sourceExpanded = true;
             phase = 'awaitingInput';

@@ -4,6 +4,14 @@ import SwiftUI
 struct AISettingsView: View {
     @ObservedObject var model: AIAssistantModel
     var appModel: AppModel? = nil
+    var openLaunchers: (() -> Void)?
+    private enum Section: String, CaseIterable {
+        case profiles = "模型配置"
+        case policies = "隐私与自动化"
+        case shortcuts = "快捷指令"
+    }
+    @State private var section = Section.profiles
+    @State private var showSetupShortcut = false
 
     @State private var selectedProfileID: UUID?
     @State private var draftProfile: AIProviderProfile?
@@ -31,32 +39,52 @@ struct AISettingsView: View {
     ]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if let error = model.lastError ?? model.settingsLoadError ?? model.credentialsLoadError {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                        Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled)
-                        Spacer()
-                    }
-                    .padding(12)
-                    .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-                } else if !model.status.isEmpty {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary)
-                        Text(model.status).font(.callout).foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 4)
-                }
-
-                modelConfigCard
-                privacyAndAutomationCard
-                customActionsCard
+        VStack(spacing: 8) {
+            Picker("AI 设置分区", selection: $section) {
+                ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
+            .labelsHidden().pickerStyle(.segmented)
             .padding(.horizontal, 28)
-            .padding(.top, 8)
-            .padding(.bottom, 28)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let error = model.lastError ?? model.settingsLoadError ?? model.credentialsLoadError {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                            Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                            Spacer()
+                        }
+                        .padding(12)
+                        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                    } else if !model.status.isEmpty {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary)
+                            Text(model.status).font(.callout).foregroundStyle(.secondary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 4)
+                    }
+
+                    switch section {
+                    case .profiles:
+                        if showSetupShortcut, model.isConfigured, let openLaunchers {
+                            HStack {
+                                Text("下一步，在立方体入口选择一个面，再点「套用沟通面」。").font(.callout)
+                                Spacer()
+                                Button("前往立方体入口", action: openLaunchers)
+                            }
+                        }
+                        modelConfigCard
+                    case .policies:
+                        privacyAndAutomationCard
+                    case .shortcuts:
+                        customActionsCard
+                    }
+                }
+                .padding(.horizontal, 28)
+                .padding(.top, 6)
+                .padding(.bottom, 24)
+            }
+            .id(section)
         }
         .onAppear { syncSelectionFromModel() }
         .onDisappear { cancelConnectionTest() }
@@ -110,7 +138,7 @@ struct AISettingsView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("模型与 API 配置").font(.headline)
-                    Text("密钥保存在本机受保护文件中，不随配置备份导出。")
+                    Text("密钥在本机受保护，不随备份导出。自动分类和自动周报也会向启用的接口发送内容。")
                         .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -358,33 +386,15 @@ struct AISettingsView: View {
                     }
                     .disabled(isTesting)
 
-                    if isSavedProfile && !isActive {
-                        Button("设为当前模型") {
-                            model.setActiveProfile(profile.id)
-                        }
-                        .disabled(!model.settings.profiles.contains(profile) || !draftAPIKey.isEmpty || pendingClearAPIKey)
-                    }
-
                     Spacer()
-
                     if isSavedProfile {
-                        Button("删除", role: .destructive) {
-                            confirmingDeleteProfile = true
-                        }
+                        Button("删除", role: .destructive) { confirmingDeleteProfile = true }
                     }
-
-                    Button(model.settings.profiles.isEmpty ? "保存并启用" : "保存配置") {
-                        cancelConnectionTest()
-                        if model.saveProfile(profile, newAPIKey: draftAPIKey, clearAPIKey: pendingClearAPIKey) {
-                            selectedProfileID = profile.id
-                            draftProfile = model.settings.profiles.first { $0.id == profile.id }
-                            draftAPIKey = ""
-                            pendingClearAPIKey = false
-                            revealDraftKey = false
-                            testFeedback = nil
-                        }
+                    if !isActive && !model.settings.profiles.isEmpty {
+                        Button("仅保存") { save(profile, activate: false) }
                     }
-                    .buttonStyle(.borderedProminent)
+                    Button(isActive ? "保存配置" : "保存并启用") { save(profile, activate: true) }
+                        .buttonStyle(.borderedProminent)
                 }
                 .padding(.top, 4)
             }
@@ -394,6 +404,12 @@ struct AISettingsView: View {
     private var privacyAndAutomationCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("隐私与自动化策略").font(.headline)
+            if model.isWaitingToCategorize {
+                Label("自动分类排队中，当前任务结束后继续。", systemImage: "clock")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if model.isWorking {
+                Text(model.activeTaskLabel).font(.callout).foregroundStyle(.secondary)
+            }
             if let active = model.settings.activeProfile {
                 let host = URLComponents(string: active.normalizedBaseURL)?.host ?? active.name
                 Text("当前使用 · \(active.name) · \(active.isLoopbackEndpoint ? "本机" : "远端") \(host)")
@@ -438,7 +454,7 @@ struct AISettingsView: View {
             )) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("新剪贴板低频自动批量分类").font(.callout.weight(.medium))
-                    Text("默认关闭。开启后在累计 5 条未分类记录或间隔 10 分钟时合并发起 1 次批量分类，自动跳过疑似密钥/令牌等敏感内容。")
+                    Text("仅处理开启后新增的本机记录。累计 5 条或等待 10 分钟后分类，模型忙时排队。关闭后清空等待队列。")
                         .font(InterfaceTypography.detail).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -495,7 +511,7 @@ struct AISettingsView: View {
                     }
                     Spacer()
                 }
-                Text("周五～周日触发时汇总本周内容；周一～周四触发（或周日未开机后周一补发）时自动汇总刚结束的上一自然周。")
+                Text("定时提醒和自动生成至少需要 3 条有效内容，手动生成不受此限制。周五～周日触发时汇总本周内容；周一～周四触发（或周日未开机后周一补发）时自动汇总刚结束的上一自然周。")
                     .font(InterfaceTypography.detail).foregroundStyle(.secondary)
             }
         }
@@ -598,6 +614,16 @@ struct AISettingsView: View {
         testTask?.cancel()
         testTask = nil
         isTesting = false
+    }
+
+    private func save(_ profile: AIProviderProfile, activate: Bool) {
+        cancelConnectionTest()
+        let needsSetup = !model.isConfigured
+        if model.saveProfile(profile, newAPIKey: draftAPIKey, clearAPIKey: pendingClearAPIKey, activate: activate),
+           let saved = model.settings.profiles.first(where: { $0.id == profile.id }) {
+            selectProfile(saved)
+            showSetupShortcut = needsSetup && model.isConfigured
+        }
     }
 
     private func selectProfile(_ profile: AIProviderProfile) {

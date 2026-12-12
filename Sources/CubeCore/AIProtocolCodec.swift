@@ -44,6 +44,7 @@ public enum AIError: Error, Equatable, LocalizedError, Sendable {
     case httpError(Int, String)
     case invalidResponse(String)
     case cancelled
+    case previewChanged
 
     public var errorDescription: String? {
         switch self {
@@ -59,6 +60,7 @@ public enum AIError: Error, Equatable, LocalizedError, Sendable {
             snippet.isEmpty ? "模型服务返回错误（HTTP \(code)）。" : "模型服务返回错误（HTTP \(code)）：\(snippet)"
         case .invalidResponse(let detail): "无法解析模型返回结果：\(detail)"
         case .cancelled: "已取消 AI 请求。"
+        case .previewChanged: "模型或汇总内容已变化，请重新预览后生成。"
         }
     }
 }

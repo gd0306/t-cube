@@ -42,6 +42,14 @@ export class OfficeServices {
     private cubeAILoad:Promise<void>|null=null;
     private quickGeneration=0;
     private cubeAIGeneration=0;
+    private cubeRequest?: AbortController;
+    private manualDigest?: AbortController;
+
+    private beginCubeRequest(): AbortSignal {
+        this.cubeRequest?.abort();
+        this.cubeRequest = new AbortController();
+        return this.cubeRequest.signal;
+    }
     private quickTarget: PasteTarget | null = null;
     private cubeAITarget: PasteTarget | null = null;
     get isCubeAIVisible(): boolean { return Boolean(this.cubeAIWindow && !this.cubeAIWindow.isDestroyed() && this.cubeAIWindow.isVisible()); }
@@ -217,6 +225,7 @@ export class OfficeServices {
     }
     async showCubeAIAction(target: CubeAIActionTarget, slotTitle: string, anchorFrame: Rect): Promise<void> {
         if (this.isRestoring) return;
+        this.cubeRequest?.abort();
         const generation = ++this.cubeAIGeneration;
         this.pasteGeneration++;
         const capturedTarget = this.isCubeAIVisible ? this.cubeAITarget : capturePasteTarget();
@@ -245,6 +254,7 @@ export class OfficeServices {
         window.focus();
     }
     dismissCubeAI(): void {
+        this.cubeRequest?.abort();
         this.cubeAIGeneration++;
         this.cubeAITarget = null;
         if (this.cubeAIWindow && !this.cubeAIWindow.isDestroyed()) this.cubeAIWindow.hide();
@@ -385,7 +395,7 @@ export class OfficeServices {
     }
     private registerIPC(){
         const historyOperations=clipboardHistoryOperations(this.clipboardHistory, request => this.use(request), (image, paste) => this.useImage(image, paste), (image, current) => this.imageProcessor.preview(image, current));
-        const operations:Record<string,(value:unknown)=>unknown>={
+        const operations:Record<string,(value:unknown,role:WindowRole)=>unknown>={
             ...historyOperations,
             copyClipboardQuickEntry: async value=>{
                 const generation=this.quickGeneration;
@@ -465,6 +475,7 @@ export class OfficeServices {
                 if (newAPIKey?.includes('\0')) throw new Error('Invalid API key');
                 return this.ai.saveProfile({
                     profile: record(req.profile) as unknown as AIProviderProfile,
+                    activate: req.activate === true,
                     ...(newAPIKey !== undefined ? { newAPIKey } : {}),
                     ...(typeof req.clearAPIKey === 'boolean' ? { clearAPIKey: req.clearAPIKey } : {}),
                 } as SaveAIProfileRequest);
@@ -508,12 +519,12 @@ export class OfficeServices {
                 }
                 return this.ai.applySnippetGroups(updates);
             },
-            generateStructuredSnippet:value=>{
+            generateStructuredSnippet:(value,role)=>{
                 const req = record(value);
                 return this.ai.generateStructuredSnippet({
                     text: string(req.text, 262144),
                     ...(typeof req.confirmedSensitive === 'boolean' ? { confirmedSensitive: req.confirmedSensitive } : {}),
-                });
+                }, role === 'cube-ai' ? this.beginCubeRequest() : undefined);
             },
             runAITextAction:value=>{
                 const req = record(value);
@@ -531,8 +542,9 @@ export class OfficeServices {
                     ...(typeof req.builtInAction === 'string' ? { builtInAction: req.builtInAction as RunDirectAITextActionRequest['builtInAction'] } : {}),
                     ...(typeof req.customActionId === 'string' ? { customActionId: req.customActionId } : {}),
                     ...(typeof req.confirmedSensitive === 'boolean' ? { confirmedSensitive: req.confirmedSensitive } : {}),
-                });
+                }, this.beginCubeRequest());
             },
+            cancelCubeAIRequest:()=>this.cubeRequest?.abort(),
             readCubeAIClipboard:value=>{
                 if (value !== undefined) throw new Error('Invalid clipboard request');
                 return this.readCubeAIClipboardSnapshot();
@@ -565,12 +577,25 @@ export class OfficeServices {
                 await this.showLibrary();
                 this.sendToWindow(this.libraryWindow, C.libraryDraft, draft);
             },
-            generateWeeklyDigest:value=>{
+            previewWeeklyDigest:value=>{
                 const req = record(value);
-                return this.ai.generateWeeklyDigest({
+                return this.ai.previewWeeklyDigest({
                     target: string(req.target, 32),
                     includeSnippetOverview: boolean(req.includeSnippetOverview),
                 });
+            },
+            cancelWeeklyDigest:()=>this.manualDigest?.abort(),
+            generateWeeklyDigest:value=>{
+                const req = record(value);
+                const previewID = string(req.previewID, 64);
+                if (!/^[a-f0-9]{64}$/.test(previewID)) throw new Error('请先预览汇总。');
+                this.manualDigest?.abort();
+                this.manualDigest = new AbortController();
+                return this.ai.generateWeeklyDigest({
+                    target: string(req.target, 32),
+                    includeSnippetOverview: boolean(req.includeSnippetOverview),
+                    previewID,
+                }, this.manualDigest.signal);
             },
             deleteWeeklyDigest:value=>this.ai.deleteWeeklyDigest(string(value, 64)),
             exportWeeklyDigest:async value=>{
@@ -639,8 +664,8 @@ export class OfficeServices {
                 });
             },
         };
-        const tracked = Object.fromEntries(Object.entries(operations).map(([name,operation]) => [name,(value:unknown) => {
-            const pending = Promise.resolve().then(() => operation(value));
+        const tracked = Object.fromEntries(Object.entries(operations).map(([name,operation]) => [name,(value:unknown,role:WindowRole) => {
+            const pending = Promise.resolve().then(() => operation(value, role));
             this.pending.add(pending);
             void pending.then(() => this.pending.delete(pending), () => this.pending.delete(pending));
             return pending;
@@ -648,5 +673,5 @@ export class OfficeServices {
         registerFeatureIPC(ipcMain, this.options.role, tracked, () => this.isRestoring,
             error => this.options.host.reportError(error), () => this.isCubeAIVisible);
     }
-    dispose(){this.quickGeneration++;this.cubeAIGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.cubeAIWindow?.destroy();this.cubeAIWindow=null;this.imageProcessor.dispose();this.clipboardSync.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
+    dispose(){this.cubeRequest?.abort();this.manualDigest?.abort();this.quickGeneration++;this.cubeAIGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.cubeAIWindow?.destroy();this.cubeAIWindow=null;this.imageProcessor.dispose();this.clipboardSync.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
 }

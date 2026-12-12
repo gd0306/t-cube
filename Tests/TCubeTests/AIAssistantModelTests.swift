@@ -357,4 +357,79 @@ extension AIAssistantModelTests {
             #expect(ai.pendingReminderWeek?.weekKey == week.weekKey)
         }
     }
+
+    @Test func automaticBatchesOnlyIncludeNewEntriesAndResumeAfterForegroundWork() async throws {
+        for busy in [false, true] {
+            let dir = try makeTempDir()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let (ai, history, _, transport) = makeFixture(dir: dir) { profile, _, _ in
+                try await Task.sleep(for: .milliseconds(80))
+                return AIChatResponse(text: "[]", model: profile.model)
+            }
+            try #require(ai.saveProfile(AIProviderPreset.ollama.makeDefaultProfile(), newAPIKey: "", clearAPIKey: false))
+            ai.setClipboardArchiveEnabled(true, clearExistingArchive: false)
+            history.recordTextForTesting("before opt in")
+            ai.setAutoCategorizeEnabled(true)
+            if busy {
+                Task { _ = await ai.runTextAction(.translate, on: "foreground") }
+                for _ in 0..<100 where !ai.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+                try #require(ai.isWorking)
+            }
+            for n in 1...5 { history.recordTextForTesting("after opt in \(n)") }
+            for _ in 0..<150 where transport.calls.count < (busy ? 2 : 1) || ai.isWorking {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let batches = transport.calls.filter { $0.request.userPrompt.contains("after opt in") }
+            #expect(batches.count == 1)
+            #expect(!batches.contains { $0.request.userPrompt.contains("before opt in") })
+        }
+    }
+
+    @Test func disablingClassificationDiscardsQueuedIDs() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (ai, history, _, transport) = makeFixture(dir: dir) { profile, _, _ in
+            AIChatResponse(text: "[]", model: profile.model)
+        }
+        try #require(ai.saveProfile(AIProviderPreset.ollama.makeDefaultProfile(), newAPIKey: "", clearAPIKey: false))
+        ai.setClipboardArchiveEnabled(true, clearExistingArchive: false)
+        ai.setAutoCategorizeEnabled(true)
+        for n in 1...4 { history.recordTextForTesting("withdrawn \(n)") }
+        ai.setAutoCategorizeEnabled(false)
+        ai.setAutoCategorizeEnabled(true)
+        for n in 1...5 { history.recordTextForTesting("approved \(n)") }
+        for _ in 0..<100 where transport.calls.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        let prompt = try #require(transport.calls.first?.request.userPrompt)
+        #expect(!prompt.contains("withdrawn"))
+        #expect(prompt.contains("approved"))
+    }
+}
+
+extension AIAssistantModelTests {
+    @Test func savingAndActivatingAProfileInvalidatesTheOldDigestPreview() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (ai, history, _, transport) = makeFixture(dir: dir) { profile, _, _ in
+            AIChatResponse(text: "summary", model: profile.model)
+        }
+        let first = AIProviderPreset.ollama.makeDefaultProfile()
+        let second = AIProviderPreset.ollama.makeDefaultProfile()
+        try #require(ai.saveProfile(first, newAPIKey: "", clearAPIKey: false))
+        try #require(ai.saveProfile(second, newAPIKey: "", clearAPIKey: false))
+        #expect(ai.settings.activeProfileID == first.id)
+        history.recordTextForTesting("first note")
+        let week = CalendarWeekRange.current()
+        let preview = try #require(ai.digestPreview(for: week))
+        #expect(preview.source.clipboardItemCount == 1)
+        try #require(ai.saveProfile(second, newAPIKey: "", clearAPIKey: false, activate: true))
+        #expect(ai.settings.activeProfileID == second.id)
+        _ = await ai.generateWeeklyDigest(for: week, preview: preview)
+        let next = try #require(ai.digestPreview(for: week))
+        history.recordTextForTesting("second note")
+        _ = await ai.generateWeeklyDigest(for: week, preview: next)
+        #expect(transport.calls.isEmpty)
+        let latest = try #require(ai.digestPreview(for: week))
+        let record = try await ai.generateWeeklyDigest(for: week, preview: latest).get()
+        #expect(record.clipboardItemCount == 2)
+    }
 }

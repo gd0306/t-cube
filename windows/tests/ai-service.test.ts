@@ -439,10 +439,68 @@ test('enabling an already due automatic digest completes outside the settings wr
     const h = await makeHarness({ now: () => sunday.getTime() });
     try {
         await h.service.saveProfile({ profile: makeDefaultAIProfile('ollama') });
-        h.fake.push('work item');
+        for (const text of ['first', 'second']) {
+            h.fake.push(text);
+            await h.recorder.poll();
+        }
+        const small = await h.service.updateWeeklyDigestSchedule({ mode: 'autoGenerate', weekday: 6, hour: 0 });
+        assert.equal(small.digests.length, 0);
+        assert.equal(h.sent.length, 0);
+        h.fake.push('third');
         await h.recorder.poll();
         const state = await h.service.updateWeeklyDigestSchedule({ mode: 'autoGenerate', weekday: 6, hour: 0 });
         assert.equal(state.digests.length, 1);
         assert.equal(state.digests[0].weekKey, state.settings.weeklyDigestSchedule.lastTriggeredWeekKey);
+    } finally { await h.cleanup(); }
+});
+
+test('digest previews send nothing and are invalidated by new content or a different model', async () => {
+    const h = await makeHarness();
+    try {
+        const first = makeDefaultAIProfile('ollama');
+        const second = { ...makeDefaultAIProfile('ollama'), name: 'Second model' };
+        await h.service.saveProfile({ profile: first });
+        assert.equal((await h.service.saveProfile({ profile: second })).settings.activeProfileID, first.id);
+        h.fake.push('example');
+        await h.recorder.poll();
+        const query = { target: 'current', includeSnippetOverview: false };
+        const preview = await h.service.previewWeeklyDigest(query);
+        assert.equal(preview.clipboardItemCount, 1);
+        assert.ok(!JSON.stringify(preview).includes('example'));
+        assert.equal((await h.service.saveProfile({ profile: second, activate: true })).settings.activeProfileID, second.id);
+        await assert.rejects(h.service.generateWeeklyDigest({ ...query, previewID: preview.id }), /预览/);
+        const refreshed = await h.service.previewWeeklyDigest(query);
+        h.fake.push('another example');
+        await h.recorder.poll();
+        await assert.rejects(h.service.generateWeeklyDigest({ ...query, previewID: refreshed.id }), /预览/);
+        assert.equal(h.sent.length, 0);
+        const latest = await h.service.previewWeeklyDigest(query);
+        assert.equal((await h.service.generateWeeklyDigest({ ...query, previewID: latest.id })).clipboardItemCount, 2);
+        assert.equal(h.sent.length, 1);
+    } finally { await h.cleanup(); }
+});
+
+test('cancelled manual generation cannot persist a late digest', async () => {
+    const controller = new AbortController();
+    let requests = 0;
+    const h = await makeHarness({
+        transport: {
+            async send(profile, _key, _request, options) {
+                requests++;
+                assert.equal(options?.signal, controller.signal);
+                controller.abort();
+                return { text: 'late result', model: profile.model };
+            },
+        },
+    });
+    try {
+        await h.service.saveProfile({ profile: makeDefaultAIProfile('ollama') });
+        h.fake.push('test note');
+        await h.recorder.poll();
+        const request = { target: 'current', includeSnippetOverview: false };
+        await assert.rejects(h.service.generateWeeklyDigest(request, controller.signal), /取消/);
+        await assert.rejects(h.service.generateWeeklyDigest(request, controller.signal), /取消/);
+        assert.equal(h.service.getState().digests.length, 0);
+        assert.equal(requests, 1);
     } finally { await h.cleanup(); }
 });

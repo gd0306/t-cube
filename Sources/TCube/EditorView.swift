@@ -51,7 +51,7 @@ struct EditorView: View {
                         page(.desktop) { DesktopSettingsView(model: model, desktop: desktop, performance: performance, controlHold: controlHold) }
                     }
                     if let aiAssistant {
-                        page(.aiAssistant) { AISettingsView(model: aiAssistant, appModel: model) }
+                        page(.aiAssistant) { AISettingsView(model: aiAssistant, appModel: model, openLaunchers: { navigation.select(.launchers) }) }
                     }
                     if let clipboardSync {
                         page(.clipboardSync) { ClipboardSyncSettingsView(model: clipboardSync, history: clipboardHistory) }

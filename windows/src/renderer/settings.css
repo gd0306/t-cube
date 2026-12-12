@@ -219,6 +219,11 @@ input[type='color'] { width: 46px; height: 34px; border: 1px solid var(--line); 
 .ai-test-result { margin: 10px 0; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; }
 .ai-test-result.ok { background: light-dark(#ecfdf3, #173624); color: light-dark(#146c2e, #9bf6b8); }
 .ai-test-result.error { background: light-dark(#fff0ed, #4a2227); color: light-dark(#9e2825, #ffb3ae); }
+.ai-section-picker { display: flex; gap: 3px; padding: 3px; margin: 0 0 12px; border-radius: 9px; background: var(--control); }
+.ai-section-picker button { flex: 1; padding-block: 6px; background: transparent; border-color: transparent; color: var(--muted); }
+.ai-section-picker button[aria-pressed=true] { color: var(--ink); background: light-dark(#fff, #384456); border-color: var(--line); font-weight: 600; }
+.ai-section-picker button:hover { background: var(--hover); }
+.ai-settings-root > p { margin-bottom: 12px; }
 .ai-form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .ai-spacer { flex: 1; }
 .ai-settings-root button.primary { border-color: var(--accent); background: var(--accent); color: light-dark(#fff, #0b1625); font-weight: 600; }
@@ -234,6 +239,14 @@ input[type='color'] { width: 46px; height: 34px; border: 1px solid var(--line); 
 .ai-action-row { align-items: flex-start; }
 .ai-action-info { flex: 1; min-width: 0; }
 .ai-custom-action-form { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+@media (max-height: 720px), (max-width: 900px) {
+    .ai-form-actions {
+        position: sticky; bottom: 0; z-index: 1; padding-block: 10px;
+        border-top: 1px solid var(--line); background: light-dark(#f9fbfe, #202a39);
+    }
+    .ai-profile-form :is(input, select, button) { scroll-margin-bottom: 76px; }
+    .ai-form-actions button { padding-inline: 9px; }
+}
 @media (max-width: 900px) {
     .ai-profile-layout { grid-template-columns: minmax(0, 1fr); }
     .ai-profile-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }

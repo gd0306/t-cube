@@ -43,15 +43,34 @@ const DIGEST_MODE_OPTIONS: ReadonlyArray<[WeeklyDigestMode, string]> = [
     ['autoGenerate', '到点自动生成'],
 ];
 
-export function renderAISettings(content: HTMLElement): () => void {
+export function renderAISettings(content: HTMLElement, openLaunchers?: () => void): () => void {
     const root = el('section', undefined, 'ai-settings-root');
     const feedback = el('div', undefined, 'ai-feedback');
     const warnings = el('div', undefined, 'ai-warnings');
     const body = el('div', undefined, 'ai-sections');
+    const sections = ['模型配置', '隐私与自动化', '快捷指令'];
+    let section = 0;
+    let showSetupShortcut = false;
+    const tabs = el('div', undefined, 'ai-section-picker');
+    tabs.setAttribute('role', 'group');
+    tabs.setAttribute('aria-label', 'AI 设置分区');
+    sections.forEach((label, index) => {
+        const button = el('button', label);
+        button.type = 'button';
+        button.setAttribute('aria-pressed', String(index === section));
+        button.onclick = () => {
+            section = index;
+            for (const child of tabs.children) child.setAttribute('aria-pressed', String(child === button));
+            setFeedback('');
+            renderBody();
+        };
+        tabs.append(button);
+    });
 
     root.append(
         el('h2', 'AI 助手'),
         el('p', '选择本机或远端模型，管理快捷指令、剪贴板分类与每周汇总。'),
+        tabs,
         warnings,
         feedback,
         body,
@@ -175,12 +194,20 @@ export function renderAISettings(content: HTMLElement): () => void {
             body.append(el('p', '正在加载 AI 配置…'));
             return;
         }
-        body.append(
-            buildProfilesCard(state),
-            buildPrivacyCard(state),
-            buildDigestScheduleCard(state),
-            buildCustomActionsCard(state),
-        );
+        if (section === 0) {
+            if (showSetupShortcut && state.isConfigured && openLaunchers) {
+                const line = el('div', undefined, 'ai-confirm-bar');
+                const button = el('button', '前往立方体入口');
+                button.onclick = openLaunchers;
+                line.append(el('span', '选择一个面，再点「套用沟通面」即可添加四个常用指令。'), button);
+                body.append(line);
+            }
+            body.append(buildProfilesCard(state));
+        } else if (section === 1) {
+            body.append(buildPrivacyCard(state), buildDigestScheduleCard(state));
+        } else {
+            body.append(buildCustomActionsCard(state));
+        }
     }
 
     function buildProfilesCard(current: AIAssistantState): HTMLElement {
@@ -194,6 +221,7 @@ export function renderAISettings(content: HTMLElement): () => void {
                 : '密钥保存在本机受限文件中，鉴权时发给所选接口，不随备份导出。', 'ai-sub'),
         );
 
+        headText.append(el('p', '自动分类和自动周报也会向启用的接口发送内容。', 'ai-sub'));
         const addWrap = el('div', undefined, 'ai-add-preset');
         const presetSelect = el('select');
         presetSelect.setAttribute('aria-label', '选择要添加的模型供应商预设');
@@ -465,20 +493,6 @@ export function renderAISettings(content: HTMLElement): () => void {
             };
             actions.append(testBtn);
 
-            if (!isNewDraft && !isActive) {
-                const useBtn = el('button', '启用已保存配置');
-                useBtn.type = 'button';
-                useBtn.onclick = () => {
-                    setFeedback('');
-                    void window.tcube.setActiveAIProfile(d.id).then(next => {
-                        if (disposed) return;
-                        setFeedback(`已切换当前模型为「${next.activeProfileName}」。`, 'ok');
-                        syncSelectionFromState(next);
-                    }).catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
-                };
-                actions.append(useBtn);
-            }
-
             const spacer = el('div', undefined, 'ai-spacer');
             actions.append(spacer);
 
@@ -514,9 +528,7 @@ export function renderAISettings(content: HTMLElement): () => void {
                 actions.append(deleteBtn);
             }
 
-            const saveBtn = el('button', !current.settings.profiles.length ? '保存并启用' : '保存配置', 'primary');
-            saveBtn.type = 'button';
-            saveBtn.onclick = () => {
+            const save = (activate: boolean) => {
                 const epoch = selectionEpoch;
                 const savedProfile = { ...d };
                 const keyToSave = draftAPIKey.trim();
@@ -524,13 +536,14 @@ export function renderAISettings(content: HTMLElement): () => void {
                 cancelInFlightTest();
                 setFeedback('');
                 void window.tcube.saveAIProfile({
-                    profile: savedProfile,
+                    profile: savedProfile, activate,
                     ...(keyToSave ? { newAPIKey: keyToSave } : {}),
                     ...(shouldClear ? { clearAPIKey: true } : {}),
                 }).then(next => {
                     if (disposed) return;
                     if (epoch === selectionEpoch) {
                         isNewDraft = false;
+                        showSetupShortcut = !current.isConfigured && next.isConfigured;
                         selectedId = savedProfile.id;
                         draft = null;
                         draftAPIKey = '';
@@ -541,6 +554,15 @@ export function renderAISettings(content: HTMLElement): () => void {
                     syncSelectionFromState(next);
                 }).catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
             };
+            if (!isActive && current.settings.profiles.length) {
+                const onlySave = el('button', '仅保存');
+                onlySave.type = 'button';
+                onlySave.onclick = () => save(false);
+                actions.append(onlySave);
+            }
+            const saveBtn = el('button', isActive ? '保存配置' : '保存并启用', 'primary');
+            saveBtn.type = 'button';
+            saveBtn.onclick = () => save(true);
             actions.append(saveBtn);
             form.append(actions);
         }
@@ -639,7 +661,7 @@ export function renderAISettings(content: HTMLElement): () => void {
         autoLabel.append(autoCheck, el('strong', '新剪贴板内容低频批量自动分类'));
         autoLeft.append(
             autoLabel,
-            el('p', '需先开启本地 7 天归档。累积 5 条新文本或满 10 分钟时合并调用一次模型，自动跳过敏感密钥。', 'ai-sub'),
+            el('p', '需先开启本地 7 天归档。仅处理开启后新增的本机记录，累计 5 条或等待 10 分钟后分类。关闭后清空等待队列。', 'ai-sub'),
         );
         autoRow.append(autoLeft);
         card.append(autoRow);
@@ -653,7 +675,7 @@ export function renderAISettings(content: HTMLElement): () => void {
         const headText = el('div');
         headText.append(
             el('h3', '每周汇总计划'),
-            el('p', '按自然周汇总剪贴板归档与常用内容变更，支持跨周补提醒。汇总记录最多保留最近 52 周。', 'ai-sub'),
+            el('p', '定时提醒和自动生成至少需要 3 条有效内容，手动生成不受此限制。汇总记录最多保留 52 期。', 'ai-sub'),
         );
         const openDigestBtn = el('button', '打开每周汇总…');
         openDigestBtn.type = 'button';

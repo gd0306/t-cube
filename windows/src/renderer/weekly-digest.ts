@@ -1,5 +1,5 @@
 import type { DesktopBridge } from '../shared/contracts';
-import type { AIAssistantState, WeeklyDigestRecord } from '../shared/ai-assistant';
+import type { AIAssistantState, DigestPreview, WeeklyDigestRecord } from '../shared/ai-assistant';
 
 function el<K extends keyof HTMLElementTagNameMap>(
     tag: K,
@@ -91,6 +91,9 @@ export class WeeklyDigestPanel {
     private selectedId: string | null = null;
     private includeSnippetOverview = false;
     private busy = false;
+    private generating = false;
+    private generation = 0;
+    private retryTarget?: string;
     private aiVersion = 0;
     private disposed = false;
     private statusText = '';
@@ -135,6 +138,8 @@ export class WeeklyDigestPanel {
 
     dispose(): void {
         this.disposed = true;
+        if (this.generating) void this.bridge.cancelWeeklyDigest();
+        this.generation++;
         this.unsubscribe();
         this.root.replaceChildren();
     }
@@ -154,23 +159,42 @@ export class WeeklyDigestPanel {
             }
             return;
         }
+        const generation = ++this.generation;
         this.busy = true;
-        this.setStatus('正在汇总本周数据并调用模型生成周报…', false);
+        this.retryTarget = undefined;
+        this.setStatus('正在本机核对汇总范围…', false);
         this.render();
+        const query = { target, includeSnippetOverview: this.includeSnippetOverview };
         try {
-            const record = await this.bridge.generateWeeklyDigest({
-                target,
-                includeSnippetOverview: this.includeSnippetOverview,
-            });
+            const preview = await this.bridge.previewWeeklyDigest(query);
+            if (this.disposed || generation !== this.generation) return;
+            if (!window.confirm(this.previewText(preview))) {
+                this.setStatus('已取消，未发送内容。', false);
+                return;
+            }
+            this.generating = true;
+            this.setStatus('正在生成 ' + preview.displayLabel + ' 汇总…', false);
+            this.render();
+            const record = await this.bridge.generateWeeklyDigest({ ...query, previewID: preview.id });
+            if (this.disposed || generation !== this.generation) return;
             this.selectedId = record.id;
             this.setStatus(`已生成 ${record.weekKey} 每周汇总。`, false);
-            this.aiState = await this.bridge.getAIState();
+            const latest = await this.bridge.getAIState();
+            if (!this.disposed && generation === this.generation) this.aiState = latest;
         } catch (err) {
+            if (this.disposed || generation !== this.generation) return;
+            this.retryTarget = target;
             this.setStatus(err instanceof Error ? err.message : String(err), true);
         } finally {
-            this.busy = false;
-            this.render();
+            if (!this.disposed && generation === this.generation) {
+                this.busy = this.generating = false;
+                this.render();
+            }
         }
+    }
+
+    private previewText(preview: DigestPreview): string {
+        return `${preview.displayLabel}\n剪贴板 ${preview.clipboardItemCount} 条 · 常用内容 ${preview.snippetItemCount} 条\n将发给${preview.destination}。\n\n确认发送并生成周报？`;
     }
 
     private button(label: string, action: () => void, className?: string): HTMLButtonElement {
@@ -226,7 +250,7 @@ export class WeeklyDigestPanel {
             const b = el('div', undefined, 'digest-banner accent');
             b.append(
                 el('span', `周期 ${rem.weekKey}（${rem.displayLabel}）尚未生成每周汇总。`),
-                this.button('立即生成', () => {
+                this.button('预览汇总', () => {
                     const target = rem.weekKey === state.currentWeek.weekKey ? 'current' : 'previous';
                     void this.runGenerate(target);
                 }, 'primary'),
@@ -243,8 +267,8 @@ export class WeeklyDigestPanel {
             this.banners.append(b);
         }
 
-        const genCurrent = this.button(`✦ 生成本周汇总（${state.currentWeek.shortLabel}）`, () => { void this.runGenerate('current'); }, 'primary');
-        const genPrev = this.button(`生成上周汇总（${state.previousWeek.shortLabel}）`, () => { void this.runGenerate('previous'); });
+        const genCurrent = this.button(`✦ 预览本周汇总（${state.currentWeek.shortLabel}）`, () => { void this.runGenerate('current'); }, 'primary');
+        const genPrev = this.button(`预览上周汇总（${state.previousWeek.shortLabel}）`, () => { void this.runGenerate('previous'); });
         const overviewLabel = el('label', undefined, 'digest-check');
         const overviewCheck = el('input');
         overviewCheck.type = 'checkbox';
@@ -252,7 +276,21 @@ export class WeeklyDigestPanel {
         overviewCheck.disabled = this.busy;
         overviewCheck.onchange = () => { this.includeSnippetOverview = overviewCheck.checked; };
         overviewLabel.append(overviewCheck, document.createTextNode('本周无常用内容更新时附带内容库概览'));
-        this.controls.append(genCurrent, genPrev, overviewLabel);
+        if (this.generating) {
+            const cancel = el('button', '取消生成');
+            cancel.onclick = () => {
+                this.generation++;
+                this.busy = this.generating = false;
+                void this.bridge.cancelWeeklyDigest();
+                this.setStatus('已取消生成。', false);
+                this.render();
+            };
+            this.controls.append(cancel);
+        } else {
+            this.controls.append(genCurrent, genPrev, overviewLabel);
+            const retry = this.retryTarget;
+            if (retry) this.controls.append(this.button('重新预览', () => { void this.runGenerate(retry); }));
+        }
 
         const digests = state.digests;
         if (!digests.some(d => d.id === this.selectedId)) {

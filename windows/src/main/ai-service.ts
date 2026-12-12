@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
     BUILT_IN_AI_TEXT_ACTIONS,
     defaultAISettings,
@@ -9,6 +9,9 @@ import {
     type AISettings,
     type AISnippetDraft,
     type CalendarWeekRangeDTO,
+    modelEndpointLabel,
+    type DigestQuery,
+    type DigestPreview,
     type ClipboardCategorizeSummary,
     type RunAITextActionRequest,
     type RunDirectAITextActionRequest,
@@ -18,7 +21,7 @@ import {
     type WeeklyDigestRecord,
     type WeeklyDigestSchedule,
 } from '../shared/ai-assistant';
-import type { ClipboardHistoryEntry } from '../shared/clipboard-history';
+import { CLIPBOARD_HISTORY_LIMITS, type ClipboardHistoryEntry } from '../shared/clipboard-history';
 import {
     AI_LIMITS,
     AIPromptBuilder,
@@ -172,6 +175,7 @@ export class AIAssistantService {
     private autoCategorizeBuffer = new Set<string>();
     private autoCategorizeTimer: NodeJS.Timeout | null = null;
     private autoCategorizeInFlight = false;
+    private queueEpoch = 0;
     private weeklyScheduleStop: (() => void) | null = null;
     private weeklyAutoGenerating = false;
     private disposed = false;
@@ -281,7 +285,7 @@ export class AIAssistantService {
             const idx = nextSettings.profiles.findIndex(p => p.id === validated.id);
             if (idx >= 0) nextSettings.profiles[idx] = validated;
             else nextSettings.profiles.push(validated);
-            if (!nextSettings.activeProfileID) nextSettings.activeProfileID = validated.id;
+            if (request.activate || !nextSettings.activeProfileID) nextSettings.activeProfileID = validated.id;
 
             // Detach the old credential before publishing a different destination to disk.
             if (changed && oldKey) await credentials.removeAPIKey(validated.id);
@@ -301,6 +305,11 @@ export class AIAssistantService {
                 throw error;
             }
 
+            const activeChanged = nextSettings.activeProfileID !== this.settings.activeProfileID;
+            if (activeChanged || (nextSettings.activeProfileID === validated.id &&
+                (changed || saved?.model !== validated.model || newKey || request.clearAPIKey))) {
+                this.clearAutoCategorizeQueue();
+            }
             this.settings = nextSettings;
             this.settingsLoadError = undefined;
             await this.refreshKeyMasks();
@@ -318,6 +327,7 @@ export class AIAssistantService {
             }
             await this.options.settingsStore.save(nextSettings);
             await this.options.credentialsStore.removeAPIKey(id).catch(() => {});
+            if (this.settings.activeProfileID === id) this.clearAutoCategorizeQueue();
             this.settings = nextSettings;
             this.settingsLoadError = undefined;
             await this.refreshKeyMasks();
@@ -334,6 +344,7 @@ export class AIAssistantService {
             }
             const nextSettings: AISettings = { ...structuredClone(this.settings), activeProfileID: id };
             await this.options.settingsStore.save(nextSettings);
+            if (this.settings.activeProfileID !== id) this.clearAutoCategorizeQueue();
             this.settings = nextSettings;
             this.settingsLoadError = undefined;
             if (!this.getState().isConfigured) this.pendingReminderWeek = null;
@@ -467,8 +478,9 @@ export class AIAssistantService {
         });
     }
 
-    async categorizeClipboardEntries(targetIds?: Set<string>): Promise<ClipboardCategorizeSummary> {
+    async categorizeClipboardEntries(targetIds?: Set<string>, epoch = this.queueEpoch): Promise<ClipboardCategorizeSummary> {
         const { profile, apiKey } = await this.requireActiveCredentials();
+        if (targetIds && epoch !== this.queueEpoch) return { categorizedCount: 0, skippedSensitiveCount: 0 };
         const entries = this.options.clipboardHistory.state.entries;
         const candidates: Array<{ id: string; text: string }> = [];
         let skippedSensitiveCount = 0;
@@ -490,6 +502,7 @@ export class AIAssistantService {
 
         const request = AIPromptBuilder.clipboardCategorizeRequest(candidates);
         const response = await this.transport.send(profile, apiKey, request);
+        if (targetIds && epoch !== this.queueEpoch) return { categorizedCount: 0, skippedSensitiveCount };
         const validIds = new Set(candidates.map(c => c.id));
         const candidateTextById = new Map(candidates.map(c => [c.id, c.text]));
         const assignments = AIPromptBuilder.parseCategoryAssignments(response.text, validIds);
@@ -545,7 +558,7 @@ export class AIAssistantService {
         return { updated: result.updated };
     }
 
-    async generateStructuredSnippet(request: { text: string; confirmedSensitive?: boolean }): Promise<AISnippetDraft> {
+    async generateStructuredSnippet(request: { text: string; confirmedSensitive?: boolean }, signal?: AbortSignal): Promise<AISnippetDraft> {
         const text = request.text ?? '';
         if (!text.trim()) throw new Error('请先提供需要整理的文本内容。');
         if (isSensitiveText(text) && !request.confirmedSensitive) {
@@ -555,7 +568,9 @@ export class AIAssistantService {
         const library = await this.options.library.get();
         const existingGroups = [...new Set(library.items.map(item => item.group.trim()).filter(Boolean))];
         const prompt = AIPromptBuilder.structuredSnippetRequest(text, existingGroups);
-        const response = await this.transport.send(profile, apiKey, prompt);
+        if (signal?.aborted) throw new Error('请求已取消。');
+        const response = await this.transport.send(profile, apiKey, prompt, { signal });
+        if (signal?.aborted) throw new Error('请求已取消。');
         return AIPromptBuilder.parseStructuredSnippet(response.text, text);
     }
 
@@ -569,7 +584,7 @@ export class AIAssistantService {
         });
     }
 
-    async runDirectAITextAction(request: RunDirectAITextActionRequest): Promise<{ output: string }> {
+    async runDirectAITextAction(request: RunDirectAITextActionRequest, signal?: AbortSignal): Promise<{ output: string }> {
         const raw = typeof request.text === 'string' ? request.text : '';
         if (!raw.trim()) throw new Error('处理文本不能为空。');
         const text = raw.length > AI_LIMITS.maxCubeSourceChars ? raw.slice(0, AI_LIMITS.maxCubeSourceChars) : raw;
@@ -591,12 +606,13 @@ export class AIAssistantService {
         } else {
             throw new Error('未指定 AI 快捷处理操作。');
         }
-        const response = await this.transport.send(profile, apiKey, prompt);
+        if (signal?.aborted) throw new Error('请求已取消。');
+        const response = await this.transport.send(profile, apiKey, prompt, { signal });
+        if (signal?.aborted) throw new Error('请求已取消。');
         return { output: response.text };
     }
 
-    async generateWeeklyDigest(request: { target: 'current' | 'previous' | string; includeSnippetOverview: boolean }): Promise<WeeklyDigestRecord> {
-        const { profile, apiKey } = await this.requireActiveCredentials();
+    private async prepareDigest(request: DigestQuery) {
         const now = this.now();
         let week: CalendarWeekRangeDTO;
         if (request.target === 'current') {
@@ -631,12 +647,40 @@ export class AIAssistantService {
             throw new Error('该周期内暂无可汇总的剪贴板归档或常用内容变更。');
         }
 
+        return { week, bundle };
+    }
+
+    private digestPreviewID(profile: AIProviderProfile, week: CalendarWeekRangeDTO, bundle: unknown): string {
+        return createHash('sha256').update(JSON.stringify([profile, week.weekKey, bundle])).digest('hex');
+    }
+
+    async previewWeeklyDigest(request: DigestQuery): Promise<DigestPreview> {
+        const { week, bundle } = await this.prepareDigest(request);
+        const profile = this.activeProfile();
+        if (!profile) throw new Error('请先配置模型。');
+        return {
+            id: this.digestPreviewID(profile, week, bundle),
+            displayLabel: week.displayLabel,
+            destination: modelEndpointLabel(profile) + ' · ' + profile.model + '（' + new URL(profile.baseURL).host + '）',
+            clipboardItemCount: bundle.clipboardItemCount,
+            snippetItemCount: bundle.snippetItemCount,
+        };
+    }
+
+    async generateWeeklyDigest(request: DigestQuery & { previewID?: string }, signal?: AbortSignal): Promise<WeeklyDigestRecord> {
+        const { week, bundle } = await this.prepareDigest(request);
+        const { profile, apiKey } = await this.requireActiveCredentials();
+        if (request.previewID !== undefined && request.previewID !== this.digestPreviewID(profile, week, bundle)) {
+            throw new Error('模型或汇总内容已变化，请重新预览后生成。');
+        }
         const prompt = AIPromptBuilder.weeklyDigestRequest(
             week.displayLabel,
             bundle.clipboardContext,
             bundle.snippetContext,
         );
-        const response = await this.transport.send(profile, apiKey, prompt);
+        if (signal?.aborted) throw new Error('请求已取消。');
+        const response = await this.transport.send(profile, apiKey, prompt, { signal });
+        if (signal?.aborted) throw new Error('请求已取消。');
 
         const record: WeeklyDigestRecord = {
             id: randomUUID(),
@@ -714,7 +758,7 @@ export class AIAssistantService {
                 snippets,
                 includeSnippetOverviewIfEmpty: false,
             });
-            return bundle.clipboardItemCount > 0 || bundle.snippetItemCount > 0;
+            return bundle.clipboardItemCount + bundle.snippetItemCount >= 3;
         };
 
         const target = WeeklyDigestPlanner.scheduledTargetWeek(
@@ -759,6 +803,10 @@ export class AIAssistantService {
         if (!this.getState().isConfigured) return;
         if (entry.sourceDeviceName || entry.category || isSensitiveText(entry.text)) return;
 
+        if (this.autoCategorizeBuffer.size >= CLIPBOARD_HISTORY_LIMITS.entries) {
+            const current = new Set(this.options.clipboardHistory.state.entries.map(item => item.id));
+            for (const id of this.autoCategorizeBuffer) if (!current.has(id)) this.autoCategorizeBuffer.delete(id);
+        }
         this.autoCategorizeBuffer.add(entry.id);
         if (this.autoCategorizeBuffer.size >= 5) {
             void this.flushAutoCategorize();
@@ -780,6 +828,7 @@ export class AIAssistantService {
     }
 
     private clearAutoCategorizeQueue(): void {
+        this.queueEpoch++;
         this.autoCategorizeBuffer.clear();
         if (this.autoCategorizeTimer) {
             clearTimeout(this.autoCategorizeTimer);
@@ -793,8 +842,8 @@ export class AIAssistantService {
             clearTimeout(this.autoCategorizeTimer);
             this.autoCategorizeTimer = null;
         }
-        const batch = new Set(this.autoCategorizeBuffer);
-        this.autoCategorizeBuffer.clear();
+        const batch = new Set([...this.autoCategorizeBuffer].slice(0, AI_LIMITS.maxBatchCategorize));
+        for (const id of batch) this.autoCategorizeBuffer.delete(id);
         this.autoCategorizeInFlight = true;
         try {
             await this.categorizeClipboardEntries(batch);

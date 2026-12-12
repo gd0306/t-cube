@@ -13,7 +13,7 @@ final class ClipboardHistoryModel: ObservableObject {
     @Published var selectedCategory: String? = nil
     @Published var status = "应用启动后自动记录新复制的文本和图片；可随时暂停。"
     @Published private(set) var recordingNotice: String?
-    var onArchiveEntryRecorded: (() -> Void)?
+    var onArchiveEntryRecorded: ((UUID) -> Void)?
     var onLocalTextCaptured: ((String) -> Void)?
     var onRecordingStateChanged: ((Bool) -> Void)?
     private let pasteboard: NSPasteboard
@@ -361,7 +361,7 @@ final class ClipboardHistoryModel: ObservableObject {
             sourceDeviceName: recorded.sourceDeviceName
         ) {
             persistArchive()
-            if recorded.sourceDeviceName == nil { onArchiveEntryRecorded?() }
+            if recorded.sourceDeviceName == nil && recorded.category == nil { onArchiveEntryRecorded?(recorded.id) }
         }
     }
 

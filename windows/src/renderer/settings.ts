@@ -634,7 +634,7 @@ function render(force = false) {
     syncCleanup = null;
     content.replaceChildren();
     if (page === 'ai') {
-        aiCleanup = renderAISettings(content);
+        aiCleanup = renderAISettings(content, () => selectPage('groups'));
         return;
     }
     if (page === 'sync') {

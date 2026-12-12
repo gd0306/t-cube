@@ -7,6 +7,11 @@ struct ClipboardCategorizeSummary: Equatable, Sendable {
     let skippedSensitiveCount: Int
 }
 
+struct DigestPreview: Equatable {
+    let source: WeeklyDigestSourceBundle
+    let profile: AIProviderProfile
+}
+
 struct SnippetGroupPreview: Equatable, Sendable {
     let suggestions: [SnippetGroupSuggestion]
     let skippedSensitiveCount: Int
@@ -14,7 +19,13 @@ struct SnippetGroupPreview: Equatable, Sendable {
 
 @MainActor
 final class AIAssistantModel: ObservableObject {
-    @Published private(set) var settings = AISettings()
+    @Published private(set) var settings = AISettings() {
+        didSet {
+            if oldValue.activeProfile != settings.activeProfile || !settings.autoCategorizeEnabled {
+                resetAutoQueue()
+            }
+        }
+    }
     @Published private(set) var digests: [WeeklyDigestRecord] = []
     @Published private(set) var pendingReminderWeek: CalendarWeekRange?
     @Published private(set) var isWorking = false
@@ -36,12 +47,13 @@ final class AIAssistantModel: ObservableObject {
     private weak var history: ClipboardHistoryModel?
     private weak var library: SnippetLibraryModel?
 
-    private var activeTask: Task<Void, Never>?
+    private var autoBatchTask: Task<Void, Never>?
     private var activeRequestCount = 0
     private var autoCategorizeTimer: Task<Void, Never>?
     private var weeklyCheckTimer: Task<Void, Never>?
-    private var pendingAutoCategorizeCount = 0
-    private var isAutoCategorizing = false
+    private var pendingEntryIDs: [UUID] = []
+    @Published private var batchDue = false
+    var isWaitingToCategorize: Bool { batchDue && !pendingEntryIDs.isEmpty }
     private var autoDigestWeekKey: String?
     private let schedulesTimers: Bool
 
@@ -93,7 +105,7 @@ final class AIAssistantModel: ObservableObject {
     }
 
     deinit {
-        activeTask?.cancel()
+        autoBatchTask?.cancel()
         autoCategorizeTimer?.cancel()
         weeklyCheckTimer?.cancel()
     }
@@ -102,8 +114,8 @@ final class AIAssistantModel: ObservableObject {
         self.history = history
         self.library = library
         history.attachArchive(store: archiveStore, enabled: settings.clipboardArchiveEnabled)
-        history.onArchiveEntryRecorded = { [weak self] in
-            self?.handleNewArchivedEntry()
+        history.onArchiveEntryRecorded = { [weak self] id in
+            self?.handleNewArchivedEntry(id)
         }
     }
 
@@ -122,10 +134,7 @@ final class AIAssistantModel: ObservableObject {
     }
 
     func stopSchedulers() {
-        activeTask?.cancel()
-        activeTask = nil
-        autoCategorizeTimer?.cancel()
-        autoCategorizeTimer = nil
+        resetAutoQueue()
         weeklyCheckTimer?.cancel()
         weeklyCheckTimer = nil
     }
@@ -153,7 +162,7 @@ final class AIAssistantModel: ObservableObject {
     }
 
     @discardableResult
-    func saveProfile(_ profile: AIProviderProfile, newAPIKey: String, clearAPIKey: Bool) -> Bool {
+    func saveProfile(_ profile: AIProviderProfile, newAPIKey: String, clearAPIKey: Bool, activate: Bool = false) -> Bool {
         var cleaned = profile
         cleaned.name = cleaned.name.trimmingCharacters(in: .whitespacesAndNewlines)
         cleaned.baseURL = cleaned.normalizedBaseURL
@@ -172,7 +181,7 @@ final class AIAssistantModel: ObservableObject {
         } else {
             candidate.profiles.append(cleaned)
         }
-        if candidate.activeProfileID == nil {
+        if activate || candidate.activeProfileID == nil {
             candidate.activeProfileID = cleaned.id
         }
 
@@ -289,11 +298,6 @@ final class AIAssistantModel: ObservableObject {
         }
         guard persistSettings(candidate, status: enabled ? "已开启剪贴板本地 7 天归档。" : "已关闭剪贴板本地 7 天归档。") else { return }
         history?.setArchiveEnabled(enabled, clearExisting: clearExistingArchive)
-        if !enabled {
-            autoCategorizeTimer?.cancel()
-            autoCategorizeTimer = nil
-            pendingAutoCategorizeCount = 0
-        }
     }
 
     func clearClipboardArchive() {
@@ -305,11 +309,6 @@ final class AIAssistantModel: ObservableObject {
         var candidate = settings
         candidate.autoCategorizeEnabled = enabled && candidate.clipboardArchiveEnabled
         _ = persistSettings(candidate, status: candidate.autoCategorizeEnabled ? "已开启低频批量自动分类。" : "已关闭自动分类。")
-        if !candidate.autoCategorizeEnabled {
-            autoCategorizeTimer?.cancel()
-            autoCategorizeTimer = nil
-            pendingAutoCategorizeCount = 0
-        }
     }
 
     func updateWeeklySchedule(_ schedule: WeeklyDigestSchedule) {
@@ -345,17 +344,11 @@ final class AIAssistantModel: ObservableObject {
         return persistSettings(candidate, status: "已删除自定义快捷指令。")
     }
 
-    func cancelActiveTask() {
-        activeTask?.cancel()
-        activeTask = nil
-        isWorking = false
-        activeTaskLabel = ""
-        status = "已取消当前 AI 任务。"
-    }
-
-    func categorizeUncategorizedClipboardEntries(limit: Int = AIPromptBuilder.maxClipboardCategorizeBatchSize) async -> Result<ClipboardCategorizeSummary, AIError> {
+    func categorizeUncategorizedClipboardEntries(limit: Int = AIPromptBuilder.maxClipboardCategorizeBatchSize, targetIDs: Set<UUID>? = nil) async -> Result<ClipboardCategorizeSummary, AIError> {
         guard let history else { return .success(ClipboardCategorizeSummary(categorizedCount: 0, skippedSensitiveCount: 0)) }
-        let uncategorized = history.entries.filter { $0.category == nil && $0.sourceDeviceName == nil }
+        let uncategorized = history.entries.filter {
+            $0.category == nil && $0.sourceDeviceName == nil && (targetIDs?.contains($0.id) ?? true)
+        }
         var candidates: [(id: UUID, text: String)] = []
         var skippedSensitive = 0
         for entry in uncategorized {
@@ -371,8 +364,10 @@ final class AIAssistantModel: ObservableObject {
             return .success(summary)
         }
 
+        guard !Task.isCancelled else { return .failure(.cancelled) }
         let request = AIPromptBuilder.clipboardCategorizeRequest(items: candidates)
         let responseResult = await sendWithActiveProfile(request: request, taskLabel: "正在 AI 分类剪贴板…")
+        guard !Task.isCancelled else { return .failure(.cancelled) }
         switch responseResult {
         case .failure(let error):
             return .failure(error)
@@ -418,6 +413,7 @@ final class AIAssistantModel: ObservableObject {
 
         let request = AIPromptBuilder.snippetGroupRequest(snippets: candidates, existingGroups: library.groups)
         let responseResult = await sendWithActiveProfile(request: request, taskLabel: "正在生成分组建议…")
+        guard !Task.isCancelled else { return .failure(.cancelled) }
         switch responseResult {
         case .failure(let error):
             return .failure(error)
@@ -437,14 +433,14 @@ final class AIAssistantModel: ObservableObject {
     @discardableResult
     func applySnippetGroupSuggestions(_ updates: [UUID: String]) -> Int {
         guard let library else { return 0 }
-        let count = library.applyGroupUpdates(updates)
-        return count
+        return library.applyGroupUpdates(updates)
     }
 
     func generateStructuredSnippet(from text: String) async -> Result<AISnippetDraft, AIError> {
         let existingGroups = library?.groups ?? []
         let request = AIPromptBuilder.structuredSnippetRequest(text: text, existingGroups: existingGroups)
         let responseResult = await sendWithActiveProfile(request: request, taskLabel: "正在 AI 整理常用内容…")
+        guard !Task.isCancelled else { return .failure(.cancelled) }
         switch responseResult {
         case .failure(let error):
             return .failure(error)
@@ -486,11 +482,20 @@ final class AIAssistantModel: ObservableObject {
         )
     }
 
-    func generateWeeklyDigest(for week: CalendarWeekRange, includeSnippetOverview: Bool = false) async -> Result<WeeklyDigestRecord, AIError> {
+    func digestPreview(for week: CalendarWeekRange, includeSnippetOverview: Bool = false) -> DigestPreview? {
+        guard let profile = settings.activeProfile else { return nil }
+        return DigestPreview(source: sourceBundle(for: week, includeSnippetOverview: includeSnippetOverview), profile: profile)
+    }
+
+    func generateWeeklyDigest(for week: CalendarWeekRange, includeSnippetOverview: Bool = false, preview: DigestPreview? = nil) async -> Result<WeeklyDigestRecord, AIError> {
         guard let active = settings.activeProfile else {
             return .failure(.notConfigured)
         }
         let bundle = sourceBundle(for: week, includeSnippetOverview: includeSnippetOverview)
+        if let preview, preview.profile != active || preview.source != bundle {
+            return .failure(.previewChanged)
+        }
+        guard !Task.isCancelled else { return .failure(.cancelled) }
         guard !bundle.isEmpty else {
             return .failure(.invalidResponse("该周暂无可汇总的剪贴板或常用内容。"))
         }
@@ -501,6 +506,7 @@ final class AIAssistantModel: ObservableObject {
             snippetContext: bundle.snippetContext
         )
         let responseResult = await sendWithActiveProfile(request: request, taskLabel: "正在生成 \(week.shortLabel) 每周汇总…")
+        guard !Task.isCancelled else { return .failure(.cancelled) }
         switch responseResult {
         case .failure(let error):
             return .failure(error)
@@ -596,31 +602,55 @@ final class AIAssistantModel: ObservableObject {
         }
     }
 
-    private func handleNewArchivedEntry() {
-        guard settings.clipboardArchiveEnabled, settings.autoCategorizeEnabled, isConfigured else { return }
-        pendingAutoCategorizeCount += 1
-        if pendingAutoCategorizeCount >= 5 {
-            triggerAutoCategorizeNow()
+    private func resetAutoQueue() {
+        pendingEntryIDs.removeAll()
+        batchDue = false
+        autoCategorizeTimer?.cancel()
+        autoCategorizeTimer = nil
+        autoBatchTask?.cancel()
+    }
+
+    private func handleNewArchivedEntry(_ id: UUID) {
+        guard settings.clipboardArchiveEnabled, settings.autoCategorizeEnabled, isConfigured,
+              !pendingEntryIDs.contains(id) else { return }
+        // Only queue identifiers captured during this opt-in period. Never scan older text.
+        if pendingEntryIDs.count >= ClipboardHistory.maximumEntryCount {
+            let current = Set(history?.entries.map(\.id) ?? [])
+            pendingEntryIDs.removeAll { !current.contains($0) }
+        }
+        pendingEntryIDs.append(id)
+        if pendingEntryIDs.count >= 5 {
+            batchDue = true
+            drainAutoQueue()
         } else if autoCategorizeTimer == nil {
             autoCategorizeTimer = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(600)) }
                 catch { return }
-                guard !Task.isCancelled else { return }
-                self?.triggerAutoCategorizeNow()
+                guard !Task.isCancelled, let self else { return }
+                self.autoCategorizeTimer = nil
+                self.batchDue = true
+                self.drainAutoQueue()
             }
         }
     }
 
-    private func triggerAutoCategorizeNow() {
-        autoCategorizeTimer?.cancel()
-        autoCategorizeTimer = nil
-        guard !isAutoCategorizing, !isWorking, pendingAutoCategorizeCount > 0 else { return }
-        pendingAutoCategorizeCount = 0
-        isAutoCategorizing = true
-        Task { [weak self] in
+    private func drainAutoQueue() {
+        guard isWaitingToCategorize, activeRequestCount == 0, autoBatchTask == nil else { return }
+        autoBatchTask = Task { [weak self] in
             guard let self else { return }
-            defer { self.isAutoCategorizing = false }
-            _ = await self.categorizeUncategorizedClipboardEntries()
+            defer {
+                self.autoBatchTask = nil
+                self.drainAutoQueue()
+            }
+            guard !Task.isCancelled, self.activeRequestCount == 0, self.isWaitingToCategorize,
+                  self.settings.autoCategorizeEnabled, self.settings.clipboardArchiveEnabled else { return }
+            self.autoCategorizeTimer?.cancel()
+            self.autoCategorizeTimer = nil
+            let count = min(self.pendingEntryIDs.count, AIPromptBuilder.maxClipboardCategorizeBatchSize)
+            let ids = Set(self.pendingEntryIDs.prefix(count))
+            self.pendingEntryIDs.removeFirst(count)
+            self.batchDue = !self.pendingEntryIDs.isEmpty
+            _ = await self.categorizeUncategorizedClipboardEntries(targetIDs: ids)
         }
     }
 
@@ -663,7 +693,10 @@ final class AIAssistantModel: ObservableObject {
         defer {
             activeRequestCount = max(0, activeRequestCount - 1)
             isWorking = activeRequestCount > 0
-            if !isWorking { activeTaskLabel = "" }
+            if !isWorking {
+                activeTaskLabel = ""
+                drainAutoQueue()
+            }
         }
 
         do {

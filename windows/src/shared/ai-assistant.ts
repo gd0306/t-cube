@@ -165,7 +165,21 @@ export interface AIAssistantState {
     digestsLoadError?: string;
 }
 
+export interface DigestQuery {
+    target: string;
+    includeSnippetOverview: boolean;
+}
+
+export interface DigestPreview {
+    id: string;
+    displayLabel: string;
+    destination: string;
+    clipboardItemCount: number;
+    snippetItemCount: number;
+}
+
 export interface SaveAIProfileRequest {
+    activate?: boolean;
     profile: AIProviderProfile;
     newAPIKey?: string;
     clearAPIKey?: boolean;
@@ -232,7 +246,10 @@ export interface AIAssistantBridge {
     dismissCubeAI(): Promise<void>;
     saveCubeAITemplate(draft: CubeAITemplateDraftInput): Promise<void>;
     openCubeAIDraftInLibrary(draft: CubeAITemplateDraftInput): Promise<void>;
-    generateWeeklyDigest(request: { target: 'current' | 'previous' | string; includeSnippetOverview: boolean }): Promise<WeeklyDigestRecord>;
+    previewWeeklyDigest(request: DigestQuery): Promise<DigestPreview>;
+    cancelWeeklyDigest(): Promise<void>;
+    cancelCubeAIRequest(): Promise<void>;
+    generateWeeklyDigest(request: DigestQuery & { previewID: string }): Promise<WeeklyDigestRecord>;
     deleteWeeklyDigest(id: string): Promise<AIAssistantState>;
     exportWeeklyDigest(id: string): Promise<{ status: string }>;
     dismissWeeklyReminder(): Promise<AIAssistantState>;

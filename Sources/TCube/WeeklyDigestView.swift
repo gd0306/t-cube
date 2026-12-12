@@ -9,6 +9,8 @@ struct WeeklyDigestView: View {
     let saveAsSnippet: (String) -> Void
 
     @State private var selectedDigestID: UUID?
+    @State private var preview: DigestPreview?
+    @State private var retryWeek: CalendarWeekRange?
     @State private var isGenerating = false
     @State private var generatingLabel = ""
     @State private var errorMessage: String?
@@ -36,6 +38,9 @@ struct WeeklyDigestView: View {
                     .font(InterfaceTypography.detail)
                     .foregroundStyle(errorMessage != nil || aiAssistant.digestError != nil ? Color.red : Color.secondary)
                 Spacer()
+                if let retryWeek, !isGenerating {
+                    Button("重新预览") { triggerGeneration(for: retryWeek) }.buttonStyle(.link)
+                }
             }
             .padding(.horizontal, 22).padding(.vertical, 10)
         }
@@ -65,8 +70,18 @@ struct WeeklyDigestView: View {
         } message: {
             Text("删除后无法撤销。")
         }
+        .alert("确认生成每周汇总", isPresented: Binding(
+            get: { preview != nil }, set: { if !$0 { preview = nil } }
+        ), presenting: preview) { item in
+            Button("取消", role: .cancel) {}
+            Button("发送并生成") { generate(item) }
+        } message: { item in
+            Text(previewText(item))
+        }
         .onDisappear {
             generateTask?.cancel()
+            isGenerating = false
+            preview = nil
         }
     }
 
@@ -87,6 +102,7 @@ struct WeeklyDigestView: View {
                             generateTask?.cancel()
                             generateTask = nil
                             isGenerating = false
+                            aiAssistant.digestStatus = "已取消生成。"
                         }.buttonStyle(.bordered)
                     }
                 } else {
@@ -103,7 +119,7 @@ struct WeeklyDigestView: View {
                             triggerGeneration(for: CalendarWeekRange.previous())
                         }
                     } label: {
-                        Label("生成汇总", systemImage: "sparkles")
+                        Label("预览汇总", systemImage: "sparkles")
                     } primaryAction: {
                         triggerGeneration(for: CalendarWeekRange.current())
                     }
@@ -133,7 +149,7 @@ struct WeeklyDigestView: View {
                     Spacer()
                     Button("本周不再提醒") { aiAssistant.dismissReminder() }
                         .buttonStyle(.bordered).controlSize(.small)
-                    Button("立即生成") { triggerGeneration(for: reminderWeek) }
+                    Button("预览汇总") { triggerGeneration(for: reminderWeek) }
                         .buttonStyle(.borderedProminent).controlSize(.small)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -252,7 +268,7 @@ struct WeeklyDigestView: View {
                     Button("先前往设置配置大模型") { aiAssistant.openAISettings() }
                         .buttonStyle(.borderedProminent)
                 } else {
-                    Button("立即生成本周汇总", systemImage: "sparkles") {
+                    Button("预览本周汇总", systemImage: "sparkles") {
                         triggerGeneration(for: CalendarWeekRange.current())
                     }
                     .buttonStyle(.borderedProminent)
@@ -270,13 +286,36 @@ struct WeeklyDigestView: View {
             aiAssistant.openAISettings()
             return
         }
+        guard let item = aiAssistant.digestPreview(for: week, includeSnippetOverview: includeSnippetOverview) else { return }
+        guard !item.source.isEmpty else {
+            errorMessage = "该周暂无可汇总的记录。"
+            retryWeek = week
+            return
+        }
+        preview = item
+    }
+
+    private func previewText(_ item: DigestPreview) -> String {
+        let source = item.source
+        let host = URLComponents(string: item.profile.baseURL)?.host ?? ""
+        let location = item.profile.isLoopbackEndpoint ? "本机" : "远端"
+        return """
+        \(source.week.displayLabel)
+        剪贴板 \(source.clipboardItemCount) 条 · 常用内容 \(source.snippetItemCount) 条
+        将发给\(location)模型 \(item.profile.model)（\(host)）。
+        """
+    }
+
+    private func generate(_ item: DigestPreview) {
+        let week = item.source.week
         generateTask?.cancel()
         errorMessage = nil
+        retryWeek = nil
         isGenerating = true
         generatingLabel = "正在汇总 \(week.shortLabel)…"
         let includeOverview = includeSnippetOverview
         generateTask = Task {
-            let result = await aiAssistant.generateWeeklyDigest(for: week, includeSnippetOverview: includeOverview)
+            let result = await aiAssistant.generateWeeklyDigest(for: week, includeSnippetOverview: includeOverview, preview: item)
             guard !Task.isCancelled else { return }
             isGenerating = false
             generateTask = nil
@@ -286,6 +325,7 @@ struct WeeklyDigestView: View {
                 errorMessage = nil
             case .failure(let error):
                 if error != .cancelled {
+                    retryWeek = week
                     errorMessage = error.localizedDescription
                 }
             }
