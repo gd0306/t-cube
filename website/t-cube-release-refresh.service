@@ -1,15 +1,15 @@
 [Unit]
-Description=Mirror and verify T-Cube stable release downloads
+Description=Refresh T-Cube public stable release download links
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock -w 30 /var/www/t-cube/.release.lock /usr/local/bin/python3 /opt/t-cube-site/refresh-release.py --root /var/www/html/t-cube --mirror /var/www/t-cube/downloads --check-https --prune
+ExecStart=/usr/local/bin/python3 /opt/t-cube-site/refresh-release.py --root /var/www/html/t-cube
 User=root
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
 ReadWritePaths=/var/www/t-cube
-TimeoutStartSec=30min
+TimeoutStartSec=40

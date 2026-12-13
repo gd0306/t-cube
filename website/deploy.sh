@@ -18,8 +18,7 @@ scp "${SSH_ARGS[@]}" "$STAGE.tar.gz" "${TCUBE_SITE_HOST}:/tmp/t-cube-$DEPLOY_ID.
 ssh "${SSH_ARGS[@]}" "${TCUBE_SITE_HOST}" "bash -s -- '$DEPLOY_ID' '$ARCHIVE_SHA'" <<'REMOTE'
 set -euo pipefail
 DEPLOY_ID="$1"; EXPECTED_SHA="$2"
-mkdir -p /var/www/t-cube
-exec 9>/var/www/t-cube/.release.lock
+exec 9>/run/lock/t-cube-deploy.lock
 flock -n 9
 ARCHIVE="/tmp/t-cube-$DEPLOY_ID.tar.gz"
 ACTUAL_SHA="$(sha256sum "$ARCHIVE" | cut -d ' ' -f 1)"
@@ -34,7 +33,7 @@ test -s "$RELEASE/public/feedback-admin.html"
 test -s "$RELEASE/public/assets/social-preview.jpg"
 test -s "$RELEASE/public/assets/nunito-sans-latin.woff2"
 test -s "$RELEASE/public/assets/roboto-condensed-latin.woff2"
-/usr/local/bin/python3 "$RELEASE/ops/refresh-release.py" --root "$RELEASE/public" --mirror /var/www/t-cube/downloads --check-https
+/usr/local/bin/python3 "$RELEASE/ops/refresh-release.py" --root "$RELEASE/public"
 ORIGIN=https://tcube.gd306.cn
 ACTIVE=/var/www/html/t-cube
 BACKUP="/var/backups/t-cube-site/$DEPLOY_ID"
@@ -159,7 +158,5 @@ trap - EXIT INT TERM
 sha256sum "$ACTIVE/index.html" "$ACTIVE/style.css" "$ACTIVE/app.js"
 printf 'DEPLOYED %s\nHOMEPAGE_SHA256 %s\n' "$RELEASE" "$HOMEPAGE_AFTER"
 rm -f "$ARCHIVE"
-# Cleanup must run after activation and outside rollback. An old site may need its downloads.
-/usr/local/bin/python3 /opt/t-cube-site/refresh-release.py --root "$ACTIVE" --mirror /var/www/t-cube/downloads --cleanup-active
 REMOTE
 printf '%s\n' "$DEPLOY_ID" > "$ROOT/.build/website/deploy-id"

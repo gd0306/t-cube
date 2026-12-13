@@ -59,12 +59,4 @@ When working on the maintainer's Mac, install each completed new version into `/
 
 ## Release Acceptance
 
-### Official website downloads
-
-- Serve every website installer, checksum and source marker directly from `https://tcube.gd306.cn/downloads/v<version>/<filename>`. This applies to both languages, static HTML, JavaScript, `release.json`, deployment and scheduled refresh. Never redirect these downloads to GitHub or a third-party proxy. GitHub Releases remains the upstream archive and may be linked separately for release notes and backup access.
-- Verify all four assets against the stable release, check public downloads and byte ranges, and confirm the active site serves the new links before cleanup. After each successful version update, delete superseded managed download directories on the official server. Keep only the current stable version there. On failure retain the previous working downloads. Preserve GitHub releases, assets, tags and website/configuration backups.
-- Keep the official download limit at 3 MB/s (3,000,000 bytes per second) per request. Restrict parallel installer transfers from the same public IP without limiting the website, feedback or clipboard sync APIs.
-
-### Published builds
-
 When delivering a maintainer-requested published version, a source push and local installation are intermediate steps. Do not report the release complete until both platform installers have been built from the same full commit SHA, the actual packaged apps have been verified, GitHub latest points to the new stable release, and both root READMEs plus `windows/README.md` link to the published files. Verify remote asset sizes and SHA-256 values, `SOURCE_COMMIT.txt`, the release tag, and unauthenticated public downloads. Preserve prior releases and report any incomplete platform or verification limit explicitly. Follow [docs/releasing.md](docs/releasing.md).

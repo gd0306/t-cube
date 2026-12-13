@@ -86,34 +86,17 @@ async function run() {
         await example.locator('[data-i18n="aiCopy"]').click();
         assert.equal(await example.locator('[role="status"]').innerText(), copy.aiCopyFailed.en);
         assert.equal(await example.locator("textarea").inputValue(), "Keep this draft");
-        const official = `https://tcube.gd306.cn/downloads/v${release.version}/`;
         const html = await fs.readFile(path.join(root, "index.html"), "utf8");
-        assert.equal(release.assets.length, 4);
+        const links = page.locator("a[data-download], a[data-checksums]");
         for (const asset of release.assets) {
-            assert.equal(asset.url, official + asset.name);
+            const url = `https://github.com/gd0306/t-cube/releases/download/v${release.version}/${asset.name}`;
+            assert.equal(asset.url, url);
             if (asset.name === "SOURCE_COMMIT.txt") continue;
             const count = asset.name === "SHA256SUMS.txt" ? 1 : 2;
-            assert.equal(html.split('href="' + asset.url + '"').length - 1, count);
-            const links = page.locator("a[data-download], a[data-checksums]");
-            assert.equal(await links.evaluateAll((nodes, url) =>
-                nodes.filter(node => node.href === url).length, asset.url), count);
+            assert.equal(html.split('href="' + url + '"').length - 1, count);
+            assert.equal(await links.evaluateAll((nodes, target) =>
+                nodes.filter(node => node.href === target).length, url), count);
         }
-        // A stale host in even one asset must leave every static fallback intact.
-        const changed = JSON.parse(JSON.stringify(release).replaceAll(release.version, "9.8.7"));
-        const invalid = structuredClone(changed);
-        invalid.assets[1].url = "https://github.com/gd0306/t-cube/releases/download/v9.8.7/" + invalid.assets[1].name;
-        await page.route("**/release.json", route => route.fulfill({ json: invalid }));
-        await page.reload();
-        await page.waitForFunction(() => document.querySelector("[data-release-status]").textContent.length > 0);
-        assert.equal(await page.locator("[data-version]").textContent(), "v" + release.version);
-        assert.ok(await page.locator("a[data-download]").evaluateAll((nodes, prefix) =>
-            nodes.every(node => node.href.startsWith(prefix)), official));
-        await page.route("**/release.json", route => route.fulfill({ json: changed }));
-        await page.reload();
-        await page.waitForFunction(() => document.querySelector("[data-version]").textContent === "v9.8.7");
-        assert.ok(await page.locator("a[data-download], a[data-checksums]").evaluateAll(nodes =>
-            nodes.every(node => node.href.startsWith("https://tcube.gd306.cn/downloads/v9.8.7/"))));
-        assert.equal(await page.locator("[data-release-page]").getAttribute("href"), changed.page);
         assert.deepEqual(errors, []);
         console.log("AI section, sample, deep links, downloads and layout passed in 20 configurations.");
     } finally {
