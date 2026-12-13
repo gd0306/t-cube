@@ -32,15 +32,15 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.27.0` | [T-Cube-0.27.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.27.0/T-Cube-0.27.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.27.0` | [T-Cube-0.27.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.27.0/T-Cube-0.27.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
+| **macOS** | `0.27.1` | [T-Cube-0.27.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.27.1/T-Cube-0.27.1-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.27.1` | [T-Cube-0.27.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.27.1/T-Cube-0.27.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - `0.27.0` adds four AI work faces and updates Windows settings, clipboard history and the content library. [Screenshots and checks](docs/verification/2026-12-12-0.27.0-work-faces.md).
+> - `0.27.1` fixes Windows cross-device sync losing source-device badges (`[DeviceName]`) due to an unawaited async `clipboard.writeText` call, restores pill-styled source-device badges with a device icon in the Windows Quick Clipboard Panel and History views, and hardens both macOS and Windows with a 2.5-second CRLF-normalized self-write echo window so clicking to copy synced items never creates duplicate history entries or triggers re-sync loops (building on `0.27.0` AI work faces and UI updates; see [screenshots and checks](docs/verification/2026-12-12-0.27.0-work-faces.md)).
 > - When you launch Analyze Log or Incident Brief from a cube slot, review the text and remove secrets before sending it to your model.
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.27.0).
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.27.1).
 > - Quit T-Cube before upgrading. Your existing settings are preserved. Applying an AI work face replaces the selected face name and its four slots after confirmation.
-> - See the [release verification record](docs/verification/2026-12-12-0.27.0-release.md).
+> - See the [release verification record](docs/verification/2026-12-14-0.27.1-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
@@ -213,7 +213,7 @@ open /Applications/T-Cube.app
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.27.0.dmg
+open build/T-Cube-0.27.1.dmg
 ```
 
 ### Windows (Electron + Three.js)
