@@ -6,7 +6,7 @@ Chinese-first bilingual product website for https://tcube.gd306.cn/, with static
 - `copy.json`: reference bilingual copy inventory. It is not loaded by the page or included in deployment, and there is no automatic synchronization with `app.js`. Runtime translations are inline in `app.js` (`translations` and theme labels); update those and the matching default HTML text when changing visible copy, and keep this reference inventory aligned.
 - `assets/`: actual native renders/UI captures from `docs/images/` and self-hosted Nunito Sans / Roboto Condensed fallbacks (OFL licenses included); installed Avenir Next / Avenir Next Condensed take priority.
 - `release.json`: validated latest stable release with platform installers, sizes and checksums.
-- `refresh-release.py`: credential-free GitHub stable-release refresh; rejects incomplete releases and keeps previous valid files if fetching or validation fails. Atomically updates JSON and the HTML's no-JavaScript fallback links.
+- `refresh-release.py`: mirrors and verifies all four GitHub stable-release assets before updating the website and its no-JavaScript download links.
 - `t-cube-release-refresh.*`: hourly systemd refresh on the maintainer's existing server; not a browser background task.
 - `feedback.html`, `feedback-admin.html`, and their CSS/JS: the public suggestion wall and the maintainer console. Only authenticated API calls can read private feedback details or change records.
 - `feedback-server.py`, `feedback-schema.sql`, `t-cube-feedback.service`: the loopback Python API, MySQL bootstrap schema, and systemd unit.
@@ -36,11 +36,26 @@ TCUBE_SITE_HOST=root@your-server bash website/deploy.sh
 
 `TCUBE_SITE_INTERFACE` is an optional troubleshooting parameter for binding SSH/SCP to a specific local interface when a proxy interferes. For example, this maintainer Mac has used `TCUBE_SITE_INTERFACE=en0`; verify the interface on the current machine before using it. Normal deployment needs only `TCUBE_SITE_HOST`.
 
-`deploy.sh` verifies the archive, backs up the current route and service files, and starts the staged feedback service. It verifies the migrated schema and public list through the existing HTTPS proxy before switching the active symlink. After switching, it compares the served product and feedback HTML with the active release and verifies that the separate main homepage is unchanged. A failed deployment restores the previous site and service files. Additive database changes remain in place and are compatible with the earlier feedback service.
+`deploy.sh` verifies the archive, backs up the current route and service files, and starts the staged feedback service. It verifies the migrated schema and public list through the existing HTTPS proxy before switching the active symlink. After switching, it compares the served product and feedback HTML with the active release and verifies that the separate main homepage is unchanged. A failed activation restores the previous site and service files. Cleanup runs separately after successful activation. A cleanup failure leaves the new site active and the hourly job retries. Additive database changes remain in place and are compatible with the earlier feedback service.
 
-For a manual content rollback, create a temporary symlink beside `/var/www/html/t-cube` pointing to a retained release's `public/` directory, then replace the active symlink with `mv -Tf`. For a service rollback, restore its files and units from the corresponding `/var/backups/t-cube-site/<deploy-id>/ops/`, run `systemctl daemon-reload`, and restart the prior units. Keep any releases referenced by the active route or backups.
+Before rolling back site content, refresh the retained copy against the current official mirror so it does not point to a retired download. For a manual content rollback, create a temporary symlink beside `/var/www/html/t-cube` pointing to a retained release's `public/` directory, then replace the active symlink with `mv -Tf`. For a service rollback, restore its files and units from the corresponding `/var/backups/t-cube-site/<deploy-id>/ops/`, run `systemctl daemon-reload`, and restart the prior units. Keep any releases referenced by the active route or backups.
 
-The two static files are updated independently and atomically. Network errors, incomplete releases and invalid asset hosts are rejected before writes; a filesystem error between replacements can leave new validated JSON with the older valid HTML fallback, rather than breaking existing downloads.
+## Official downloads
+
+All four website asset URLs must be under `https://tcube.gd306.cn/downloads/v<version>/`. Keep the GitHub release page as a separate backup and changelog. Do not redirect the main buttons to GitHub. The website supports direct downloads even with JavaScript disabled.
+
+- The HTTPS template serves versioned files from `/var/www/t-cube/downloads`, outside site snapshots. Install this route before the first deployment. Test with `nginx -t` before reloading. Only versioned DMG, EXE, checksum and source-marker paths are exposed. Nginx supports single-range resume. The download route allows one active installer transfer per IP and 24 total downloads. The rate limit is 3 MB/s (3,000,000 bytes/s) per request. A simultaneous installer request from the same public IP receives HTTP 429. Checksum and source marker requests do not occupy that IP slot. Pages and APIs are outside the download limits.
+- Deployments and hourly refreshes share `/var/www/t-cube/.release.lock`. The refresh fetches GitHub Latest without credentials, stages the four files in a hidden directory, checks byte counts, GitHub SHA-256 digests, installer checksums and the source marker, then renames the directory. An existing version is verified locally and never overwritten. HTTPS byte-range probes must pass before link updates. HTML and JSON are each replaced atomically.
+- After activation, the server compares the live homepage and metadata with disk and validates the active files before removing older version directories with the `.tcube-mirror` marker. Keep only the current stable download version. Failed verification preserves the previous files. Never prune GitHub history, unrelated directories, site snapshots or configuration backups. If a published file is corrupt, investigate and restore the exact verified bytes before retrying.
+- To refresh repository files, run the following from the project root. The optional `--source` accepts a directory containing the four release assets. Omit it to download from GitHub. Never commit installer binaries.
+
+```bash
+python3 website/refresh-release.py --root website --mirror .build/website/downloads --source /path/to/verified/assets
+python3 -m unittest discover -s website/tests -p 'test_downloads.py'
+node website/tests/ai-browser.cjs
+```
+
+On the server, run `systemctl start t-cube-release-refresh.service` to trigger the normal refresh. Inspect its journal for errors. After each release, check anonymous downloads, SHA-256, range responses, the active version and removal of older managed downloads. See [the release checklist](../docs/releasing.md).
 
 Dedicated domain bootstrap (HTTP before certificate activation):
 
