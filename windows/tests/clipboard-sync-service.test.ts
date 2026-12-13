@@ -1392,4 +1392,66 @@ test('disposed guards abort saveSettings and clearSecret without mutating state 
 test('office-services guards window broadcasts with isDestroyed checks', async () => {
     const src = await readFile(path.resolve('src/main/office-services.ts'), 'utf8');
     assert.doesNotMatch(src, /this\.(libraryWindow|quickWindow)\?\.webContents\.send\(/);
+    assert.match(src, /applyToClipboard:\s*async\s+text\s*=>\s*\{\s*await\s+clipboard\.writeText\(text\);/);
+});
+
+test('remote Mac entry keeps sourceDeviceName and triggers no duplicate or echo after auto-apply and click-copy with CRLF bounce', async () => {
+    const remoteItem = makeEncryptedPollItem({
+        syncKey: SAMPLE_KEY_1,
+        seq: 1,
+        deviceId: 'mac-peer',
+        deviceName: 'MacBook Pro',
+        text: 'hello from mac\nsecond line',
+    });
+
+    let pollCount = 0;
+    let delivered = false;
+    const transport = new MockTransport({
+        pollHandler: async params => {
+            pollCount += 1;
+            if (pollCount === 1) return { ok: true, epoch: 'e1', reset: false, latestSeq: 0, items: [] };
+            if (pollCount === 2) return { ok: true, epoch: 'e1', reset: false, latestSeq: 1, items: [remoteItem] };
+            delivered = true;
+            return makeAbortAwareWait(params.signal);
+        },
+    });
+
+    const h = await makeHarness({ transport });
+    try {
+        await h.service.saveSettings({
+            settings: { ...h.service.getState().settings, enabled: true, autoApplyToClipboard: true },
+            newSyncKey: SAMPLE_KEY_1,
+        });
+        await waitUntil(() => delivered);
+
+        assert.equal(h.recorder.state.entries.length, 1);
+        const syncedEntry = h.recorder.state.entries[0];
+        assert.equal(syncedEntry.sourceDeviceName, 'MacBook Pro');
+
+        // Simulate Windows clipboard service bouncing sequence with CRLF after auto-apply.
+        h.fake.simulateLocalCopy('hello from mac\r\nsecond line');
+        await h.recorder.poll();
+        await h.service.waitForIdleOutbound();
+
+        assert.equal(h.recorder.state.entries.length, 1);
+        assert.equal(h.recorder.state.entries[0].id, syncedEntry.id);
+        assert.equal(h.recorder.state.entries[0].sourceDeviceName, 'MacBook Pro');
+        assert.equal(transport.pushCalls.length, 0);
+
+        // Simulate clicking the synced entry in Quick Panel / History to copy it, followed by OS sequence bounce.
+        await h.recorder.performOwnWrite(async () => {
+            h.fake.applyFromApp('hello from mac\r\nsecond line');
+        }, syncedEntry.text);
+        h.fake.simulateLocalCopy('hello from mac\r\nsecond line');
+        await h.recorder.poll();
+        await h.service.waitForIdleOutbound();
+
+        assert.equal(h.recorder.state.entries.length, 1);
+        assert.equal(h.recorder.state.entries[0].id, syncedEntry.id);
+        assert.equal(h.recorder.state.entries[0].copiedAt, syncedEntry.copiedAt);
+        assert.equal(h.recorder.state.entries[0].sourceDeviceName, 'MacBook Pro');
+        assert.equal(transport.pushCalls.length, 0);
+    } finally {
+        await h.cleanup();
+    }
 });

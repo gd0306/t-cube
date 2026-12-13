@@ -692,7 +692,8 @@ final class ClipboardSyncModel: ObservableObject {
         guard elapsed >= 0, elapsed <= Self.echoSuppressionWindowSeconds else {
             return false
         }
-        return lastReceivedText.text.utf8.elementsEqual(text.utf8)
+        return ClipboardHistoryRecorder.normalizeLineEndings(lastReceivedText.text).utf8
+            .elementsEqual(ClipboardHistoryRecorder.normalizeLineEndings(text).utf8)
     }
 
     private func preparePushEnvelope(text: String, syncKey: String) -> PreparedPush? {

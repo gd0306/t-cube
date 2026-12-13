@@ -27,7 +27,7 @@ import {
     type ClipboardSyncSettingsStore,
 } from '../core/clipboard-sync-stores';
 import { SENSITIVE_CONFIRM_PREFIX } from './ai-service';
-import type { ClipboardHistoryRecorder } from './clipboard-history';
+import { normalizeClipboardLineEndings, type ClipboardHistoryRecorder } from './clipboard-history';
 
 const DEFAULT_BACKOFF_SCHEDULE_MS = [2_000, 4_000, 8_000, 16_000, 30_000] as const;
 const MAX_RETRY_AFTER_MS = 60_000;
@@ -594,7 +594,7 @@ export class ClipboardSyncService {
 
     async copyDraftKey(rawKey: string): Promise<void> {
         const validated = validateSyncKey(rawKey);
-        await this.options.clipboardHistory.performOwnWrite(() => this.options.applyToClipboard(validated));
+        await this.options.clipboardHistory.performOwnWrite(() => this.options.applyToClipboard(validated), validated);
     }
 
     saveSettings(request: SaveClipboardSyncSettingsRequest): Promise<ClipboardSyncState> {
@@ -1217,7 +1217,7 @@ export class ClipboardSyncService {
             if (isLatest && this.settings.autoApplyToClipboard) {
                 this.lastReceivedText = { text: item.text, receivedAt: this.now() };
                 try {
-                    await this.options.clipboardHistory.performOwnWrite(() => this.options.applyToClipboard(item.text));
+                    await this.options.clipboardHistory.performOwnWrite(() => this.options.applyToClipboard(item.text), item.text);
                     if (!signal.aborted && !this.disposed && this.generation === loopGeneration) {
                         this.lastReceivedText = { text: item.text, receivedAt: this.now() };
                     }
@@ -1253,7 +1253,7 @@ export class ClipboardSyncService {
         if (!this.lastReceivedText) return false;
         const elapsed = this.now() - this.lastReceivedText.receivedAt;
         if (elapsed < 0 || elapsed > ECHO_SUPPRESSION_WINDOW_MS) return false;
-        return this.lastReceivedText.text === text;
+        return normalizeClipboardLineEndings(this.lastReceivedText.text) === normalizeClipboardLineEndings(text);
     }
 
     private publish(): void {

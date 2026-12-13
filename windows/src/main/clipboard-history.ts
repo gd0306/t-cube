@@ -9,6 +9,11 @@ const schedulePolling: HistoryScheduler = (callback, milliseconds) => {
     const timer = setInterval(callback, milliseconds); timer.unref(); return () => clearInterval(timer);
 };
 
+export const OWN_WRITE_ECHO_WINDOW_MS = 2500;
+export function normalizeClipboardLineEndings(text: string): string {
+    return text.replace(/\r\n?/g, '\n');
+}
+
 /** Sequence-first opt-in recorder. Epochs invalidate reads spanning privacy/lifecycle changes. */
 export class ClipboardHistoryRecorder {
     private readonly history = new ClipboardHistory();
@@ -20,6 +25,7 @@ export class ClipboardHistoryRecorder {
     private lastSequence: number | null = null;
     private reading = false;
     private ownWrites = 0;
+    private recentOwnWrite: { normalizedText: string; expiresAt: number } | null = null;
     private stopTimer: (() => void) | undefined;
     private archiveStore: ClipboardArchiveStore | null = null;
     private archiveEnabled = false;
@@ -31,7 +37,7 @@ export class ClipboardHistoryRecorder {
     private readonly newTextListeners = new Set<(entry: ClipboardHistoryEntry) => void>();
     private readonly enabledListeners = new Set<(enabled: boolean) => void>();
     constructor(private readonly reader: ClipboardHistoryReader, private readonly changed: (state: ClipboardHistoryState) => void,
-                private readonly schedule: HistoryScheduler = schedulePolling) {}
+                private readonly schedule: HistoryScheduler = schedulePolling, private readonly now: () => number = Date.now) {}
     get state(): ClipboardHistoryState { return { isEnabled: this.enabled, entries: this.history.snapshot(), totalBytes: this.history.totalBytes, images: this.history.imageSnapshot(), totalImageBytes: this.history.totalImageBytes, imageNotice: this.imageNotice, recordingNotice: this.recordingNotice, archiveEnabled: this.archiveEnabled }; }
     setNewTextListener(listener: ((entry: ClipboardHistoryEntry) => void) | undefined, onArchiveCleared?: () => void): void {
         this.onNewTextRecorded = listener;
@@ -135,6 +141,7 @@ export class ClipboardHistoryRecorder {
         this.generation++; this.enabled = enabled;
         this.stopTimer?.(); this.stopTimer = undefined;
         this.lastSequence = this.sequence();
+        if (!enabled) this.recentOwnWrite = null;
         if (enabled) this.stopTimer = this.schedule(() => { void this.poll(); }, 500);
         this.publish();
         for (const listener of this.enabledListeners) listener(enabled);
@@ -156,6 +163,12 @@ export class ClipboardHistoryRecorder {
             if (text && typeof text === 'object' && 'skippedImage' in text) { this.imageNotice = text.skippedImage.slice(0,160); this.publish(); }
             else if (text !== null) {
                 const isText = typeof text === 'string';
+                if (isText) {
+                    if (this.isRecentOwnWrite(text)) return;
+                    this.recentOwnWrite = null;
+                } else {
+                    this.recentOwnWrite = null;
+                }
                 if (isText ? this.history.add(text) : this.history.addImage(text)) {
                     this.imageNotice = undefined;
                     this.recordingNotice = undefined;
@@ -181,10 +194,27 @@ export class ClipboardHistoryRecorder {
         } catch { /* A busy/unavailable clipboard is skipped without logging its content. */ }
         finally { this.reading = false; }
     }
-    async performOwnWrite<T>(write: () => Promise<T>): Promise<T> {
+    private isRecentOwnWrite(text: string): boolean {
+        if (!this.recentOwnWrite) return false;
+        const now = this.now();
+        if (now > this.recentOwnWrite.expiresAt) {
+            this.recentOwnWrite = null;
+            return false;
+        }
+        return normalizeClipboardLineEndings(text) === this.recentOwnWrite.normalizedText;
+    }
+    async performOwnWrite<T>(write: () => Promise<T>, suppressedText?: string): Promise<T> {
         this.generation++; this.ownWrites++;
+        const normalized = suppressedText && suppressedText.length > 0 ? normalizeClipboardLineEndings(suppressedText) : null;
+        this.recentOwnWrite = normalized ? { normalizedText: normalized, expiresAt: this.now() + OWN_WRITE_ECHO_WINDOW_MS } : null;
         try { return await write(); }
-        finally { this.ownWrites--; this.lastSequence = this.sequence(); }
+        finally {
+            this.ownWrites--;
+            this.lastSequence = this.sequence();
+            if (normalized) {
+                this.recentOwnWrite = { normalizedText: normalized, expiresAt: this.now() + OWN_WRITE_ECHO_WINDOW_MS };
+            }
+        }
     }
     recordRemoteText(text: string, sourceDeviceName: string, copiedAt = Date.now()): boolean {
         if (!this.enabled || this.disposed) return false;
@@ -256,6 +286,7 @@ export class ClipboardHistoryRecorder {
     }
     clear(): void {
         this.generation++; this.lastSequence = this.sequence();
+        this.recentOwnWrite = null;
         this.history.clear();
         if (this.archiveEnabled) {
             void this.clearArchiveOnly().catch(() => {});
@@ -279,6 +310,7 @@ export class ClipboardHistoryRecorder {
     }
     dispose(): void {
         this.generation++; this.enabled = false; this.disposed = true;
+        this.recentOwnWrite = null;
         this.setNewTextListener(undefined);
         this.newTextListeners.clear();
         this.enabledListeners.clear();

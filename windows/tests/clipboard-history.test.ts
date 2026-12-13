@@ -228,3 +228,63 @@ test('editing operations validate in the host, publish changes and never copy or
     await operations.useClipboardHistoryEntry({id:entry.id,paste:false}); assert.equal(copies,1);
     recorder.dispose();
 });
+
+test('performOwnWrite suppresses delayed OS clipboard sequence bounces including CRLF variants without wiping sourceDeviceName', async () => {
+    const { ClipboardHistoryRecorder } = await import('../src/main/clipboard-history');
+    let sequence = 10;
+    let clipboardText = 'line1\nline2';
+    let clock = 1_000;
+    const outbound: string[] = [];
+    const recorder = new ClipboardHistoryRecorder(
+        { sequence: () => sequence, read: async () => clipboardText },
+        () => {},
+        () => () => {},
+        () => clock,
+    );
+    recorder.addNewTextListener(entry => outbound.push(entry.text));
+    recorder.setEnabled(true);
+    await recorder.poll(); // baseline
+
+    // 1. Remote Mac entry arrives and is recorded with sourceDeviceName
+    assert.equal(recorder.recordRemoteText('line1\nline2', 'MacBook Pro', 900), true);
+    const original = recorder.state.entries[0];
+    assert.equal(original.sourceDeviceName, 'MacBook Pro');
+
+    // 2. User clicks the synced entry to copy it (performOwnWrite writes clipboard asynchronously)
+    await recorder.performOwnWrite(async () => {
+        await Promise.resolve();
+        sequence += 1;
+        clipboardText = 'line1\r\nline2';
+    }, original.text);
+
+    // 3. Even if Windows clipboard service bumps sequence again within 2.5s with CRLF text,
+    //    poll must suppress the echo, keep the single entry with MacBook Pro badge, and not emit outbound sync.
+    sequence += 1;
+    clock += 500;
+    await recorder.poll();
+    assert.equal(recorder.state.entries.length, 1);
+    assert.equal(recorder.state.entries[0].id, original.id);
+    assert.equal(recorder.state.entries[0].copiedAt, original.copiedAt);
+    assert.equal(recorder.state.entries[0].sourceDeviceName, 'MacBook Pro');
+    assert.deepEqual(outbound, []);
+
+    // 4. Genuine new text copied within the window is still captured immediately.
+    sequence += 1;
+    clipboardText = 'fresh local copy';
+    clock += 200;
+    await recorder.poll();
+    assert.equal(recorder.state.entries.length, 2);
+    assert.equal(recorder.state.entries[0].text, 'fresh local copy');
+    assert.equal(recorder.state.entries[0].sourceDeviceName, undefined);
+    assert.equal(recorder.state.entries[1].sourceDeviceName, 'MacBook Pro');
+    assert.deepEqual(outbound, ['fresh local copy']);
+
+    // 5. After another own-write, once the 2.5s suppression window expires, a fresh manual copy is recorded.
+    await recorder.performOwnWrite(async () => { sequence += 1; clipboardText = 'repeat me'; }, 'repeat me');
+    sequence += 1;
+    clock += 3_000;
+    await recorder.poll();
+    assert.equal(recorder.state.entries[0].text, 'repeat me');
+    assert.deepEqual(outbound, ['fresh local copy', 'repeat me']);
+    recorder.dispose();
+});

@@ -23,10 +23,11 @@ final class ClipboardHistoryModel: ObservableObject {
     private var archiveStore: ClipboardArchiveStore?
     private var archive = ClipboardArchive()
 
-    init(pasteboard: NSPasteboard = .general, schedulesPolling: Bool = true) {
+    init(pasteboard: NSPasteboard = .general, schedulesPolling: Bool = true, now: @escaping @MainActor () -> Date = Date.init) {
         self.pasteboard = pasteboard
         recorder = ClipboardHistoryRecorder(reader: PasteboardHistoryReader(pasteboard: pasteboard),
             schedule: schedulesPolling ? ClipboardHistoryRecorder.schedulePolling : nil,
+            now: now,
             receivedImage: { [weak self] image in self?.receive(image) },
             receivedImageIssue: { [weak self] issue in self?.status = issue },
             receivedText: { [weak self] text in self?.receive(text) })
@@ -122,12 +123,12 @@ final class ClipboardHistoryModel: ObservableObject {
     }
 
     func poll() { recorder?.poll() }
-    func markSelfWrite() { recorder?.markSelfWrite() }
+    func markSelfWrite(text: String? = nil) { recorder?.markSelfWrite(text: text) }
 
     @discardableResult
     func copyTextWithoutRecording(_ text: String) -> Bool {
         let written = Self.writePrivateText(text, to: pasteboard)
-        recorder?.markSelfWrite()
+        recorder?.markSelfWrite(text: text)
         return written
     }
 
@@ -331,7 +332,7 @@ final class ClipboardHistoryModel: ObservableObject {
         if writeToPasteboard {
             pasteboard.clearContents()
             _ = pasteboard.setString(text, forType: .string)
-            recorder?.markSelfWrite()
+            recorder?.markSelfWrite(text: text)
         }
         guard isEnabled else { return false }
         guard history.record(text, at: date, sourceDeviceName: sourceDeviceName) else {

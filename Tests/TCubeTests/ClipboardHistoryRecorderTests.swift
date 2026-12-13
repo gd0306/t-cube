@@ -202,6 +202,76 @@ struct ClipboardHistoryRecorderTests {
         model.shutdown()
         #expect(!model.isEnabled)
     }
+
+    @Test func selfWriteTextSuppressesDelayedSequenceBouncesAndPreservesRemoteDeviceBadge() {
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let source = HistoryReaderFixture()
+        var captured: [String] = []
+        let recorder = ClipboardHistoryRecorder(reader: source, schedule: nil, now: { now }) {
+            captured.append($0)
+        }
+        recorder.start()
+
+        // Mark self-write of text synced from Windows; even if a pasteboard watcher bumps changeCount
+        // again within the window (including CRLF variant), poll must suppress the echo.
+        source.changeCount += 1
+        source.text = "line1\nline2"
+        recorder.markSelfWrite(text: "line1\nline2")
+        source.changeCount += 1
+        source.text = "line1\r\nline2"
+        now = now.addingTimeInterval(0.6)
+        recorder.poll()
+        #expect(captured.isEmpty)
+
+        // A genuinely different copy within the window is still recorded immediately.
+        source.changeCount += 1
+        source.text = "different local text"
+        now = now.addingTimeInterval(0.2)
+        recorder.poll()
+        #expect(captured == ["different local text"])
+
+        // Once the suppression window expires, a fresh manual copy of the same text is recorded again.
+        source.changeCount += 1
+        source.text = "re-copied later"
+        recorder.markSelfWrite(text: "re-copied later")
+        source.changeCount += 1
+        now = now.addingTimeInterval(3.0)
+        recorder.poll()
+        #expect(captured == ["different local text", "re-copied later"])
+    }
+
+    @Test func clickingSyncedEntryOnMacDoesNotCreateNewEntryOrClearSourceDeviceName() {
+        var now = Date(timeIntervalSince1970: 1_700_000_100)
+        let pasteboard = NSPasteboard(name: .init("TCube-Sync-Copy-Test-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+
+        let model = ClipboardHistoryModel(pasteboard: pasteboard, schedulesPolling: false, now: { now })
+        var outbound: [String] = []
+        model.onLocalTextCaptured = { outbound.append($0) }
+        model.enable()
+
+        let remoteDate = Date(timeIntervalSince1970: 1_700_000_050)
+        #expect(model.receiveRemoteText("from windows\nline2", sourceDeviceName: "Windows-PC", at: remoteDate, writeToPasteboard: true))
+        let original = model.entries.first
+        #expect(original?.sourceDeviceName == "Windows-PC")
+
+        // Simulate clicking copy on the synced entry via SnippetLibraryController
+        let controller = SnippetLibraryController(pasteboard: pasteboard, history: model)
+        #expect(controller.use("from windows\nline2", paste: false))
+
+        // Simulate a secondary pasteboard rewrite (e.g. clipboard manager bouncing changeCount with CRLF)
+        pasteboard.clearContents()
+        #expect(pasteboard.setString("from windows\r\nline2", forType: .string))
+        now = now.addingTimeInterval(0.5)
+        model.poll()
+
+        #expect(model.entries.count == 1)
+        #expect(model.entries.first?.id == original?.id)
+        #expect(model.entries.first?.capturedAt == remoteDate)
+        #expect(model.entries.first?.sourceDeviceName == "Windows-PC")
+        #expect(outbound.isEmpty)
+        model.shutdown()
+    }
 }
 
 @MainActor

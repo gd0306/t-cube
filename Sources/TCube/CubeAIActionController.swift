@@ -158,6 +158,7 @@ final class CubeAIActionController: ObservableObject {
 
     private let pasteboard: NSPasteboard
     private let markSelfWrite: () -> Void
+    private let markSelfWriteText: ((String) -> Void)?
     private let capturePasteSnapshot: () -> ExternalPasteSnapshot
     private let openSettingsAction: () -> Void
     private let openLibraryCapture: (String) -> Void
@@ -209,6 +210,7 @@ final class CubeAIActionController: ObservableObject {
         library: SnippetLibraryModel,
         pasteboard: NSPasteboard = .general,
         markSelfWrite: @escaping () -> Void = {},
+        markSelfWriteText: ((String) -> Void)? = nil,
         capturePasteSnapshot: @escaping () -> ExternalPasteSnapshot = { ExternalPasteSnapshot(app: nil, field: nil) },
         openSettings: @escaping () -> Void = {},
         openLibraryCapture: @escaping (String) -> Void = { _ in },
@@ -224,6 +226,7 @@ final class CubeAIActionController: ObservableObject {
         self.library = library
         self.pasteboard = pasteboard
         self.markSelfWrite = markSelfWrite
+        self.markSelfWriteText = markSelfWriteText
         self.capturePasteSnapshot = capturePasteSnapshot
         self.openSettingsAction = openSettings
         self.openLibraryCapture = openLibraryCapture
@@ -553,7 +556,7 @@ final class CubeAIActionController: ObservableObject {
         }
         pasteboard.clearContents()
         let written = pasteboard.setString(text, forType: .string)
-        markSelfWrite()
+        if let markSelfWriteText { markSelfWriteText(text) } else { markSelfWrite() }
         guard written else {
             statusMessage = "无法写入剪贴板，请重试。"
             return false
@@ -572,7 +575,7 @@ final class CubeAIActionController: ObservableObject {
         pasteTask?.cancel()
         pasteboard.clearContents()
         let written = pasteboard.setString(text, forType: .string)
-        markSelfWrite()
+        if let markSelfWriteText { markSelfWriteText(text) } else { markSelfWrite() }
         guard written else {
             statusMessage = "无法写入剪贴板，请重试。"
             return false

@@ -1,4 +1,4 @@
-import { formatTextRow, iconButton } from './clipboard-row';
+import { createDeviceBadge, formatTextRow, iconButton } from './clipboard-row';
 import { clipboardTextTools, type AITextToolSelection } from './clipboard-text-tools';
 import { CLIPBOARD_TEXT_ACTIONS, processClipboardText, clipboardTextNotice, type ClipboardTextAction } from '../shared/clipboard-text-processing';
 import type { DesktopBridge } from '../shared/contracts';
@@ -420,7 +420,14 @@ export class ClipboardHistoryPanel {
         heading.textContent = image ? '历史图片' : '历史文字';
         const title = document.createElement('div');
         title.className = 'history-title';
-        title.append(heading);
+        const titleMain = document.createElement('div');
+        titleMain.className = 'history-title-main';
+        titleMain.append(heading);
+        if (!image) {
+            const sourceDevice = normalizeSourceDeviceName(selected.sourceDeviceName);
+            if (sourceDevice) titleMain.append(createDeviceBadge(sourceDevice, 'history'));
+        }
+        title.append(titleMain);
         const actions = document.createElement('div');
         actions.className = 'actions history-tools';
         const use = (paste: boolean) => { void this.run(async () => { const result = await this.bridge.useClipboardHistoryEntry({ id: selected.id, paste }); this.setStatus(result.status); }); };

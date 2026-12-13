@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         aiAssistant: aiAssistant,
         library: snippetLibrary.model,
         markSelfWrite: { [weak self] in self?.snippetLibrary.history.markSelfWrite() },
+        markSelfWriteText: { [weak self] text in self?.snippetLibrary.history.markSelfWrite(text: text) },
         capturePasteSnapshot: { [weak self] in
             self?.snippetLibrary.snapshotExternalPasteTarget() ?? ExternalPasteSnapshot(app: nil, field: nil)
         },

@@ -273,19 +273,19 @@ final class SnippetLibraryController {
 
     @discardableResult func use(_ text: String, paste: Bool) -> Bool {
         guard !text.isEmpty else { return false }
-        return use(paste: paste) { pasteboard.setString(text, forType: .string) }
+        return use(paste: paste, selfWriteText: text) { pasteboard.setString(text, forType: .string) }
     }
 
     @discardableResult func useImage(_ image: ClipboardHistoryImage, paste: Bool) -> Bool {
-        use(paste: paste) { pasteboard.setData(image.pngData, forType: .png) }
+        use(paste: paste, selfWriteText: nil) { pasteboard.setData(image.pngData, forType: .png) }
     }
 
     /// Text and image writes use exactly the same focus, permission and change-count gates.
-    private func use(paste: Bool, write: () -> Bool) -> Bool {
+    private func use(paste: Bool, selfWriteText: String?, write: () -> Bool) -> Bool {
         pasteTask?.cancel()
         pasteboard.clearContents()
         let written = write()
-        history.markSelfWrite()
+        history.markSelfWrite(text: selfWriteText)
         guard written else { model.status = "无法写入剪贴板，请重试。"; return false }
         model.status = "已复制"
         guard paste else { return true }

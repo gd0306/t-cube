@@ -127,7 +127,7 @@ export class OfficeServices {
             secretStore: new ClipboardSyncSecretStore(path.join(options.directory, 'clipboard-sync-secret.json'), cipher),
             clipboardHistory: this.clipboardHistory,
             applyToClipboard: async text => {
-                clipboard.writeText(text);
+                await clipboard.writeText(text);
             },
             onStateChanged: state => {
                 this.sendToWindow(this.libraryWindow, C.clipboardSyncStateChanged, state);
@@ -285,7 +285,7 @@ export class OfficeServices {
         const invocation = this.cubeAIGeneration;
         const generation = ++this.pasteGeneration;
         const target = this.cubeAITarget;
-        await this.clipboardHistory.performOwnWrite(() => clipboard.writeText(text));
+        await this.clipboardHistory.performOwnWrite(() => clipboard.writeText(text), text);
         if (!paste) return { status: 'copied' };
         const sequence = clipboardSequenceNumber();
         const window = this.cubeAIWindow;
@@ -335,7 +335,7 @@ export class OfficeServices {
     private async use(value:unknown){
         const request=record(value),text=string(request.text,262144),paste=boolean(request.paste);validateSnippetText(text);
         const generation=++this.pasteGeneration;
-        await this.clipboardHistory.performOwnWrite(() => clipboard.writeText(text));
+        await this.clipboardHistory.performOwnWrite(() => clipboard.writeText(text), text);
         return this.finishPaste(paste, generation);
     }
     private async useImage(image: HistoryImage, paste: boolean) {
@@ -360,7 +360,7 @@ export class OfficeServices {
         if (image) await this.writeHistoryImage(image);
         else {
             const text = this.clipboardHistory.text(id);
-            await this.clipboardHistory.performOwnWrite(() => clipboard.writeText(text));
+            await this.clipboardHistory.performOwnWrite(() => clipboard.writeText(text), text);
         }
         const sequence = clipboardSequenceNumber();
         const canPaste = () => generation === this.pasteGeneration && !this.isRestoring && !window.isDestroyed()
@@ -379,7 +379,7 @@ export class OfficeServices {
         validateSnippetText(text);
         const window = this.quickWindow, target = this.quickTarget;
         const invocation = this.quickGeneration, generation = ++this.pasteGeneration;
-        await this.clipboardHistory.performOwnWrite(() => clipboard.writeText(text));
+        await this.clipboardHistory.performOwnWrite(() => clipboard.writeText(text), text);
         if (!paste) {
             if (invocation === this.quickGeneration) this.dismissClipboardQuick();
             return { status: '已复制。' };

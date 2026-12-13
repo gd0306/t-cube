@@ -2,6 +2,27 @@ import { normalizeSourceDeviceName, type ClipboardHistoryEntry } from '../shared
 
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 
+const DEVICE_ICON_PATH = 'M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5V16H4V6.5ZM2 18.5h20';
+
+export function createDeviceBadge(deviceName: string, style: 'quick' | 'history'): HTMLSpanElement {
+    const badge = document.createElement('span');
+    badge.className = `${style}-device-badge`;
+    badge.title = `来自设备：${deviceName}`;
+    badge.setAttribute('aria-label', `来自设备：${deviceName}`);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'clip-device-icon');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', DEVICE_ICON_PATH);
+    svg.append(path);
+    const text = document.createElement('span');
+    text.className = 'clip-device-name';
+    text.textContent = deviceName;
+    badge.append(svg, text);
+    return badge;
+}
+
 export function formatTextRow(button: HTMLButtonElement, entry: ClipboardHistoryEntry, style: 'quick' | 'history') {
     const label = document.createElement('span');
     label.className = 'clip-label';
@@ -9,14 +30,16 @@ export function formatTextRow(button: HTMLButtonElement, entry: ClipboardHistory
     const metadata = document.createElement('span');
     metadata.className = 'clip-info';
     metadata.append(clock.format(entry.copiedAt));
+    if (entry.category) {
+        const cat = document.createElement('span');
+        cat.className = `${style}-cat-badge`;
+        cat.textContent = entry.category;
+        cat.title = entry.category;
+        metadata.append(cat);
+    }
     const device = normalizeSourceDeviceName(entry.sourceDeviceName);
-    for (const [kind, value] of [['cat', entry.category], ['device', device]]) {
-        if (!value) continue;
-        const badge = document.createElement('span');
-        badge.className = `${style}-${kind}-badge`;
-        badge.textContent = value;
-        badge.title = kind === 'device' ? `来自设备：${value}` : value;
-        metadata.append(badge);
+    if (device) {
+        metadata.append(createDeviceBadge(device, style));
     }
     button.replaceChildren(label, metadata);
 }

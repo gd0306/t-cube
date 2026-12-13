@@ -88,7 +88,9 @@ body.dragging #detail { outline: 3px solid #4288cf; outline-offset: -6px; }
 .ai-chip{font-size:12px;padding:4px 9px;border-radius:999px;background:#eef3f8;border-color:#d2dce8;color:#415469}
 .ai-chip.active{background:#dcebfa;border-color:#4b89c7;color:#1b538a;font-weight:600}
 .history-cat-badge{display:inline-block;font-size:11px;padding:1px 6px;margin-right:6px;border-radius:999px;background:#e5f0fc;color:#1e5890;font-weight:600;vertical-align:middle}
-.history-device-badge{display:inline-block;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;padding:1px 7px;margin-right:6px;border-radius:999px;border:1px solid #cbd7e6;background:#f2f6fb;color:#415469;font-weight:500;vertical-align:middle}
+.history-device-badge{display:inline-flex;align-items:center;gap:4px;max-width:150px;min-width:0;font-size:11px;line-height:1.25;padding:1.5px 7px;border-radius:999px;border:1px solid rgba(17,100,174,.25);background:var(--ui-selected);color:var(--ui-accent);font-weight:600;vertical-align:middle}
+.history-device-badge .clip-device-icon{width:11px;height:11px;flex:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.history-device-badge .clip-device-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .history-sync-confirm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;margin:0 0 16px;border-radius:10px;border:1px solid #efd49a;background:#fff8eb;color:#7a4e0b;font-size:12.5px}
 .history-sync-confirm span{margin-right:auto;line-height:1.5}
 .history-cat-select{padding:7px 9px;font-size:12.5px}
@@ -137,7 +139,7 @@ body.dragging #detail { outline: 3px solid #4288cf; outline-offset: -6px; }
     .history-status.error { color: #ffb3ae; }
     .ai-chip { background: #222b37; border-color: #3a4758; color: #c4d0df; }
     .ai-chip.active, .history-cat-badge { background: #23384f; border-color: #4676a8; color: #b9dcff; }
-    .history-device-badge { background: #222b37; border-color: #3a4758; color: #c4d0df; }
+    .history-device-badge { background: rgba(145,202,255,.16); border-color: rgba(145,202,255,.35); color: var(--ui-accent); }
     .history-sync-confirm { background: #362a14; border-color: #6b4e1e; color: #f6d58e; }
     .digest-banner { background: #1d2734; border-color: #334357; color: #d6e2f0; }
     .digest-banner.warn { background: #362a14; border-color: #6b4e1e; color: #f6d58e; }
@@ -192,12 +194,13 @@ footer small { flex: none; color: var(--ui-muted); }
 .history-tools .clip-delete { margin-left: auto; }
 .history-title .history-cat-select, .history-row .clipboard-text-tools { background: transparent; color: var(--ui-muted); border-color: transparent; }
 .history-title .history-cat-select:hover, .history-row .clipboard-text-tools:hover { background: var(--ui-layer); }
+.history-title-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .history-row .item .clip-label { font-size: 13px; font-weight: 500; color: var(--ui-ink); margin: 0; }
 .history-row .item .clip-info { display: flex; color: var(--ui-muted); margin-top: 4px; font-size: 11.5px; }
-.history-row .clip-info span { margin: 0; font-size: inherit; padding: 0; color: inherit; background: none; border: 0; }
+.history-row .clip-info > span:not(.history-device-badge) { margin: 0; font-size: inherit; padding: 0; color: inherit; background: none; border: 0; }
 .clip-info .history-cat-badge { flex: none; }
-.history-row .item .clip-info span::before { content: '· '; }
-.history-row .history-device-badge { min-width: 0; }
+.history-row .item .clip-info > span:not(.history-device-badge)::before { content: '· '; }
+.history-row .history-device-badge { flex: 0 1 auto; min-width: 0; }
 .history-status:empty { display: none; }
 @media (max-width: 850px) {
     header { padding-inline: 12px; }
