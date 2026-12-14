@@ -13,14 +13,15 @@ struct CollectibleThemeTests {
         let front = CubeRotation.snapped(to: .front)
 
         #expect(CollectibleShell.maxEnvelopeRadius <= 0.92)
+        #expect(CollectibleShell.atlasFaces == [.front, .right, .back, .left, .top, .bottom])
         #expect(shell.entity.children.count == 6)
 
         for theme in CollectibleThemeID.allCases {
-            for phase in [Float(0.2), Float(0.5), Float(1.0)] {
+            for (phase, time) in [(Float(0.2), Float(0.714)), (Float(0.35), Float(0.714)), (Float(0.5), Float(0.714)), (Float(0.65), Float(0.714)), (Float(0.8), Float(0.714)), (Float(1.0), Float(0.0))] {
                 try shell.draw(
                     theme: theme,
                     phase: phase,
-                    time: phase < 1 ? 0.8 : 0,
+                    time: time,
                     orientation: front,
                     hovered: false,
                     contact: nil

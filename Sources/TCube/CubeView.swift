@@ -357,10 +357,17 @@ final class CubeView: ARView {
             reducedMotion: reducedMotion)
         if mode == .suspended, preparedFrames == 0, !presentationTransitionActive, now >= keepRenderingUntil,
            let staticFrameRequested {
-            if collectible != nil {
+            if let collectible {
+                let hadActiveState = collectibleTime != 0 || collectibleContact != nil
+                let previousSubmissions = collectible.submissions
                 collectibleTime = 0
                 collectibleContact = nil
                 drawCollectibleFrame(at: now, reducedMotion: reducedMotion)
+                if hadActiveState || collectible.submissions != previousSubmissions {
+                    preparedFrames = 2
+                    lightElapsed = 0
+                    return
+                }
             }
             staticFrameRequested()
             return

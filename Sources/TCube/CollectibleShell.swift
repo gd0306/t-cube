@@ -91,6 +91,7 @@ final class CollectibleShell {
     private var ringPrimaryScale: Float = 1
     private var ringSecondaryScale: Float = 1
     private var wingScale: Float = 1
+    private var wingBobExtent: Float = 0
     private var particleScale: Float = 1
     private var currentTheme: CollectibleThemeID = .quantumFrost
 
@@ -369,10 +370,10 @@ final class CollectibleShell {
             maxRadius = max(maxRadius, Self.haloMaxRadius * haloScale)
             maxRadius = max(maxRadius, Self.ringPrimaryOuter * ringPrimaryScale)
             maxRadius = max(maxRadius, Self.ringSecondaryOuter * ringSecondaryScale)
-            maxRadius = max(maxRadius, Self.wingTipRadius * wingScale)
+            maxRadius = max(maxRadius, Self.wingTipRadius * wingScale + wingBobExtent)
             maxRadius = max(maxRadius, Self.particleMaxRadiusSP * particleScale)
         }
-        return min(Self.maxEnvelopeRadius, maxRadius)
+        return maxRadius
     }
 
     func draw(
@@ -466,6 +467,7 @@ final class CollectibleShell {
         ringPrimaryScale = 1
         ringSecondaryScale = 1
         wingScale = 1
+        wingBobExtent = 0
         particleScale = 1
 
         let coreHoverDim: Float = hovered ? 0.24 : 1.0
@@ -606,10 +608,11 @@ final class CollectibleShell {
             Self.updateTint(on: ringSecondary, color: NSColor(srgbRed: 0.66, green: 0.44, blue: 1.0, alpha: 1))
             ringSecondary.components.set(OpacityComponent(opacity: (hovered ? 0.68 : 0.92) * spMotion.burstGlow))
 
-            // 4 symmetric floating diamond wings placed around the cube perimeter (all 4 visible, max tip <= 0.895).
+            // 4 symmetric floating diamond wings placed around the cube perimeter (all 4 visible, max tip <= 0.91).
             let wingAngles: [Float] = [.pi * 0.24, .pi * 0.76, .pi * 1.24, .pi * 1.76]
-            let wingAnchorRadius: Float = 0.765 * wingScale
+            let wingAnchorRadius: Float = Self.wingAnchorBaseRadius * wingScale
             let bob = time == 0 && phase == 1 ? Float(0) : 0.012 * sin(time * 2.2)
+            wingBobExtent = abs(bob)
             let wingBasis = CubeRotation.displayTilt.inverse
             for (idx, wing) in wings.enumerated() {
                 let theta = wingAngles[idx] + time * 0.14
@@ -724,21 +727,26 @@ final class CollectibleShell {
         return material
     }
 
-    // MARK: - Envelope Metrics (strictly <= 0.92)
+    // MARK: - Envelope Metrics & Atlas Order
 
-    private static let bodyCornerRadius: Float = 0.659
+    static let atlasFaces: [CubeFace] = [.front, .right, .back, .left, .top, .bottom]
+
+    private static let bodyCornerRadius: Float = atlasBodyBuild.maxRadius
     private static let haloDiscRadius: Float = 0.85
     private static let haloMaxRadius: Float = hypot(haloDiscRadius, 0.18) // ~0.869
     private static let ringPrimaryOuter: Float = 0.84
     private static let ringSecondaryOuter: Float = 0.88
-    private static let wingTipRadius: Float = 0.885
-    private static let particleMaxRadiusSSR: Float = 0.895
-    private static let particleMaxRadiusUR: Float = 0.904
-    private static let particleMaxRadiusSP: Float = 0.908
+    private static let wingAnchorBaseRadius: Float = 0.765
+    private static let wingTipRadius: Float = wingAnchorBaseRadius + diamondWingBuild.maxRadius
+    private static let particleMaxRadiusSSR: Float = particleClusterSSR.maxRadius
+    private static let particleMaxRadiusUR: Float = particleClusterUR.maxRadius
+    private static let particleMaxRadiusSP: Float = particleClusterSP.maxRadius
 
     // MARK: - Shared Procedural Meshes
 
-    private static let atlasBodyMesh: MeshResource = {
+    private static let atlasBodyMesh: MeshResource = atlasBodyBuild.mesh
+
+    private static let atlasBodyBuild: (mesh: MeshResource, maxRadius: Float) = {
         let segments = 18
         let tilePad: Float = 1.5 / Float(CollectibleShader.faceSize)
         var positions: [SIMD3<Float>] = []
@@ -746,7 +754,7 @@ final class CollectibleShell {
         var uvs: [SIMD2<Float>] = []
         var indices: [UInt32] = []
 
-        for (ordinal, face) in CubeFace.allCases.enumerated() {
+        for (ordinal, face) in atlasFaces.enumerated() {
             let col = Float(ordinal % 3)
             let row = Float(ordinal / 3)
             let forward = face.orientation.act([0, 0, 1])
@@ -788,7 +796,9 @@ final class CollectibleShell {
             }
         }
 
-        return makeMesh(name: "collectible-atlas-body", positions: positions, normals: normals, uvs: uvs, indices: indices)
+        let maxRadius = positions.reduce(Float(0)) { max($0, simd_length($1)) }
+        let mesh = makeMesh(name: "collectible-atlas-body", positions: positions, normals: normals, uvs: uvs, indices: indices)
+        return (mesh, maxRadius)
     }()
 
     private static let haloDiscMesh: MeshResource = {
@@ -892,7 +902,9 @@ final class CollectibleShell {
         makeAnnulusMesh(name: "collectible-ring-secondary", innerRadius: 0.79, outerRadius: ringSecondaryOuter, segments: 96)
     }()
 
-    private static let diamondWingMesh: MeshResource = {
+    private static let diamondWingMesh: MeshResource = diamondWingBuild.mesh
+
+    private static let diamondWingBuild: (mesh: MeshResource, maxRadius: Float) = {
         // Double-sided slender diamond blade oriented along local +Y (outer tip at y = +0.120 -> 0.765 + 0.120 = 0.885 <= 0.90).
         let tip = SIMD3<Float>(0, 0.120, 0)
         let tail = SIMD3<Float>(0, -0.068, 0)
@@ -904,12 +916,17 @@ final class CollectibleShell {
             (tip, front, right), (tip, left, front), (tail, right, front), (tail, front, left),
             (tip, right, back), (tip, back, left), (tail, back, right), (tail, left, back)
         ]
-        return makeFacetedMesh(name: "collectible-diamond-wing", faces: faces)
+        let maxLocal = [tip, tail, left, right, front, back].reduce(Float(0)) { max($0, simd_length($1)) }
+        return (makeFacetedMesh(name: "collectible-diamond-wing", faces: faces), maxLocal)
     }()
 
-    private static let particleMeshSSR = makeParticleClusterMesh(name: "collectible-particles-ssr", count: 22, rMin: 0.64, rMax: 0.865, halfSize: 0.030, seed: 101)
-    private static let particleMeshUR = makeParticleClusterMesh(name: "collectible-particles-ur", count: 42, rMin: 0.62, rMax: 0.875, halfSize: 0.028, seed: 202)
-    private static let particleMeshSP = makeParticleClusterMesh(name: "collectible-particles-sp", count: 72, rMin: 0.60, rMax: 0.882, halfSize: 0.026, seed: 303)
+    private static let particleClusterSSR = makeParticleClusterMesh(name: "collectible-particles-ssr", count: 22, rMin: 0.64, rMax: 0.855, halfSize: 0.028, seed: 101)
+    private static let particleClusterUR = makeParticleClusterMesh(name: "collectible-particles-ur", count: 42, rMin: 0.62, rMax: 0.865, halfSize: 0.026, seed: 202)
+    private static let particleClusterSP = makeParticleClusterMesh(name: "collectible-particles-sp", count: 72, rMin: 0.60, rMax: 0.870, halfSize: 0.024, seed: 303)
+
+    private static let particleMeshSSR: MeshResource = particleClusterSSR.mesh
+    private static let particleMeshUR: MeshResource = particleClusterUR.mesh
+    private static let particleMeshSP: MeshResource = particleClusterSP.mesh
 
     // MARK: - Procedural Geometry Helpers
 
@@ -996,7 +1013,7 @@ final class CollectibleShell {
         rMax: Float,
         halfSize: Float,
         seed: UInt64
-    ) -> MeshResource {
+    ) -> (mesh: MeshResource, maxRadius: Float) {
         var positions: [SIMD3<Float>] = []
         var normals: [SIMD3<Float>] = []
         var uvs: [SIMD2<Float>] = []
@@ -1038,7 +1055,8 @@ final class CollectibleShell {
                 indices.append(contentsOf: [base, base + 1, base + 2, base, base + 2, base + 3])
             }
         }
-        return makeMesh(name: name, positions: positions, normals: normals, uvs: uvs, indices: indices)
+        let maxRadius = positions.reduce(Float(0)) { max($0, simd_length($1)) }
+        return (makeMesh(name: name, positions: positions, normals: normals, uvs: uvs, indices: indices), maxRadius)
     }
 
     // MARK: - Shared Procedural Sprite Textures

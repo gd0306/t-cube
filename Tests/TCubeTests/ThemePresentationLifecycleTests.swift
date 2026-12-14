@@ -216,4 +216,52 @@ struct ThemePresentationLifecycleTests {
             #expect(view.collectible != nil)
         }
     }
+
+    @Test func postAwakeningFreezeDefersStaticCaptureUntilRestingFrameRenders() async throws {
+        let (folder, model, view, window) = try fixture()
+        defer { window.orderOut(nil); window.contentView = nil; model.stopThemeCycle(); try? FileManager.default.removeItem(at: folder) }
+
+        view.idlePowerSavingEnabled = true
+        var staticRequests = 0
+        view.staticFrameRequested = { staticRequests += 1 }
+
+        let started = ProcessInfo.processInfo.systemUptime
+        model.setActiveCollectiblePresentation(
+            ActiveCollectiblePresentation(theme: .eventHorizon, awakeningStart: started - 2.75, isPreview: false)
+        )
+        window.contentView = view
+        window.orderFrontRegardless()
+        view.refreshAppearance()
+        view.suspendAnimationUpdates()
+
+        // While awakening is active, collectibleTime advances and no static freeze is requested.
+        view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false)
+        #expect(view.collectibleTime > 0)
+        #expect(staticRequests == 0)
+        let activeShell = try #require(view.collectible)
+
+        // Wait until both keepRenderingUntil (0.65s) and the 3.4s awakening have completed.
+        try await Task.sleep(for: .milliseconds(720))
+
+        // First tick after awakening completes resets collectibleTime=0 and commits the resting frame,
+        // but must defer staticFrameRequested for 2 prepared frames so RealityKit can render it first.
+        let beforeResetSubmissions = activeShell.submissions
+        view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false)
+        #expect(view.collectibleTime == 0)
+        #expect(activeShell.submissions == beforeResetSubmissions + 1)
+        #expect(staticRequests == 0, "Must not snapshot immediately in the same tick that resets collectibleTime")
+
+        // Next 2 warmup frames pass with 0 extra Metal submissions before firing staticFrameRequested.
+        view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false)
+        #expect(activeShell.submissions == beforeResetSubmissions + 1)
+        #expect(staticRequests == 0)
+
+        view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false)
+        #expect(activeShell.submissions == beforeResetSubmissions + 1)
+        #expect(staticRequests == 0)
+
+        view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false)
+        #expect(activeShell.submissions == beforeResetSubmissions + 1)
+        #expect(staticRequests == 1)
+    }
 }
