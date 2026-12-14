@@ -133,4 +133,87 @@ struct ThemePresentationLifecycleTests {
         #expect(!surface.hasFrozenFrame)
         #expect(!surface.isThemeTransitioning)
     }
+
+    @Test func occludedOrHiddenPresentationDefersShellCreation() throws {
+        // 1. Occluded surface: switching collectible themes 80 times creates zero CollectibleShells.
+        do {
+            let (folder, model, view, window) = try fixture()
+            let panel = try #require(window as? ThemeVisibilityPanel)
+            var captures: [(NSImage?) -> Void] = []
+            let surface = CubeSurfaceView(cubeView: view, frameCapture: { captures.append($0) })
+            panel.contentView = surface
+            surface.enableRenderingManagement()
+            defer { panel.orderOut(nil); panel.contentView = nil; model.stopThemeCycle(); try? FileManager.default.removeItem(at: folder) }
+
+            panel.orderFrontRegardless()
+            panel.simulatedOcclusion = [.visible]
+            _ = surface.resumeRendering(forInput: true)
+            panel.simulatedOcclusion = []
+            surface.synchronizeRenderingVisibility()
+
+            let baseline = CollectibleShell.creationCount
+            let baselineCaptures = captures.count
+            for index in 0..<80 {
+                let theme = CollectibleThemeID.allCases[index % CollectibleThemeID.allCases.count]
+                model.setActiveCollectiblePresentation(ActiveCollectiblePresentation(theme: theme, awakeningStart: 0))
+                view.refreshAppearance()
+                #expect(CollectibleShell.creationCount == baseline)
+                #expect(captures.count == baselineCaptures)
+                #expect(view.collectible == nil)
+            }
+
+            let latest = CollectibleThemeID.allCases[79 % CollectibleThemeID.allCases.count]
+            panel.simulatedOcclusion = [.visible]
+            surface.synchronizeRenderingVisibility()
+
+            #expect(CollectibleShell.creationCount == baseline + 1)
+            #expect(view.appliedCollectiblePresentation?.theme == latest)
+            let activeShell = try #require(view.collectible)
+            let settledSubmissions = activeShell.submissions
+            for _ in 0..<8 {
+                view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false)
+            }
+            #expect(activeShell.submissions == settledSubmissions, "Resting collectible must freeze with 0 extra Metal submissions")
+
+            // Disposes immediately when occluded again, and when unequipped.
+            panel.simulatedOcclusion = []
+            surface.synchronizeRenderingVisibility()
+            #expect(view.collectible == nil)
+
+            panel.simulatedOcclusion = [.visible]
+            surface.synchronizeRenderingVisibility()
+            #expect(view.collectible != nil)
+
+            model.setActiveCollectiblePresentation(nil)
+            view.refreshAppearance()
+            captures.popLast()?(frame(.red))
+            #expect(view.collectible == nil)
+        }
+
+        // 2. Hidden window: switching collectible themes 80 times while hidden creates zero CollectibleShells.
+        do {
+            let (folder, model, view, window) = try fixture()
+            let panel = try #require(window as? ThemeVisibilityPanel)
+            let surface = CubeSurfaceView(cubeView: view, frameCapture: { _ in })
+            panel.contentView = surface
+            surface.enableRenderingManagement()
+            defer { panel.orderOut(nil); panel.contentView = nil; model.stopThemeCycle(); try? FileManager.default.removeItem(at: folder) }
+
+            let baseline = CollectibleShell.creationCount
+            for index in 0..<80 {
+                let theme = CollectibleThemeID.allCases[index % CollectibleThemeID.allCases.count]
+                model.setActiveCollectiblePresentation(ActiveCollectiblePresentation(theme: theme, awakeningStart: 0))
+                view.refreshAppearance()
+                #expect(CollectibleShell.creationCount == baseline)
+                #expect(view.collectible == nil)
+            }
+
+            panel.simulatedOcclusion = [.visible]
+            panel.orderFrontRegardless()
+            #expect(surface.resumeRendering(forInput: true))
+            #expect(CollectibleShell.creationCount == baseline + 1)
+            #expect(view.appliedCollectiblePresentation?.theme == CollectibleThemeID.allCases[79 % CollectibleThemeID.allCases.count])
+            #expect(view.collectible != nil)
+        }
+    }
 }

@@ -54,6 +54,7 @@ final class CubeSurfaceView: NSView {
         guard !dockingTransitionActive, let window, window.isVisible,
               forInput || cubeView.superview === self || window.occlusionState.contains(.visible) else { return false }
         renderingOccluded = false
+        cubeView.setSurfaceVisibleForCollectible(true, materializeIfNeeded: false)
         if !applyingAppearance {
             let pending = pendingAppearance
             pendingAppearance = nil
@@ -62,6 +63,8 @@ final class CubeSurfaceView: NSView {
                 applyingAppearance = true
                 pending()
                 applyingAppearance = false
+            } else {
+                cubeView.materializeCollectibleIfNeeded()
             }
         }
         let retainFrame = hasFrozenFrame && !forInput
@@ -98,6 +101,7 @@ final class CubeSurfaceView: NSView {
             if !isThemeTransitioning { _ = resumeRendering() }
         } else {
             renderingOccluded = true
+            cubeView.setSurfaceVisibleForCollectible(false, materializeIfNeeded: false)
             invalidatePresentation()
             cubeView.suspendAnimationUpdates()
             cubeView.removeFromSuperview()

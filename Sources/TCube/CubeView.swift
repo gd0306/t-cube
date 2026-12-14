@@ -27,6 +27,12 @@ final class CubeView: ARView {
     private var preparedFrames = 0
     private var framePrepared: (() -> Void)?
     private(set) var appliedAppearance: CubeAppearance?
+    private(set) var collectible: CollectibleShell?
+    private(set) var appliedCollectiblePresentation: ActiveCollectiblePresentation?
+    private(set) var collectibleTime: Float = 0
+    private(set) var collectibleContact: SIMD3<Float>?
+    private let collectibleSortGroup = ModelSortGroup(depthPass: .postPass)
+    private var surfaceManagedVisible: Bool?
 
     func afterPreparedFrames(_ completion: @escaping () -> Void) {
         preparedFrames = 2
@@ -34,11 +40,17 @@ final class CubeView: ARView {
     }
 
     var requiresContinuousRendering: Bool {
-        CubeRenderingPolicy.mode(visible: window?.isVisible == true, hovered: isHovered,
+        let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let awakening = model.activeCollectiblePresentation?.isAwakening(
+            at: ProcessInfo.processInfo.systemUptime,
+            reducedMotion: reducedMotion
+        ) ?? false
+        let slimeRunning = model.activeCollectiblePresentation == nil && slimeEnabled && slime.isActive
+        return CubeRenderingPolicy.mode(visible: window?.isVisible == true, hovered: isHovered,
             interacting: leftTracker.origin != nil || rightTracker.origin != nil,
             autoRotates: model.configuration.autoRotatesWhenIdle && !idlePowerSavingEnabled,
-            slimeActive: slimeEnabled && slime.isActive,
-            reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) != .suspended
+            slimeActive: slimeRunning || awakening,
+            reducedMotion: reducedMotion) != .suspended
     }
     private(set) var animationUpdatesRunning = false
 
@@ -143,6 +155,40 @@ final class CubeView: ARView {
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard surfaceManagedVisible == nil else { return }
+        if window == nil {
+            disposeCollectible()
+        } else if window?.isVisible == true {
+            materializeCollectibleIfNeeded()
+        }
+    }
+
+    private var canMaterializeCollectible: Bool {
+        if let surfaceManagedVisible {
+            return surfaceManagedVisible
+        }
+        return window?.isVisible == true
+    }
+
+    func setSurfaceVisibleForCollectible(_ visible: Bool, materializeIfNeeded: Bool) {
+        surfaceManagedVisible = visible
+        if !visible {
+            disposeCollectible()
+        } else if materializeIfNeeded {
+            materializeCollectibleIfNeeded()
+        }
+    }
+
+    func materializeCollectibleIfNeeded() {
+        guard canMaterializeCollectible,
+              let presentation = model.activeCollectiblePresentation else { return }
+        if collectible == nil || appliedCollectiblePresentation != presentation {
+            materializeCollectible(presentation)
+        }
+    }
+
     func refreshTextures() {
         requestRendering()
         refreshAppearance()
@@ -166,6 +212,7 @@ final class CubeView: ARView {
                 material.blending = .transparent(opacity: .init(floatLiteral: 1))
                 material.faceCulling = .back
                 material.writesDepth = false
+                material.readsDepth = collectible == nil
                 panel.model?.materials = [material]
                 panel.components.set(OpacityComponent(opacity: isHovered ? 1 : 0))
                 faceArtwork[face] = artwork
@@ -175,41 +222,146 @@ final class CubeView: ARView {
 
     func refreshAppearance() {
         let appearance = model.displayedAppearance
-        guard appearance != appliedAppearance else { return }
+        let presentation = model.activeCollectiblePresentation
+        let appearanceChanged = appearance != appliedAppearance
+        let collectibleChanged = presentation != appliedCollectiblePresentation
+        let needsMaterialize = presentation != nil && collectible == nil && canMaterializeCollectible
+        let needsDispose = presentation == nil && collectible != nil
+        guard appearanceChanged || collectibleChanged || needsMaterialize || needsDispose else { return }
         // A hidden surface can defer this request across many theme ticks, including
         // a wrap back to the already-applied theme. Resolve the latest value on reveal.
         let apply = { [weak self] in
             guard let self else { return }
-            self.applyAppearance(self.model.displayedAppearance)
+            self.applyAppearance(self.model.displayedAppearance, presentation: self.model.activeCollectiblePresentation)
         }
         if appliedAppearance != nil, let appearanceTransitionRequested {
             appearanceTransitionRequested { apply() }
         } else { apply() }
     }
 
-    private func applyAppearance(_ appearance: CubeAppearance) {
-        guard appearance != appliedAppearance else { return }
+    private func applyAppearance(_ appearance: CubeAppearance, presentation: ActiveCollectiblePresentation?) {
+        let appearanceChanged = appearance != appliedAppearance
+        let collectibleChanged = presentation != appliedCollectiblePresentation
+        let needsMaterialize = presentation != nil && collectible == nil && canMaterializeCollectible
+        let needsDispose = presentation == nil && collectible != nil
+        guard appearanceChanged || collectibleChanged || needsMaterialize || needsDispose else { return }
         requestRendering()
-        appliedAppearance = appearance
-        let enabled = appearance.material == .slime
-        if enabled != slimeEnabled {
-            slime = SlimeMotion()
-            slimeEnabled = enabled
+        if appearanceChanged {
+            appliedAppearance = appearance
+            let enabled = appearance.material == .slime
+            if enabled != slimeEnabled {
+                slime = SlimeMotion()
+                slimeEnabled = enabled
+                slimePointerNeedsUpdate = true
+            }
+            aura.update(appearance: appearance)
+        }
+        if let presentation {
+            if canMaterializeCollectible {
+                materializeCollectible(presentation)
+            }
+        } else {
+            disposeCollectible()
+        }
+    }
+
+    private func materializeCollectible(_ presentation: ActiveCollectiblePresentation) {
+        let previous = appliedCollectiblePresentation
+        appliedCollectiblePresentation = presentation
+        if previous != presentation {
+            collectibleTime = 0
             slimePointerNeedsUpdate = true
         }
-        aura.update(appearance: appearance)
+        if presentation.theme != .arcOverdrive {
+            collectibleContact = nil
+        }
+        if collectible == nil {
+            do {
+                let shell = try CollectibleShell(sortGroup: collectibleSortGroup)
+                cube.addChild(shell.entity)
+                collectible = shell
+            } catch {
+                model.report(error)
+                return
+            }
+        }
+        cube.findEntity(named: "cube-aura")?.isEnabled = false
+        setPanelsCollectibleOrdering(enabled: true)
+        drawCollectibleFrame(
+            at: ProcessInfo.processInfo.systemUptime,
+            reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        )
+    }
+
+    private func disposeCollectible() {
+        let hadCollectible = collectible != nil || appliedCollectiblePresentation != nil
+        collectible?.entity.removeFromParent()
+        collectible = nil
+        appliedCollectiblePresentation = nil
+        collectibleTime = 0
+        collectibleContact = nil
+        if hadCollectible {
+            cube.findEntity(named: "cube-aura")?.isEnabled = true
+            setPanelsCollectibleOrdering(enabled: false)
+        }
+    }
+
+    private func setPanelsCollectibleOrdering(enabled: Bool) {
+        for panel in panels.values {
+            if enabled {
+                panel.components.set(ModelSortGroupComponent(group: .planarUIAlwaysInFront, order: 0))
+            } else {
+                panel.components.remove(ModelSortGroupComponent.self)
+            }
+            if var material = panel.model?.materials.first as? UnlitMaterial {
+                material.readsDepth = !enabled
+                panel.model?.materials = [material]
+            }
+        }
+    }
+
+    private func drawCollectibleFrame(at now: TimeInterval, reducedMotion: Bool) {
+        guard let collectible, let presentation = appliedCollectiblePresentation ?? model.activeCollectiblePresentation else { return }
+        let phase = presentation.phase(at: now, reducedMotion: reducedMotion)
+        let effectiveTime: Float = reducedMotion ? 0 : collectibleTime
+        do {
+            try collectible.draw(
+                theme: presentation.theme,
+                phase: phase,
+                time: effectiveTime,
+                orientation: cube.orientation,
+                hovered: isHovered,
+                contact: presentation.theme == .arcOverdrive ? collectibleContact : nil
+            )
+        } catch {
+            model.report(error)
+        }
     }
 
     func advanceAnimations(deltaTime: TimeInterval, reducedMotion: Bool) {
         guard window?.isVisible == true else { lightElapsed = 0; return }
         guard deltaTime.isFinite, deltaTime > 0 else { return }
         lightElapsed += min(deltaTime, 0.1)
+        let now = ProcessInfo.processInfo.systemUptime
+        let activePresentation = model.activeCollectiblePresentation
+        if let activePresentation, collectible == nil, canMaterializeCollectible {
+            materializeCollectible(activePresentation)
+        } else if activePresentation == nil, collectible != nil {
+            disposeCollectible()
+        }
+        let awakening = activePresentation?.isAwakening(at: now, reducedMotion: reducedMotion) ?? false
         let mode = CubeRenderingPolicy.mode(visible: true, hovered: isHovered,
             interacting: leftTracker.origin != nil || rightTracker.origin != nil,
-            autoRotates: model.configuration.autoRotatesWhenIdle && !idlePowerSavingEnabled, slimeActive: slimeEnabled && slime.isActive,
+            autoRotates: model.configuration.autoRotatesWhenIdle && !idlePowerSavingEnabled,
+            slimeActive: (activePresentation == nil && slimeEnabled && slime.isActive) || awakening,
             reducedMotion: reducedMotion)
-        if mode == .suspended, preparedFrames == 0, !presentationTransitionActive, ProcessInfo.processInfo.systemUptime >= keepRenderingUntil,
+        if mode == .suspended, preparedFrames == 0, !presentationTransitionActive, now >= keepRenderingUntil,
            let staticFrameRequested {
+            if collectible != nil {
+                collectibleTime = 0
+                collectibleContact = nil
+                drawCollectibleFrame(at: now, reducedMotion: reducedMotion)
+            }
             staticFrameRequested()
             return
         }
@@ -218,13 +370,32 @@ final class CubeView: ARView {
         let paused = presentationTransitionActive || isHovered || leftTracker.origin != nil || rightTracker.origin != nil ||
             !model.configuration.autoRotatesWhenIdle || (idlePowerSavingEnabled && !isHovered) || reducedMotion
         cube.orientation = idleRotation.advance(from: cube.orientation, deltaTime: lightElapsed, paused: paused)
-        aura.advance(deltaTime: presentationTransitionActive ? 0 : lightElapsed, hovered: isHovered, reducedMotion: reducedMotion)
-        if slimeEnabled && !presentationTransitionActive {
-            if reducedMotion { slimePointerNeedsUpdate = true }
-            else { refreshSlimeContact() }
-            let previous = slime.deformation
-            slime.advance(deltaTime: lightElapsed, reducedMotion: reducedMotion)
-            if previous != slime.deformation { aura.deform(slime.deformation) }
+        if collectible != nil, activePresentation != nil {
+            let interacting = leftTracker.origin != nil || rightTracker.origin != nil
+            let collectibleActive = !reducedMotion && (isHovered || interacting || awakening || (!idlePowerSavingEnabled && model.configuration.autoRotatesWhenIdle))
+            if collectibleActive {
+                if !presentationTransitionActive {
+                    collectibleTime += Float(lightElapsed)
+                }
+                if !reducedMotion && !presentationTransitionActive && activePresentation?.theme == .arcOverdrive {
+                    refreshSurfaceContact()
+                } else {
+                    collectibleContact = nil
+                }
+            } else {
+                collectibleTime = 0
+                collectibleContact = nil
+            }
+            drawCollectibleFrame(at: now, reducedMotion: reducedMotion)
+        } else {
+            aura.advance(deltaTime: presentationTransitionActive ? 0 : lightElapsed, hovered: isHovered, reducedMotion: reducedMotion)
+            if slimeEnabled && !presentationTransitionActive {
+                if reducedMotion { slimePointerNeedsUpdate = true }
+                else { refreshSurfaceContact() }
+                let previous = slime.deformation
+                slime.advance(deltaTime: lightElapsed, reducedMotion: reducedMotion)
+                if previous != slime.deformation { aura.deform(slime.deformation) }
+            }
         }
         lightElapsed = 0
         if preparedFrames > 0 {
@@ -243,20 +414,30 @@ final class CubeView: ARView {
         isHovered = hovered
         if !hovered { updateSlimePointer(atWindowPoint: nil) }
         for panel in panels.values { panel.components.set(OpacityComponent(opacity: hovered ? 1 : 0)) }
+        if collectible != nil {
+            drawCollectibleFrame(
+                at: ProcessInfo.processInfo.systemUptime,
+                reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            )
+        }
     }
 
     func updateSlimePointer(atWindowPoint point: NSPoint?) {
-        if slimeEnabled { requestRendering() }
+        let usesArcContact = (appliedCollectiblePresentation ?? model.activeCollectiblePresentation)?.theme == .arcOverdrive
+        if usesArcContact || (model.activeCollectiblePresentation == nil && slimeEnabled) {
+            requestRendering()
+        }
         guard let point, let window, isHovered, leftTracker.origin == nil, rightTracker.origin == nil else {
             slimePointer = nil
             slime.setContact(nil)
+            collectibleContact = nil
             return
         }
         slimePointer = window.convertPoint(toScreen: point)
         slimePointerNeedsUpdate = true
     }
 
-    private func refreshSlimeContact() {
+    private func refreshSurfaceContact() {
         guard let point = slimePointer, let window,
               slimePointerNeedsUpdate || slimePointerFrame != window.frame || slimePointerOrientation != cube.orientation else { return }
         slimePointerNeedsUpdate = false
@@ -267,10 +448,18 @@ final class CubeView: ARView {
         let local = convert(window.convertPoint(fromScreen: point), from: nil)
         guard bounds.contains(local), let ray = ray(through: local) else {
             slime.setContact(nil)
+            collectibleContact = nil
             return
         }
-        slime.setContact(CubeFacePicking.surfacePoint(origin: cube.convert(position: ray.origin, from: nil),
-                                                     direction: cube.convert(direction: ray.direction, from: nil)))
+        let surface = CubeFacePicking.surfacePoint(origin: cube.convert(position: ray.origin, from: nil),
+                                                     direction: cube.convert(direction: ray.direction, from: nil))
+        if appliedCollectiblePresentation?.theme == .arcOverdrive {
+            collectibleContact = surface
+            slime.setContact(nil)
+        } else {
+            collectibleContact = nil
+            slime.setContact(surface)
+        }
     }
 
     func containsCube(atWindowPoint point: NSPoint) -> Bool {

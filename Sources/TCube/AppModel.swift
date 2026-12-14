@@ -7,6 +7,7 @@ import CubeCore
 final class AppModel: ObservableObject {
     @Published private(set) var configuration = CubeConfiguration()
     @Published private(set) var activeTheme: CubeThemePreset?
+    @Published var activeCollectiblePresentation: ActiveCollectiblePresentation?
     @Published var selectedFace: CubeFace = .front
     var onChange: (() -> Void)?
     var onIconsChange: (() -> Void)?
@@ -56,6 +57,12 @@ final class AppModel: ObservableObject {
     func advanceTheme() {
         guard let next = configuration.themeCycle.next(after: activeTheme), next != activeTheme else { return }
         activeTheme = next
+        onAppearanceChange?()
+    }
+
+    func setActiveCollectiblePresentation(_ presentation: ActiveCollectiblePresentation?) {
+        guard activeCollectiblePresentation != presentation else { return }
+        activeCollectiblePresentation = presentation
         onAppearanceChange?()
     }
 
