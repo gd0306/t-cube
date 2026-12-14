@@ -1116,3 +1116,276 @@ test('LauncherHost corrupt collectible store stays read-only while allowing temp
         await rm(dir, { recursive: true, force: true });
     }
 });
+
+test('LauncherHost preserves equipped startedAt across preview replay and draw preview', async () => {
+    const { writeFile } = await import('node:fs/promises');
+    const { CollectibleStore } = await import('../src/main/collectible-store');
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-host-epoch-'));
+    const collectiblesPath = path.join(dir, 'collectibles.json');
+    await writeFile(
+        collectiblesPath,
+        JSON.stringify({
+            version: 1,
+            starterGrant: { issued: true, grantId: 'g1', issuedAt: '2026-12-15T00:00:00Z' },
+            drawTickets: 1,
+            equippedThemeId: 'quantumFrost',
+            owned: { quantumFrost: { firstObtainedAt: '2026-12-15T00:05:00Z', count: 1 } },
+            stats: { totalDraws: 1, pityCounter: 0 },
+            history: [],
+        }),
+        'utf8',
+    );
+    const ledger = {
+        anchor: { issued: true, grantId: 'g1', issuedAt: '2026-12-15T00:00:00Z' },
+        async readStarterGrant() { return this.anchor; },
+        async recordStarterGrant(anchor: { issued: boolean; grantId: string; issuedAt: string }) { this.anchor = anchor; },
+    };
+    let clockMs = 5_000;
+    const cStore = new CollectibleStore(collectiblesPath, { ledger, roll: () => 98 });
+    const f = await fixture({
+        collectibles: cStore,
+        collectiblePreviewDurationMs: 40,
+        nowMs: () => clockMs,
+    });
+    try {
+        await f.host.initializeCollectibles();
+        assert.deepEqual(f.host.snapshot.state.collectible, {
+            theme: 'quantumFrost',
+            startedAt: 0,
+            isPreview: false,
+        });
+
+        // Preview B and replay awakening while previewing -> must not corrupt equipped A's startedAt.
+        clockMs = 10_000;
+        f.host.previewCollectible('astralPrism');
+        clockMs = 11_000;
+        f.host.replayCollectibleAwakening();
+        assert.deepEqual(f.host.snapshot.state.collectible, {
+            theme: 'astralPrism',
+            startedAt: 11_000,
+            isPreview: true,
+        });
+        f.host.previewCollectible(null);
+        assert.deepEqual(f.host.snapshot.state.collectible, {
+            theme: 'quantumFrost',
+            startedAt: 0,
+            isPreview: false,
+        });
+
+        // Re-equip A at t=12_000, draw B (auto-preview without equipping), then let preview expire.
+        clockMs = 12_000;
+        await f.host.equipCollectible('quantumFrost');
+        assert.equal(f.host.snapshot.state.collectible?.startedAt, 12_000);
+
+        clockMs = 15_000;
+        const draw = await f.host.drawCollectible();
+        assert.equal(draw.record.themeId, 'eventHorizon');
+        assert.deepEqual(f.host.snapshot.state.collectible, {
+            theme: 'eventHorizon',
+            startedAt: 15_000,
+            isPreview: true,
+        });
+
+        await eventually(() => f.host.snapshot.state.collectible?.theme === 'quantumFrost');
+        assert.deepEqual(f.host.snapshot.state.collectible, {
+            theme: 'quantumFrost',
+            startedAt: 12_000,
+            isPreview: false,
+        });
+    } finally {
+        f.host.dispose();
+        await f.dispose();
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('LauncherHost applyConfiguration avoids transient collectible state, clears on themeCycle disable, and still updates geometry if equip fails', async t => {
+    const { writeFile } = await import('node:fs/promises');
+    const { CollectibleStore } = await import('../src/main/collectible-store');
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-host-apply-atomicity-'));
+    const collectiblesPath = path.join(dir, 'collectibles.json');
+    await writeFile(
+        collectiblesPath,
+        JSON.stringify({
+            version: 1,
+            starterGrant: { issued: true, grantId: 'g1', issuedAt: '2026-12-15T00:00:00Z' },
+            drawTickets: 0,
+            equippedThemeId: 'arcOverdrive',
+            owned: { arcOverdrive: { firstObtainedAt: '2026-12-15T00:05:00Z', count: 1 } },
+            stats: { totalDraws: 1, pityCounter: 0 },
+            history: [],
+        }),
+        'utf8',
+    );
+    const ledger = {
+        anchor: { issued: true, grantId: 'g1', issuedAt: '2026-12-15T00:00:00Z' },
+        async readStarterGrant() { return this.anchor; },
+        async recordStarterGrant(anchor: { issued: boolean; grantId: string; issuedAt: string }) { this.anchor = anchor; },
+    };
+    const cStore = new CollectibleStore(collectiblesPath, { ledger });
+    const emitted: Array<{ material: string; collectibleTheme?: string }> = [];
+    const f = await fixture({
+        collectibles: cStore,
+        stateChanged: state => {
+            emitted.push({
+                material: state.displayedAppearance.material,
+                collectibleTheme: state.collectible?.theme,
+            });
+        },
+    });
+    try {
+        await f.host.initializeCollectibles();
+        emitted.length = 0;
+
+        // Switching classic material emits zero transitional states with slime + collectible still active.
+        const slimeConfig = f.store.snapshot;
+        slimeConfig.appearance.material = 'slime';
+        await f.host.applyConfiguration(slimeConfig);
+        assert.equal(emitted.some(s => s.material === 'slime' && s.collectibleTheme !== undefined), false);
+        assert.deepEqual(emitted, [{ material: 'slime', collectibleTheme: undefined }]);
+
+        // Enabling themeCycle then re-equipping and disabling themeCycle with identical appearance clears equipped collectible.
+        const cycleOn = f.store.snapshot;
+        cycleOn.themeCycle = { isEnabled: true, themes: ['ocean', 'sunset'], intervalSeconds: 10 };
+        await f.host.applyConfiguration(cycleOn);
+        await f.host.equipCollectible('arcOverdrive');
+        assert.equal(f.host.snapshot.state.collectible?.theme, 'arcOverdrive');
+
+        const cycleOff = f.store.snapshot;
+        cycleOff.themeCycle.isEnabled = false;
+        await f.host.applyConfiguration(cycleOff);
+        assert.equal(f.host.snapshot.state.collectible ?? null, null);
+        assert.equal((await f.host.getCollectibles()).effectiveEquippedThemeId, null);
+
+        // Even if clearEquippedForClassicAppearance fails, already-saved scale/geometry is still applied.
+        await f.host.equipCollectible('arcOverdrive');
+        t.mock.method(cStore, 'equip', async () => { throw new Error('collectibles disk failure'); });
+        const scaledAndColored = f.store.snapshot;
+        scaledAndColored.scale = 1.5;
+        scaledAndColored.appearance.primaryHex = '#112233';
+        await assert.rejects(f.host.applyConfiguration(scaledAndColored), /collectibles disk failure/);
+        assert.equal(f.host.geometry.restingFrame.width, Math.round(164 * 1.5));
+        assert.equal(f.host.snapshot.state.displayedAppearance.primaryHex, '#112233');
+    } finally {
+        f.host.dispose();
+        await f.dispose();
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('LauncherHost coalesces pre-init draws, propagates corrupt errors, and supports multi-ticket concurrent draws', async () => {
+    const { writeFile } = await import('node:fs/promises');
+    const { CollectibleStore, CollectibleStoreError } = await import('../src/main/collectible-store');
+
+    // 1. Pre-init concurrent draws with 1 ticket coalesce bootstrap (1 read/write/change) and yield 1 success + 1 noTicketsAvailable.
+    {
+        const dir = await mkdtemp(path.join(tmpdir(), 'tcube-host-init-race-'));
+        const collectiblesPath = path.join(dir, 'collectibles.json');
+        let ledgerReads = 0;
+        let releaseRead!: () => void;
+        const readGate = new Promise<void>(resolve => { releaseRead = resolve; });
+        const ledger = {
+            anchor: null as { issued: boolean; grantId: string; issuedAt: string } | null,
+            async readStarterGrant() {
+                ledgerReads += 1;
+                await readGate;
+                return this.anchor;
+            },
+            async recordStarterGrant(anchor: { issued: boolean; grantId: string; issuedAt: string }) {
+                this.anchor = anchor;
+            },
+        };
+        const changedTickets: number[] = [];
+        const cStore = new CollectibleStore(collectiblesPath, { ledger, roll: () => 0 });
+        const f = await fixture({
+            collectibles: cStore,
+            collectiblesChanged: snap => changedTickets.push(snap.state.drawTickets),
+        });
+        try {
+            const p1 = f.host.drawCollectible();
+            const p2 = f.host.drawCollectible();
+            await nextTurn();
+            releaseRead();
+            const settled = await Promise.allSettled([p1, p2]);
+            assert.equal(ledgerReads, 1);
+            assert.deepEqual(changedTickets, [1, 0]);
+            assert.equal(settled.filter(r => r.status === 'fulfilled').length, 1);
+            const rejected = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+            assert.equal(rejected.length, 1);
+            assert.ok(rejected[0].reason instanceof CollectibleStoreError);
+            assert.equal((rejected[0].reason as InstanceType<typeof CollectibleStoreError>).code, 'noTicketsAvailable');
+        } finally {
+            f.host.dispose();
+            await f.dispose();
+            await rm(dir, { recursive: true, force: true });
+        }
+    }
+
+    // 2. Pre-init concurrent draws on corrupt file preserve readOnlyProtected error on both callers (not masked as noTicketsAvailable).
+    {
+        const dir = await mkdtemp(path.join(tmpdir(), 'tcube-host-corrupt-race-'));
+        const collectiblesPath = path.join(dir, 'collectibles.json');
+        await writeFile(collectiblesPath, '{corrupt', 'utf8');
+        const cStore = new CollectibleStore(collectiblesPath, {
+            ledger: {
+                async readStarterGrant() { return null; },
+                async recordStarterGrant() {},
+            },
+        });
+        const f = await fixture({ collectibles: cStore });
+        try {
+            const settled = await Promise.allSettled([f.host.drawCollectible(), f.host.drawCollectible()]);
+            assert.equal(settled.every(r => r.status === 'rejected'), true);
+            for (const result of settled) {
+                const reason = (result as PromiseRejectedResult).reason;
+                assert.ok(reason instanceof CollectibleStoreError);
+                assert.equal(reason.code, 'readOnlyProtected');
+            }
+        } finally {
+            f.host.dispose();
+            await f.dispose();
+            await rm(dir, { recursive: true, force: true });
+        }
+    }
+
+    // 3. Concurrent draws with 2 tickets both succeed cleanly.
+    {
+        const dir = await mkdtemp(path.join(tmpdir(), 'tcube-host-two-tickets-'));
+        const collectiblesPath = path.join(dir, 'collectibles.json');
+        await writeFile(
+            collectiblesPath,
+            JSON.stringify({
+                version: 1,
+                starterGrant: { issued: true, grantId: 'g1', issuedAt: '2026-12-15T00:00:00Z' },
+                drawTickets: 2,
+                equippedThemeId: null,
+                owned: {},
+                stats: { totalDraws: 0, pityCounter: 0 },
+                history: [],
+            }),
+            'utf8',
+        );
+        const ledger = {
+            anchor: { issued: true, grantId: 'g1', issuedAt: '2026-12-15T00:00:00Z' },
+            async readStarterGrant() { return this.anchor; },
+            async recordStarterGrant(anchor: { issued: boolean; grantId: string; issuedAt: string }) { this.anchor = anchor; },
+        };
+        let rollCall = 0;
+        const cStore = new CollectibleStore(collectiblesPath, {
+            ledger,
+            roll: () => (rollCall++ === 0 ? 0 : 98),
+        });
+        const f = await fixture({ collectibles: cStore });
+        try {
+            const [first, second] = await Promise.all([f.host.drawCollectible(), f.host.drawCollectible()]);
+            assert.equal(first.record.themeId, 'quantumFrost');
+            assert.equal(second.record.themeId, 'eventHorizon');
+            assert.equal(f.host.drawTickets, 0);
+            assert.equal((await f.host.getCollectibles()).state.history.length, 2);
+        } finally {
+            f.host.dispose();
+            await f.dispose();
+            await rm(dir, { recursive: true, force: true });
+        }
+    }
+});
