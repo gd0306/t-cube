@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 import CubeCore
@@ -7,8 +8,9 @@ import CubeCore
 final class AppModel: ObservableObject {
     @Published private(set) var configuration = CubeConfiguration()
     @Published private(set) var activeTheme: CubeThemePreset?
-    @Published var activeCollectiblePresentation: ActiveCollectiblePresentation?
+    @Published private(set) var activeCollectiblePresentation: ActiveCollectiblePresentation?
     @Published var selectedFace: CubeFace = .front
+    let collectibles: CollectibleModel
     var onChange: (() -> Void)?
     var onIconsChange: (() -> Void)?
     private var websiteIconsStarted = false
@@ -21,6 +23,8 @@ final class AppModel: ObservableObject {
     private let store: ConfigurationStore
     private var applyingPersistedConfiguration = false
     private var themeCycleTask: Task<Void, Never>?
+    private var collectiblePresentationOverride: ActiveCollectiblePresentation?
+    private var collectiblesChangeObserver: AnyCancellable?
     let isFirstLaunch: Bool
     private(set) var loadFailure: Error?
 
@@ -29,11 +33,31 @@ final class AppModel: ObservableObject {
                                 material: configuration.appearance.material) ?? configuration.appearance
     }
 
-    init(store: ConfigurationStore = ConfigurationStore(url: ConfigurationStore.defaultURL)) {
+    init(
+        store: ConfigurationStore = ConfigurationStore(url: ConfigurationStore.defaultURL),
+        collectibles: CollectibleModel? = nil
+    ) {
         self.store = store
+        if let collectibles {
+            self.collectibles = collectibles
+        } else if store.url.standardizedFileURL == ConfigurationStore.defaultURL.standardizedFileURL {
+            self.collectibles = CollectibleModel()
+        } else {
+            let isolatedURL = store.url.deletingLastPathComponent().appendingPathComponent("collectibles.json")
+            self.collectibles = CollectibleModel(
+                store: CollectibleStore(url: isolatedURL, ledger: InMemoryCollectibleLedger())
+            )
+        }
+        self.activeCollectiblePresentation = self.collectibles.activePresentation
         isFirstLaunch = !FileManager.default.fileExists(atPath: store.url.path)
         do { configuration = try store.load() }
         catch { loadFailure = error }
+        self.collectibles.onPresentationChange = { [weak self] in
+            self?.handleCollectiblePresentationChange()
+        }
+        self.collectiblesChangeObserver = self.collectibles.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
         restartThemeCycle()
     }
 
@@ -61,8 +85,39 @@ final class AppModel: ObservableObject {
     }
 
     func setActiveCollectiblePresentation(_ presentation: ActiveCollectiblePresentation?) {
-        guard activeCollectiblePresentation != presentation else { return }
-        activeCollectiblePresentation = presentation
+        collectiblePresentationOverride = presentation
+        syncActiveCollectiblePresentation()
+    }
+
+    func applyThemePreset(_ preset: CubeThemePreset) {
+        let nextAppearance = preset.appearance(
+            glowIntensity: configuration.appearance.glowIntensity,
+            material: configuration.appearance.material
+        )
+        change {
+            $0.appearance = nextAppearance
+            $0.themeID = preset.id
+        }
+        collectibles.clearEquippedForClassicAppearance()
+    }
+
+    func resetAppearance() {
+        let defaults = CubeConfiguration()
+        change {
+            AppearanceSettingsValues(configuration: defaults).apply(to: &$0)
+        }
+        collectibles.clearEquippedForClassicAppearance()
+    }
+
+    private func handleCollectiblePresentationChange() {
+        collectiblePresentationOverride = nil
+        syncActiveCollectiblePresentation()
+    }
+
+    private func syncActiveCollectiblePresentation() {
+        let next = collectiblePresentationOverride ?? collectibles.activePresentation
+        guard activeCollectiblePresentation != next else { return }
+        activeCollectiblePresentation = next
         onAppearanceChange?()
     }
 
@@ -124,8 +179,15 @@ final class AppModel: ObservableObject {
             try edit(&candidate)
             try store.save(candidate)
             let cycleChanged = candidate.themeCycle != configuration.themeCycle
+            let classicAppearanceChanged = candidate.appearance != configuration.appearance
+                || candidate.themeID != configuration.themeID
+                || (!configuration.themeCycle.isEnabled && candidate.themeCycle.isEnabled)
+                || (candidate.themeCycle.isEnabled && candidate.themeCycle != configuration.themeCycle)
             configuration = candidate
             if cycleChanged { restartThemeCycle() }
+            if classicAppearanceChanged {
+                collectibles.clearEquippedForClassicAppearance()
+            }
             refreshWebsiteIcons()
             onChange?()
         } catch { report(error) }

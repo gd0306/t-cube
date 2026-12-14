@@ -57,6 +57,7 @@ struct AppearanceSettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
+                CollectibleGalleryView(collectibles: model.collectibles)
                 Section {
                     Picker("材质", selection: $material) {
                         ForEach(CubeMaterial.allCases) { material in Text(material.name).tag(material) }
@@ -190,8 +191,8 @@ struct AppearanceSettingsView: View {
                     .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("恢复默认外观") {
-                    let defaults = CubeConfiguration()
-                    model.change { AppearanceSettingsValues(configuration: defaults).apply(to: &$0) }
+                    pendingSaveTask?.cancel()
+                    model.resetAppearance()
                     loadAppearance(from: model.configuration)
                     lastSavedValues = values
                 }
@@ -235,10 +236,12 @@ struct AppearanceSettingsView: View {
     }
 
     private func presetButton(_ preset: CubeThemePreset) -> some View {
-        Button {
+        let isSelected = selectedPreset == preset.id && model.activeCollectiblePresentation == nil
+        return Button {
             primary = Color(nsColor: NSColor(hexRGB: preset.primaryHex) ?? .cyan)
             secondary = Color(nsColor: NSColor(hexRGB: preset.secondaryHex) ?? .purple)
             surfaceStyle = preset.surfaceStyle
+            model.collectibles.clearEquippedForClassicAppearance()
         } label: {
             HStack(spacing: 6) {
                 Circle()
@@ -248,11 +251,11 @@ struct AppearanceSettingsView: View {
                     ], startPoint: .topLeading, endPoint: .bottomTrailing))
                     .frame(width: 13, height: 13)
                 Text(preset.name).lineLimit(1).minimumScaleFactor(0.85)
-                if selectedPreset == preset.id { Image(systemName: "checkmark").font(.caption.weight(.semibold)) }
+                if isSelected { Image(systemName: "checkmark").font(.caption.weight(.semibold)) }
             }
         }
         .buttonStyle(.bordered)
-        .accessibilityAddTraits(selectedPreset == preset.id ? .isSelected : [])
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func themeSelection(_ preset: CubeThemePreset) -> Binding<Bool> {

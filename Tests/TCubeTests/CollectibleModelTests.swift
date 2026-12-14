@@ -1,0 +1,352 @@
+import AppKit
+import CubeCore
+import Foundation
+import SwiftUI
+import Testing
+@testable import TCube
+
+@MainActor
+private final class TestClock {
+    var value: TimeInterval
+
+    init(_ value: TimeInterval) {
+        self.value = value
+    }
+}
+
+private final class TestEntitlementLedger: CollectibleEntitlementLedger, @unchecked Sendable {
+    private let lock = NSLock()
+    private var anchor: StarterGrantAnchor?
+
+    init(anchor: StarterGrantAnchor? = nil) {
+        self.anchor = anchor
+    }
+
+    func readStarterGrant() throws -> StarterGrantAnchor? {
+        lock.lock()
+        defer { lock.unlock() }
+        return anchor
+    }
+
+    func recordStarterGrant(_ anchor: StarterGrantAnchor) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        self.anchor = anchor
+    }
+}
+
+@MainActor
+private final class CollectibleMenuTarget: NSObject {
+    var invokedTitles: [String] = []
+
+    @objc func handleAction(_ sender: NSMenuItem) {
+        invokedTitles.append(sender.title)
+    }
+}
+
+@MainActor
+struct CollectibleModelTests {
+    private func makeTempDirectory() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TCubeCollectibleModelTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func writeSeededState(
+        to url: URL,
+        ownedThemes: [CollectibleThemeID],
+        equippedThemeId: CollectibleThemeID? = nil,
+        drawTickets: Int = 0
+    ) throws {
+        let now = Date(timeIntervalSince1970: 1_765_756_800)
+        var owned: [String: CollectibleOwnership] = [:]
+        var history: [CollectibleDrawRecord] = []
+        for theme in ownedThemes {
+            owned[theme.rawValue] = CollectibleOwnership(firstObtainedAt: now, count: 1)
+            history.append(
+                CollectibleDrawRecord(
+                    themeId: theme,
+                    rarity: CollectibleCatalog.spec(for: theme).rarity,
+                    source: CollectibleDrawRecord.starterSource,
+                    drawnAt: now
+                )
+            )
+        }
+        let state = CollectibleState(
+            version: CollectibleState.currentVersion,
+            starterGrant: StarterGrantRecord(
+                issued: true,
+                grantId: UUID().uuidString.lowercased(),
+                issuedAt: now
+            ),
+            drawTickets: drawTickets,
+            equippedThemeId: equippedThemeId,
+            owned: owned,
+            stats: CollectibleStats(totalDraws: ownedThemes.count, pityCounter: 0),
+            history: history
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(state)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+    }
+
+    @Test func starterTicketIsAvailableAndDrawUpdatesOwnership() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let clock = TestClock(500)
+        let store = CollectibleStore(
+            url: dir.appendingPathComponent("collectibles.json"),
+            ledger: TestEntitlementLedger()
+        )
+        let model = CollectibleModel(store: store, now: { clock.value })
+
+        #expect(!model.isReadOnlyProtected)
+        #expect(model.loadErrorMessage == nil)
+        #expect(model.drawTickets == 1)
+        #expect(model.state.starterGrant.issued == true)
+        #expect(model.state.owned.isEmpty)
+        #expect(model.activePresentation == nil)
+
+        clock.value = 512.5
+        let record = try model.performDraw()
+
+        #expect(model.drawTickets == 0)
+        #expect(model.state.isOwned(record.themeId))
+        #expect(model.state.stats.totalDraws == 1)
+        #expect(model.state.history == [record])
+        #expect(model.awakeningEpoch == 512.5)
+        #expect(model.activePresentation?.theme == record.themeId)
+        #expect(model.activePresentation?.isAwakening(at: 512.5, reducedMotion: false) == true)
+
+        #expect(throws: CollectibleStoreError.noTicketsAvailable) {
+            _ = try model.performDraw()
+        }
+        #expect(model.drawTickets == 0)
+    }
+
+    @Test func rapidDoubleDrawOnlySucceedsOnceAndNeverDropsBelowZero() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = CollectibleStore(
+            url: dir.appendingPathComponent("collectibles.json"),
+            ledger: TestEntitlementLedger()
+        )
+        let model = CollectibleModel(store: store)
+        #expect(model.drawTickets == 1)
+
+        var successes = 0
+        var failures = 0
+        for _ in 0..<2 {
+            do {
+                _ = try model.performDraw()
+                successes += 1
+            } catch {
+                failures += 1
+            }
+        }
+
+        #expect(successes == 1)
+        #expect(failures == 1)
+        #expect(model.drawTickets == 0)
+        #expect(model.state.stats.totalDraws == 1)
+    }
+
+    @Test func previewingUnownedThemeRestoresPreviouslyEquippedCollectible() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        try writeSeededState(to: fileURL, ownedThemes: [.quantumFrost], equippedThemeId: nil, drawTickets: 0)
+
+        let clock = TestClock(100)
+        let store = CollectibleStore(url: fileURL, ledger: TestEntitlementLedger())
+        let model = CollectibleModel(store: store, previewDuration: .milliseconds(70), now: { clock.value })
+
+        model.equip(.quantumFrost)
+        #expect(model.state.equippedThemeId == .quantumFrost)
+        #expect(model.activePresentation?.theme == .quantumFrost)
+        #expect(model.activePresentation?.isPreview == false)
+
+        // Manual stop restores equipped collectible A (never falling back to classic glass).
+        clock.value = 110
+        model.previewTheme(.eventHorizon)
+        #expect(!model.state.isOwned(.eventHorizon))
+        #expect(model.activePresentation?.theme == .eventHorizon)
+        #expect(model.activePresentation?.isPreview == true)
+        #expect(model.state.equippedThemeId == .quantumFrost)
+
+        model.previewTheme(nil)
+        #expect(model.preview == nil)
+        #expect(model.activePresentation?.theme == .quantumFrost)
+        #expect(model.activePresentation?.isPreview == false)
+        #expect(model.state.equippedThemeId == .quantumFrost)
+
+        // Automatic timer expiry also restores equipped collectible A.
+        clock.value = 120
+        model.previewTheme(.astralPrism)
+        #expect(model.activePresentation?.theme == .astralPrism)
+        #expect(model.activePresentation?.isPreview == true)
+
+        try await Task.sleep(for: .milliseconds(160))
+        #expect(model.preview == nil)
+        #expect(model.activePresentation?.theme == .quantumFrost)
+        #expect(model.activePresentation?.isPreview == false)
+        #expect(model.state.equippedThemeId == .quantumFrost)
+    }
+
+    @Test func selectingClassicThemeOrResettingAppearanceClearsEquippedWithoutLosingOwned() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let configURL = dir.appendingPathComponent("configuration.json")
+        let collectiblesURL = dir.appendingPathComponent("collectibles.json")
+        try writeSeededState(to: collectiblesURL, ownedThemes: [.arcOverdrive], equippedThemeId: .arcOverdrive, drawTickets: 0)
+
+        let collectibleStore = CollectibleStore(url: collectiblesURL, ledger: TestEntitlementLedger())
+        let collectibleModel = CollectibleModel(store: collectibleStore)
+        let appModel = AppModel(store: ConfigurationStore(url: configURL), collectibles: collectibleModel)
+        defer { appModel.stopThemeCycle() }
+
+        #expect(appModel.activeCollectiblePresentation?.theme == .arcOverdrive)
+
+        // 1. Applying classic theme preset clears equipped & preview while preserving owned/grant.
+        collectibleModel.previewTheme(.eventHorizon)
+        #expect(appModel.activeCollectiblePresentation?.theme == .eventHorizon)
+
+        appModel.applyThemePreset(.ocean)
+        #expect(collectibleModel.state.equippedThemeId == nil)
+        #expect(collectibleModel.preview == nil)
+        #expect(appModel.activeCollectiblePresentation == nil)
+        #expect(collectibleModel.state.isOwned(.arcOverdrive))
+        #expect(collectibleModel.state.starterGrant.issued == true)
+        #expect(collectibleModel.state.history.count == 1)
+
+        // 2. Changing cube scale does NOT unequip collectible.
+        collectibleModel.equip(.arcOverdrive)
+        appModel.change { $0.scale = 1.2 }
+        #expect(collectibleModel.state.equippedThemeId == .arcOverdrive)
+        #expect(appModel.activeCollectiblePresentation?.theme == .arcOverdrive)
+
+        // 3. Changing custom material/color clears equipped collectible.
+        appModel.change { $0.appearance.material = .slime }
+        #expect(collectibleModel.state.equippedThemeId == nil)
+        #expect(appModel.activeCollectiblePresentation == nil)
+        #expect(collectibleModel.state.isOwned(.arcOverdrive))
+
+        // 4. Enabling classic theme cycle clears equipped collectible.
+        collectibleModel.equip(.arcOverdrive)
+        appModel.change { $0.themeCycle.isEnabled = true }
+        #expect(collectibleModel.state.equippedThemeId == nil)
+        #expect(appModel.activeCollectiblePresentation == nil)
+
+        // 5. Resetting appearance clears equipped collectible and preview while preserving owned & grant.
+        collectibleModel.equip(.arcOverdrive)
+        collectibleModel.previewTheme(.astralPrism)
+        appModel.resetAppearance()
+        #expect(collectibleModel.state.equippedThemeId == nil)
+        #expect(collectibleModel.preview == nil)
+        #expect(appModel.activeCollectiblePresentation == nil)
+        #expect(collectibleModel.state.isOwned(.arcOverdrive))
+        #expect(collectibleModel.state.starterGrant.issued == true)
+        #expect(collectibleModel.state.history.count == 1)
+    }
+
+    @Test func corruptStoreEntersReadOnlyModeButAllowsTenSecondPreview() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let corruptBytes = Data("{corrupt-json".utf8)
+        try corruptBytes.write(to: fileURL)
+
+        var revealedURL: URL?
+        let store = CollectibleStore(url: fileURL, ledger: TestEntitlementLedger())
+        let model = CollectibleModel(store: store, revealInFinder: { revealedURL = $0 })
+
+        #expect(model.isReadOnlyProtected == true)
+        #expect(model.drawTickets == 0)
+        #expect(model.loadErrorMessage != nil)
+        #expect(model.storagePath == fileURL.path)
+
+        #expect(throws: CollectibleStoreError.readOnlyProtected) {
+            _ = try model.performDraw()
+        }
+        model.equip(.eventHorizon)
+        #expect(model.state.equippedThemeId == nil)
+        #expect(try Data(contentsOf: fileURL) == corruptBytes)
+
+        // Non-persistent 10s preview must still work without writing disk.
+        model.previewTheme(.eventHorizon)
+        #expect(model.preview?.theme == .eventHorizon)
+        #expect(model.preview?.isPreview == true)
+        #expect(model.activePresentation?.theme == .eventHorizon)
+        #expect(try Data(contentsOf: fileURL) == corruptBytes)
+
+        model.revealStorageInFinder()
+        #expect(revealedURL == fileURL)
+
+        // Fixing file and reloading recovers from read-only protection.
+        try writeSeededState(to: fileURL, ownedThemes: [.fusionCore], equippedThemeId: .fusionCore, drawTickets: 0)
+        model.reload()
+        #expect(model.isReadOnlyProtected == false)
+        #expect(model.loadErrorMessage == nil)
+        #expect(model.state.effectiveEquippedThemeID == .fusionCore)
+    }
+
+    @Test func statusMenuShowsStarterDrawEntryOnlyWhenTicketsPositive() throws {
+        _ = NSApplication.shared
+        let target = CollectibleMenuTarget()
+        let action = #selector(CollectibleMenuTarget.handleAction(_:))
+        let menu = StatusMenuLayout.make(
+            target: target,
+            actions: .init(
+                toggleCube: action,
+                contentLibrary: action,
+                clipboardHistory: action,
+                pauseClipboard: action,
+                settings: action,
+                collectibleGacha: action,
+                checkUpdates: action,
+                changeSize: action,
+                quit: action
+            ),
+            placementMenu: CubePlacementMenu(selection: { _ in })
+        )
+
+        StatusMenuLayout.updateCollectibleEntry(in: menu, tickets: 1)
+        let entry = try #require(menu.item(withTitle: "星穹抽卡（免费 1 次）"))
+        #expect(!entry.isHidden)
+        let entryAction = try #require(entry.action)
+        #expect(NSApp.sendAction(entryAction, to: entry.target, from: entry))
+        #expect(target.invokedTitles == ["星穹抽卡（免费 1 次）"])
+
+        StatusMenuLayout.updateCollectibleEntry(in: menu, tickets: 0)
+        #expect(entry.isHidden)
+    }
+
+    @Test func galleryAndEditorLayoutRenderCleanlyWithIsolatedStore() throws {
+        _ = NSApplication.shared
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let appModel = AppModel(store: ConfigurationStore(url: dir.appendingPathComponent("configuration.json")))
+        defer { appModel.stopThemeCycle() }
+
+        #expect(appModel.collectibles.drawTickets == 1)
+
+        let navigation = SettingsNavigation()
+        navigation.select(.appearance)
+        #expect(navigation.selection == .appearance)
+
+        let editor = NSHostingView(rootView: EditorView(model: appModel, navigation: navigation))
+        editor.frame = NSRect(x: 0, y: 0, width: 980, height: 640)
+        editor.layoutSubtreeIfNeeded()
+        #expect(editor.fittingSize.width > 0 && editor.fittingSize.height > 0)
+    }
+}

@@ -248,9 +248,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             toggleCube: #selector(toggleCube), contentLibrary: #selector(openContentLibrary),
             clipboardHistory: #selector(openClipboardHistory), weeklyDigest: #selector(openWeeklyDigest),
             pauseClipboard: #selector(pauseClipboardHistory),
-            settings: #selector(openEditor), checkUpdates: #selector(checkUpdates),
+            settings: #selector(openEditor), collectibleGacha: #selector(openAppearanceSettings),
+            checkUpdates: #selector(checkUpdates),
             changeSize: #selector(changeSize(_:)), quit: #selector(quit)),
             placementMenu: CubePlacementMenu { [weak self] in self?.placeCube(at: $0) })
+        StatusMenuLayout.updateCollectibleEntry(in: menu, tickets: model.collectibles.drawTickets)
         menu.delegate = self
         statusItem.menu = menu
         brightnessMenu = DisplayBrightnessMenu(menu: menu)
@@ -306,6 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             toggleRecord.isHidden = false
         }
         StatusMenuLayout.updateSizeSelection(in: menu, scale: model.configuration.scale)
+        StatusMenuLayout.updateCollectibleEntry(in: menu, tickets: model.collectibles.drawTickets)
     }
     @objc private func toggleCube() {
         faceExpansion.close()
@@ -328,6 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func checkUpdates() { lifecycle.checkForUpdates() }
     @objc private func openEditor() { showEditor() }
+    @objc private func openAppearanceSettings() { showEditor(selectingPage: .appearance) }
 
     private func placeCube(at placement: CubePlacement) {
         faceExpansion.close()

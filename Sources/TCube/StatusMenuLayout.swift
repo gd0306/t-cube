@@ -7,6 +7,7 @@ struct StatusMenuActions {
     let weeklyDigest: Selector?
     let pauseClipboard: Selector
     let settings: Selector
+    let collectibleGacha: Selector?
     let checkUpdates: Selector
     let changeSize: Selector
     let quit: Selector
@@ -18,6 +19,7 @@ struct StatusMenuActions {
         weeklyDigest: Selector? = nil,
         pauseClipboard: Selector,
         settings: Selector,
+        collectibleGacha: Selector? = nil,
         checkUpdates: Selector,
         changeSize: Selector,
         quit: Selector
@@ -28,6 +30,7 @@ struct StatusMenuActions {
         self.weeklyDigest = weeklyDigest
         self.pauseClipboard = pauseClipboard
         self.settings = settings
+        self.collectibleGacha = collectibleGacha
         self.checkUpdates = checkUpdates
         self.changeSize = changeSize
         self.quit = quit
@@ -38,6 +41,7 @@ struct StatusMenuActions {
 enum StatusMenuLayout {
     private static let layoutID = NSUserInterfaceItemIdentifier("TCube.layout")
     private static let sizeID = NSUserInterfaceItemIdentifier("TCube.size")
+    private static let collectibleID = NSUserInterfaceItemIdentifier("TCube.collectibleGacha")
 
     static func make(target: AnyObject, actions: StatusMenuActions, placementMenu: NSMenu) -> NSMenu {
         let menu = NSMenu()
@@ -77,6 +81,11 @@ enum StatusMenuLayout {
         menu.addItem(command("暂停剪贴板记录", actions.pauseClipboard))
         menu.addItem(.separator())
 
+        let gacha = command("星穹抽卡（免费 1 次）", actions.collectibleGacha ?? actions.settings)
+        gacha.identifier = collectibleID
+        gacha.isHidden = true
+        menu.addItem(gacha)
+
         menu.addItem(command("设置…", actions.settings, key: ","))
         menu.addItem(command("检查更新…", actions.checkUpdates))
         let help = NSMenuItem(title: "操作说明", action: nil, keyEquivalent: "")
@@ -99,6 +108,16 @@ enum StatusMenuLayout {
         for item in sizes?.items ?? [] {
             let matched = (item.representedObject as? Double).map { abs($0 - scale) < 0.01 } ?? false
             item.state = matched ? .on : .off
+        }
+    }
+
+    static func updateCollectibleEntry(in menu: NSMenu, tickets: Int) {
+        guard let item = menu.items.first(where: { $0.identifier == collectibleID }) else { return }
+        if tickets > 0 {
+            item.title = tickets == 1 ? "星穹抽卡（免费 1 次）" : "星穹抽卡（免费 \(tickets) 次）"
+            item.isHidden = false
+        } else {
+            item.isHidden = true
         }
     }
 }
