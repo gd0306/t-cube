@@ -385,18 +385,26 @@ export class LauncherHost {
             return store.snapshot;
         }
         if (!this.collectiblesInitPromise) {
-            const pending = (async () => {
-                const snap = await this.trackPersistence(store.loadOrBootstrap());
-                this.collectiblesInitialized = true;
-                this.publish();
-                this.services.collectiblesChanged?.(snap);
-                return snap;
-            })();
-            this.collectiblesInitPromise = pending.finally(() => {
-                if (this.collectiblesInitPromise === pending) {
-                    this.collectiblesInitPromise = null;
+            let settled = false;
+            let pending: Promise<CollectibleSnapshot> | null = null;
+            pending = (async () => {
+                try {
+                    const snap = await this.trackPersistence(store.loadOrBootstrap());
+                    this.collectiblesInitialized = true;
+                    this.publish();
+                    this.services.collectiblesChanged?.(snap);
+                    return snap;
+                } finally {
+                    settled = true;
+                    if (this.collectiblesInitPromise === pending) {
+                        this.collectiblesInitPromise = null;
+                    }
                 }
-            });
+            })();
+            if (!settled) {
+                this.collectiblesInitPromise = pending;
+            }
+            return await pending;
         }
         return await this.collectiblesInitPromise;
     }

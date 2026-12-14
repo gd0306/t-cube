@@ -1389,3 +1389,56 @@ test('LauncherHost coalesces pre-init draws, propagates corrupt errors, and supp
         }
     }
 });
+
+test('LauncherHost resets collectiblesInitPromise after loadOrBootstrap rejection so retries succeed', async t => {
+    const { CollectibleStore } = await import('../src/main/collectible-store');
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-host-init-retry-'));
+    const collectiblesPath = path.join(dir, 'collectibles.json');
+    const ledger = {
+        anchor: null as { issued: boolean; grantId: string; issuedAt: string } | null,
+        async readStarterGrant() { return this.anchor; },
+        async recordStarterGrant(anchor: { issued: boolean; grantId: string; issuedAt: string }) { this.anchor = anchor; },
+    };
+    const cStore = new CollectibleStore(collectiblesPath, { ledger, roll: () => 0 });
+    const originalLoad = cStore.loadOrBootstrap.bind(cStore);
+    let releaseAttempt1!: () => void;
+    const attempt1Gate = new Promise<void>(resolve => { releaseAttempt1 = resolve; });
+    let attempts = 0;
+    t.mock.method(cStore, 'loadOrBootstrap', async () => {
+        attempts += 1;
+        if (attempts === 1) {
+            await attempt1Gate;
+            throw new Error('transient bootstrap failure');
+        }
+        return await originalLoad();
+    });
+
+    const f = await fixture({ collectibles: cStore });
+    try {
+        // Concurrent callers share the first failing attempt and both reject cleanly.
+        const firstInit = f.host.initializeCollectibles();
+        const firstGet = f.host.getCollectibles();
+        await nextTurn();
+        releaseAttempt1();
+        const firstResults = await Promise.allSettled([firstInit, firstGet]);
+        assert.equal(attempts, 1);
+        assert.equal(firstResults[0].status, 'rejected');
+        assert.equal(firstResults[1].status, 'rejected');
+        assert.match((firstResults[0] as PromiseRejectedResult).reason.message, /transient bootstrap failure/);
+
+        // Subsequent retry runs loadOrBootstrap() again and succeeds across initialize/get/draw.
+        const snap = await f.host.getCollectibles();
+        assert.equal(attempts, 2);
+        assert.equal(snap.state.drawTickets, 1);
+        assert.equal(f.host.drawTickets, 1);
+
+        const drawn = await f.host.drawCollectible();
+        assert.equal(drawn.record.themeId, 'quantumFrost');
+        assert.equal(f.host.drawTickets, 0);
+        assert.equal(attempts, 2);
+    } finally {
+        f.host.dispose();
+        await f.dispose();
+        await rm(dir, { recursive: true, force: true });
+    }
+});
