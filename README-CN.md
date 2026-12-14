@@ -32,15 +32,15 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.27.1` | [T-Cube-0.27.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.27.1/T-Cube-0.27.1-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.27.1` | [T-Cube-0.27.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.27.1/T-Cube-0.27.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
+| **macOS** | `0.27.2` | [T-Cube-0.27.2-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.27.2/T-Cube-0.27.2-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.27.2` | [T-Cube-0.27.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.27.2/T-Cube-0.27.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - `0.27.1` 修复了 Windows 跨设备同步自动写入剪贴板时遗漏异步等待导致 `[设备名]` 来源主机标志丢失的问题，恢复快捷面板与历史列表中带图标的胶囊主机标志；同时在 macOS 与 Windows 双端加入 2.5 秒内容级自写防回声（含 `\r\n`/`\n` 换行符归一化），单击复制同步来的内容不再重复生成新历史条目或回传对端（延续 `0.27.0` 四组 AI 工作面与界面优化，详见[界面截图与验证记录](docs/verification/2026-12-12-0.27.0-work-faces.md)）。
+> - `0.27.2` 大幅优化了 Windows 端常驻内存占用：关闭设置页与常用内容/剪贴板历史窗口即刻释放对应渲染进程并清理应用目录缓存，展开面/贴边条/AI 结果卡与快捷面板增加闲置自动回收（按住 `Ctrl` 提前预热保持瞬开），停止向已隐藏窗口广播高频状态与剪贴板快照，并实现 3D 立方体空白面零纹理分配、按面增量重绘、光效零临时对象分配与低功耗 WebGL 上下文（延续 `0.27.1` 跨设备剪贴板同步主机标志修复与双端自写防重复及 `0.27.0` 四组 AI 工作面，详见[界面截图与验证记录](docs/verification/2026-12-12-0.27.0-work-faces.md)）。
 > - 从立方体打开「分析日志」或「故障通报」时，请先核对原文，删去密钥等敏感信息，再发送给所选模型。
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.27.1)。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.27.2)。
 > - 升级前请退出 T-Cube，已有配置会保留。套用 AI 工作面时，确认后会替换所选面的名称和四个入口。
-> - 详见[发布验证记录](docs/verification/2026-12-14-0.27.1-release.md)。
+> - 详见[发布验证记录](docs/verification/2026-12-14-0.27.2-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。
@@ -213,7 +213,7 @@ open /Applications/T-Cube.app
 
 # （可选）打包拖拽式 DMG 安装镜像
 bash scripts/build-dmg.sh
-open build/T-Cube-0.27.1.dmg
+open build/T-Cube-0.27.2.dmg
 ```
 
 ### Windows（Electron + Three.js）

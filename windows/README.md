@@ -1,6 +1,6 @@
 # T-Cube for Windows
 
-T-Cube **0.27.1** targets Windows 10 22H2 / Windows 11, x64. It fixes cross-device sync losing source-device badges on Windows due to an unawaited async `clipboard.writeText` call, restores pill-styled `[DeviceName]` badges with a device icon in the Quick Clipboard Panel (`Ctrl`-hold) and History views, and adds a 2.5-second CRLF-normalized self-write echo window so clicking to copy synced items never creates duplicate history entries or re-sync loops. It includes opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步**, four AI work faces, and local LLM assistance. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-14-0.27.1-release.md).
+T-Cube **0.27.2** targets Windows 10 22H2 / Windows 11, x64. It reduces resident memory by destroying Settings and Content Library / Clipboard History renderer processes on close (while preserving unsaved-draft prompts and clearing the application-picker cache), reclaiming idle transient popups (`expanded`, `edge`, `cube-ai`, `clipboard-quick`, with `Ctrl`-hold prewarming), skipping high-frequency IPC broadcasts to hidden windows, and eliminating empty-face `1024×1024` cube textures and per-pixel `optical()` allocations with `low-power` WebGL. It includes opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步**, four AI work faces, and local LLM assistance. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-14-0.27.2-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
@@ -10,11 +10,11 @@ Under **AI 助手**, switch between **模型配置**, **隐私与自动化** and
 
 This release adds four AI work faces and a more compact content library. Use **导入与导出** to manage the library and the archive status button to review retention details. [Screenshots and checks](../docs/verification/2026-12-12-0.27.0-work-faces.md).
 
-Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-14-0.27.1-release.md).
+Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-14-0.27.2-release.md).
 
 ## Installer
 
-Download [T-Cube 0.27.1 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.27.1/T-Cube-0.27.1-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.27.1). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
+Download [T-Cube 0.27.2 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.27.2/T-Cube-0.27.2-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.27.2). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
 
 ## Preview
 
