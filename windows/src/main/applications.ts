@@ -158,6 +158,14 @@ export class InstalledApplications {
         }
         return { ...item, name: entry.name, kind: 'application' };
     }
+    releaseCache(): void {
+        if (this.loading) return;
+        this.entries.clear();
+        this.loaded = false;
+        this.validUntil = 0;
+        this.images.clear();
+        this.services.clearIconResources?.();
+    }
     async icons(ids: string[]): Promise<Record<string, string>> {
         if (!Array.isArray(ids) || ids.length > 32) throw new Error('图标请求过多');
         const icons: Record<string, string> = {};

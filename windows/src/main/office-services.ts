@@ -33,6 +33,9 @@ const record=(value:unknown):Record<string,unknown>=>{if(!value||typeof value!==
 const string=(value:unknown,max=128):string=>{if(typeof value!=='string'||!value.length||value.length>max)throw new Error('Invalid text');return value;};
 const optionalString=(value:unknown,max=128):string=>{if(typeof value!=='string'||value.length>max)throw new Error('Invalid text');return value;};
 const boolean=(value:unknown):boolean=>{if(typeof value!=='boolean')throw new Error('Invalid preference');return value;};
+const QUICK_IDLE_DISPOSE_MS = 120_000;
+const CUBE_AI_IDLE_DISPOSE_MS = 45_000;
+
 export interface OfficeOptions {whenLauncherOperationsIdle:()=>Promise<void>;host:LauncherHost;directory:string;rendererPath:string;createLibraryWindow:()=>BrowserWindow;createQuickWindow:()=>BrowserWindow;createCubeAIWindow?:()=>BrowserWindow;role:(id:number)=>WindowRole|null;historyChanged?:()=>void;historyReader?:ClipboardHistoryReader;openAISettings?:()=>void;broadcastAIState?:(state:AIAssistantState)=>void;broadcastClipboardSyncState?:(state:ClipboardSyncState)=>void}
 export class OfficeServices {
     libraryWindow:BrowserWindow|null=null;
@@ -40,6 +43,9 @@ export class OfficeServices {
     cubeAIWindow:BrowserWindow|null=null;
     private quickLoad:Promise<void>|null=null;
     private cubeAILoad:Promise<void>|null=null;
+    private quickIdleTimer: NodeJS.Timeout | null = null;
+    private cubeAIIdleTimer: NodeJS.Timeout | null = null;
+    private libraryDirtyWhileHidden = false;
     private quickGeneration=0;
     private cubeAIGeneration=0;
     private cubeRequest?: AbortController;
@@ -74,6 +80,49 @@ export class OfficeServices {
             window.webContents.send(channel, ...args);
         }
     }
+    private sendIfVisible(window: BrowserWindow | null, channel: string, ...args: unknown[]): void {
+        if (window && !window.isDestroyed() && window.isVisible()) {
+            window.webContents.send(channel, ...args);
+        }
+    }
+    private clearQuickIdleTimer(): void {
+        if (this.quickIdleTimer) { clearTimeout(this.quickIdleTimer); this.quickIdleTimer = null; }
+    }
+    private scheduleQuickDispose(): void {
+        this.clearQuickIdleTimer();
+        const window = this.quickWindow;
+        if (!window || window.isDestroyed() || window.isVisible() || this.quitting) return;
+        this.quickIdleTimer = setTimeout(() => {
+            this.quickIdleTimer = null;
+            if (this.quickWindow === window && !window.isDestroyed() && !window.isVisible() && !this.quitting) {
+                window.destroy();
+            }
+        }, QUICK_IDLE_DISPOSE_MS);
+        this.quickIdleTimer.unref();
+    }
+    private clearCubeAIIdleTimer(): void {
+        if (this.cubeAIIdleTimer) { clearTimeout(this.cubeAIIdleTimer); this.cubeAIIdleTimer = null; }
+    }
+    private scheduleCubeAIDispose(): void {
+        this.clearCubeAIIdleTimer();
+        const window = this.cubeAIWindow;
+        if (!window || window.isDestroyed() || window.isVisible() || this.quitting) return;
+        this.cubeAIIdleTimer = setTimeout(() => {
+            this.cubeAIIdleTimer = null;
+            if (this.cubeAIWindow === window && !window.isDestroyed() && !window.isVisible() && !this.quitting) {
+                window.destroy();
+            }
+        }, CUBE_AI_IDLE_DISPOSE_MS);
+        this.cubeAIIdleTimer.unref();
+    }
+    warmClipboardQuick(): void {
+        if (this.quitting || this.isRestoring) return;
+        if (this.quickWindow && !this.quickWindow.isDestroyed()) {
+            this.clearQuickIdleTimer();
+            return;
+        }
+        void this.prepareClipboardQuick().catch(() => {});
+    }
     async whenIdle():Promise<void>{while(this.pending.size)await Promise.allSettled([...this.pending]);await this.clipboardHistory.whenArchiveIdle();await this.clipboardSync.whenIdle();}
     handleSystemSuspend():void{this.clipboardSync.handleSleep();}
     handleSystemResume():void{this.clipboardSync.handleWake();}
@@ -93,8 +142,8 @@ export class OfficeServices {
             },
         }, state => {
             if (!state.isEnabled || (!state.entries.length && !state.images?.length)) this.imageProcessor.cancel();
-            this.sendToWindow(this.libraryWindow, C.clipboardHistoryChanged, state);
-            this.sendToWindow(this.quickWindow, C.clipboardHistoryChanged, state);
+            this.sendIfVisible(this.libraryWindow, C.clipboardHistoryChanged, state);
+            this.sendIfVisible(this.quickWindow, C.clipboardHistoryChanged, state);
             this.options.historyChanged?.();
         });
         const configurationPath=path.join(options.directory,'configuration.json'),libraryPath=path.join(options.directory,'content-library.json');
@@ -113,13 +162,16 @@ export class OfficeServices {
             clipboardHistory: this.clipboardHistory,
             library: this.library,
             onStateChanged: state => {
-                this.sendToWindow(this.libraryWindow, C.aiStateChanged, state);
-                this.sendToWindow(this.quickWindow, C.aiStateChanged, state);
-                this.sendToWindow(this.cubeAIWindow, C.aiStateChanged, state);
+                this.sendIfVisible(this.libraryWindow, C.aiStateChanged, state);
+                this.sendIfVisible(this.quickWindow, C.aiStateChanged, state);
+                this.sendIfVisible(this.cubeAIWindow, C.aiStateChanged, state);
                 this.options.broadcastAIState?.(state);
             },
             onLibraryChanged: () => {
-                this.sendToWindow(this.libraryWindow, C.libraryChanged);
+                if (this.libraryWindow && !this.libraryWindow.isDestroyed()) {
+                    if (this.libraryWindow.isVisible()) this.libraryWindow.webContents.send(C.libraryChanged);
+                    else this.libraryDirtyWhileHidden = true;
+                }
             },
         });
         this.clipboardSync = new ClipboardSyncService({
@@ -130,8 +182,8 @@ export class OfficeServices {
                 await clipboard.writeText(text);
             },
             onStateChanged: state => {
-                this.sendToWindow(this.libraryWindow, C.clipboardSyncStateChanged, state);
-                this.sendToWindow(this.quickWindow, C.clipboardSyncStateChanged, state);
+                this.sendIfVisible(this.libraryWindow, C.clipboardSyncStateChanged, state);
+                this.sendIfVisible(this.quickWindow, C.clipboardSyncStateChanged, state);
                 this.options.broadcastClipboardSyncState?.(state);
             },
         });
@@ -160,14 +212,25 @@ export class OfficeServices {
         if(text!==undefined)validateSnippetText(text);
         this.pasteGeneration++;
         if(!this.libraryWindow?.isVisible())this.target=capturePasteTarget();
-        if(!this.libraryWindow){
+        if(!this.libraryWindow || this.libraryWindow.isDestroyed()){
             this.libraryWindow=this.options.createLibraryWindow();
-            this.libraryWindow.once('closed',()=>{this.libraryWindow=null;this.load=null;});
+            this.libraryWindow.once('closed',()=>{this.libraryWindow=null;this.load=null;this.libraryDirtyWhileHidden=false;});
+            this.libraryWindow.on('show',()=>{
+                this.sendToWindow(this.libraryWindow, C.clipboardHistoryChanged, this.clipboardHistory.state);
+                this.sendToWindow(this.libraryWindow, C.aiStateChanged, this.ai.getState());
+                this.sendToWindow(this.libraryWindow, C.clipboardSyncStateChanged, this.clipboardSync.getState());
+                if (this.libraryDirtyWhileHidden) {
+                    this.libraryDirtyWhileHidden = false;
+                    this.sendToWindow(this.libraryWindow, C.libraryChanged);
+                }
+            });
             this.load=this.libraryWindow.loadFile(this.options.rendererPath);
             this.libraryWindow.webContents.on('before-input-event',(_event,input)=>{if(input.type==='keyDown'&&input.key==='Escape')this.libraryWindow?.hide();});
         }
         await this.load;
-        const window=this.libraryWindow,display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,point=screen.getCursorScreenPoint(),bounds=window.getBounds();
+        const window=this.libraryWindow;
+        if (!window || window.isDestroyed()) return;
+        const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,point=screen.getCursorScreenPoint(),bounds=window.getBounds();
         window.setPosition(Math.round(Math.max(display.x,Math.min(point.x-bounds.width/2,display.x+display.width-bounds.width))),Math.round(Math.max(display.y,Math.min(point.y-bounds.height/2,display.y+display.height-bounds.height))));
         window.show();window.focus();
         if(text!==undefined)window.webContents.send(C.libraryCapture,text);
@@ -207,11 +270,15 @@ export class OfficeServices {
         return { text: raw, truncated: false };
     }
     private prepareCubeAIWindow(): Promise<void> {
+        this.clearCubeAIIdleTimer();
         if (this.cubeAIWindow && !this.cubeAIWindow.isDestroyed()) return this.cubeAILoad!;
         if (!this.options.createCubeAIWindow) throw new Error('Cube AI window factory is unavailable.');
         const window = this.options.createCubeAIWindow();
         this.cubeAIWindow = window;
+        window.on('show', () => this.clearCubeAIIdleTimer());
+        window.on('hide', () => this.scheduleCubeAIDispose());
         window.once('closed', () => {
+            this.clearCubeAIIdleTimer();
             if (this.cubeAIWindow === window) {
                 this.cubeAIWindow = null;
                 this.cubeAILoad = null;
@@ -303,12 +370,20 @@ export class OfficeServices {
         return { status: 'pasted' };
     }
     private prepareClipboardQuick(): Promise<void> {
-        if(this.quickWindow)return this.quickLoad!;
+        this.clearQuickIdleTimer();
+        if(this.quickWindow && !this.quickWindow.isDestroyed())return this.quickLoad!;
         const window=this.options.createQuickWindow();
         this.quickWindow=window;
-        window.once('closed',()=>{if(this.quickWindow===window){this.quickWindow=null;this.quickLoad=null;}});
+        window.on('show', () => this.clearQuickIdleTimer());
+        window.on('hide', () => this.scheduleQuickDispose());
+        window.once('closed',()=>{
+            this.clearQuickIdleTimer();
+            if(this.quickWindow===window){this.quickWindow=null;this.quickLoad=null;}
+        });
         window.on('blur',()=>this.dismissClipboardQuick());
-        this.quickLoad=window.loadFile(path.join(path.dirname(this.options.rendererPath),'clipboard-quick.html')).catch(error=>{
+        this.quickLoad=window.loadFile(path.join(path.dirname(this.options.rendererPath),'clipboard-quick.html')).then(() => {
+            if (!window.isDestroyed() && !window.isVisible()) this.scheduleQuickDispose();
+        }).catch(error=>{
             if(!window.isDestroyed())window.destroy();throw error;
         });
         return this.quickLoad;
@@ -319,16 +394,19 @@ export class OfficeServices {
         this.pasteGeneration++;
         const target = this.quickWindow?.isFocused() ? this.quickTarget : capturePasteTarget();
         await this.prepareClipboardQuick();
-        if(generation!==this.quickGeneration||this.isRestoring||!this.quickWindow)return;
+        if(generation!==this.quickGeneration||this.isRestoring||!this.quickWindow||this.quickWindow.isDestroyed())return;
+        this.clearQuickIdleTimer();
         const window=this.quickWindow,point=screen.getCursorScreenPoint(),area=screen.getDisplayNearestPoint(point).workArea;
         const width=Math.min(380,area.width),height=Math.min(520,area.height);
         window.setBounds({x:Math.round(Math.max(area.x,Math.min(point.x+12,area.x+area.width-width))),y:Math.round(Math.max(area.y,Math.min(point.y+12,area.y+area.height-height))),width,height});
         window.webContents.send(C.clipboardQuickShown);
         window.webContents.send(C.clipboardHistoryChanged,this.clipboardHistory.state);
+        window.webContents.send(C.aiStateChanged,this.ai.getState());
+        window.webContents.send(C.clipboardSyncStateChanged,this.clipboardSync.getState());
         this.quickTarget = target;
         window.show();window.focus();
     }
-    private dismissClipboardQuick(){this.quickGeneration++;this.quickTarget=null;this.quickWindow?.hide();}
+    private dismissClipboardQuick(){this.quickGeneration++;this.quickTarget=null;if(this.quickWindow && !this.quickWindow.isDestroyed())this.quickWindow.hide();this.scheduleQuickDispose();}
     private writeHistoryImage(image: HistoryImage) {
         return this.clipboardHistory.performOwnWrite(() => clipboard.write([new ClipboardItem({'image/png': new Blob([Uint8Array.from(image.png)], {type: 'image/png'})})]));
     }
@@ -673,5 +751,5 @@ export class OfficeServices {
         registerFeatureIPC(ipcMain, this.options.role, tracked, () => this.isRestoring,
             error => this.options.host.reportError(error), () => this.isCubeAIVisible);
     }
-    dispose(){this.cubeRequest?.abort();this.manualDigest?.abort();this.quickGeneration++;this.cubeAIGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.cubeAIWindow?.destroy();this.cubeAIWindow=null;this.imageProcessor.dispose();this.clipboardSync.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
+    dispose(){this.clearQuickIdleTimer();this.clearCubeAIIdleTimer();this.cubeRequest?.abort();this.manualDigest?.abort();this.quickGeneration++;this.cubeAIGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.cubeAIWindow?.destroy();this.cubeAIWindow=null;this.imageProcessor.dispose();this.clipboardSync.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
 }

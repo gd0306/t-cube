@@ -223,3 +223,34 @@ test('failed discovery refresh preserves cached icons until a valid replacement 
     await catalog.list(true);
     assert.deepEqual(await catalog.icons([entry.id]), { [entry.id]: 'pixels 2' });
 });
+
+test('releaseCache clears catalog entries and cached icon resources when idle and reloads cleanly on next list', async () => {
+    let queries = 0;
+    let cleared = 0;
+    let iconCalls = 0;
+    const catalog = new InstalledApplications({
+        query: async () => {
+            queries += 1;
+            return [{ name: 'Editor', path: 'C:\\Editor.exe' }];
+        },
+        validate: async path => ({ id: path, name: path, path, kind: 'application' }),
+        shortcut: async () => { throw Error('unused'); },
+        icon: async () => `data:icon-${++iconCalls}`,
+        clearIconResources: () => { cleared += 1; },
+    });
+    const [entry] = await catalog.list();
+    assert.equal(queries, 1);
+    assert.deepEqual(await catalog.icons([entry.id]), { [entry.id]: 'data:icon-1' });
+    assert.equal(iconCalls, 1);
+
+    // Releasing cache frees stored entries and icons and triggers native image cleanup
+    const clearedBefore = cleared;
+    catalog.releaseCache();
+    assert.equal(cleared, clearedBefore + 1);
+    assert.deepEqual(await catalog.icons([entry.id]), {});
+
+    // Next list reloads cleanly from query
+    const [reloaded] = await catalog.list();
+    assert.equal(queries, 2);
+    assert.deepEqual(await catalog.icons([reloaded.id]), { [reloaded.id]: 'data:icon-2' });
+});

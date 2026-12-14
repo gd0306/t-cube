@@ -28,6 +28,7 @@ const renderer = new THREE.WebGLRenderer({
     alpha: true,
     antialias: true,
     premultipliedAlpha: true,
+    powerPreference: 'low-power',
 });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setClearColor(0, 0);
@@ -69,15 +70,26 @@ const opticalLayers = [
 ] as const;
 for (const { mesh, layer } of opticalLayers) mesh.name = `optical-${layer}`;
 const faceMaterials = new Map<Face, THREE.MeshBasicMaterial>();
+const faceMeshes = new Map<Face, THREE.Mesh>();
+const faceKeys = new Map<Face, string>();
 for (const face of FACES) {
     const material = new THREE.MeshBasicMaterial({
         transparent: true,
         depthWrite: false,
         alphaTest: 0.005,
     });
+    const mesh = new THREE.Mesh(createFaceGeometry(face), material);
+    mesh.visible = false;
     faceMaterials.set(face, material);
-    cube.add(new THREE.Mesh(createFaceGeometry(face), material));
+    faceMeshes.set(face, mesh);
+    cube.add(mesh);
 }
+const opticalColorA = new THREE.Color();
+const opticalColorB = new THREE.Color();
+const opticalScratch = new THREE.Color();
+const opticalWhite = new THREE.Color(0xffffff);
+const opticalWarm = new THREE.Color().setRGB(1, 0.83, 0.67);
+let atlasCanvas: HTMLCanvasElement | null = null;
 let snapshot: Snapshot | undefined,
     appearanceKey = '',
     iconKey = '',
@@ -87,9 +99,9 @@ let snapshot: Snapshot | undefined,
 function optical(layer: 'pearl' | 'chroma' | 'energy', appearance: Appearance): THREE.DataTexture {
     const w = 512,
         h = 256,
-        pixels = new Uint8Array(w * h * 4),
-        a = new THREE.Color(appearance.primaryHex).convertLinearToSRGB(),
-        b = new THREE.Color(appearance.secondaryHex).convertLinearToSRGB();
+        pixels = new Uint8Array(w * h * 4);
+    opticalColorA.set(appearance.primaryHex).convertLinearToSRGB();
+    opticalColorB.set(appearance.secondaryHex).convertLinearToSRGB();
     const gaussian = (v: number, center: number, width: number) =>
         Math.exp(-(((v - center) / width) ** 2));
     for (let y = 0; y < h; y++)
@@ -97,9 +109,9 @@ function optical(layer: 'pearl' | 'chroma' | 'energy', appearance: Appearance): 
             const u = x / w,
                 v = 1 - y / (h - 1),
                 wave = 0.5 + 0.5 * Math.cos(2 * Math.PI * u);
-            let color: THREE.Color, alpha: number;
+            let alpha: number;
             if (layer === 'pearl') {
-                color = new THREE.Color().setRGB(0.94, 0.98, 1);
+                opticalScratch.setRGB(0.94, 0.98, 1);
                 const soft = appearance.material === 'slime';
                 alpha =
                     ((soft ? 0.68 : 0.2) * gaussian(v, 0.7 + 0.12 * Math.cos(2 * Math.PI * u), soft ? 0.045 : 0.055) +
@@ -108,9 +120,9 @@ function optical(layer: 'pearl' | 'chroma' | 'energy', appearance: Appearance): 
             } else {
                 const mix =
                     0.5 + 0.5 * Math.sin(2 * Math.PI * (u + (layer === 'chroma' ? 0.12 : 0)));
-                color = a.clone().lerp(b, mix);
+                opticalScratch.copy(opticalColorA).lerp(opticalColorB, mix);
                 if (layer === 'energy') {
-                    color.lerp(new THREE.Color(0xffffff), 0.35);
+                    opticalScratch.lerp(opticalWhite, 0.35);
                     const first = 0.5 + 0.2 * Math.sin(4 * Math.PI * u),
                         second = 0.48 + 0.24 * Math.cos(2 * Math.PI * u + 0.8),
                         third = 0.52 + 0.18 * Math.sin(6 * Math.PI * u + 1.7);
@@ -124,30 +136,30 @@ function optical(layer: 'pearl' | 'chroma' | 'energy', appearance: Appearance): 
                                 0.06 * (gaussian(v, first, 0.045) + gaussian(v, second, 0.045)),
                         ) * gaussian(v, 0.5, 0.32);
                 } else if (appearance.surfaceStyle === 'iridescent') {
-                    color.lerp(
-                        new THREE.Color().setRGB(1, 0.83, 0.67),
+                    opticalScratch.lerp(
+                        opticalWarm,
                         0.46 * Math.max(0, Math.sin(2 * Math.PI * (u - 0.18))) ** 6,
                     );
                     alpha =
                         gaussian(v, 0.38 + 0.14 * Math.sin(2 * Math.PI * u), 0.2) *
                         (0.06 + 0.09 * wave ** 4);
                 } else if (appearance.surfaceStyle === 'moonstone') {
-                    color.lerp(new THREE.Color(0xffffff), 0.65);
+                    opticalScratch.lerp(opticalWhite, 0.65);
                     alpha = gaussian(v, 0.52, 0.28) * (0.04 + 0.08 * wave);
                 } else if (appearance.surfaceStyle === 'aurora') {
-                    color.lerp(new THREE.Color(0xffffff), 0.15);
+                    opticalScratch.lerp(opticalWhite, 0.15);
                     alpha =
                         gaussian(v, 0.45 + 0.15 * Math.sin(2 * Math.PI * u), 0.16) *
                         (0.07 + 0.12 * wave * wave);
                 } else {
-                    color.lerp(new THREE.Color(0xffffff), 0.2);
+                    opticalScratch.lerp(opticalWhite, 0.2);
                     alpha = gaussian(v, 0.42, 0.24) * (0.025 + 0.055 * wave * wave);
                 }
             }
             const i = (y * w + x) * 4;
-            pixels[i] = color.r * 255;
-            pixels[i + 1] = color.g * 255;
-            pixels[i + 2] = color.b * 255;
+            pixels[i] = opticalScratch.r * 255;
+            pixels[i + 1] = opticalScratch.g * 255;
+            pixels[i + 2] = opticalScratch.b * 255;
             pixels[i + 3] = alpha * 255;
         }
     const texture = new THREE.DataTexture(pixels, w, h, THREE.RGBAFormat);
@@ -186,11 +198,44 @@ async function updateIcons(data: Snapshot) {
     if (key === iconKey) return;
     iconKey = key;
     const version = ++textureVersion;
+
+    // Determine which faces actually changed, and release textures immediately for empty faces.
+    const dirtyFaces: Face[] = [];
+    const neededIconIds = new Set<string>();
+    for (const face of FACES) {
+        const slots = data.state.configuration.groups[face].slots;
+        const hasAnyItem = slots.some(item => item !== null);
+        const faceKey = hasAnyItem
+            ? JSON.stringify(slots.map(item => (item ? [item.id, item.kind, item.name, data.icons[item.id] ?? null] : null)))
+            : '';
+        if (faceKey === (faceKeys.get(face) ?? '')) continue;
+        if (!hasAnyItem) {
+            faceKeys.set(face, '');
+            const material = faceMaterials.get(face)!;
+            material.map?.dispose();
+            material.map = null;
+            material.needsUpdate = true;
+            faceMeshes.get(face)!.visible = false;
+            continue;
+        }
+        dirtyFaces.push(face);
+        for (const item of slots) {
+            if (item && data.icons[item.id]) neededIconIds.add(item.id);
+        }
+    }
+
+    if (!dirtyFaces.length) {
+        requestUpdate();
+        return;
+    }
+
     const images = new Map<string, HTMLImageElement>();
     await Promise.all(
-        Object.entries(data.icons).map(
-            ([id, url]) =>
+        [...neededIconIds].map(
+            (id) =>
                 new Promise<void>((resolve) => {
+                    const url = data.icons[id];
+                    if (!url) { resolve(); return; }
                     const image = new Image();
                     image.onload = () => {
                         images.set(id, image);
@@ -202,52 +247,65 @@ async function updateIcons(data: Snapshot) {
         ),
     );
     if (version !== textureVersion) return;
-    for (const face of FACES) {
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = TEXTURE_SIZE;
-        const ctx = canvas.getContext('2d')!;
-        data.state.configuration.groups[face].slots.forEach((item, i) => {
-            const image = item && images.get(item.id);
-            if (image) {
-                const r = ICON_RECTS[i];
-                ctx.drawImage(image, r.x, r.y, r.width, r.height);
-            }
-            if (item?.kind === 'website') {
-                const r = WEBSITE_TITLE_RECTS[i];
-                ctx.font = '600 54px system-ui';
-                const markSize = 42, gap = 12;
-                const title = fitWebsiteTitle(item.name, r.width - 24 - markSize - gap, text => ctx.measureText(text).width);
-                if (title) {
-                    ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
-                    ctx.beginPath(); ctx.roundRect(r.x, r.y, r.width, r.height, 20); ctx.fill();
-                    ctx.fillStyle = 'white';
-                    const contentWidth = markSize + gap + ctx.measureText(title).width;
-                    const left = r.x + (r.width - contentWidth) / 2;
-                    drawWebsiteGlobe(ctx, left, r.y + (r.height - markSize) / 2, markSize);
-                    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-                    ctx.fillText(title, left + markSize + gap, r.y + r.height / 2);
+
+    atlasCanvas ??= document.createElement('canvas');
+    atlasCanvas.width = atlasCanvas.height = TEXTURE_SIZE;
+    const ctx = atlasCanvas.getContext('2d')!;
+    try {
+        for (const face of dirtyFaces) {
+            const slots = data.state.configuration.groups[face].slots;
+            ctx.clearRect(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
+            slots.forEach((item, i) => {
+                const image = item && images.get(item.id);
+                if (image) {
+                    const r = ICON_RECTS[i];
+                    ctx.drawImage(image, r.x, r.y, r.width, r.height);
                 }
-            }
-        });
-        const pixels = ctx.getImageData(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
-        padTransparentRGB(pixels.data, TEXTURE_SIZE, TEXTURE_SIZE);
-        // DataTexture preserves RGB in transparent texels, unlike a canvas upload.
-        const texture = new THREE.DataTexture(
-            pixels.data,
-            TEXTURE_SIZE,
-            TEXTURE_SIZE,
-            THREE.RGBAFormat,
-        );
-        texture.flipY = true;
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.magFilter = THREE.LinearFilter;
-        texture.minFilter = THREE.LinearMipmapLinearFilter;
-        texture.generateMipmaps = true;
-        texture.needsUpdate = true;
-        const material = faceMaterials.get(face)!;
-        material.map?.dispose();
-        material.map = texture;
-        material.needsUpdate = true;
+                if (item?.kind === 'website') {
+                    const r = WEBSITE_TITLE_RECTS[i];
+                    ctx.font = '600 54px system-ui';
+                    const markSize = 42, gap = 12;
+                    const title = fitWebsiteTitle(item.name, r.width - 24 - markSize - gap, text => ctx.measureText(text).width);
+                    if (title) {
+                        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+                        ctx.beginPath(); ctx.roundRect(r.x, r.y, r.width, r.height, 20); ctx.fill();
+                        ctx.fillStyle = 'white';
+                        const contentWidth = markSize + gap + ctx.measureText(title).width;
+                        const left = r.x + (r.width - contentWidth) / 2;
+                        drawWebsiteGlobe(ctx, left, r.y + (r.height - markSize) / 2, markSize);
+                        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+                        ctx.fillText(title, left + markSize + gap, r.y + r.height / 2);
+                    }
+                }
+            });
+            const pixels = ctx.getImageData(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
+            padTransparentRGB(pixels.data, TEXTURE_SIZE, TEXTURE_SIZE);
+            // DataTexture preserves RGB in transparent texels, unlike a canvas upload.
+            const texture = new THREE.DataTexture(
+                pixels.data,
+                TEXTURE_SIZE,
+                TEXTURE_SIZE,
+                THREE.RGBAFormat,
+            );
+            texture.flipY = true;
+            texture.colorSpace = THREE.SRGBColorSpace;
+            texture.magFilter = THREE.LinearFilter;
+            texture.minFilter = THREE.LinearMipmapLinearFilter;
+            texture.generateMipmaps = true;
+            texture.needsUpdate = true;
+            const material = faceMaterials.get(face)!;
+            material.map?.dispose();
+            material.map = texture;
+            material.needsUpdate = true;
+            faceMeshes.get(face)!.visible = true;
+            faceKeys.set(
+                face,
+                JSON.stringify(slots.map(item => (item ? [item.id, item.kind, item.name, data.icons[item.id] ?? null] : null))),
+            );
+        }
+    } finally {
+        // Release the 4 MiB 2D backing store between icon updates.
+        atlasCanvas.width = atlasCanvas.height = 1;
     }
     requestUpdate();
 }
@@ -325,6 +383,14 @@ export const controller = { metrics, scene, cube, camera, renderer, render, requ
 window.addEventListener('pagehide', () => {
     window.clearTimeout(timer);
     for (const { blend } of opticalLayers) blend.dispose();
+    for (const material of faceMaterials.values()) {
+        material.map?.dispose();
+        material.dispose();
+    }
+    for (const mesh of faceMeshes.values()) mesh.geometry.dispose();
+    body.dispose();
+    slimeShell?.geometry.dispose();
+    renderer.dispose();
 });
 function resize() {
     const w = window.innerWidth,

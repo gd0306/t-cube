@@ -24,6 +24,11 @@ import type { WindowRole } from './ipc';
 import { FEATURE_CHANNELS } from '../shared/feature-channels';
 import { validateTarget } from './targets';
 import { createApplicationCatalog } from './application-discovery';
+import type { InstalledApplications } from './applications';
+
+const EXPANDED_IDLE_DISPOSE_MS = 45_000;
+const EDGE_IDLE_DISPOSE_MS = 45_000;
+const SETTINGS_IDLE_DISPOSE_MS = 120_000;
 
 export function userDataDirectory(platform: string, appData: string, override = process.env.TCUBE_USER_DATA_DIR): string {
     return override ? path.resolve(override) : path.join(appData, platform === 'darwin' ? 'T-Cube-Windows-Preview' : 'T-Cube');
@@ -73,6 +78,11 @@ export class DesktopApplication {
     private registeredSummonShortcut: 'Control+Alt+Space' | 'Alt+Shift+Space' | null = null;
     private summonShortcutEnabled: boolean | undefined;
     private pendingSettingsPage: string | null = null;
+    private applicationCatalog: InstalledApplications | null = null;
+    private sessionHardened = false;
+    private settingsIdleTimer: NodeJS.Timeout | null = null;
+    private expandedIdleTimer: NodeJS.Timeout | null = null;
+    private edgeIdleTimer: NodeJS.Timeout | null = null;
     constructor(readonly directory = __dirname, private readonly officeOptions: Pick<OfficeOptions,'historyReader'> = {}) {}
     async start(): Promise<void> {
         const file = path.join(app.getPath('userData'), 'configuration.json');
@@ -117,7 +127,7 @@ export class DesktopApplication {
                 await this.office?.showCubeAIAction(target, slotTitle, anchor);
             },
             showSettings: () => this.showSettings(), showExpanded: face => this.showExpanded(face),
-            closeExpanded: () => this.expanded?.hide(),
+            closeExpanded: () => { this.expanded?.hide(); this.scheduleExpandedDispose(); },
             stateChanged: state => {
                 this.controlHold.setDurationSeconds(state.configuration.controlHoldDuration ?? 1);
                 this.syncSummonShortcut(state.configuration.summonShortcutEnabled ?? true);
@@ -141,8 +151,8 @@ export class DesktopApplication {
         this.office = new OfficeServices({...this.officeOptions,host:this.host,directory:app.getPath('userData'),rendererPath:this.html('library'),
             whenLauncherOperationsIdle:()=>this.whenLauncherOperationsIdle(),historyChanged:()=>this.updateTray(),
             openAISettings:()=>this.showSettings('ai'),
-            broadcastAIState:state=>{if(this.settings&&!this.settings.isDestroyed())this.settings.webContents.send(FEATURE_CHANNELS.aiStateChanged,state);},
-            broadcastClipboardSyncState:state=>{if(this.settings&&!this.settings.isDestroyed())this.settings.webContents.send(FEATURE_CHANNELS.clipboardSyncStateChanged,state);},
+            broadcastAIState:state=>{if(this.settings&&!this.settings.isDestroyed()&&this.settings.isVisible())this.settings.webContents.send(FEATURE_CHANNELS.aiStateChanged,state);},
+            broadcastClipboardSyncState:state=>{if(this.settings&&!this.settings.isDestroyed()&&this.settings.isVisible())this.settings.webContents.send(FEATURE_CHANNELS.clipboardSyncStateChanged,state);},
             createQuickWindow:()=>{
                 const supportsAcrylic=process.platform==='win32'&&Number(release().split('.')[2])>=22621;
                 const window=this.createWindow('clipboard-quick',{title:'T-Cube · 剪贴板历史',width:380,height:520,frame:false,transparent:false,backgroundMaterial:supportsAcrylic?'acrylic':undefined,backgroundColor:nativeTheme.shouldUseDarkColors?'#1b222d':'#f8fafd',resizable:false,movable:true,hasShadow:true,skipTaskbar:true,alwaysOnTop:true,thickFrame:false});
@@ -177,8 +187,9 @@ export class DesktopApplication {
         },()=>{if(this.host.controlHoldReserved)this.controlHold.interrupt();});if(process.platform==='win32'&&!this.controlInput.available)throw new Error('Raw Input unavailable');}catch{this.host.reportError('Ctrl 长按快捷历史暂不可用，可从托盘打开剪贴板历史。');}
         powerMonitor.on('suspend',this.handleSystemSuspend);powerMonitor.on('resume',this.handleSystemResume);
         this.widget.once('closed',()=>{this.controlInput?.dispose();this.controlInput=undefined;});
+        this.applicationCatalog = createApplicationCatalog(this.directory, app.getPath('userData'));
         this.whenLauncherOperationsIdle = registerIPC(ipcMain, this.host, sender => this.roles.get(sender.id) ?? null,
-            createApplicationCatalog(this.directory, app.getPath('userData')),()=>this.office?.isRestoring??false);
+            this.applicationCatalog,()=>this.office?.isRestoring??false);
         this.widget.setAlwaysOnTop(true, 'floating');
         await this.widget.loadFile(this.html('widget'));
         this.widget.show();
@@ -194,7 +205,7 @@ export class DesktopApplication {
         this.tray.on('click', () => this.toggleWidget());
         this.timer = setTimeout(() => this.tick(), 16);
         void this.host.refreshIcons().catch(error => this.host.reportError(error));
-        const refreshDisplays = () => { this.displayInput?.cancel(); this.scheduleDisplayInputRefresh(); this.presentation.reset(); this.fullscreenSample = 0; this.handleFrame = ''; this.edgeReady = false; this.edgeShape = null; this.edgeWindow?.hide(); void this.host.refreshDisplays().catch(error => this.host.reportError(error)); };
+        const refreshDisplays = () => { this.displayInput?.cancel(); this.scheduleDisplayInputRefresh(); this.presentation.reset(); this.fullscreenSample = 0; this.handleFrame = ''; this.edgeReady = false; this.edgeShape = null; this.hideEdgeWindow(); void this.host.refreshDisplays().catch(error => this.host.reportError(error)); };
         screen.on('display-added', refreshDisplays);
         screen.on('display-removed', refreshDisplays);
         screen.on('display-metrics-changed', refreshDisplays);
@@ -227,8 +238,66 @@ export class DesktopApplication {
         return { x: Math.round(frame.x), y: Math.round(frame.y), width: Math.round(frame.width), height: Math.round(frame.height) };
     }
     private html(role: WindowRole): string { return path.join(this.directory, 'renderer', `${role}.html`); }
+    private clearTimer(timer: NodeJS.Timeout | null): null {
+        if (timer) clearTimeout(timer);
+        return null;
+    }
+    private scheduleSettingsDispose(): void {
+        this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer);
+        const window = this.settings;
+        if (!window || window.isDestroyed() || window.isVisible() || this.quitting) return;
+        this.settingsIdleTimer = setTimeout(() => {
+            this.settingsIdleTimer = null;
+            if (this.settings === window && !window.isDestroyed() && !window.isVisible() && !this.quitting) {
+                window.destroy();
+            }
+        }, SETTINGS_IDLE_DISPOSE_MS);
+        this.settingsIdleTimer.unref();
+    }
+    private scheduleExpandedDispose(): void {
+        this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer);
+        const window = this.expanded;
+        if (!window || window.isDestroyed() || window.isVisible() || this.quitting) return;
+        this.expandedIdleTimer = setTimeout(() => {
+            this.expandedIdleTimer = null;
+            if (this.expanded === window && !window.isDestroyed() && !window.isVisible() && !this.quitting) {
+                window.destroy();
+            }
+        }, EXPANDED_IDLE_DISPOSE_MS);
+        this.expandedIdleTimer.unref();
+    }
+    private scheduleEdgeDispose(): void {
+        this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer);
+        const window = this.edgeWindow;
+        if (!window || window.isDestroyed() || window.isVisible() || this.wasCollapsed || this.quitting) return;
+        this.edgeIdleTimer = setTimeout(() => {
+            this.edgeIdleTimer = null;
+            if (this.edgeWindow === window && !window.isDestroyed() && !window.isVisible() && !this.wasCollapsed && !this.quitting) {
+                window.destroy();
+                this.edgeWindow = null;
+                this.handleFrame = '';
+                this.edgeReady = false;
+                this.edgeShape = null;
+            }
+        }, EDGE_IDLE_DISPOSE_MS);
+        this.edgeIdleTimer.unref();
+    }
+    private hideEdgeWindow(): void {
+        if (this.edgeWindow && !this.edgeWindow.isDestroyed()) this.edgeWindow.hide();
+        this.scheduleEdgeDispose();
+    }
+    private syncWindowSnapshot(window: BrowserWindow, role: WindowRole): void {
+        if (window.isDestroyed() || !this.host) return;
+        const snapshot = this.host.snapshot;
+        window.webContents.send(CHANNELS.state, { ...snapshot.state, summonShortcut: this.summonShortcutStatus() });
+        window.webContents.send(CHANNELS.icons, snapshot.icons);
+        if (role === 'settings' && this.office) {
+            window.webContents.send(FEATURE_CHANNELS.aiStateChanged, this.office.ai.getState());
+            window.webContents.send(FEATURE_CHANNELS.clipboardSyncStateChanged, this.office.clipboardSync.getState());
+        }
+    }
     private createWindow(role: WindowRole, options: BrowserWindowConstructorOptions): BrowserWindow {
-        const window = new BrowserWindow({ ...options, show: false, icon: path.join(this.directory, 'assets', 'icon.png'),
+        const window = new BrowserWindow({ paintWhenInitiallyHidden: false, ...options, show: false, icon: path.join(this.directory, 'assets', 'icon.png'),
             webPreferences: { preload: path.join(this.directory, 'preload.cjs'), sandbox: true, contextIsolation: true,
                 nodeIntegration: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false } });
         this.roles.set(window.webContents.id, role);
@@ -247,28 +316,36 @@ export class DesktopApplication {
         window.webContents.on('will-navigate', event => event.preventDefault());
         window.webContents.on('will-frame-navigate', event => event.preventDefault());
         window.webContents.on('will-attach-webview', event => event.preventDefault());
-        window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-        window.webContents.session.setPermissionCheckHandler(() => false);
-        window.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
-            (_details, callback) => callback({ cancel: true }));
+        if (!this.sessionHardened) {
+            this.sessionHardened = true;
+            window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+            window.webContents.session.setPermissionCheckHandler(() => false);
+            window.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
+                (_details, callback) => callback({ cancel: true }));
+        }
         window.webContents.on('before-input-event', (_event, input) => {
             if (input.key === 'Escape' && input.type === 'keyDown') this.host?.closeExpanded();
             if (process.platform !== 'win32') this.host?.setFallbackControl(input.control || (input.key === 'Control' && input.type === 'keyDown'));
         });
+        if (role !== 'widget') {
+            window.on('show', () => this.syncWindowSnapshot(window, role));
+        }
         const id = window.webContents.id;
         window.on('closed', () => this.roles.delete(id));
-        window.on('close', event => {
-            if (!this.quitting) {
-                event.preventDefault(); window.hide();
-                if (role === 'widget') this.host?.setVisible(false);
-                if (role === 'expanded') this.host?.closeExpanded();
-            }
-        });
+        if (role === 'widget' || role === 'clipboard-quick') {
+            window.on('close', event => {
+                if (!this.quitting) {
+                    event.preventDefault(); window.hide();
+                    if (role === 'widget') this.host?.setVisible(false);
+                }
+            });
+        }
         return window;
     }
     private broadcast(channel: string, value: unknown): void {
-        for (const window of [this.widget, this.settings, this.expanded, this.office?.libraryWindow]) {
-            if (window && !window.isDestroyed()) window.webContents.send(channel, value);
+        if (this.widget && !this.widget.isDestroyed()) this.widget.webContents.send(channel, value);
+        for (const window of [this.settings, this.expanded, this.office?.libraryWindow]) {
+            if (window && !window.isDestroyed() && window.isVisible()) window.webContents.send(channel, value);
         }
     }
     private broadcastError(message: string): void {
@@ -292,8 +369,12 @@ export class DesktopApplication {
             controlHeld=input.controlHeld;
             const now = Date.now();
             if(this.office?.isRestoring)this.controlHold.interrupt();
+            const holdInterrupted = this.host.controlHoldReserved||buttons||(input.controlHeld&&Boolean(this.controlInput?.otherHeld()));
+            if(input.available&&Boolean(this.controlInput?.available)&&input.controlHeld&&!holdInterrupted){
+                this.office?.warmClipboardQuick();
+            }
             if(this.controlHold.update({available:input.available&&Boolean(this.controlInput?.available),controlHeld:input.controlHeld,
-                interrupted:this.host.controlHoldReserved||buttons||(input.controlHeld&&Boolean(this.controlInput?.otherHeld()))},performance.now())){
+                interrupted:holdInterrupted},performance.now())){
                 void this.office?.showClipboardQuick().catch(error=>this.host.reportError(error));
             }
             if (now - this.preferenceSample > 1000) { this.reducedMotion = readReducedMotion(); this.preferenceSample = now; }
@@ -328,9 +409,10 @@ export class DesktopApplication {
             manualVisible:this.host.manualVisible,...presentationProtection(state,Boolean(this.settings?.isVisible())||Boolean(this.office?.isCubeAIVisible)),now});
         this.wasCollapsed = result.collapsed;
         if (result.handle) {
+            this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer);
             const ready = this.showEdgeHandle(result.handle);
             this.host.setPresentationHidden(ready && this.host.manualVisible);
-        } else { this.edgeWindow?.hide(); this.host.setPresentationHidden(!result.visible && this.host.manualVisible); }
+        } else { this.hideEdgeWindow(); this.host.setPresentationHidden(!result.visible && this.host.manualVisible); }
     }
     private showEdgeHandle(frame: Rect): boolean {
         if (!this.edgeWindow) {
@@ -370,16 +452,17 @@ export class DesktopApplication {
         } catch (error) { if (!window.isDestroyed()) this.host.reportError(error); }
     }
     private revealManually(): void {
-        this.presentation.reveal(); this.wasCollapsed = false; this.edgeWindow?.hide(); this.host.setPresentationHidden(false); this.host.setVisible(true);
+        this.presentation.reveal(); this.wasCollapsed = false; this.hideEdgeWindow(); this.host.setPresentationHidden(false); this.host.setVisible(true);
     }
     showSettings(page?: string): void {
         if (page) this.pendingSettingsPage = page;
-        if (!this.settings) {
+        this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer);
+        if (!this.settings || this.settings.isDestroyed()) {
             const supportsAcrylic = process.platform === 'win32' && Number(release().split('.')[2]) >= 22621;
-            this.settings = this.createWindow('settings', { title: 'T-Cube · 设置', width: 1060, height: 780, minWidth: 800, minHeight: 580,
+            const window = this.createWindow('settings', { title: 'T-Cube · 设置', width: 1060, height: 780, minWidth: 800, minHeight: 580,
                 backgroundColor: nativeTheme.shouldUseDarkColors ? '#20252d' : '#eef2f7',
                 backgroundMaterial: supportsAcrylic ? 'acrylic' : undefined, autoHideMenuBar: true });
-            const window = this.settings;
+            this.settings = window;
             const updateMaterial = () => {
                 const solid = nativeTheme.prefersReducedTransparency || nativeTheme.inForcedColorsMode;
                 if (supportsAcrylic) window.setBackgroundMaterial(solid ? 'none' : 'acrylic');
@@ -387,13 +470,21 @@ export class DesktopApplication {
             };
             updateMaterial();
             nativeTheme.on('updated', updateMaterial);
-            window.once('closed', () => nativeTheme.removeListener('updated', updateMaterial));
-            void this.settings.loadFile(this.html('settings')).then(() => {
-                this.settings?.show(); this.settings?.focus();
-                if (this.pendingSettingsPage && this.settings && !this.settings.isDestroyed()) {
+            window.on('show', () => { this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer); });
+            window.on('hide', () => this.scheduleSettingsDispose());
+            window.once('closed', () => {
+                nativeTheme.removeListener('updated', updateMaterial);
+                this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer);
+                if (this.settings === window) this.settings = null;
+                this.applicationCatalog?.releaseCache();
+            });
+            void window.loadFile(this.html('settings')).then(() => {
+                if (window.isDestroyed() || this.settings !== window) return;
+                window.show(); window.focus();
+                if (this.pendingSettingsPage) {
                     const targetPage = this.pendingSettingsPage;
                     this.pendingSettingsPage = null;
-                    this.settings.webContents.send(FEATURE_CHANNELS.selectSettingsPage, targetPage);
+                    window.webContents.send(FEATURE_CHANNELS.selectSettingsPage, targetPage);
                 }
             }).catch(error => this.host.reportError(error));
         } else {
@@ -406,19 +497,27 @@ export class DesktopApplication {
         }
         this.host?.closeExpanded();
         this.office?.dismissCubeAI();
-        if (this.host) { this.presentation.reset(); this.wasCollapsed = false; this.edgeWindow?.hide(); this.host.setPresentationHidden(false); }
+        if (this.host) { this.presentation.reset(); this.wasCollapsed = false; this.hideEdgeWindow(); this.host.setPresentationHidden(false); }
     }
     private showExpanded(_face: Face): void {
         const frame = this.widget.getBounds(), work = screen.getDisplayMatching(frame).workArea;
         const width = 244, height = 272;
         const bounds = { x: Math.round(Math.max(work.x, Math.min(frame.x + frame.width / 2 - width / 2, work.x + work.width - width))),
             y: Math.round(Math.max(work.y, Math.min(frame.y + frame.height / 2 - height / 2, work.y + work.height - height))), width, height };
-        if (!this.expanded) {
-            this.expanded = this.createWindow('expanded', { title: 'T-Cube Expanded', ...bounds, transparent: true, backgroundColor: '#00000000',
+        this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer);
+        if (!this.expanded || this.expanded.isDestroyed()) {
+            const window = this.createWindow('expanded', { title: 'T-Cube Expanded', ...bounds, transparent: true, backgroundColor: '#00000000',
                 frame: false, resizable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false });
-            this.expanded.on('blur', () => this.host.closeExpanded());
-            void this.expanded.loadFile(this.html('expanded')).then(() => {
-                if (this.host.snapshot.state.expandedFace !== null) { this.expanded?.show(); this.expanded?.focus(); }
+            this.expanded = window;
+            window.on('blur', () => this.host.closeExpanded());
+            window.on('show', () => { this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer); });
+            window.on('hide', () => this.scheduleExpandedDispose());
+            window.once('closed', () => {
+                this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer);
+                if (this.expanded === window) this.expanded = null;
+            });
+            void window.loadFile(this.html('expanded')).then(() => {
+                if (!window.isDestroyed() && this.expanded === window && this.host.snapshot.state.expandedFace !== null) { window.show(); window.focus(); }
             }).catch(error => this.host.reportError(error));
         } else { this.expanded.setBounds(bounds); this.expanded.show(); this.expanded.focus(); }
     }
@@ -474,7 +573,7 @@ export class DesktopApplication {
         }
     }
     private toggleWidget(): void {
-        if (this.host.snapshot.state.visible) { this.wasCollapsed = false; this.host.setVisible(false); this.edgeWindow?.hide(); } else this.revealManually();
+        if (this.host.snapshot.state.visible) { this.wasCollapsed = false; this.host.setVisible(false); this.hideEdgeWindow(); } else this.revealManually();
     }
     private scheduleDisplayInputRefresh(delayMs = 400): void {
         if (this.quitting || !this.displayInputService) return;
@@ -541,5 +640,5 @@ export class DesktopApplication {
             { type: 'separator' }, { label: '退出 T-Cube', click: () => app.quit() }
         ]));
     }
-    dispose(): void { if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.handleSystemSuspend); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
+    dispose(): void { this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer); this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer); this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer); this.applicationCatalog?.releaseCache(); if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.handleSystemSuspend); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
 }
