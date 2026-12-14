@@ -1,0 +1,431 @@
+import CubeCore
+import Foundation
+import Testing
+
+private final class InMemoryEntitlementLedger: CollectibleEntitlementLedger, @unchecked Sendable {
+    private let lock = NSLock()
+    var storedAnchor: StarterGrantAnchor?
+    var readError: Error?
+    var writeError: Error?
+    private(set) var readCount = 0
+    private(set) var writeCount = 0
+
+    init(anchor: StarterGrantAnchor? = nil) {
+        self.storedAnchor = anchor
+    }
+
+    func readStarterGrant() throws -> StarterGrantAnchor? {
+        lock.lock()
+        defer { lock.unlock() }
+        readCount += 1
+        if let readError {
+            throw readError
+        }
+        return storedAnchor
+    }
+
+    func recordStarterGrant(_ anchor: StarterGrantAnchor) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        writeCount += 1
+        if let writeError {
+            throw writeError
+        }
+        storedAnchor = anchor
+    }
+}
+
+private struct FixedRollRNG: RandomNumberGenerator {
+    private let word: UInt64
+
+    init(roll: UInt64, upperBound: UInt64 = UInt64(CollectibleCatalog.totalDropWeight)) {
+        precondition(upperBound > 0 && roll < upperBound)
+        // Pick `word = floor(((roll + 1) * 2^64 - 1) / upperBound)` so
+        // `(word * upperBound) >> 64 == roll` and `(word * upperBound) mod 2^64 >= 2^64 - upperBound`,
+        // avoiding Lemire rejection inside `RandomNumberGenerator.next(upperBound:)`.
+        let (quotient, _) = upperBound.dividingFullWidth((high: roll, low: UInt64.max))
+        self.word = quotient
+    }
+
+    mutating func next() -> UInt64 {
+        word
+    }
+}
+
+struct CollectibleStoreTests {
+    private func makeTempDirectory() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TCubeCollectibleTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    @Test func rarityOrderAndDropWeights() {
+        #expect(CollectibleRarity.allCases == [.r, .sr, .ssr, .ur, .sp])
+        #expect(CollectibleRarity.r < .sr)
+        #expect(CollectibleRarity.sr < .ssr)
+        #expect(CollectibleRarity.ssr < .ur)
+        #expect(CollectibleRarity.ur < .sp)
+        #expect(!(CollectibleRarity.sp < .r))
+
+        let specs = CollectibleCatalog.all
+        #expect(specs.count == 5)
+        #expect(specs.map(\.dropWeight) == [42, 30, 16, 9, 3])
+        #expect(specs.reduce(0) { $0 + $1.dropWeight } == 100)
+
+        let boundaries: [(UInt64, CollectibleThemeID, CollectibleRarity)] = [
+            (0, .quantumFrost, .r),
+            (41, .quantumFrost, .r),
+            (42, .fusionCore, .sr),
+            (71, .fusionCore, .sr),
+            (72, .arcOverdrive, .ssr),
+            (87, .arcOverdrive, .ssr),
+            (88, .astralPrism, .ur),
+            (96, .astralPrism, .ur),
+            (97, .eventHorizon, .sp),
+            (99, .eventHorizon, .sp)
+        ]
+
+        for roll in UInt64(0)..<UInt64(CollectibleCatalog.totalDropWeight) {
+            var rng = FixedRollRNG(roll: roll)
+            #expect(Int.random(in: 0..<CollectibleCatalog.totalDropWeight, using: &rng) == Int(roll))
+        }
+
+        for (roll, expectedID, expectedRarity) in boundaries {
+            var rng = FixedRollRNG(roll: roll)
+            let drawn = CollectibleCatalog.draw(using: &rng)
+            #expect(drawn.id == expectedID)
+            #expect(drawn.rarity == expectedRarity)
+        }
+    }
+
+    @Test func firstLaunchGrantsSingleStarterTicketAndWritesBothAnchors() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let ledger = InMemoryEntitlementLedger()
+        let store = CollectibleStore(url: fileURL, ledger: ledger)
+
+        let state = try store.loadOrBootstrap().get()
+        #expect(state.version == 1)
+        #expect(state.starterGrant.issued == true)
+        #expect(state.starterGrant.grantId != nil)
+        #expect(state.starterGrant.grantId?.isEmpty == false)
+        #expect(state.drawTickets == 1)
+        #expect(state.equippedThemeId == nil)
+        #expect(state.effectiveEquippedThemeID == nil)
+        #expect(state.owned.isEmpty)
+        #expect(state.stats == CollectibleStats(totalDraws: 0, pityCounter: 0))
+        #expect(state.history.isEmpty)
+
+        #expect(FileManager.default.fileExists(atPath: fileURL.path))
+        #expect(ledger.storedAnchor?.issued == true)
+        #expect(ledger.storedAnchor?.grantId == state.starterGrant.grantId)
+        #expect(ledger.writeCount == 1)
+
+        // Verify exact JSON schema keys on disk (Spec §6.2)
+        let data = try Data(contentsOf: fileURL)
+        let jsonObject = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(jsonObject["version"] as? Int == 1)
+        #expect(jsonObject["drawTickets"] as? Int == 1)
+        #expect(jsonObject["equippedThemeId"] is NSNull)
+        #expect(jsonObject["starterGrant"] is [String: Any])
+        #expect(jsonObject["owned"] is [String: Any])
+        #expect(jsonObject["stats"] is [String: Any])
+        #expect(jsonObject["history"] is [Any])
+    }
+
+    @Test func reinstallWithDeletedFileDoesNotRegrantStarterTicket() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let originalGrantID = UUID().uuidString.lowercased()
+        let originalDate = Date(timeIntervalSince1970: 1_765_756_800)
+        let ledger = InMemoryEntitlementLedger(
+            anchor: StarterGrantAnchor(issued: true, grantId: originalGrantID, issuedAt: originalDate)
+        )
+        let store = CollectibleStore(url: fileURL, ledger: ledger)
+
+        let state = try store.loadOrBootstrap().get()
+        #expect(state.starterGrant.issued == true)
+        #expect(state.starterGrant.grantId == originalGrantID)
+        #expect(state.drawTickets == 0)
+        #expect(FileManager.default.fileExists(atPath: fileURL.path))
+    }
+
+    @Test func upgradeWithExistingFileBackfillsMissingLedgerAnchor() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let grantID = UUID().uuidString.lowercased()
+        let existingJSON = """
+        {
+          "version": 1,
+          "starterGrant": {
+            "issued": true,
+            "grantId": "\(grantID)",
+            "issuedAt": "2026-12-15T00:00:00Z"
+          },
+          "drawTickets": 0,
+          "equippedThemeId": "quantumFrost",
+          "owned": {
+            "quantumFrost": {
+              "firstObtainedAt": "2026-12-15T00:05:00Z",
+              "count": 1
+            }
+          },
+          "stats": {
+            "totalDraws": 1,
+            "pityCounter": 0
+          },
+          "history": [
+            {
+              "id": "\(UUID().uuidString.lowercased())",
+              "themeId": "quantumFrost",
+              "rarity": "R",
+              "source": "starter",
+              "drawnAt": "2026-12-15T00:05:00Z"
+            }
+          ]
+        }
+        """
+        try Data(existingJSON.utf8).write(to: fileURL)
+
+        let ledger = InMemoryEntitlementLedger()
+        let store = CollectibleStore(url: fileURL, ledger: ledger)
+        let state = try store.loadOrBootstrap().get()
+
+        #expect(state.starterGrant.issued == true)
+        #expect(state.drawTickets == 0)
+        #expect(state.effectiveEquippedThemeID == .quantumFrost)
+        #expect(ledger.storedAnchor?.issued == true)
+        #expect(ledger.storedAnchor?.grantId == grantID)
+    }
+
+    @Test func ledgerWriteFailureFailsClosedWithoutGrantingTicket() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let ledger = InMemoryEntitlementLedger()
+        ledger.writeError = CollectibleStoreError.ledgerUnavailable("permission denied")
+        let store = CollectibleStore(url: fileURL, ledger: ledger)
+
+        let result = store.loadOrBootstrap()
+        switch result {
+        case .success:
+            Issue.record("Expected loadOrBootstrap to fail closed when ledger write fails")
+        case .failure(let error):
+            #expect(error as? CollectibleStoreError == .ledgerUnavailable("permission denied"))
+        }
+        #expect(!FileManager.default.fileExists(atPath: fileURL.path))
+    }
+
+    @Test func corruptOrUnsupportedFileStaysReadOnlyAndUnmodified() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // 1. Corrupt JSON
+        let corruptURL = dir.appendingPathComponent("corrupt.json")
+        let corruptBytes = Data("{not valid json".utf8)
+        try corruptBytes.write(to: corruptURL)
+        let corruptStore = CollectibleStore(url: corruptURL, ledger: InMemoryEntitlementLedger())
+
+        switch corruptStore.loadOrBootstrap() {
+        case .success:
+            Issue.record("Expected corrupt JSON to fail")
+        case .failure(let error):
+            #expect(error as? CollectibleStoreError == .corruptFile)
+        }
+        #expect(try Data(contentsOf: corruptURL) == corruptBytes)
+        #expect(throws: CollectibleStoreError.readOnlyProtected) {
+            _ = try corruptStore.draw()
+        }
+        #expect(throws: CollectibleStoreError.readOnlyProtected) {
+            _ = try corruptStore.equip(.quantumFrost)
+        }
+        #expect(try Data(contentsOf: corruptURL) == corruptBytes)
+
+        // 2. Unsupported future version
+        let futureURL = dir.appendingPathComponent("future.json")
+        let futureBytes = Data(#"{"version": 99, "future": true}"#.utf8)
+        try futureBytes.write(to: futureURL)
+        let futureStore = CollectibleStore(url: futureURL, ledger: InMemoryEntitlementLedger())
+
+        switch futureStore.loadOrBootstrap() {
+        case .success:
+            Issue.record("Expected version 99 to fail")
+        case .failure(let error):
+            #expect(error as? CollectibleStoreError == .unsupportedVersion(99))
+        }
+        #expect(try Data(contentsOf: futureURL) == futureBytes)
+        #expect(throws: CollectibleStoreError.readOnlyProtected) {
+            _ = try futureStore.draw()
+        }
+        #expect(throws: CollectibleStoreError.readOnlyProtected) {
+            _ = try futureStore.equip(nil)
+        }
+        #expect(try Data(contentsOf: futureURL) == futureBytes)
+    }
+
+    @Test func drawAtomicallyPersistsTicketDecrementAndOwnership() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let ledger = InMemoryEntitlementLedger()
+        let store = CollectibleStore(url: fileURL, ledger: ledger)
+
+        _ = try store.loadOrBootstrap().get()
+        var rng = FixedRollRNG(roll: 98) // SP: eventHorizon
+        let (updated, record) = try store.draw(using: &rng)
+
+        #expect(record.themeId == .eventHorizon)
+        #expect(record.rarity == .sp)
+        #expect(record.source == "starter")
+        #expect(updated.drawTickets == 0)
+        #expect(updated.stats.totalDraws == 1)
+        #expect(updated.owned[CollectibleThemeID.eventHorizon.rawValue]?.count == 1)
+        #expect(updated.history == [record])
+
+        // Verify persisted immediately on disk via a fresh store reload
+        let reloaded = try CollectibleStore(url: fileURL, ledger: ledger).reload().get()
+        #expect(reloaded == updated)
+
+        // Second draw must fail without tickets and preserve state
+        #expect(throws: CollectibleStoreError.noTicketsAvailable) {
+            _ = try store.draw(using: &rng)
+        }
+        let afterFailedDraw = try CollectibleStore(url: fileURL, ledger: ledger).reload().get()
+        #expect(afterFailedDraw.drawTickets == 0)
+        #expect(afterFailedDraw.stats.totalDraws == 1)
+    }
+
+    @Test func equipRejectsUnownedAndSanitizesHandEditedEquippedID() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let ledger = InMemoryEntitlementLedger()
+        let store = CollectibleStore(url: fileURL, ledger: ledger)
+
+        _ = try store.loadOrBootstrap().get()
+        #expect(throws: CollectibleStoreError.themeNotOwned(.eventHorizon)) {
+            _ = try store.equip(.eventHorizon)
+        }
+
+        // Draw quantumFrost (roll 0) and equip / unequip it
+        var rng = FixedRollRNG(roll: 0)
+        _ = try store.draw(using: &rng)
+        let equipped = try store.equip(.quantumFrost)
+        #expect(equipped.effectiveEquippedThemeID == .quantumFrost)
+        let unequipped = try store.equip(nil)
+        #expect(unequipped.effectiveEquippedThemeID == nil)
+        #expect(unequipped.owned[CollectibleThemeID.quantumFrost.rawValue]?.count == 1)
+
+        // Simulate hand-edited JSON with unowned equippedThemeId
+        let handEditedJSON = """
+        {
+          "version": 1,
+          "starterGrant": {
+            "issued": true,
+            "grantId": "\(UUID().uuidString.lowercased())",
+            "issuedAt": "2026-12-15T00:00:00Z"
+          },
+          "drawTickets": 0,
+          "equippedThemeId": "eventHorizon",
+          "owned": {
+            "quantumFrost": {
+              "firstObtainedAt": "2026-12-15T00:05:00Z",
+              "count": 1
+            }
+          },
+          "stats": {
+            "totalDraws": 1,
+            "pityCounter": 0
+          },
+          "history": []
+        }
+        """
+        try Data(handEditedJSON.utf8).write(to: fileURL)
+
+        let reloaded = try store.reload().get()
+        #expect(reloaded.effectiveEquippedThemeID == nil)
+        #expect(reloaded.owned[CollectibleThemeID.quantumFrost.rawValue]?.count == 1)
+    }
+
+    @Test func concurrentDrawWithSingleTicketAllowsOnlyOneSuccess() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let ledger = InMemoryEntitlementLedger()
+        let store = CollectibleStore(url: fileURL, ledger: ledger)
+
+        let initial = try store.loadOrBootstrap().get()
+        #expect(initial.drawTickets == 1)
+
+        let results: [Result<CollectibleDrawRecord, Error>] = await withTaskGroup(
+            of: Result<CollectibleDrawRecord, Error>.self
+        ) { group in
+            for _ in 0..<2 {
+                group.addTask {
+                    do {
+                        let (_, record) = try store.draw()
+                        return .success(record)
+                    } catch {
+                        return .failure(error)
+                    }
+                }
+            }
+
+            var collected: [Result<CollectibleDrawRecord, Error>] = []
+            for await outcome in group {
+                collected.append(outcome)
+            }
+            return collected
+        }
+
+        let successes = results.compactMap { result -> CollectibleDrawRecord? in
+            if case .success(let record) = result { return record }
+            return nil
+        }
+        let failures = results.compactMap { result -> CollectibleStoreError? in
+            if case .failure(let error) = result { return error as? CollectibleStoreError }
+            return nil
+        }
+
+        #expect(successes.count == 1)
+        #expect(failures == [.noTicketsAvailable])
+
+        let persisted = try CollectibleStore(url: fileURL, ledger: ledger).reload().get()
+        #expect(persisted.drawTickets == 0)
+        #expect(persisted.stats.totalDraws == 1)
+        #expect(persisted.history == successes)
+    }
+
+    @Test func userDefaultsLedgerRoundTripAndReinstallProtection() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let suiteName = "local.tcube.launcher.collectibles.test.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
+
+        let ledger = UserDefaultsEntitlementLedger(suiteName: suiteName)
+        #expect(try ledger.readStarterGrant() == nil)
+
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let store = CollectibleStore(url: fileURL, ledger: ledger)
+        let first = try store.loadOrBootstrap().get()
+        #expect(first.drawTickets == 1)
+        #expect(first.starterGrant.issued == true)
+
+        let recorded = try #require(try ledger.readStarterGrant())
+        #expect(recorded.issued == true)
+        #expect(recorded.grantId == first.starterGrant.grantId)
+        #expect(recorded.issuedAt == first.starterGrant.issuedAt)
+
+        // Simulate reinstall by deleting collectibles.json while keeping UserDefaults anchor
+        try FileManager.default.removeItem(at: fileURL)
+        let reinstalled = try CollectibleStore(url: fileURL, ledger: ledger).loadOrBootstrap().get()
+        #expect(reinstalled.starterGrant.issued == true)
+        #expect(reinstalled.starterGrant.grantId == first.starterGrant.grantId)
+        #expect(reinstalled.drawTickets == 0)
+    }
+}
