@@ -1,0 +1,120 @@
+export const COLLECTIBLE_RARITIES = ['R', 'SR', 'SSR', 'UR', 'SP'] as const;
+export type CollectibleRarity = typeof COLLECTIBLE_RARITIES[number];
+
+export const COLLECTIBLE_RARITY_ORDER: Record<CollectibleRarity, number> = {
+    R: 0,
+    SR: 1,
+    SSR: 2,
+    UR: 3,
+    SP: 4,
+};
+
+export function compareCollectibleRarity(lhs: CollectibleRarity, rhs: CollectibleRarity): number {
+    return COLLECTIBLE_RARITY_ORDER[lhs] - COLLECTIBLE_RARITY_ORDER[rhs];
+}
+
+export const COLLECTIBLE_THEME_IDS = [
+    'quantumFrost',
+    'fusionCore',
+    'arcOverdrive',
+    'astralPrism',
+    'eventHorizon',
+] as const;
+export type CollectibleThemeId = typeof COLLECTIBLE_THEME_IDS[number];
+
+export interface CollectibleThemeSpec {
+    id: CollectibleThemeId;
+    rarity: CollectibleRarity;
+    displayName: string;
+    englishName: string;
+    summary: string;
+    dropWeight: number;
+    hasInnerCore: boolean;
+    hasOrbitalRings: boolean;
+    hasParticles: boolean;
+    hasFloatingWings: boolean;
+}
+
+export interface CollectiblePresentation {
+    theme: CollectibleThemeId;
+    startedAt: number;
+    isPreview: boolean;
+}
+
+export interface StarterGrantRecord {
+    issued: boolean;
+    grantId: string | null;
+    issuedAt: string | null;
+}
+
+export interface CollectibleOwnership {
+    firstObtainedAt: string;
+    count: number;
+}
+
+export interface CollectibleStats {
+    totalDraws: number;
+    pityCounter: number;
+}
+
+export interface CollectibleDrawRecord {
+    id: string;
+    themeId: CollectibleThemeId;
+    rarity: CollectibleRarity;
+    source: string;
+    drawnAt: string;
+}
+
+export interface CollectibleState {
+    version: 1;
+    starterGrant: StarterGrantRecord;
+    drawTickets: number;
+    equippedThemeId: CollectibleThemeId | null;
+    owned: Partial<Record<CollectibleThemeId, CollectibleOwnership>>;
+    stats: CollectibleStats;
+    history: CollectibleDrawRecord[];
+}
+
+export interface CollectibleSnapshot {
+    state: CollectibleState;
+    readOnlyError: string | null;
+    storagePath: string;
+    effectiveEquippedThemeId: CollectibleThemeId | null;
+}
+
+export interface CollectibleDrawResult {
+    snapshot: CollectibleSnapshot;
+    record: CollectibleDrawRecord;
+}
+
+export interface CollectibleBridge {
+    getCollectibles(): Promise<CollectibleSnapshot>;
+    drawCollectible(): Promise<CollectibleDrawResult>;
+    equipCollectible(themeId: CollectibleThemeId | null): Promise<CollectibleSnapshot>;
+    previewCollectible(themeId: CollectibleThemeId | null): Promise<void>;
+    replayCollectibleAwakening(): Promise<void>;
+    reloadCollectibles(): Promise<CollectibleSnapshot>;
+    revealCollectiblesFile(): Promise<void>;
+    onCollectibles(callback: (snapshot: CollectibleSnapshot) => void): () => void;
+}
+
+export function createEmptyCollectibleState(): CollectibleState {
+    return {
+        version: 1,
+        starterGrant: { issued: false, grantId: null, issuedAt: null },
+        drawTickets: 0,
+        equippedThemeId: null,
+        owned: {},
+        stats: { totalDraws: 0, pityCounter: 0 },
+        history: [],
+    };
+}
+
+export function isCollectibleOwned(state: CollectibleState, themeId: CollectibleThemeId): boolean {
+    return (state.owned[themeId]?.count ?? 0) > 0;
+}
+
+export function resolveEffectiveEquippedThemeId(state: CollectibleState): CollectibleThemeId | null {
+    if (!state.equippedThemeId) return null;
+    return isCollectibleOwned(state, state.equippedThemeId) ? state.equippedThemeId : null;
+}

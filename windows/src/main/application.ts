@@ -6,7 +6,9 @@ import type { DisplayPositionPersistence } from './display-position-store';
 import { HoverGeometry } from '../core/hover';
 import type { ConfigurationStore } from '../core/store';
 import type { InputState } from '../native/win32';
+import type { CollectibleDrawResult, CollectiblePresentation, CollectibleSnapshot, CollectibleThemeId } from '../shared/collectibles';
 import type { Configuration, Face, Hit, LauncherItem, Placement, Point, Rect, RotationDrag, Snapshot, TargetRequest, URLTargetRequest, ViewState } from '../shared/contracts';
+import { CollectibleStoreError, type CollectibleStore } from './collectible-store';
 
 export interface HostServices {
     platform: string;
@@ -32,6 +34,31 @@ export interface HostServices {
     chooseTarget(request: TargetRequest): Promise<string[]>;
     quit(): void;
     refreshIcons(configuration: Configuration): Promise<Record<string, string>>;
+    collectibles?: CollectibleStore;
+    collectiblePreviewDurationMs?: number;
+    nowMs?: () => number;
+    collectiblesChanged?(snapshot: CollectibleSnapshot): void;
+    revealCollectiblesFile?(filePath: string): Promise<void> | void;
+}
+function hasClassicAppearanceChange(previous: Configuration, next: Configuration): boolean {
+    if (
+        previous.appearance.primaryHex !== next.appearance.primaryHex ||
+        previous.appearance.secondaryHex !== next.appearance.secondaryHex ||
+        previous.appearance.glowIntensity !== next.appearance.glowIntensity ||
+        previous.appearance.surfaceStyle !== next.appearance.surfaceStyle ||
+        previous.appearance.material !== next.appearance.material
+    ) {
+        return true;
+    }
+    if (!previous.themeCycle.isEnabled && next.themeCycle.isEnabled) return true;
+    if (next.themeCycle.isEnabled) {
+        return (
+            previous.themeCycle.intervalSeconds !== next.themeCycle.intervalSeconds ||
+            previous.themeCycle.themes.length !== next.themeCycle.themes.length ||
+            previous.themeCycle.themes.some((theme, index) => theme !== next.themeCycle.themes[index])
+        );
+    }
+    return false;
 }
 interface Gesture {
     id: number; button: 0 | 2; origin: Point; frame: Rect; movedFrame: Rect;
@@ -84,15 +111,39 @@ export class LauncherHost {
     private pointer: Point | null = null;
     private readonly pendingSideEffects = new Set<Promise<void>>();
     private readonly pendingPersistence = new Set<Promise<unknown>>();
+    private readonly collectibles: CollectibleStore | null;
+    private collectiblesInitialized = false;
+    private collectiblePreview: CollectiblePresentation | null = null;
+    private collectibleAwakeningStartedAt = 0;
+    private previewTimer: NodeJS.Timeout | null = null;
+    private previewToken = 0;
+    private drawInFlight = false;
     constructor(private readonly store: ConfigurationStore, private readonly services: HostServices) {
+        this.collectibles = services.collectibles ?? null;
         this.configuration = store.snapshot;
         const size = 164 * this.configuration.scale;
         this.geometry = new HoverGeometry({ ...(this.configuration.windowPosition ?? { x: 120, y: 120 }), width: size, height: size }, this.configuration.hover, services.screens, () => this.elapsed);
         this.geometry.onUserPositionCommit = point => { this.position = point; };
         this.publish();
     }
+    get drawTickets(): number {
+        if (!this.collectibles) return 0;
+        const snap = this.collectibles.snapshot;
+        if (this.collectibles.isReadOnly || snap.readOnlyError !== null) return 0;
+        return Math.max(0, snap.state.drawTickets);
+    }
+    get activeCollectiblePresentation(): CollectiblePresentation | undefined {
+        if (this.collectiblePreview) return { ...this.collectiblePreview };
+        if (!this.collectibles) return undefined;
+        const snap = this.collectibles.snapshot;
+        if (this.collectibles.isReadOnly || snap.readOnlyError !== null) return undefined;
+        const equipped = snap.effectiveEquippedThemeId;
+        if (!equipped) return undefined;
+        return { theme: equipped, startedAt: this.collectibleAwakeningStartedAt, isPreview: false };
+    }
     get snapshot(): Snapshot {
         const resolved = resolveAppearance(this.configuration, this.elapsed - this.cycleEpoch);
+        const collectible = this.activeCollectiblePresentation;
         const interactionActive = Boolean(this.gesture && !this.gesture.released);
         let pointer: Point | null = null;
         if (resolved.appearance.material === 'slime' && this.visible && this.geometry.hovered && !interactionActive && this.pointer) {
@@ -108,7 +159,7 @@ export class LauncherHost {
             if (x >= 0 && x < 1 && y >= 0 && y < 1) hoverPointer = { x, y };
         }
         return { state: { idlePowerSaving: this.idlePowerSaving, summonShortcut: this.services.summonShortcutStatus?.(), configuration: structuredClone(this.configuration), displayedAppearance: resolved.appearance,
-            activeTheme: resolved.theme, hovered: this.geometry.hovered, pointer, hoverPointer, controlHeld: this.controlHeld,
+            activeTheme: resolved.theme, ...(collectible ? { collectible } : {}), hovered: this.geometry.hovered, pointer, hoverPointer, controlHeld: this.controlHeld,
             interactionActive, rotationDrag: this.rotationDrag, reducedMotion: this.reducedMotion,
             visible: this.visible && !this.presentationHidden, expandedFace: this.expandedFace, platform: this.services.platform }, icons: { ...this.icons } };
     }
@@ -253,12 +304,176 @@ export class LauncherHost {
     }
     async applyConfiguration(input: Configuration): Promise<void> {
         // Renderers may change preferences, but only explicit target operations can edit groups.
-        await this.update(current => normalizeConfiguration({ ...input, groups: current.groups, windowPosition: current.windowPosition }));
+        let classicAppearanceChanged = false;
+        await this.update(current => {
+            const next = normalizeConfiguration({ ...input, groups: current.groups, windowPosition: current.windowPosition });
+            classicAppearanceChanged = hasClassicAppearanceChange(current, next);
+            return next;
+        });
+        if (classicAppearanceChanged) {
+            await this.clearEquippedForClassicAppearance();
+        }
         const size = 164 * this.configuration.scale;
         this.geometry.configure({ width: size, height: size }, this.configuration.hover);
         if (this.displayPositionsInitialized && this.services.displays) this.restoreDisplayFrame();
         if (this.visible && this.pointer && (!this.configuration.hover.isEnabled || this.configuration.hover.delaySeconds === 0)) this.geometry.pointerChanged(this.pointer);
         this.publish();
+    }
+    private nowMs(): number {
+        return this.services.nowMs ? this.services.nowMs() : Date.now();
+    }
+    private requireCollectibleStore(): CollectibleStore {
+        if (!this.collectibles) throw new Error('收藏系统未初始化');
+        return this.collectibles;
+    }
+    private async trackPersistence<T>(promise: Promise<T>): Promise<T> {
+        this.pendingPersistence.add(promise);
+        try { return await promise; }
+        finally { this.pendingPersistence.delete(promise); }
+    }
+    private cancelPreviewTimer(): void {
+        this.previewToken += 1;
+        if (this.previewTimer) {
+            clearTimeout(this.previewTimer);
+            this.previewTimer = null;
+        }
+    }
+    private startPreviewPresentation(theme: CollectibleThemeId, updateAwakeningEpoch: boolean): void {
+        this.cancelPreviewTimer();
+        const token = this.previewToken;
+        const epoch = this.nowMs();
+        if (updateAwakeningEpoch) this.collectibleAwakeningStartedAt = epoch;
+        this.collectiblePreview = { theme, startedAt: epoch, isPreview: true };
+        this.publish();
+
+        const duration = this.services.collectiblePreviewDurationMs ?? 10_000;
+        const timer = setTimeout(() => {
+            if (this.previewToken !== token) return;
+            this.previewTimer = null;
+            this.collectiblePreview = null;
+            this.publish();
+        }, duration);
+        timer.unref?.();
+        this.previewTimer = timer;
+    }
+    private async clearEquippedForClassicAppearance(): Promise<void> {
+        this.cancelPreviewTimer();
+        const hadPreview = this.collectiblePreview !== null;
+        this.collectiblePreview = null;
+        if (!this.collectibles) {
+            if (hadPreview) this.publish();
+            return;
+        }
+        const current = this.collectibles.snapshot;
+        if (this.collectibles.isReadOnly || current.readOnlyError !== null) {
+            if (hadPreview) this.publish();
+            return;
+        }
+        if (current.state.equippedThemeId !== null) {
+            const updated = await this.trackPersistence(this.collectibles.equip(null));
+            this.services.collectiblesChanged?.(updated);
+            this.publish();
+            return;
+        }
+        if (hadPreview) this.publish();
+    }
+    async initializeCollectibles(): Promise<CollectibleSnapshot> {
+        const store = this.requireCollectibleStore();
+        const snap = await this.trackPersistence(store.loadOrBootstrap());
+        this.collectiblesInitialized = true;
+        this.publish();
+        this.services.collectiblesChanged?.(snap);
+        return snap;
+    }
+    async getCollectibles(): Promise<CollectibleSnapshot> {
+        const store = this.requireCollectibleStore();
+        if (!this.collectiblesInitialized) {
+            return await this.initializeCollectibles();
+        }
+        return store.snapshot;
+    }
+    async drawCollectible(): Promise<CollectibleDrawResult> {
+        const store = this.requireCollectibleStore();
+        if (!this.collectiblesInitialized) {
+            await this.initializeCollectibles();
+        }
+        if (this.drawInFlight) {
+            throw new CollectibleStoreError('noTicketsAvailable', '当前没有可用的星穹抽卡次数。');
+        }
+        this.drawInFlight = true;
+        try {
+            const result = await this.trackPersistence(store.draw());
+            this.startPreviewPresentation(result.record.themeId, true);
+            this.services.collectiblesChanged?.(result.snapshot);
+            return result;
+        } finally {
+            this.drawInFlight = false;
+        }
+    }
+    async equipCollectible(themeId: CollectibleThemeId | null): Promise<CollectibleSnapshot> {
+        const store = this.requireCollectibleStore();
+        if (!this.collectiblesInitialized) {
+            await this.initializeCollectibles();
+        }
+        const updated = await this.trackPersistence(store.equip(themeId));
+        this.cancelPreviewTimer();
+        this.collectiblePreview = null;
+        if (themeId !== null) {
+            this.collectibleAwakeningStartedAt = this.nowMs();
+        }
+        this.publish();
+        this.services.collectiblesChanged?.(updated);
+        return updated;
+    }
+    previewCollectible(themeId: CollectibleThemeId | null): void {
+        if (themeId === null) {
+            this.cancelPreviewTimer();
+            if (this.collectiblePreview !== null) {
+                this.collectiblePreview = null;
+                this.publish();
+            }
+            return;
+        }
+        this.startPreviewPresentation(themeId, false);
+    }
+    replayCollectibleAwakening(): void {
+        const currentStartedAt = this.collectiblePreview
+            ? this.collectiblePreview.startedAt
+            : this.collectibleAwakeningStartedAt;
+        const epoch = this.services.nowMs
+            ? this.services.nowMs()
+            : Math.max(Date.now(), currentStartedAt + 1);
+        if (this.collectiblePreview) {
+            this.collectibleAwakeningStartedAt = epoch;
+            this.collectiblePreview = { theme: this.collectiblePreview.theme, startedAt: epoch, isPreview: true };
+            this.publish();
+            return;
+        }
+        if (this.collectibles) {
+            const snap = this.collectibles.snapshot;
+            if (!this.collectibles.isReadOnly && snap.readOnlyError === null && snap.effectiveEquippedThemeId) {
+                this.collectibleAwakeningStartedAt = epoch;
+                this.publish();
+            }
+        }
+    }
+    async reloadCollectibles(): Promise<CollectibleSnapshot> {
+        const store = this.requireCollectibleStore();
+        const snap = await this.trackPersistence(store.reload());
+        this.collectiblesInitialized = true;
+        this.publish();
+        this.services.collectiblesChanged?.(snap);
+        return snap;
+    }
+    async revealCollectiblesFile(): Promise<void> {
+        const store = this.requireCollectibleStore();
+        if (!this.services.revealCollectiblesFile) {
+            throw new Error('暂不支持打开收藏存档位置');
+        }
+        await this.services.revealCollectiblesFile(store.filePath);
+    }
+    dispose(): void {
+        this.cancelPreviewTimer();
     }
     /** The archive service has validated and written the complete configuration before this call. */
     async applyImportedConfiguration(input: Configuration): Promise<void> {

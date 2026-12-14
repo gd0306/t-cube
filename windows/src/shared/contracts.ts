@@ -1,9 +1,24 @@
 import type { AIWorkFaceID } from './shortcut-targets';
 import type { ClipboardHistoryBridge } from './clipboard-history';
 import type { ClipboardSyncBridge } from './clipboard-sync';
+import type { CollectibleBridge, CollectiblePresentation } from './collectibles';
 import type { ProductivityBridge } from './productivity';
 import type { MaintenanceBridge, LifecycleBridge } from './maintenance';
 import type { AIAssistantBridge } from './ai-assistant';
+export type {
+    CollectibleBridge,
+    CollectibleDrawRecord,
+    CollectibleDrawResult,
+    CollectibleOwnership,
+    CollectiblePresentation,
+    CollectibleRarity,
+    CollectibleSnapshot,
+    CollectibleState,
+    CollectibleStats,
+    CollectibleThemeId,
+    CollectibleThemeSpec,
+    StarterGrantRecord,
+} from './collectibles';
 export const FACES = ['front', 'right', 'back', 'left', 'top', 'bottom'] as const;
 export type Face = typeof FACES[number];
 export type Placement = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight' | 'center';
@@ -41,6 +56,7 @@ export interface ViewState {
     configuration: Configuration;
     displayedAppearance: Appearance;
     activeTheme: ThemeId | null;
+    collectible?: CollectiblePresentation;
     hovered: boolean;
     /** Native cursor normalized to [0, 1], from the displayed frame's top-left; active slime contact only. */
     pointer: Point | null;
@@ -60,7 +76,7 @@ export interface Hit { face: Face; slot: number | null }
 export interface TargetRequest { face: Face; slot: number; kind: 'application' | 'folder' | 'file' }
 export type URLTargetRequest = { face: Face; slot: number } & ({ kind: 'website'; name: string; url: string } | { kind: 'systemSettings'; settingsId: string } | { kind: 'action'; actionId: string; name?: string });
 export interface InstalledApplication { id: string; name: string; detail: string }
-export interface DesktopBridge extends ProductivityBridge, MaintenanceBridge, LifecycleBridge, ClipboardHistoryBridge, AIAssistantBridge, ClipboardSyncBridge {
+export interface DesktopBridge extends ProductivityBridge, MaintenanceBridge, LifecycleBridge, ClipboardHistoryBridge, AIAssistantBridge, ClipboardSyncBridge, CollectibleBridge {
     getPerformanceSettings(): Promise<{idlePowerSaving:boolean}>;
     setPerformanceSettings(idlePowerSaving:boolean): Promise<void>;
     getSnapshot(): Promise<Snapshot>;

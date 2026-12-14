@@ -902,3 +902,217 @@ test('a pointer exit observed before Ctrl does not reserve a later outside hold'
         assert.equal(sample(1020), true, 'An ordinary completed exit must allow the following outside hold');
     } finally { await f.dispose(); }
 });
+
+test('LauncherHost collectible preview auto-expires back to equipped theme and supports replay', async () => {
+    const { writeFile } = await import('node:fs/promises');
+    const { CollectibleStore, CollectibleStoreError } = await import('../src/main/collectible-store');
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-host-collectibles-'));
+    const collectiblesPath = path.join(dir, 'collectibles.json');
+    await writeFile(
+        collectiblesPath,
+        JSON.stringify({
+            version: 1,
+            starterGrant: { issued: true, grantId: 'g1', issuedAt: '2026-12-15T00:00:00Z' },
+            drawTickets: 1,
+            equippedThemeId: 'quantumFrost',
+            owned: { quantumFrost: { firstObtainedAt: '2026-12-15T00:05:00Z', count: 1 } },
+            stats: { totalDraws: 1, pityCounter: 0 },
+            history: [],
+        }),
+        'utf8',
+    );
+    const ledger = {
+        anchor: { issued: true, grantId: 'g1', issuedAt: '2026-12-15T00:00:00Z' },
+        async readStarterGrant() { return this.anchor; },
+        async recordStarterGrant(anchor: { issued: boolean; grantId: string; issuedAt: string }) { this.anchor = anchor; },
+    };
+    const cStore = new CollectibleStore(collectiblesPath, { ledger, roll: () => 98 });
+    let clockMs = 10_000;
+    const changes: number[] = [];
+    const f = await fixture({
+        collectibles: cStore,
+        collectiblePreviewDurationMs: 40,
+        nowMs: () => clockMs,
+        collectiblesChanged: snap => changes.push(snap.state.drawTickets),
+    });
+    try {
+        await f.host.initializeCollectibles();
+        assert.equal(f.host.drawTickets, 1);
+        assert.deepEqual(f.host.snapshot.state.collectible, {
+            theme: 'quantumFrost',
+            startedAt: 0,
+            isPreview: false,
+        });
+
+        // Preview unowned theme -> temporarily overrides presentation without mutating equippedThemeId.
+        clockMs = 10_500;
+        f.host.previewCollectible('eventHorizon');
+        assert.deepEqual(f.host.snapshot.state.collectible, {
+            theme: 'eventHorizon',
+            startedAt: 10_500,
+            isPreview: true,
+        });
+
+        // Manual stop restores equipped theme immediately.
+        f.host.previewCollectible(null);
+        assert.deepEqual(f.host.snapshot.state.collectible, {
+            theme: 'quantumFrost',
+            startedAt: 0,
+            isPreview: false,
+        });
+
+        // Timer expiry restores equipped theme automatically.
+        clockMs = 11_000;
+        f.host.previewCollectible('astralPrism');
+        assert.equal(f.host.snapshot.state.collectible?.theme, 'astralPrism');
+        await eventually(() => f.host.snapshot.state.collectible?.theme === 'quantumFrost');
+        assert.equal(f.host.snapshot.state.collectible?.isPreview, false);
+
+        // Replay awakening updates startedAt on equipped collectible.
+        clockMs = 12_345;
+        f.host.replayCollectibleAwakening();
+        assert.deepEqual(f.host.snapshot.state.collectible, {
+            theme: 'quantumFrost',
+            startedAt: 12_345,
+            isPreview: false,
+        });
+
+        // Draw decrements tickets, notifies collectiblesChanged, previews drawn theme, and blocks double-draw.
+        clockMs = 15_000;
+        const drawn = await f.host.drawCollectible();
+        assert.equal(drawn.record.themeId, 'eventHorizon');
+        assert.equal(f.host.drawTickets, 0);
+        assert.equal(changes.at(-1), 0);
+        assert.deepEqual(f.host.snapshot.state.collectible, {
+            theme: 'eventHorizon',
+            startedAt: 15_000,
+            isPreview: true,
+        });
+        await assert.rejects(
+            f.host.drawCollectible(),
+            error => error instanceof CollectibleStoreError && error.code === 'noTicketsAvailable',
+        );
+    } finally {
+        f.host.dispose();
+        await f.dispose();
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('LauncherHost applyConfiguration clears equipped collectible only for classic appearance or themeCycle edits', async () => {
+    const { writeFile } = await import('node:fs/promises');
+    const { CollectibleStore } = await import('../src/main/collectible-store');
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-host-classic-clear-'));
+    const collectiblesPath = path.join(dir, 'collectibles.json');
+    await writeFile(
+        collectiblesPath,
+        JSON.stringify({
+            version: 1,
+            starterGrant: { issued: true, grantId: 'g1', issuedAt: '2026-12-15T00:00:00Z' },
+            drawTickets: 0,
+            equippedThemeId: 'arcOverdrive',
+            owned: { arcOverdrive: { firstObtainedAt: '2026-12-15T00:05:00Z', count: 1 } },
+            stats: { totalDraws: 1, pityCounter: 0 },
+            history: [
+                { id: 'd1', themeId: 'arcOverdrive', rarity: 'SSR', source: 'starter', drawnAt: '2026-12-15T00:05:00Z' },
+            ],
+        }),
+        'utf8',
+    );
+    const ledger = {
+        anchor: { issued: true, grantId: 'g1', issuedAt: '2026-12-15T00:00:00Z' },
+        async readStarterGrant() { return this.anchor; },
+        async recordStarterGrant(anchor: { issued: boolean; grantId: string; issuedAt: string }) { this.anchor = anchor; },
+    };
+    const cStore = new CollectibleStore(collectiblesPath, { ledger });
+    const f = await fixture({ collectibles: cStore });
+    try {
+        await f.host.initializeCollectibles();
+        assert.equal(f.host.snapshot.state.collectible?.theme, 'arcOverdrive');
+
+        // Scale/hover/autoRotates edits keep equipped collectible intact.
+        const behaviorEdit = f.store.snapshot;
+        behaviorEdit.scale = 1.25;
+        behaviorEdit.hover.multiplier = 2.5;
+        behaviorEdit.autoRotatesWhenIdle = false;
+        await f.host.applyConfiguration(behaviorEdit);
+        assert.equal(f.host.snapshot.state.collectible?.theme, 'arcOverdrive');
+        assert.equal((await f.host.getCollectibles()).effectiveEquippedThemeId, 'arcOverdrive');
+
+        // Changing classic appearance material/color clears preview & equipped without losing owned/history.
+        f.host.previewCollectible('eventHorizon');
+        const materialEdit = f.store.snapshot;
+        materialEdit.appearance.material = 'slime';
+        await f.host.applyConfiguration(materialEdit);
+        assert.equal(f.host.snapshot.state.collectible ?? null, null);
+        const afterMaterial = await f.host.getCollectibles();
+        assert.equal(afterMaterial.effectiveEquippedThemeId, null);
+        assert.equal(afterMaterial.state.owned.arcOverdrive?.count, 1);
+        assert.equal(afterMaterial.state.history.length, 1);
+
+        // Re-equip and enable classic themeCycle -> clears equipped collectible.
+        await f.host.equipCollectible('arcOverdrive');
+        assert.equal(f.host.snapshot.state.collectible?.theme, 'arcOverdrive');
+        const cycleEdit = f.store.snapshot;
+        cycleEdit.themeCycle = { isEnabled: true, themes: ['ocean', 'sunset'], intervalSeconds: 10 };
+        await f.host.applyConfiguration(cycleEdit);
+        assert.equal(f.host.snapshot.state.collectible ?? null, null);
+        assert.equal((await f.host.getCollectibles()).effectiveEquippedThemeId, null);
+        assert.equal((await f.host.getCollectibles()).state.owned.arcOverdrive?.count, 1);
+
+        // Imported configuration leaves equipped collectible untouched.
+        await f.host.equipCollectible('arcOverdrive');
+        const imported = f.store.snapshot;
+        imported.scale = 1.4;
+        await writeFile(f.store.filePath, JSON.stringify(imported), 'utf8');
+        await f.host.applyImportedConfiguration(imported);
+        assert.equal(f.host.snapshot.state.collectible?.theme, 'arcOverdrive');
+    } finally {
+        f.host.dispose();
+        await f.dispose();
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('LauncherHost corrupt collectible store stays read-only while allowing temporary preview and reveal', async () => {
+    const { readFile, writeFile } = await import('node:fs/promises');
+    const { CollectibleStore } = await import('../src/main/collectible-store');
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-host-corrupt-'));
+    const collectiblesPath = path.join(dir, 'collectibles.json');
+    const corruptBytes = Buffer.from('{bad-json', 'utf8');
+    await writeFile(collectiblesPath, corruptBytes);
+    const ledger = {
+        async readStarterGrant() { return null; },
+        async recordStarterGrant() { throw new Error('must not write'); },
+    };
+    const revealed: string[] = [];
+    const cStore = new CollectibleStore(collectiblesPath, { ledger });
+    const f = await fixture({
+        collectibles: cStore,
+        collectiblePreviewDurationMs: 50,
+        revealCollectiblesFile: filePath => { revealed.push(filePath); },
+    });
+    try {
+        const snap = await f.host.initializeCollectibles();
+        assert.ok(snap.readOnlyError);
+        assert.equal(f.host.drawTickets, 0);
+        assert.equal(f.host.snapshot.state.collectible ?? null, null);
+
+        await assert.rejects(f.host.drawCollectible());
+        await assert.rejects(f.host.equipCollectible('quantumFrost'));
+        assert.deepEqual(await readFile(collectiblesPath), corruptBytes);
+
+        // 10s preview works without touching disk.
+        f.host.previewCollectible('eventHorizon');
+        assert.equal(f.host.snapshot.state.collectible?.theme, 'eventHorizon');
+        assert.equal(f.host.snapshot.state.collectible?.isPreview, true);
+        assert.deepEqual(await readFile(collectiblesPath), corruptBytes);
+
+        await f.host.revealCollectiblesFile();
+        assert.deepEqual(revealed, [collectiblesPath]);
+    } finally {
+        f.host.dispose();
+        await f.dispose();
+        await rm(dir, { recursive: true, force: true });
+    }
+});

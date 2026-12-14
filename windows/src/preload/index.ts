@@ -99,6 +99,14 @@ const bridge: DesktopBridge = {
     showSettings: () => ipcRenderer.invoke(CHANNELS.showSettings),
     quit: () => ipcRenderer.invoke(CHANNELS.quit),
     closeExpanded: () => ipcRenderer.invoke(CHANNELS.closeExpanded),
+    getCollectibles: () => ipcRenderer.invoke(CHANNELS.getCollectibles),
+    drawCollectible: () => ipcRenderer.invoke(CHANNELS.drawCollectible),
+    equipCollectible: themeId => ipcRenderer.invoke(CHANNELS.equipCollectible, themeId),
+    previewCollectible: themeId => ipcRenderer.invoke(CHANNELS.previewCollectible, themeId),
+    replayCollectibleAwakening: () => ipcRenderer.invoke(CHANNELS.replayCollectibleAwakening),
+    reloadCollectibles: () => ipcRenderer.invoke(CHANNELS.reloadCollectibles),
+    revealCollectiblesFile: () => ipcRenderer.invoke(CHANNELS.revealCollectiblesFile),
+    onCollectibles: callback => subscribe(CHANNELS.collectibles, callback),
     getDroppedPaths: files => files.map(file => webUtils.getPathForFile(file)).filter(Boolean)
 };
 contextBridge.exposeInMainWorld('tcube', bridge);

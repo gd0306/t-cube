@@ -128,3 +128,86 @@ test('settings IPC rejections stay with the caller while expanded launch failure
     await assert.rejects(handlers.get(CHANNELS.launch)!(event(2), { face: 'front', slot: 0 }), /应用未找到/);
     assert.equal(reported.length, 1);
 });
+
+test('collectible IPC enforces sender gates and strictly validates theme IDs and payloads', async () => {
+    const handlers = new Map<string, (event: any, payload?: unknown) => Promise<unknown>>();
+    const calls: string[] = [];
+    const host = {
+        getCollectibles: async () => { calls.push('get'); return { state: { version: 1 } }; },
+        drawCollectible: async () => { calls.push('draw'); return { ok: true }; },
+        equipCollectible: async (themeId: string | null) => { calls.push(`equip:${themeId}`); return { themeId }; },
+        previewCollectible: async (themeId: string | null) => { calls.push(`preview:${themeId}`); },
+        replayCollectibleAwakening: async () => { calls.push('replay'); },
+        reloadCollectibles: async () => { calls.push('reload'); return { state: { version: 1 } }; },
+        revealCollectiblesFile: async () => { calls.push('reveal'); },
+        reportError: () => {},
+    };
+    const mainFrame = {};
+    registerIPC(
+        { handle: (name: string, fn: any) => handlers.set(name, fn) },
+        host as any,
+        sender => sender.id === 1 ? 'widget' : sender.id === 2 ? 'settings' : sender.id === 3 ? 'expanded' : null,
+    );
+    const event = (id: number, frame = mainFrame) => ({ sender: { id, mainFrame }, senderFrame: frame });
+
+    // Read channel allows settings and widget, rejects expanded/unknown/child-frame/extra payload.
+    await handlers.get(CHANNELS.getCollectibles)!(event(1));
+    await handlers.get(CHANNELS.getCollectibles)!(event(2));
+    await assert.rejects(handlers.get(CHANNELS.getCollectibles)!(event(3)), /authorized/);
+    await assert.rejects(handlers.get(CHANNELS.getCollectibles)!(event(99)), /authorized/);
+    await assert.rejects(handlers.get(CHANNELS.getCollectibles)!(event(2, {})), /authorized/);
+    await assert.rejects(handlers.get(CHANNELS.getCollectibles)!(event(2), 'unexpected'), /Invalid/);
+    assert.deepEqual(calls, ['get', 'get']);
+
+    calls.length = 0;
+    const mutationChannels = [
+        [CHANNELS.drawCollectible, undefined],
+        [CHANNELS.equipCollectible, 'quantumFrost'],
+        [CHANNELS.previewCollectible, 'eventHorizon'],
+        [CHANNELS.replayCollectibleAwakening, undefined],
+        [CHANNELS.reloadCollectibles, undefined],
+        [CHANNELS.revealCollectiblesFile, undefined],
+    ] as const;
+
+    for (const [channel, validPayload] of mutationChannels) {
+        await assert.rejects(handlers.get(channel)!(event(1), validPayload), /authorized/);
+        await assert.rejects(handlers.get(channel)!(event(3), validPayload), /authorized/);
+        await assert.rejects(handlers.get(channel)!(event(2, {}), validPayload), /authorized/);
+    }
+    assert.deepEqual(calls, []);
+
+    // Reject unknown theme IDs and invalid payload types on equip/preview.
+    for (const badTheme of ['unknownTheme', '', 123, {}, [], undefined, '__proto__']) {
+        await assert.rejects(handlers.get(CHANNELS.equipCollectible)!(event(2), badTheme), /Invalid/);
+        await assert.rejects(handlers.get(CHANNELS.previewCollectible)!(event(2), badTheme), /Invalid/);
+    }
+    for (const noArgChannel of [
+        CHANNELS.drawCollectible,
+        CHANNELS.replayCollectibleAwakening,
+        CHANNELS.reloadCollectibles,
+        CHANNELS.revealCollectiblesFile,
+    ]) {
+        await assert.rejects(handlers.get(noArgChannel)!(event(2), { extra: 1 }), /Invalid/);
+    }
+    assert.deepEqual(calls, []);
+
+    // Valid settings calls pass through cleanly, including null to unequip / stop preview.
+    await handlers.get(CHANNELS.drawCollectible)!(event(2));
+    await handlers.get(CHANNELS.equipCollectible)!(event(2), 'astralPrism');
+    await handlers.get(CHANNELS.equipCollectible)!(event(2), null);
+    await handlers.get(CHANNELS.previewCollectible)!(event(2), 'eventHorizon');
+    await handlers.get(CHANNELS.previewCollectible)!(event(2), null);
+    await handlers.get(CHANNELS.replayCollectibleAwakening)!(event(2));
+    await handlers.get(CHANNELS.reloadCollectibles)!(event(2));
+    await handlers.get(CHANNELS.revealCollectiblesFile)!(event(2));
+    assert.deepEqual(calls, [
+        'draw',
+        'equip:astralPrism',
+        'equip:null',
+        'preview:eventHorizon',
+        'preview:null',
+        'replay',
+        'reload',
+        'reveal',
+    ]);
+});
