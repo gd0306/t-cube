@@ -69,6 +69,14 @@ vec3 safeNormalize(vec3 v) {
     float len = length(v);
     return len > 0.0001 ? v / len : vec3(0.0, 0.0, 1.0);
 }
+
+float sq(float x) {
+    return x * x;
+}
+
+float safePow(float base, float exponent) {
+    return pow(max(0.0001, base), exponent);
+}
 `;
 
 export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSide): ShaderMaterial {
@@ -146,7 +154,7 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
 
                 if (uTheme < 0.5) {
                     // R: Quantum Frost (aurora ice cyan + crisp geometric frost circuits)
-                    float fresnel = pow(max(0.0, 1.0 - ndotv), 2.5);
+                    float fresnel = safePow(1.0 - ndotv, 2.5);
                     float crystal = fbm3(pos * 7.2 + vec3(time * 0.16, -time * 0.12, time * 0.14));
                     float diag = abs(abs(s) - abs(t));
                     float diagTrace = (1.0 - smoothstep(0.015, 0.055, diag)) * smoothstep(0.45, 0.90, faceEdge);
@@ -163,7 +171,7 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
 
                     if (phase < 0.999) {
                         float sweepCoord = dot(pos, vec3(0.577)) + 0.55 - phase * 1.45;
-                        float sweep = exp(-pow(sweepCoord / 0.14, 2.0));
+                        float sweep = exp(-sq(sweepCoord / 0.14));
                         color += coldWhite * sweep * 1.15;
                         alpha = clamp(0.22 + 0.42 * fresnel + 0.24 * bevelFrame + 0.16 * rail + 0.26 * sweep, 0.20, 0.82);
                     } else {
@@ -171,8 +179,8 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                     }
                 } else if (uTheme < 1.5) {
                     // SR: Fusion Core (dark smoked amber obsidian + molten magma fractures)
-                    float fresnel = pow(max(0.0, 1.0 - ndotv), 2.2);
-                    float magma = pow(max(0.0001, ridgedFbm3(pos * 5.8 + vec3(0.0, time * 0.32, -time * 0.24))), 2.4);
+                    float fresnel = safePow(1.0 - ndotv, 2.2);
+                    float magma = safePow(ridgedFbm3(pos * 5.8 + vec3(0.0, time * 0.32, -time * 0.24)), 2.4);
                     float vein = smoothstep(0.42, 0.88, magma) * smoothstep(0.24, 0.92, faceEdge);
 
                     vec3 obsidian = vec3(0.14, 0.045, 0.015);
@@ -180,10 +188,10 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                     vec3 solarGold = vec3(1.0, 0.86, 0.32);
 
                     color = mix(obsidian, moltenOrange, clamp(fresnel * 0.85 + vein * 0.92 + bevelFrame * 0.82, 0.0, 1.0));
-                    color = mix(color, solarGold, clamp(bevelFrame * 0.74 + cornerAccent * 0.88 + pow(vein, 2.0) * 0.75, 0.0, 1.0));
+                    color = mix(color, solarGold, clamp(bevelFrame * 0.74 + cornerAccent * 0.88 + sq(vein) * 0.75, 0.0, 1.0));
 
                     if (phase < 0.999) {
-                        float surge = exp(-pow((length(pos) - (0.35 + phase * 0.45)) / 0.14, 2.0));
+                        float surge = exp(-sq((length(pos) - (0.35 + phase * 0.45)) / 0.14));
                         color += solarGold * surge * 1.05;
                         alpha = clamp(0.24 + 0.40 * fresnel + 0.28 * bevelFrame + 0.24 * vein + 0.20 * surge, 0.22, 0.82);
                     } else {
@@ -191,9 +199,9 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                     }
                 } else if (uTheme < 2.5) {
                     // SSR: Arc Overdrive (deep thunder violet + high-voltage neon cyan arcs + pointer contact)
-                    float fresnel = pow(max(0.0, 1.0 - ndotv), 2.4);
+                    float fresnel = safePow(1.0 - ndotv, 2.4);
                     float arcNoise = ridgedFbm3(pos * 6.8 + vec3(time * 0.75, -time * 0.55, time * 0.45));
-                    float arcs = pow(clamp(arcNoise, 0.0, 1.0), 3.2);
+                    float arcs = safePow(clamp(arcNoise, 0.0, 1.0), 3.2);
                     float edgeArc = smoothstep(0.45, 0.92, arcs) * smoothstep(0.25, 0.95, faceEdge);
 
                     vec3 deepViolet = vec3(0.16, 0.06, 0.44);
@@ -207,7 +215,7 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                     if (uContactActive > 0.5) {
                         float d = length(pos - uContact);
                         float attract = exp(-d * 5.2);
-                        float filament = pow(max(0.0001, ridgedFbm3(pos * 10.0 + vec3(time * 1.4, 0.0, -time * 1.1))), 2.5) * exp(-d * 2.6);
+                        float filament = safePow(ridgedFbm3(pos * 10.0 + vec3(time * 1.4, 0.0, -time * 1.1)), 2.5) * exp(-d * 2.6);
                         contactGlow = clamp(attract * 0.85 + filament * 1.1, 0.0, 1.4);
                         color = mix(color, vec3(0.90, 0.99, 1.0), clamp(contactGlow * 0.80, 0.0, 1.0));
                     }
@@ -221,7 +229,7 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                     }
                 } else if (uTheme < 3.5) {
                     // UR: Astral Prism (holographic thin-film dispersion + gilded celestial ridges)
-                    float fresnel = pow(max(0.0, 1.0 - ndotv), 2.3);
+                    float fresnel = safePow(1.0 - ndotv, 2.3);
                     float caustic = fbm3(pos * 5.8 + vec3(-time * 0.22, time * 0.28, time * 0.16));
                     float huePhase = ndotv * 1.15 + dot(pos, vec3(0.65, 0.48, 0.37)) + caustic * 0.42 + time * 0.12;
                     vec3 prism = holographicSpectrum(huePhase);
@@ -232,7 +240,7 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                     color = mix(color, astralGold, clamp(bevelFrame * 0.85 + innerTrack * 0.65 + cornerAccent * 0.90, 0.0, 1.0));
 
                     if (phase < 0.999) {
-                        float bloom = exp(-pow((rFace - phase * 1.35) / 0.20, 2.0));
+                        float bloom = exp(-sq((rFace - phase * 1.35) / 0.20));
                         color += mix(prism, starWhite, 0.5) * bloom * 1.05;
                         alpha = clamp(0.18 + 0.44 * fresnel + 0.26 * bevelFrame + 0.16 * innerTrack + 0.25 * bloom, 0.16, 0.80);
                     } else {
@@ -240,7 +248,7 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                     }
                 } else {
                     // SP: Event Horizon (ultra-clear center showcasing black hole + gilded/violet force-field frame)
-                    float fresnel = pow(max(0.0, 1.0 - ndotv), 2.9);
+                    float fresnel = safePow(1.0 - ndotv, 2.9);
                     float swirl = fbm3(pos * 4.8 + vec3(time * 0.25, -time * 0.20, time * 0.30));
                     float spRim = smoothstep(0.84, 0.94, faceEdge) * (1.0 - smoothstep(0.965, 1.0, faceEdge));
 
@@ -251,20 +259,20 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
 
                     color = mix(voidIndigo, cosmicViolet, clamp(fresnel * 0.85 + swirl * 0.35, 0.0, 1.0));
                     color = mix(color, accretionGold, clamp(spRim * 0.90 + cornerAccent * 0.92 + innerTrack * 0.35, 0.0, 1.0));
-                    color = mix(color, photonWhite, clamp(pow(spRim, 2.0) * 0.65 + cornerAccent * 0.55, 0.0, 1.0));
+                    color = mix(color, photonWhite, clamp(sq(spRim) * 0.65 + cornerAccent * 0.55, 0.0, 1.0));
 
                     float waveBoost = 0.0;
                     if (phase < 0.999) {
                         if (phase < 0.28) {
                             float uCollapse = phase / 0.28;
                             float pullRipple = 0.5 + 0.5 * sin(rFace * 16.0 + uCollapse * 11.0);
-                            float implosionFlash = exp(-pow((phase - 0.26) / 0.045, 2.0));
+                            float implosionFlash = exp(-sq((phase - 0.26) / 0.045));
                             color = mix(color, cosmicViolet, 0.45 * pullRipple * (1.0 - centerMask * 0.4));
                             color += photonWhite * implosionFlash * 1.35;
                             waveBoost = 0.18 * pullRipple + 0.38 * implosionFlash;
                         } else {
                             float uBurst = (phase - 0.28) / 0.72;
-                            float front = exp(-pow((rFace - uBurst * 1.45) / 0.18, 2.0));
+                            float front = exp(-sq((rFace - uBurst * 1.45) / 0.18));
                             color += mix(accretionGold, photonWhite, 0.45) * front * 1.25;
                             waveBoost = 0.28 * front;
                         }
@@ -310,7 +318,7 @@ export function createOuterHaloMaterial(): ShaderMaterial {
             varying vec2 vUv;
             void main() {
                 float r = length((vUv - 0.5) * 2.0);
-                float falloff = max(0.0, 1.0 - r);
+                float falloff = max(0.0001, 1.0 - r);
                 float glow = pow(falloff, 1.9) * 0.86 + pow(falloff, 4.5) * 0.55;
                 gl_FragColor = vec4(clamp(uColor, 0.0, 1.0), clamp(glow * uOpacity, 0.0, 1.0));
             }
@@ -364,37 +372,46 @@ export function createFlowRingMaterial(mode: FlowRingMode, additive = true): Sha
                 if (uMode < 0.5) {
                     // Flowing energy streak ring (SSR/UR/SP primary + SSR inner hoops)
                     float flowU = fract(u + uTime * 0.22);
-                    float radial = exp(-pow((v - 0.5) / 0.24, 2.0));
-                    float streak = 0.48 + 0.52 * pow(max(0.0, 0.5 + 0.5 * sin(6.2831853 * flowU * 2.0)), 2.5);
-                    float filament = exp(-pow((v - 0.5) / 0.08, 2.0));
+                    float radialDist = (v - 0.5) / 0.24;
+                    float radial = exp(-(radialDist * radialDist));
+                    float streakWave = max(0.0001, 0.5 + 0.5 * sin(6.2831853 * flowU * 2.0));
+                    float streak = 0.48 + 0.52 * pow(streakWave, 2.5);
+                    float filDist = (v - 0.5) / 0.08;
+                    float filament = exp(-(filDist * filDist));
                     alpha = clamp(radial * streak * 0.85 + filament * 0.55, 0.0, 1.0);
                 } else if (uMode < 1.5) {
                     // Graduated celestial tick ring (UR/SP secondary)
                     float flowU = fract(u - uTime * 0.16);
-                    float radial = exp(-pow((v - 0.5) / 0.22, 2.0));
-                    float tickWave = pow(max(0.0, cos(6.2831853 * u * 36.0)), 12.0);
+                    float radialDist = (v - 0.5) / 0.22;
+                    float radial = exp(-(radialDist * radialDist));
+                    float tickWave = pow(max(0.0001, cos(6.2831853 * u * 36.0)), 12.0);
                     float ticks = (v > 0.28 && v < 0.72) ? (0.45 + 0.55 * tickWave) : 1.0;
                     float sweep = 0.55 + 0.45 * sin(6.2831853 * (flowU * 2.0 + 0.2));
-                    float coreLine = exp(-pow((v - 0.5) / 0.08, 2.0));
+                    float coreDist = (v - 0.5) / 0.08;
+                    float coreLine = exp(-(coreDist * coreDist));
                     alpha = clamp(radial * sweep * 0.75 + coreLine * ticks * 0.55, 0.0, 1.0);
                 } else if (uMode < 2.5) {
                     // SP Gargantua oblique accretion disk (hot inner gold/white -> fiery amber -> cosmic violet)
                     float flowU = fract(u + uTime * 0.28);
-                    float envelope = sin(3.1415926 * v);
+                    float envelope = max(0.0001, sin(3.1415926 * v));
                     float spiral = 0.62 + 0.38 * sin(6.2831853 * (flowU * 3.0 - v * 2.5));
-                    float innerHot = exp(-pow((v - 0.22) / 0.16, 2.0));
-                    float midAmber = exp(-pow((v - 0.45) / 0.26, 2.0));
-                    float outerViolet = exp(-pow((v - 0.76) / 0.22, 2.0));
+                    float dHot = (v - 0.22) / 0.16;
+                    float dMid = (v - 0.45) / 0.26;
+                    float dOut = (v - 0.76) / 0.22;
+                    float innerHot = exp(-(dHot * dHot));
+                    float midAmber = exp(-(dMid * dMid));
+                    float outerViolet = exp(-(dOut * dOut));
                     color = vec3(
                         min(1.0, innerHot * 1.0 + midAmber * 0.98 + outerViolet * 0.48),
                         min(1.0, innerHot * 0.94 + midAmber * 0.56 + outerViolet * 0.22),
                         min(1.0, innerHot * 0.78 + midAmber * 0.14 + outerViolet * 0.95)
                     );
-                    alpha = clamp(pow(max(0.0, envelope), 0.65) * spiral * (0.55 + 0.45 * innerHot), 0.0, 1.0);
+                    alpha = clamp(pow(envelope, 0.65) * spiral * (0.55 + 0.45 * innerHot), 0.0, 1.0);
                 } else {
                     // SP photon gravitational lensing ring
                     float flowU = fract(u + uTime * 0.18);
-                    float radial = exp(-pow((v - 0.55) / 0.22, 2.0));
+                    float radialDist = (v - 0.55) / 0.22;
+                    float radial = exp(-(radialDist * radialDist));
                     float shimmer = 0.75 + 0.25 * cos(6.2831853 * flowU * 3.0);
                     color = vec3(1.0, 0.90, 0.62) * uColor;
                     alpha = clamp(radial * shimmer, 0.0, 1.0);
@@ -435,8 +452,11 @@ export function createCoreFacetMaterial(variant: 'fusionOcta' | 'prismPoly'): Sh
                     float u = vUv.x;
                     float v = vUv.y;
                     float edgeDist = min(v, min(u + (1.0 - v) * 0.5, (1.0 - u) + (1.0 - v) * 0.5));
-                    float ridge = exp(-pow(edgeDist / 0.16, 2.0));
-                    float coreEmber = exp(-pow((v - 0.36) / 0.26, 2.0)) * exp(-pow((u - 0.5) / 0.26, 2.0));
+                    float ridgeArg = edgeDist / 0.16;
+                    float ridge = exp(-(ridgeArg * ridgeArg));
+                    float emberV = (v - 0.36) / 0.26;
+                    float emberU = (u - 0.5) / 0.26;
+                    float coreEmber = exp(-(emberV * emberV)) * exp(-(emberU * emberU));
                     float pulse = 0.92 + 0.08 * sin(uTime * 2.6);
                     vec3 color = vec3(
                         min(1.0, (0.28 + 0.55 * coreEmber + 0.72 * ridge) * pulse),
@@ -456,7 +476,8 @@ export function createCoreFacetMaterial(variant: 'fusionOcta' | 'prismPoly'): Sh
                     float hue = u * 0.75 + v * 0.45 + uTime * 0.08;
                     vec3 rainbow = 0.5 + 0.5 * cos(6.2831853 * (hue + vec3(0.0, 0.33, 0.67)));
                     float edgeDist = min(v, min(u, 1.0 - u));
-                    float rim = exp(-pow(edgeDist / 0.12, 2.0));
+                    float rimArg = edgeDist / 0.12;
+                    float rim = exp(-(rimArg * rimArg));
                     vec3 color = vec3(
                         min(1.0, rainbow.r * 0.65 + 0.35 + rim * 0.30),
                         min(1.0, rainbow.g * 0.65 + 0.35 + rim * 0.30),
@@ -501,7 +522,7 @@ export function createInnerGlowMaterial(color: Color): ShaderMaterial {
                 float lenV = length(vViewDir);
                 vec3 N = lenN > 0.0001 ? vNormal / lenN : vec3(0.0, 0.0, 1.0);
                 vec3 V = lenV > 0.0001 ? vViewDir / lenV : vec3(0.0, 0.0, 1.0);
-                float ndotv = clamp(dot(N, V), 0.0, 1.0);
+                float ndotv = clamp(dot(N, V), 0.0001, 1.0);
                 float core = pow(ndotv, 1.7) * 0.90 + pow(ndotv, 4.2) * 0.45;
                 gl_FragColor = vec4(clamp(uColor, 0.0, 1.0), clamp(core * uOpacity, 0.0, 1.0));
             }
@@ -567,8 +588,9 @@ export function createDiamondWingMaterial(): ShaderMaterial {
             void main() {
                 float u = vUv.x;
                 float v = vUv.y;
-                float spine = exp(-pow((u - 0.5) / 0.14, 2.0));
-                float tipGlow = pow(max(0.0, v), 1.5);
+                float spineArg = (u - 0.5) / 0.14;
+                float spine = exp(-(spineArg * spineArg));
+                float tipGlow = pow(max(0.0001, v), 1.5);
                 vec3 color = vec3(
                     min(1.0, 0.55 + 0.45 * spine + 0.35 * tipGlow),
                     min(1.0, 0.32 + 0.48 * spine + 0.28 * tipGlow),
@@ -638,7 +660,7 @@ export function createParticlePointsMaterial(): ShaderMaterial {
                 vec2 p = (gl_PointCoord - 0.5) * 2.0;
                 float r = length(p);
                 if (r > 1.0) discard;
-                float falloff = max(0.0, 1.0 - r);
+                float falloff = max(0.0001, 1.0 - r);
                 float core = pow(falloff, 2.2);
                 float crossSpark = exp(-abs(p.x) * 7.5) * exp(-abs(p.y) * 2.0)
                     + exp(-abs(p.y) * 7.5) * exp(-abs(p.x) * 2.0);

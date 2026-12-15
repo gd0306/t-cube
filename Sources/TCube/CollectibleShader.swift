@@ -253,10 +253,10 @@ final class CollectibleShader {
             if (phase < 0.999) {
                 float sweepCoord = dot(pos, float3(0.577)) + 0.55 - phase * 1.45;
                 float sweep = exp(-pow(sweepCoord / 0.14, 2.0));
-                color += coldWhite * sweep * 1.15;
-                alpha = clamp(0.22 + 0.42 * fresnel + 0.24 * bevelFrame + 0.16 * rail + 0.26 * sweep, 0.20, 0.82);
+                color += coldWhite * sweep * 0.62;
+                alpha = clamp(0.15 + 0.38 * fresnel + 0.24 * bevelFrame + 0.14 * rail + 0.18 * sweep, 0.14, 0.68);
             } else {
-                alpha = clamp(0.22 + 0.42 * fresnel + 0.24 * bevelFrame + 0.14 * rail + 0.08 * crystal, 0.20, 0.74);
+                alpha = clamp(0.15 + 0.38 * fresnel + 0.24 * bevelFrame + 0.14 * rail + 0.08 * crystal, 0.14, 0.66);
             }
         } else if (theme == 1) {
             // SR: Fusion Core (dark smoked amber obsidian + molten magma fractures)
@@ -264,7 +264,7 @@ final class CollectibleShader {
             float magma = pow(ridgedFbm3(pos * 5.8 + float3(0.0, time * 0.32, -time * 0.24)), 2.4);
             float vein = smoothstep(0.42, 0.88, magma) * smoothstep(0.24, 0.92, faceEdge);
 
-            float3 obsidian = float3(0.14, 0.045, 0.015);
+            float3 obsidian = float3(0.18, 0.065, 0.02);
             float3 moltenOrange = float3(1.0, 0.38, 0.04);
             float3 solarGold = float3(1.0, 0.86, 0.32);
 
@@ -273,10 +273,10 @@ final class CollectibleShader {
 
             if (phase < 0.999) {
                 float surge = exp(-pow((length(pos) - (0.35 + phase * 0.45)) / 0.14, 2.0));
-                color += solarGold * surge * 1.05;
-                alpha = clamp(0.24 + 0.40 * fresnel + 0.28 * bevelFrame + 0.24 * vein + 0.20 * surge, 0.22, 0.82);
+                color += solarGold * surge * 0.58;
+                alpha = clamp(0.16 + 0.36 * fresnel + 0.24 * bevelFrame + 0.20 * vein + 0.14 * surge, 0.14, 0.70);
             } else {
-                alpha = clamp(0.24 + 0.40 * fresnel + 0.28 * bevelFrame + 0.22 * vein, 0.22, 0.78);
+                alpha = clamp(0.16 + 0.36 * fresnel + 0.24 * bevelFrame + 0.20 * vein, 0.14, 0.68);
             }
         } else if (theme == 2) {
             // SSR: Arc Overdrive (deep thunder violet + high-voltage neon cyan arcs + pointer contact)
@@ -331,15 +331,15 @@ final class CollectibleShader {
             // SP: Event Horizon (ultra-clear center showcasing black hole + gilded/violet force-field frame)
             float fresnel = pow(1.0 - ndotv, 2.9);
             float swirl = fbm3(pos * 4.8 + float3(time * 0.25, -time * 0.20, time * 0.30));
-            float spRim = smoothstep(0.84, 0.94, faceEdge) * (1.0 - smoothstep(0.965, 1.0, faceEdge));
+            float spRim = smoothstep(0.86, 0.94, faceEdge) * (1.0 - smoothstep(0.965, 1.0, faceEdge));
 
             float3 voidIndigo = float3(0.04, 0.025, 0.10);
             float3 cosmicViolet = float3(0.55, 0.28, 1.0);
-            float3 accretionGold = float3(1.0, 0.74, 0.26);
+            float3 accretionGold = float3(1.0, 0.78, 0.36);
             float3 photonWhite = float3(1.0, 0.95, 0.84);
 
             color = mix(voidIndigo, cosmicViolet, clamp(fresnel * 0.85 + swirl * 0.35, 0.0, 1.0));
-            color = mix(color, accretionGold, clamp(spRim * 0.90 + cornerAccent * 0.92 + innerTrack * 0.35, 0.0, 1.0));
+            color = mix(color, accretionGold, clamp(spRim * 0.82 + cornerAccent * 0.92 + innerTrack * 0.30, 0.0, 1.0));
             color = mix(color, photonWhite, clamp(pow(spRim, 2.0) * 0.65 + cornerAccent * 0.55, 0.0, 1.0));
 
             float waveBoost = 0.0;
@@ -350,19 +350,19 @@ final class CollectibleShader {
                     float pullRipple = 0.5 + 0.5 * sin(rFace * 16.0 + uCollapse * 11.0);
                     float implosionFlash = exp(-pow((phase - 0.26) / 0.045, 2.0));
                     color = mix(color, cosmicViolet, 0.45 * pullRipple * (1.0 - centerMask * 0.4));
-                    color += photonWhite * implosionFlash * 1.35;
-                    waveBoost = 0.18 * pullRipple + 0.38 * implosionFlash;
+                    color += photonWhite * implosionFlash * 0.95;
+                    waveBoost = 0.12 * pullRipple + 0.26 * implosionFlash;
                 } else {
                     // Burst phase: outward shockwave after singularity flash.
                     float uBurst = (phase - 0.28) / 0.72;
                     float front = exp(-pow((rFace - uBurst * 1.45) / 0.18, 2.0));
-                    color += mix(accretionGold, photonWhite, 0.45) * front * 1.25;
-                    waveBoost = 0.28 * front;
+                    color += mix(accretionGold, photonWhite, 0.45) * front * 0.65;
+                    waveBoost = 0.16 * front;
                 }
             }
 
-            // SP center stays near-clear (~0.08) and keeps bevel lines refined so the black hole shines cleanly.
-            alpha = clamp(0.08 + 0.44 * fresnel + 0.32 * spRim + 0.10 * innerTrack + waveBoost, 0.07, 0.72);
+            // SP center stays ultra-clear and keeps bevel lines refined so the black hole shines cleanly.
+            alpha = clamp(0.035 + 0.34 * fresnel + 0.16 * spRim + 0.06 * innerTrack + waveBoost, 0.03, 0.58);
         }
 
         if (hovered) {

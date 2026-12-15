@@ -120,7 +120,7 @@ final class CollectibleShell {
 
         let fusionOctaMat = Self.makeSpriteMaterial(
             texture: Self.octaCoreTexture,
-            tint: NSColor(srgbRed: 1.0, green: 0.72, blue: 0.25, alpha: 1),
+            tint: .white,
             readsDepth: true,
             writesDepth: false,
             faceCulling: .back
@@ -213,7 +213,7 @@ final class CollectibleShell {
 
         let lensingMat = Self.makeSpriteMaterial(
             texture: Self.lensingTexture,
-            tint: NSColor(srgbRed: 1.0, green: 0.86, blue: 0.48, alpha: 1),
+            tint: NSColor(srgbRed: 1.0, green: 0.96, blue: 0.86, alpha: 1),
             readsDepth: true,
             writesDepth: false
         )
@@ -887,7 +887,7 @@ final class CollectibleShell {
     }()
 
     private static let lensingRingMesh: MeshResource = {
-        makeAnnulusMesh(name: "collectible-lensing-ring", innerRadius: 0.175, outerRadius: 0.238, segments: 56)
+        makeAnnulusMesh(name: "collectible-lensing-ring", innerRadius: 0.175, outerRadius: 0.252, segments: 56)
     }()
 
     private static let accretionDiskMesh: MeshResource = {
