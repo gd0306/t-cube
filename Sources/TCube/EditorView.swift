@@ -116,7 +116,7 @@ struct EditorView: View {
                                             )
                                         )
                                         .shadow(color: Color(red: 0.45, green: 0.58, blue: 1.0).opacity(0.65), radius: 5, y: 0)
-                                        .accessibilityLabel("免费星穹抽卡 \(model.collectibles.drawTickets) 次")
+                                        .accessibilityLabel("免费星穹祈愿 \(model.collectibles.drawTickets) 次")
                                 }
                             }
                             .padding(.horizontal, 12).padding(.vertical, 13)

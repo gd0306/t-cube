@@ -267,7 +267,7 @@ public enum CollectibleStoreError: Error, Equatable, LocalizedError, Sendable {
         case .corruptFile:
             "收藏存档文件已损坏，已进入只读保护模式。"
         case .noTicketsAvailable:
-            "当前没有可用的星穹抽卡次数。"
+            "当前没有可用的星穹祈愿次数。"
         case .themeNotOwned(let themeID):
             "尚未拥有「\(CollectibleCatalog.spec(for: themeID).displayName)」，无法佩戴。"
         case .ledgerUnavailable(let reason):

@@ -81,7 +81,7 @@ enum StatusMenuLayout {
         menu.addItem(command("暂停剪贴板记录", actions.pauseClipboard))
         menu.addItem(.separator())
 
-        let gacha = command("星穹抽卡（免费 1 次）", actions.collectibleGacha ?? actions.settings)
+        let gacha = command("星穹祈愿（免费 1 次）", actions.collectibleGacha ?? actions.settings)
         gacha.identifier = collectibleID
         gacha.isHidden = true
         menu.addItem(gacha)
@@ -114,7 +114,7 @@ enum StatusMenuLayout {
     static func updateCollectibleEntry(in menu: NSMenu, tickets: Int) {
         guard let item = menu.items.first(where: { $0.identifier == collectibleID }) else { return }
         if tickets > 0 {
-            item.title = tickets == 1 ? "星穹抽卡（免费 1 次）" : "星穹抽卡（免费 \(tickets) 次）"
+            item.title = tickets == 1 ? "星穹祈愿（免费 1 次）" : "星穹祈愿（免费 \(tickets) 次）"
             item.isHidden = false
         } else {
             item.isHidden = true

@@ -313,7 +313,7 @@ final class CollectibleModel: ObservableObject {
 
                 if applyResult.addedTickets > 0 {
                     self.grantSyncIsError = false
-                    self.grantSyncStatus = "已到账 +\(applyResult.addedTickets) 次星穹抽卡机会"
+                    self.grantSyncStatus = "已到账 +\(applyResult.addedTickets) 次星穹祈愿机会"
                 } else if !silent {
                     self.grantSyncIsError = false
                     self.grantSyncStatus = "当前暂无新的下发权益"

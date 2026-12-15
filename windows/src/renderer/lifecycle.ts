@@ -51,7 +51,7 @@ export function renderLifecycle(content: HTMLElement) {
     helpList.className = 'device-identity-popover-list';
     for (const item of [
         '本机硬件唯一标识，重新下载或重装后保持不变',
-        '定向领取星穹觉醒抽卡机会与活动权益',
+        '定向领取星穹祈愿机会与活动权益',
         '支持后续限量主题发放、问题排查与专属功能体验',
         '仅通过单向哈希生成，不上传原始硬件信息',
     ]) {

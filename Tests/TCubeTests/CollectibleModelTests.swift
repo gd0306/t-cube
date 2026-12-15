@@ -320,11 +320,11 @@ struct CollectibleModelTests {
         )
 
         StatusMenuLayout.updateCollectibleEntry(in: menu, tickets: 1)
-        let entry = try #require(menu.item(withTitle: "星穹抽卡（免费 1 次）"))
+        let entry = try #require(menu.item(withTitle: "星穹祈愿（免费 1 次）"))
         #expect(!entry.isHidden)
         let entryAction = try #require(entry.action)
         #expect(NSApp.sendAction(entryAction, to: entry.target, from: entry))
-        #expect(target.invokedTitles == ["星穹抽卡（免费 1 次）"])
+        #expect(target.invokedTitles == ["星穹祈愿（免费 1 次）"])
 
         StatusMenuLayout.updateCollectibleEntry(in: menu, tickets: 0)
         #expect(entry.isHidden)

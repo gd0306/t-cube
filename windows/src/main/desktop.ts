@@ -657,7 +657,7 @@ export class DesktopApplication {
             : [];
         const drawTickets = this.host?.drawTickets ?? 0;
         const gachaTrayItems: Electron.MenuItemConstructorOptions[] = drawTickets > 0
-            ? [{ label: `星穹抽卡（免费 ${drawTickets} 次）`, click: () => this.showSettings('appearance') }]
+            ? [{ label: `星穹祈愿（免费 ${drawTickets} 次）`, click: () => this.showSettings('appearance') }]
             : [];
         this.tray?.setContextMenu(Menu.buildFromTemplate([
             ...displayInputItems,

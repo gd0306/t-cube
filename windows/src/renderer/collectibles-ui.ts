@@ -162,7 +162,7 @@ export function updateAppearanceNavBadge(tickets: number): void {
     if (count > 0) {
         badge.hidden = false;
         badge.textContent = String(count);
-        badge.setAttribute('aria-label', `免费星穹抽卡 ${count} 次`);
+        badge.setAttribute('aria-label', `免费星穹祈愿 ${count} 次`);
     } else {
         badge.hidden = true;
         badge.textContent = '';
@@ -512,7 +512,7 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
     titleRow.append(createSparkleIcon(), el('strong', '星穹收藏主题', 'collectible-title'));
     headingWrap.append(
         titleRow,
-        el('p', '通过星穹抽卡解锁 3D 科幻能量主题，静置自动 0Hz 省电', 'collectible-subtitle'),
+        el('p', '通过星穹祈愿解锁 3D 科幻能量主题，静置自动 0Hz 省电', 'collectible-subtitle'),
     );
 
     const headerActions = el('div', undefined, 'collectible-header-actions');
@@ -525,7 +525,7 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
     codexBtn.title = '查看全部收藏主题并实时预览效果';
 
     const drawBtn = btn(
-        '星穹觉醒',
+        '星穹祈愿',
         () => {
             if (controller.snapshot.state.hasUnseenGrantBadge) {
                 controller.snapshot.state.hasUnseenGrantBadge = false;
@@ -541,10 +541,10 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
         'collectible-draw-btn',
     );
     drawBtn.disabled = controller.modal !== null;
-    drawBtn.title = '开启星穹觉醒与查看剩余抽卡机会';
+    drawBtn.title = '开启星穹祈愿与查看剩余祈愿机会';
     if (!isReadOnly && snap.state.hasUnseenGrantBadge === true) {
         const dot = el('span', undefined, 'collectible-draw-red-dot');
-        dot.setAttribute('aria-label', '有新下发的抽卡机会');
+        dot.setAttribute('aria-label', '有新下发的祈愿机会');
         drawBtn.append(dot);
     }
 
@@ -587,7 +587,7 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
     if (ownedSpecs.length === 0) {
         const emptyBox = el(
             'div',
-            '暂未拥有收藏主题，点击「星穹觉醒」解锁，或在「主题图鉴」中提前预览。',
+            '暂未拥有收藏主题，点击「星穹祈愿」解锁，或在「主题图鉴」中提前预览。',
             'collectible-empty-placeholder',
         );
         fragment.append(emptyBox);
@@ -957,7 +957,7 @@ function renderModalBody(
 
         const actions = el('div', undefined, 'gacha-modal-actions');
         const drawBtn = btn(
-            isStarterFreeDraw ? '免费开启首次星穹抽卡' : '开启星穹抽卡',
+            isStarterFreeDraw ? '免费开启首次星穹祈愿' : '开启星穹祈愿',
             () => {
                 void performGachaDraw(controller, session);
             },
@@ -1107,7 +1107,7 @@ async function performGachaDraw(controller: CollectiblesController, session: Mod
     } catch (error) {
         if (controller.destroyed || controller.modal !== session) return;
         session.drawing = false;
-        session.errorMessage = formatSettingsError(error) || '抽卡失败，请稍后重试。';
+        session.errorMessage = formatSettingsError(error) || '祈愿失败，请稍后重试。';
         session.render();
     }
 }

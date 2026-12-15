@@ -96,7 +96,7 @@ struct CollectibleGalleryView: View {
                     Text("星穹收藏主题")
                         .font(.system(size: 14, weight: .semibold))
                 }
-                Text("通过星穹抽卡解锁 3D 科幻能量主题，静置自动 0Hz 省电")
+                Text("通过星穹祈愿解锁 3D 科幻能量主题，静置自动 0Hz 省电")
                     .font(InterfaceTypography.detail)
                     .foregroundStyle(.secondary)
             }
@@ -107,7 +107,7 @@ struct CollectibleGalleryView: View {
             .buttonStyle(.bordered)
             .help("查看全部收藏主题并实时预览效果")
 
-            Button("星穹觉醒") {
+            Button("星穹祈愿") {
                 collectibles.markGrantBadgeSeen()
                 showsCeremonySheet = true
             }
@@ -123,10 +123,10 @@ struct CollectibleGalleryView: View {
                         )
                         .offset(x: 3, y: -3)
                         .allowsHitTesting(false)
-                        .accessibilityLabel("有新下发的抽卡机会")
+                        .accessibilityLabel("有新下发的祈愿机会")
                 }
             }
-            .help("开启星穹觉醒与查看剩余抽卡机会")
+            .help("开启星穹祈愿与查看剩余祈愿机会")
         }
     }
 
@@ -134,7 +134,7 @@ struct CollectibleGalleryView: View {
         HStack(spacing: 8) {
             Image(systemName: "cube.transparent")
                 .foregroundStyle(.secondary)
-            Text("暂未拥有收藏主题，点击「星穹觉醒」解锁，或在「主题图鉴」中提前预览。")
+            Text("暂未拥有收藏主题，点击「星穹祈愿」解锁，或在「主题图鉴」中提前预览。")
                 .font(InterfaceTypography.detail)
                 .foregroundStyle(.secondary)
         }
@@ -468,9 +468,9 @@ private struct AstralGachaCeremonySheet: View {
 
     private var drawButtonTitle: String {
         if collectibles.isStarterFreeDrawAvailable {
-            return "免费开启首次星穹抽卡"
+            return "免费开启首次星穹祈愿"
         }
-        return "开启星穹抽卡"
+        return "开启星穹祈愿"
     }
 
     private var canDismiss: Bool {

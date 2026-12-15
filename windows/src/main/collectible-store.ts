@@ -318,7 +318,7 @@ export class CollectibleStore {
         return this.serialize(async () => {
             const current = await this.requireWritableStateLocked();
             if (current.drawTickets < 1) {
-                throw new CollectibleStoreError('noTicketsAvailable', '当前没有可用的星穹抽卡次数。');
+                throw new CollectibleStoreError('noTicketsAvailable', '当前没有可用的星穹祈愿次数。');
             }
 
             const spec = drawCollectibleSpec(this.roll);
