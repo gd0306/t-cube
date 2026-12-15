@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T-Cube · 科幻收藏主题实验室</title>
+<!-- THREE_LICENSE -->
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0b0e16;--fg:#f4f6fc;--mute:#9aa4bd;--line:#ffffff1f;--fill:#ffffff0d;--accent:#ffb64f;--ink:#ffb64f}
+:root.light{color-scheme:light;--bg:#eef2f8;--fg:#171c26;--mute:#4f586b;--line:#0000001e;--fill:#00000008}
+body{background:var(--bg);color:var(--fg);margin:0;font:15px/1.6 system-ui,"PingFang SC","Microsoft Yahei",sans-serif}
+main,header{width:min(1152px,92%);margin:auto}
+header,header>div,nav,.row,footer{display:flex;align-items:center;gap:12px}
+header,footer{justify-content:space-between}
+header{height:76px;border-bottom:1px solid var(--line)}
+strong{font-size:19px;letter-spacing:-.4px}
+header span,footer,.hint,small,#eyebrow,#telemetry{color:var(--mute);font-size:13px}
+header span{border-left:1px solid var(--line);padding-left:14px}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);padding:8px 15px;border-radius:10px;cursor:pointer;touch-action:manipulation}
+button:hover,button[aria-pressed=true]{background:var(--fill);border-color:var(--fg)}
+button:focus-visible,canvas:focus-visible{outline:2px solid #69adff;outline-offset:4px}
+nav button,.row button{font-size:13px;font-weight:500}
+.stage{display:grid;grid-template-columns:54% 1fr;align-items:center;min-height:clamp(420px,58vh,640px)}
+.view{display:grid;justify-items:center;position:relative;padding:12px 0 42px}
+.view:before,.view:after{pointer-events:none;content:"";position:absolute;border-radius:50%;background:radial-gradient(closest-side,var(--accent),transparent);opacity:.13;width:100%;height:100%}
+.view:after{width:52%;height:9%;bottom:18%;opacity:.22}
+canvas{display:block;width:min(100%,52vh,512px);height:auto;aspect-ratio:1;touch-action:none;cursor:grab;z-index:1}
+canvas:active{cursor:grabbing}
+.view.mini{min-height:min(52vh + 54px,566px);align-items:center}
+.mini canvas{width:164px}
+.view.mini:after{width:164px;height:28px;top:calc(50% + 44px)}
+.view.mini:before{width:300px;height:240px;max-width:100%}
+.hint{position:absolute;bottom:12px;text-align:center;font-size:12px}
+aside{padding:24px 4% 24px 2%;max-width:460px}
+#eyebrow{font:12px ui-monospace,monospace;letter-spacing:1.6px;text-transform:uppercase;display:flex;align-items:center;gap:8px}
+#grade{font-weight:800;letter-spacing:1px;padding:3px 9px;border:1px solid;border-radius:6px}
+h1{font-size:clamp(34px,3.2vw,48px);line-height:1.22;letter-spacing:.03em;margin:16px 0 4px}
+#english{margin:0;color:var(--mute);font:italic 20px Georgia,serif}
+#desc{color:var(--mute);line-height:1.85;min-height:3.7em;margin:18px 0 8px}
+#layers{color:var(--ink);font-size:13px;margin:0 0 18px}
+#play{background:var(--fg);color:var(--bg);font-weight:600;border:0;padding:12px 22px}
+#reset{padding:11px 16px;font-size:14px}
+.row{margin-top:12px;flex-wrap:wrap;gap:8px}
+#telemetry{font:12px/1.6 ui-monospace,monospace;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+#catalog{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:10px}
+.tile{padding:10px 6px 14px;display:grid;justify-items:center;grid-template-columns:100%;position:relative;border-radius:16px}
+.tile img{width:min(100%,118px);aspect-ratio:1;display:block}
+.tile b{font-size:14px;font-weight:600;margin-top:2px}
+.tile small{font:11px/1.6 ui-monospace,monospace;letter-spacing:.8px}
+.tile[aria-pressed=true]{border-color:var(--ink);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+footer{padding:16px 0 24px;font-size:12px}
+@media(max-width:880px){#catalog{grid-template-columns:repeat(3,1fr)}.stage{grid-template-columns:50% 1fr}aside{padding-right:0}.tile img{max-width:92px}}
+@media(max-width:660px){
+header{height:62px}nav,header>div{gap:6px}header span{display:none}
+nav button{padding:7px 10px}.stage{display:block}.view{padding:0 0 20px}.hint{bottom:0}.view.mini{min-height:min(34vh + 20px,320px)}
+canvas{width:min(34vh,300px)}aside{margin:auto;text-align:center;padding:20px 0 8px}
+#eyebrow{justify-content:center}
+h1{font-size:30px;display:inline-block;margin:9px 5px}#english{display:none}#desc{min-height:0;margin:0 auto 10px;font-size:14px}
+.row{justify-content:center;margin:9px 0}#catalog{grid-template-columns:repeat(2,1fr);gap:8px}.tile{padding:6px 4px 10px}.tile b{font-size:13px}
+footer{font-size:11px;flex-wrap:wrap;gap:6px}
+}
+</style>
+<header>
+<div><svg width="27" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="M14 2 25 8V20L14 26 3 20V8Z M3 8 14 14 25 8 M14 14V26 M8.5 5 19.5 11"/></svg><strong>T-Cube</strong><span>科幻收藏主题实验室</span></div>
+<nav><button id="light">浅色背景</button></nav>
+</header>
+<main>
+<section class="stage">
+    <div class="view"><canvas id="cube" width="480" height="480" tabindex="0" aria-label="可旋转 4 层 3D 科幻收藏立方体，使用方向键翻面"></canvas>
+        <div class="hint" id="hint">悬停看图标 · 拖动旋转 · 滚轮翻面 · 0 Hz 静置停帧</div></div>
+    <aside>
+        <div id="eyebrow"><span id="grade"></span><span><span id="number"></span> / 05</span></div>
+        <h1 id="name" aria-live="polite"></h1><p id="english"></p>
+        <p id="desc"></p>
+        <p id="layers"></p>
+        <div class="row"><button id="play">重播觉醒</button><button id="reset">重置视角</button></div>
+        <div class="row"><button id="icons" aria-pressed="false">悬停图标</button><button id="small" aria-pressed="false">桌面尺寸 164px</button><button id="motion" aria-pressed="false">减少动态</button></div>
+        <div id="telemetry" aria-live="off"></div>
+    </aside>
+</section>
+<div id="catalog" role="group" aria-label="选择 5 档科幻收藏主题"></div>
+<footer><span>4 层 3D 科幻收藏体系 · Three.js WebGL2</span><span>按 1–5 切换档位，空格重播觉醒</span></footer>
+</main>
+<script>/* BUNDLE */</script>
+</html>

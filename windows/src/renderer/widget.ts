@@ -13,11 +13,12 @@ import {
 import { SlimeMotion } from '../core/slime';
 import { SlimeShell } from '../core/slime-geometry';
 import { applyScrollRotation, DragRotation, IdleRotation, PrismMotion } from '../core/rotation';
-import { FACES, type Appearance, type Face, type Snapshot } from '../shared/contracts';
+import { FACES, type Appearance, type CollectibleThemeId, type Face, type Snapshot } from '../shared/contracts';
 import { drawWebsiteGlobe, fitWebsiteTitle, padTransparentRGB, subscribe, wheelDelta } from './util';
 import { gestureHit } from './state';
 import { createGlassMaterial, updateGlassMaterial } from './glass';
 import { OpticalTransition } from './optical-transition';
+import { CollectibleShell } from './collectible';
 
 const scene = new THREE.Scene(),
     cube = new THREE.Group();
@@ -79,6 +80,7 @@ for (const face of FACES) {
         alphaTest: 0.005,
     });
     const mesh = new THREE.Mesh(createFaceGeometry(face), material);
+    mesh.renderOrder = 10;
     mesh.visible = false;
     faceMaterials.set(face, material);
     faceMeshes.set(face, mesh);
@@ -90,6 +92,10 @@ const opticalScratch = new THREE.Color();
 const opticalWhite = new THREE.Color(0xffffff);
 const opticalWarm = new THREE.Color().setRGB(1, 0.83, 0.67);
 let atlasCanvas: HTMLCanvasElement | null = null;
+let collectible: CollectibleShell | undefined;
+let collectibleActiveTime = 0;
+let lastCollectibleTheme: CollectibleThemeId | null = null;
+let lastCollectibleStartedAt = -1;
 let snapshot: Snapshot | undefined,
     appearanceKey = '',
     iconKey = '',
@@ -310,9 +316,33 @@ async function updateIcons(data: Snapshot) {
     requestUpdate();
 }
 const metrics = { frames: 0, cadence: 0 };
+function disposeCollectible() {
+    if (collectible) {
+        cube.remove(collectible.root);
+        collectible.dispose();
+        collectible = undefined;
+    }
+    collectibleActiveTime = 0;
+    lastCollectibleTheme = null;
+    lastCollectibleStartedAt = -1;
+    glass.visible = pearl.visible = chroma.visible = true;
+}
+function normalizedCollectiblePointer(state: Snapshot['state']): { x: number; y: number } | null {
+    const candidate = state.pointer ?? state.hoverPointer;
+    if (candidate && candidate.x >= 0 && candidate.y >= 0 && candidate.x <= 1 && candidate.y <= 1) {
+        return candidate;
+    }
+    if (!hoverPoint) return null;
+    const rect = renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const x = (hoverPoint.x - rect.left) / rect.width;
+    const y = (hoverPoint.y - rect.top) / rect.height;
+    return x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y } : null;
+}
 function render() {
     timer = 0;
     if (!snapshot?.state.visible || document.hidden) {
+        disposeCollectible();
         timer = 0;
         last = 0;
         return;
@@ -331,47 +361,97 @@ function render() {
     motion.step(dt, state.hovered, state.reducedMotion);
     if (state.idlePowerSaving === true && !state.hovered) motion.phase = phase;
     for (const material of faceMaterials.values()) material.opacity = state.hovered ? 1 : 0;
-    if (physicalMaterial === 'slime') {
-        // Use the same native DIP cursor/frame sample that drives hover zoom.
-        // DOM enter/move events can be absent on an inactive transparent window.
-        const pointer = state.pointer;
-        if (pointer && state.hovered && !state.interactionActive && !state.reducedMotion
-            && pointer.x >= 0 && pointer.y >= 0 && pointer.x <= 1 && pointer.y <= 1) {
-            contactRay.setFromCamera(new THREE.Vector2(pointer.x * 2 - 1, 1 - pointer.y * 2), camera);
-            slime.setContact(pickSurfacePoint(contactRay.ray, cube.quaternion));
-        } else slime.setContact(null);
-        const wasActive = slime.isActive;
-        slime.step(dt || 1 / 30, state.reducedMotion);
-        if (wasActive || slime.isActive || state.reducedMotion) slimeShell!.update(slime.deformation);
-    }
     if (state.reducedMotion) themeTransition.finish();
     const themeProgress = themeTransition.progress(now), palette = themeTransition.sample(now);
-    for (const { blend } of opticalLayers) blend.update(themeProgress);
-    updateGlassMaterial(glass.material, state.displayedAppearance, motion.engagement, palette);
-    pearl.material.map!.offset.x = -motion.phase;
-    chroma.material.map!.offset.x = motion.phase;
-    energy.material.map!.offset.x = motion.phase;
-    const opacity = physicalMaterial === 'slime' ? 0.55 : 0.25;
-    pearl.material.opacity = opacity * (0.55 + 0.2 * motion.engagement);
-    chroma.material.opacity =
-        opacity * 1.15 *
-        (0.55 + 0.25 * motion.engagement) *
-        (0.94 + 0.06 * Math.sin(motion.phase * 2 * Math.PI));
-    energy.material.opacity =
-        opacity *
-        (1 - 0.86 * motion.engagement);
-    energy.visible = palette.energy > 0;
+    let collectibleAwakening = false;
+    if (state.collectible) {
+        glass.visible = pearl.visible = chroma.visible = energy.visible = false;
+        motion.engagement = state.hovered ? 1 : 0;
+        if (!collectible) {
+            collectible = new CollectibleShell(body);
+            cube.add(collectible.root);
+        }
+        if (state.collectible.theme !== lastCollectibleTheme || state.collectible.startedAt !== lastCollectibleStartedAt) {
+            lastCollectibleTheme = state.collectible.theme;
+            lastCollectibleStartedAt = state.collectible.startedAt;
+            collectibleActiveTime = 0;
+        }
+        const wantsAnimation = !state.reducedMotion && (
+            state.hovered
+            || state.interactionActive
+            || (!state.idlePowerSaving && state.configuration.autoRotatesWhenIdle)
+        );
+        const candidateTime = state.reducedMotion ? 0 : collectibleActiveTime + dt;
+        let contact: THREE.Vector3 | null = null;
+        if (state.collectible.theme === 'arcOverdrive' && state.hovered && !state.interactionActive && !state.reducedMotion) {
+            const p = normalizedCollectiblePointer(state);
+            if (p) {
+                contactRay.setFromCamera(new THREE.Vector2(p.x * 2 - 1, 1 - p.y * 2), camera);
+                contact = pickSurfacePoint(contactRay.ray, cube.quaternion);
+            }
+        }
+        collectibleAwakening = collectible.update(
+            state.collectible,
+            state.hovered,
+            state.reducedMotion,
+            candidateTime,
+            contact,
+            camera.quaternion,
+        );
+        if (collectibleAwakening || wantsAnimation) {
+            collectibleActiveTime = candidateTime;
+        } else {
+            if (candidateTime !== 0 || contact !== null) {
+                collectible.update(state.collectible, state.hovered, state.reducedMotion, 0, null, camera.quaternion);
+            }
+            collectibleActiveTime = 0;
+        }
+    } else {
+        disposeCollectible();
+        if (physicalMaterial === 'slime') {
+            // Use the same native DIP cursor/frame sample that drives hover zoom.
+            // DOM enter/move events can be absent on an inactive transparent window.
+            const pointer = state.pointer;
+            if (pointer && state.hovered && !state.interactionActive && !state.reducedMotion
+                && pointer.x >= 0 && pointer.y >= 0 && pointer.x <= 1 && pointer.y <= 1) {
+                contactRay.setFromCamera(new THREE.Vector2(pointer.x * 2 - 1, 1 - pointer.y * 2), camera);
+                slime.setContact(pickSurfacePoint(contactRay.ray, cube.quaternion));
+            } else slime.setContact(null);
+            const wasActive = slime.isActive;
+            slime.step(dt || 1 / 30, state.reducedMotion);
+            if (wasActive || slime.isActive || state.reducedMotion) slimeShell!.update(slime.deformation);
+        }
+        for (const { blend } of opticalLayers) blend.update(themeProgress);
+        updateGlassMaterial(glass.material, state.displayedAppearance, motion.engagement, palette);
+        pearl.material.map!.offset.x = -motion.phase;
+        chroma.material.map!.offset.x = motion.phase;
+        energy.material.map!.offset.x = motion.phase;
+        const opacity = physicalMaterial === 'slime' ? 0.55 : 0.25;
+        pearl.material.opacity = opacity * (0.55 + 0.2 * motion.engagement);
+        chroma.material.opacity =
+            opacity * 1.15 *
+            (0.55 + 0.25 * motion.engagement) *
+            (0.94 + 0.06 * Math.sin(motion.phase * 2 * Math.PI));
+        energy.material.opacity =
+            opacity *
+            (1 - 0.86 * motion.engagement);
+        energy.visible = palette.energy > 0;
+    }
     renderer.render(scene, camera);
     updateWebsiteTooltip();
     metrics.frames++;
     dirty = false;
+    const isCollectible = Boolean(state.collectible);
     const cadence = animationCadence({visible: state.visible, documentVisible: !document.hidden,
         hovered: state.hovered, interacting: state.interactionActive, reducedMotion: state.reducedMotion,
         autoRotates: state.configuration.autoRotatesWhenIdle, idlePowerSaving: state.idlePowerSaving === true,
-        slimeActive: physicalMaterial === 'slime' && slime.isActive,
-        settling: Math.abs(motion.engagement - (state.hovered ? 1 : 0)) > 0.001,
-        glow: palette.glow, themeTransition: themeTransition.active(now)});
+        slimeActive: !isCollectible && physicalMaterial === 'slime' && slime.isActive,
+        settling: !isCollectible && Math.abs(motion.engagement - (state.hovered ? 1 : 0)) > 0.001,
+        glow: isCollectible ? 0 : palette.glow,
+        themeTransition: !isCollectible && themeTransition.active(now),
+        collectibleAwakening});
     metrics.cadence = cadence;
+    if (!cadence) last = 0;
     timer = cadence ? window.setTimeout(render, 1000 / cadence) : 0;
 }
 function requestUpdate() {
@@ -382,6 +462,7 @@ function requestUpdate() {
 export const controller = { metrics, scene, cube, camera, renderer, render, requestUpdate };
 window.addEventListener('pagehide', () => {
     window.clearTimeout(timer);
+    disposeCollectible();
     for (const { blend } of opticalLayers) blend.dispose();
     for (const material of faceMaterials.values()) {
         material.map?.dispose();
@@ -401,13 +482,17 @@ function resize() {
     requestUpdate();
 }
 window.addEventListener('resize', resize);
-document.addEventListener('visibilitychange', requestUpdate);
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) disposeCollectible();
+    requestUpdate();
+});
 resize();
 subscribe((data) => {
     idle.orientation.copy(dragRotation.apply(data.state.rotationDrag, idle.orientation));
     cube.quaternion.copy(idle.orientation);
     snapshot = data;
     document.body.dataset.hovered = String(data.state.hovered);
+    if (!data.state.collectible || !data.state.visible || document.hidden) disposeCollectible();
     updateAppearance(data.state.displayedAppearance);
     void updateIcons(data);
     requestUpdate();
