@@ -63,13 +63,24 @@ async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
     }
 }
 
-test('5-tier rarity order, drop weights, and deterministic roll boundaries match spec', () => {
+test('16-theme 5-tier rarity order, drop weights, and deterministic roll boundaries match spec', () => {
     assert.deepEqual([...COLLECTIBLE_RARITIES], ['R', 'SR', 'SSR', 'UR', 'SP']);
     assert.deepEqual([...COLLECTIBLE_THEME_IDS], [
         'quantumFrost',
+        'emeraldVine',
+        'sakuraMist',
+        'abyssalTide',
+        'amberHoney',
+        'cloudMochi',
         'fusionCore',
+        'floraHeart',
+        'coralPearl',
+        'starlightPlush',
         'arcOverdrive',
+        'sylvanBloom',
+        'leviathanSurge',
         'astralPrism',
+        'celestialSakura',
         'eventHorizon',
     ]);
     assert.ok(compareCollectibleRarity('R', 'SR') < 0);
@@ -79,32 +90,60 @@ test('5-tier rarity order, drop weights, and deterministic roll boundaries match
     assert.ok(compareCollectibleRarity('SP', 'R') > 0);
     assert.equal(compareCollectibleRarity('SSR', 'SSR'), 0);
 
-    assert.equal(COLLECTIBLE_CATALOG.length, 5);
+    assert.equal(COLLECTIBLE_CATALOG.length, 16);
     assert.deepEqual(
         COLLECTIBLE_CATALOG.map(spec => spec.dropWeight),
-        [600, 250, 100, 40, 10],
+        [
+            1200, 1200, 1200, 1200, 1200, 1200,
+            500, 500, 500, 500,
+            200, 200, 200,
+            80, 80,
+            40,
+        ],
     );
-    assert.equal(TOTAL_DROP_WEIGHT, 1000);
+    assert.equal(TOTAL_DROP_WEIGHT, 10000);
     assert.equal(collectibleSpec('eventHorizon').displayName, '视界奇点');
     assert.equal(collectibleSpec('eventHorizon').hasFloatingWings, true);
     assert.equal(collectibleSpec('quantumFrost').hasInnerCore, false);
 
     const boundaries: Array<[number, CollectibleThemeId, CollectibleRarity]> = [
         [0, 'quantumFrost', 'R'],
-        [599, 'quantumFrost', 'R'],
-        [600, 'fusionCore', 'SR'],
-        [849, 'fusionCore', 'SR'],
-        [850, 'arcOverdrive', 'SSR'],
-        [949, 'arcOverdrive', 'SSR'],
-        [950, 'astralPrism', 'UR'],
-        [989, 'astralPrism', 'UR'],
-        [990, 'eventHorizon', 'SP'],
-        [999, 'eventHorizon', 'SP'],
+        [1199, 'quantumFrost', 'R'],
+        [1200, 'emeraldVine', 'R'],
+        [2399, 'emeraldVine', 'R'],
+        [2400, 'sakuraMist', 'R'],
+        [3599, 'sakuraMist', 'R'],
+        [3600, 'abyssalTide', 'R'],
+        [4799, 'abyssalTide', 'R'],
+        [4800, 'amberHoney', 'R'],
+        [5999, 'amberHoney', 'R'],
+        [6000, 'cloudMochi', 'R'],
+        [7199, 'cloudMochi', 'R'],
+        [7200, 'fusionCore', 'SR'],
+        [7699, 'fusionCore', 'SR'],
+        [7700, 'floraHeart', 'SR'],
+        [8199, 'floraHeart', 'SR'],
+        [8200, 'coralPearl', 'SR'],
+        [8699, 'coralPearl', 'SR'],
+        [8700, 'starlightPlush', 'SR'],
+        [9199, 'starlightPlush', 'SR'],
+        [9200, 'arcOverdrive', 'SSR'],
+        [9399, 'arcOverdrive', 'SSR'],
+        [9400, 'sylvanBloom', 'SSR'],
+        [9599, 'sylvanBloom', 'SSR'],
+        [9600, 'leviathanSurge', 'SSR'],
+        [9799, 'leviathanSurge', 'SSR'],
+        [9800, 'astralPrism', 'UR'],
+        [9879, 'astralPrism', 'UR'],
+        [9880, 'celestialSakura', 'UR'],
+        [9959, 'celestialSakura', 'UR'],
+        [9960, 'eventHorizon', 'SP'],
+        [9999, 'eventHorizon', 'SP'],
     ];
     for (const [roll, expectedId, expectedRarity] of boundaries) {
         const byRoll = collectibleSpecForRoll(roll);
         const drawn = drawCollectibleSpec(max => {
-            assert.equal(max, 1000);
+            assert.equal(max, 10000);
             return roll;
         });
         assert.equal(byRoll.id, expectedId);
@@ -363,7 +402,7 @@ test('concurrent Promise.all([store.draw(), store.draw()]) with 1 ticket yields 
         let nextId = 0;
         const store = new CollectibleStore(filePath, {
             ledger,
-            roll: () => 998,
+            roll: () => 9995,
             generateId: () => `id-${++nextId}`,
             now: () => new Date('2026-12-15T01:02:03Z'),
         });
@@ -549,7 +588,7 @@ test('ConfigurationArchiveStore backup and restore leave collectibles.json isola
         const collectiblesPath = path.join(dir, 'collectibles.json');
         const store = new CollectibleStore(collectiblesPath, {
             ledger: new InMemoryEntitlementLedger(),
-            roll: () => 960, // astralPrism (UR)
+            roll: () => 9820, // astralPrism (UR)
         });
         await store.loadOrBootstrap();
         await store.draw();

@@ -40,12 +40,21 @@ const ORDERED_CATALOG: readonly CollectibleThemeSpec[] = [...COLLECTIBLE_CATALOG
 );
 
 const BURST_LABELS: Record<CollectibleRarity, string> = {
-    R: '极光晶格共鸣',
-    SR: '聚变熔核觉醒',
-    SSR: '高压电弧临界',
-    UR: '星穹棱镜折射',
+    R: '晶韵流光共鸣',
+    SR: '核心能场觉醒',
+    SSR: '高阶领域展开',
+    UR: '天穹棱光折射',
     SP: '视界奇点坍缩爆发',
 };
+
+type OwnedGridDensity = 'comfortable' | 'balanced' | 'compact' | 'dense';
+
+function ownedGridDensityFor(count: number): OwnedGridDensity {
+    if (count <= 3) return 'comfortable';
+    if (count <= 6) return 'balanced';
+    if (count <= 10) return 'compact';
+    return 'dense';
+}
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const DEFAULT_CONVERGENCE_MS = 1720;
@@ -419,7 +428,11 @@ function buildStatusRight(controller: CollectiblesController): HTMLDivElement {
     return statusRight;
 }
 
-function buildThemeCard(spec: CollectibleThemeSpec, controller: CollectiblesController): HTMLElement {
+function buildThemeCard(
+    spec: CollectibleThemeSpec,
+    controller: CollectiblesController,
+    density: OwnedGridDensity | 'codex',
+): HTMLElement {
     const snap = controller.snapshot;
     const isReadOnly = snap.readOnlyError !== null;
     const effectiveEquipped = isReadOnly ? null : snap.effectiveEquippedThemeId;
@@ -435,6 +448,7 @@ function buildThemeCard(spec: CollectibleThemeSpec, controller: CollectiblesCont
     const card = el('article', undefined, 'collectible-card');
     card.dataset.themeId = spec.id;
     card.dataset.rarity = spec.rarity;
+    card.dataset.density = density;
     card.dataset.owned = isOwned ? 'true' : 'false';
     card.dataset.equipped = isEquipped ? 'true' : 'false';
     card.dataset.previewing = isPreviewing ? 'true' : 'false';
@@ -443,12 +457,16 @@ function buildThemeCard(spec: CollectibleThemeSpec, controller: CollectiblesCont
     const top = el('div', undefined, 'collectible-card-top');
     const rarityBadge = el('span', spec.rarity, 'collectible-rarity-badge');
     rarityBadge.dataset.rarity = spec.rarity;
+    const ownedMetaLabel = editionBadge ?? (ownedCountForSpec > 1 ? `×${ownedCountForSpec}` : (density === 'dense' ? '✓' : '已拥有'));
     const meta = el(
         'span',
-        isOwned ? (editionBadge ?? (ownedCountForSpec > 1 ? `×${ownedCountForSpec}` : '已拥有')) : '未拥有',
+        isOwned ? ownedMetaLabel : '未拥有',
         'collectible-card-meta',
     );
     top.append(rarityBadge, meta);
+
+    const artWrap = el('div', undefined, 'collectible-card-art-wrap');
+    artWrap.append(createThemeArtwork(spec, 'collectible-card-art'));
 
     const name = el('div', spec.displayName, 'collectible-card-title');
     const summary = el('p', spec.summary, 'collectible-card-summary');
@@ -492,7 +510,11 @@ function buildThemeCard(spec: CollectibleThemeSpec, controller: CollectiblesCont
         actionBtn.disabled = controller.busy;
     }
 
-    card.append(top, name, summary, actionBtn);
+    if (density === 'compact' || density === 'dense') {
+        card.append(top, artWrap, name, actionBtn);
+    } else {
+        card.append(top, artWrap, name, summary, actionBtn);
+    }
     return card;
 }
 
@@ -513,7 +535,7 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
     titleRow.append(createSparkleIcon(), el('strong', '星穹收藏主题', 'collectible-title'));
     headingWrap.append(
         titleRow,
-        el('p', '通过星穹祈愿解锁 3D 科幻能量主题，静置自动 0Hz 省电', 'collectible-subtitle'),
+        el('p', '通过星穹祈愿解锁 3D 万象收藏主题，静置自动 0Hz 省电', 'collectible-subtitle'),
     );
 
     const headerActions = el('div', undefined, 'collectible-header-actions');
@@ -585,9 +607,11 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
         );
         fragment.append(emptyBox);
     } else {
+        const density = ownedGridDensityFor(ownedSpecs.length);
         const grid = el('div', undefined, 'collectible-grid collectible-owned-grid');
+        grid.dataset.density = density;
         for (const spec of ownedSpecs) {
-            grid.append(buildThemeCard(spec, controller));
+            grid.append(buildThemeCard(spec, controller, density));
         }
         fragment.append(grid);
     }
@@ -701,7 +725,7 @@ function renderCodexBody(
 
     const grid = el('div', undefined, 'collectible-grid collectible-codex-grid');
     for (const spec of ORDERED_CATALOG) {
-        grid.append(buildThemeCard(spec, controller));
+        grid.append(buildThemeCard(spec, controller, 'codex'));
     }
 
     fragment.append(header, grid);
@@ -1079,7 +1103,7 @@ function renderModalBody(
     if (phase.kind === 'ready') {
         const isStarterFreeDraw = !isReadOnly && tickets > 0 && controller.snapshot.state.stats.totalDraws === 0;
 
-        const title = el('h2', '星穹祈愿 · 科幻收藏池', 'gacha-modal-title');
+        const title = el('h2', '星穹祈愿 · 万象收藏池', 'gacha-modal-title');
         title.id = 'gacha-modal-title';
 
         const showcase = buildPoolShowcase(controller, session);

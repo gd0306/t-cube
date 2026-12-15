@@ -598,11 +598,28 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
 
 .collectible-grid {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+.collectible-codex-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 10px;
 }
 .collectible-owned-grid {
-    grid-template-columns: repeat(auto-fill, minmax(156px, 210px));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+.collectible-owned-grid[data-density='balanced'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+.collectible-owned-grid[data-density='compact'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+.collectible-owned-grid[data-density='dense'] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
 }
 .collectible-empty-placeholder {
     padding: 12px 14px;
@@ -750,6 +767,85 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
 }
 .collectible-card[data-owned='true'] .collectible-card-meta {
     color: var(--rarity-text);
+}
+.collectible-card-art-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 0;
+}
+.collectible-card-art {
+    width: 54px;
+    height: 54px;
+    object-fit: contain;
+    pointer-events: none;
+    transition: width .22s ease, height .22s ease, opacity .22s ease;
+}
+.collectible-card[data-owned='false'][data-previewing='false'] .collectible-card-art {
+    opacity: .72;
+}
+.collectible-card[data-density='comfortable'] .collectible-card-art {
+    width: 58px;
+    height: 58px;
+}
+.collectible-card[data-density='balanced'] {
+    min-height: 140px;
+    padding: 9px;
+    gap: 6px;
+}
+.collectible-card[data-density='balanced'] .collectible-card-art {
+    width: 46px;
+    height: 46px;
+}
+.collectible-card[data-density='balanced'] .collectible-card-title {
+    font-size: 12.5px;
+}
+.collectible-card[data-density='balanced'] .collectible-card-summary {
+    -webkit-line-clamp: 1;
+    min-height: 16px;
+}
+.collectible-card[data-density='compact'] {
+    min-height: 112px;
+    padding: 8px;
+    gap: 5px;
+    border-radius: 9px;
+}
+.collectible-card[data-density='compact'] .collectible-card-art {
+    width: 40px;
+    height: 40px;
+}
+.collectible-card[data-density='compact'] .collectible-card-title {
+    font-size: 12px;
+    text-align: center;
+}
+.collectible-card[data-density='compact'] .collectible-card-action {
+    padding: 4px 5px;
+    font-size: 11.5px;
+}
+.collectible-card[data-density='dense'] {
+    min-height: 98px;
+    padding: 6px;
+    gap: 4px;
+    border-radius: 8px;
+}
+.collectible-card[data-density='dense'] .collectible-rarity-badge {
+    padding: 1.5px 5px;
+    font-size: 9px;
+}
+.collectible-card[data-density='dense'] .collectible-card-meta {
+    font-size: 9.5px;
+}
+.collectible-card[data-density='dense'] .collectible-card-art {
+    width: 34px;
+    height: 34px;
+}
+.collectible-card[data-density='dense'] .collectible-card-title {
+    font-size: 11px;
+    text-align: center;
+}
+.collectible-card[data-density='dense'] .collectible-card-action {
+    padding: 3px 4px;
+    font-size: 10.5px;
 }
 .collectible-card-title {
     font-size: 13px;
@@ -1052,11 +1148,11 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
 .gacha-pool-dots {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 5px;
 }
 .gacha-pool-dot {
-    width: 7px;
-    height: 7px;
+    width: 5px;
+    height: 5px;
     padding: 0;
     border: none;
     border-radius: 999px;
@@ -1065,7 +1161,7 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     transition: width .24s ease, background-color .24s ease;
 }
 .gacha-pool-dot[data-active='true'] {
-    width: 22px;
+    width: 16px;
     background: var(--rarity-accent, #75b8ff);
 }
 @keyframes gacha-pool-spin-cw {
@@ -1547,11 +1643,11 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
 .gacha-pool-dots {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 5px;
 }
 .gacha-pool-dot {
-    width: 7px;
-    height: 7px;
+    width: 5px;
+    height: 5px;
     padding: 0;
     border: none;
     border-radius: 999px;
@@ -1560,7 +1656,7 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     transition: width .24s ease, background-color .24s ease;
 }
 .gacha-pool-dot[data-active='true'] {
-    width: 22px;
+    width: 16px;
     background: var(--rarity-accent, #75b8ff);
 }
 @keyframes gacha-pool-spin-cw {

@@ -16,10 +16,26 @@ export function compareCollectibleRarity(lhs: CollectibleRarity, rhs: Collectibl
 }
 
 export const COLLECTIBLE_THEME_IDS = [
+    // R (6)
     'quantumFrost',
+    'emeraldVine',
+    'sakuraMist',
+    'abyssalTide',
+    'amberHoney',
+    'cloudMochi',
+    // SR (4)
     'fusionCore',
+    'floraHeart',
+    'coralPearl',
+    'starlightPlush',
+    // SSR (3)
     'arcOverdrive',
+    'sylvanBloom',
+    'leviathanSurge',
+    // UR (2)
     'astralPrism',
+    'celestialSakura',
+    // SP (1)
     'eventHorizon',
 ] as const;
 export type CollectibleThemeId = typeof COLLECTIBLE_THEME_IDS[number];

@@ -8,13 +8,14 @@ import simd
 @MainActor
 @Suite(.serialized)
 struct CollectibleThemeTests {
-    @Test func allFiveTiersStayWithinViewportEnvelope() throws {
+    @Test func allSixteenThemesStayWithinViewportEnvelope() throws {
         let shell = try CollectibleShell()
         let front = CubeRotation.snapped(to: .front)
 
         #expect(CollectibleShell.maxEnvelopeRadius <= 0.92)
         #expect(CollectibleShell.atlasFaces == [.front, .right, .back, .left, .top, .bottom])
         #expect(shell.entity.children.count == 6)
+        #expect(CollectibleThemeID.allCases.count == 16)
 
         for theme in CollectibleThemeID.allCases {
             for (phase, time) in [(Float(0.0), Float(0.05)), (Float(0.2), Float(0.714)), (Float(0.26), Float(0.88)), (Float(0.35), Float(0.714)), (Float(0.5), Float(0.714)), (Float(0.65), Float(0.714)), (Float(0.8), Float(0.714)), (Float(1.0), Float(0.0))] {
@@ -40,31 +41,37 @@ struct CollectibleThemeTests {
 
             #expect(energyShell.isEnabled)
 
-            switch theme {
-            case .quantumFrost:
+            switch CollectibleCatalog.spec(for: theme).rarity {
+            case .r:
                 #expect(!outerHalo.isEnabled)
                 #expect(!innerCore.isEnabled)
                 #expect(!orbitalRings.isEnabled)
                 #expect(!floatingWings.isEnabled)
                 #expect(!floatingParticles.isEnabled)
-            case .fusionCore:
+            case .sr:
                 #expect(!outerHalo.isEnabled)
                 #expect(innerCore.isEnabled)
-                #expect(shell.entity.findEntity(named: "fusion-octahedron")?.isEnabled == true)
+                #expect(shell.entity.findEntity(named: "fusion-heat-halo")?.isEnabled == true)
+                let hasCoreMesh = shell.entity.findEntity(named: "fusion-octahedron")?.isEnabled == true
+                    || shell.entity.findEntity(named: "prism-polyhedron")?.isEnabled == true
+                    || shell.entity.findEntity(named: "arc-plasma-core")?.isEnabled == true
+                #expect(hasCoreMesh)
                 #expect(!orbitalRings.isEnabled)
                 #expect(!floatingWings.isEnabled)
                 #expect(!floatingParticles.isEnabled)
-            case .arcOverdrive:
+            case .ssr:
                 #expect(outerHalo.isEnabled)
                 #expect(innerCore.isEnabled)
-                #expect(shell.entity.findEntity(named: "arc-plasma-core")?.isEnabled == true)
+                let hasSSRCore = shell.entity.findEntity(named: "arc-plasma-core")?.isEnabled == true
+                    || shell.entity.findEntity(named: "prism-polyhedron")?.isEnabled == true
+                #expect(hasSSRCore)
                 #expect(orbitalRings.isEnabled)
                 #expect(shell.entity.findEntity(named: "ring-primary")?.isEnabled == true)
                 #expect(shell.entity.findEntity(named: "ring-secondary")?.isEnabled == false)
                 #expect(!floatingWings.isEnabled)
                 #expect(floatingParticles.isEnabled)
                 #expect(shell.entity.findEntity(named: "particles-ssr")?.isEnabled == true)
-            case .astralPrism:
+            case .ur:
                 #expect(outerHalo.isEnabled)
                 #expect(innerCore.isEnabled)
                 #expect(shell.entity.findEntity(named: "prism-polyhedron")?.isEnabled == true)
@@ -74,7 +81,7 @@ struct CollectibleThemeTests {
                 #expect(!floatingWings.isEnabled)
                 #expect(floatingParticles.isEnabled)
                 #expect(shell.entity.findEntity(named: "particles-ur")?.isEnabled == true)
-            case .eventHorizon:
+            case .sp:
                 #expect(outerHalo.isEnabled)
                 #expect(innerCore.isEnabled)
                 #expect(shell.entity.findEntity(named: "sp-singularity")?.isEnabled == true)
@@ -352,6 +359,125 @@ struct CollectibleThemeTests {
             try #require(hoverBitmap.representation(using: .png, properties: [:]))
                 .write(to: output.appendingPathComponent("\(theme.rawValue)-hovered-icons.png"))
         }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TCUBE_EXPORT_ALL_THEME_PREVIEWS"] == "1"))
+    func exportBundledCollectiblePreviews() async throws {
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ConfigurationStore(url: folder.appendingPathComponent("configuration.json"))
+        var config = CubeConfiguration()
+        config.autoRotatesWhenIdle = false
+        try store.save(config)
+        let model = AppModel(store: store)
+        let view = CubeView(model: model)
+        view.idlePowerSavingEnabled = true
+
+        let repoRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let macOutput = repoRoot.appendingPathComponent("Resources/CollectiblePreviews", isDirectory: true)
+        let winOutput = repoRoot.appendingPathComponent("windows/src/renderer/assets/collectibles", isDirectory: true)
+        try FileManager.default.createDirectory(at: macOutput, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: winOutput, withIntermediateDirectories: true)
+
+        let window = NSPanel(
+            contentRect: NSRect(x: 160, y: 160, width: 256, height: 256),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil); window.contentView = nil; model.stopThemeCycle() }
+
+        view.environment.background = .color(.clear)
+        // Slight three-quarter hero angle showcases edges, inner core, and orbital rings cleanly.
+        let heroYaw = simd_quatf(angle: 0.42, axis: SIMD3<Float>(0, 1, 0))
+        let heroPitch = simd_quatf(angle: -0.34, axis: SIMD3<Float>(1, 0, 0))
+        let heroOrientation = simd_normalize(heroPitch * heroYaw)
+        view.cube.orientation = heroOrientation
+
+        for theme in CollectibleThemeID.allCases {
+            view.setHovered(false)
+            model.setActiveCollectiblePresentation(ActiveCollectiblePresentation(theme: theme, awakeningStart: 0))
+            view.refreshAppearance()
+            view.suspendAnimationUpdates()
+            let shell = try #require(view.collectible)
+            let sampleTime: Float = switch CollectibleCatalog.spec(for: theme).rarity {
+            case .r: 0.35
+            case .sr: 0.55
+            case .ssr: 0.72
+            case .ur: 0.85
+            case .sp: 0.40
+            }
+            try shell.draw(
+                theme: theme,
+                phase: 1.0,
+                time: sampleTime,
+                orientation: heroOrientation,
+                hovered: false,
+                contact: nil
+            )
+            try await Task.sleep(for: .milliseconds(260))
+            let rawImage: NSImage? = await withCheckedContinuation { continuation in
+                view.snapshot(saveToHDR: false) { continuation.resume(returning: $0) }
+            }
+            let cgSnapshot = try #require(rawImage?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+            let pngData = try Self.makeVignettedPreviewPNG(from: cgSnapshot, size: 256)
+            try pngData.write(to: macOutput.appendingPathComponent("\(theme.rawValue).png"))
+            try pngData.write(to: winOutput.appendingPathComponent("\(theme.rawValue).png"))
+        }
+    }
+
+    private static func makeVignettedPreviewPNG(from source: CGImage, size: Int) throws -> Data {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: size,
+            height: size,
+            bitsPerComponent: 8,
+            bytesPerRow: size * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            throw CollectibleShaderError.metalUnavailable
+        }
+        ctx.interpolationQuality = .high
+        ctx.setFillColor(red: 17.0 / 255.0, green: 20.0 / 255.0, blue: 31.0 / 255.0, alpha: 1.0)
+        ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
+        ctx.draw(source, in: CGRect(x: 0, y: 0, width: size, height: size))
+
+        guard let rawPtr = ctx.data else {
+            throw CollectibleShaderError.metalUnavailable
+        }
+        let pixels = rawPtr.bindMemory(to: UInt8.self, capacity: size * size * 4)
+        let half = Float(size) * 0.5
+        for y in 0..<size {
+            let dy = (Float(y) + 0.5 - half) / half
+            for x in 0..<size {
+                let dx = (Float(x) + 0.5 - half) / half
+                let dist = sqrt(dx * dx + dy * dy)
+                let mask: Float
+                if dist <= 0.72 {
+                    mask = 1.0
+                } else if dist >= 0.99 {
+                    mask = 0.0
+                } else {
+                    let t = (dist - 0.72) / (0.99 - 0.72)
+                    mask = 1.0 - (t * t * (3.0 - 2.0 * t))
+                }
+                let idx = (y * size + x) * 4
+                pixels[idx] = UInt8(max(0, min(255, Int((Float(pixels[idx]) * mask).rounded()))))
+                pixels[idx + 1] = UInt8(max(0, min(255, Int((Float(pixels[idx + 1]) * mask).rounded()))))
+                pixels[idx + 2] = UInt8(max(0, min(255, Int((Float(pixels[idx + 2]) * mask).rounded()))))
+                pixels[idx + 3] = UInt8(max(0, min(255, Int((Float(pixels[idx + 3]) * mask).rounded()))))
+            }
+        }
+
+        let composited = try #require(ctx.makeImage())
+        let rep = NSBitmapImageRep(cgImage: composited)
+        return try #require(rep.representation(using: .png, properties: [:]))
     }
 
     @Test func failedCollectibleMaterializationReportsOnceAndFallsBackToClassicCube() throws {

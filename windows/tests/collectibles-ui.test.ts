@@ -113,6 +113,9 @@ test('gallery renders all 5 tiers in exact R < SR < SSR < UR < SP order with own
             if (name === 'controls.css' || name === 'settings.css') {
                 return route.fulfill({ path: resolve('src/renderer', name) });
             }
+            if (name.startsWith('assets/collectibles/') && name.endsWith('.png')) {
+                return route.fulfill({ path: resolve('src/renderer', name) });
+            }
             if (name === 'bundle.js') {
                 return route.fulfill({ contentType: 'text/javascript', body: built.outputFiles[0].text });
             }
@@ -184,12 +187,12 @@ test('gallery renders all 5 tiers in exact R < SR < SSR < UR < SP order with own
         assert.equal(await ownedCards.nth(0).getByRole('button', { name: '佩戴' }).isEnabled(), true);
         assert.equal(await ownedCards.nth(1).getByRole('button', { name: '已佩戴' }).isDisabled(), true);
 
-        // Open dedicated Theme Codex modal (主题图鉴) and verify exact 5-tier order R < SR < SSR < UR < SP
+        // Open dedicated Theme Codex modal (主题图鉴) and verify all 16 themes in exact R < SR < SSR < UR < SP order
         await page.getByRole('button', { name: '主题图鉴' }).click();
         const codex = page.locator('.collectible-codex-backdrop');
         await codex.waitFor();
         const codexCards = codex.locator('.collectible-card');
-        assert.equal(await codexCards.count(), 5);
+        assert.equal(await codexCards.count(), 16);
         const order = await codexCards.evaluateAll(elements =>
             elements.map(el => ({
                 rarity: el.getAttribute('data-rarity'),
@@ -199,28 +202,39 @@ test('gallery renders all 5 tiers in exact R < SR < SSR < UR < SP order with own
         );
         assert.deepEqual(order, [
             { rarity: 'R', themeId: 'quantumFrost', name: '量子冰晶' },
+            { rarity: 'R', themeId: 'emeraldVine', name: '森语藤蔓' },
+            { rarity: 'R', themeId: 'sakuraMist', name: '樱雾琉璃' },
+            { rarity: 'R', themeId: 'abyssalTide', name: '深海潮汐' },
+            { rarity: 'R', themeId: 'amberHoney', name: '琥珀蜜糖' },
+            { rarity: 'R', themeId: 'cloudMochi', name: '云朵麻薯' },
             { rarity: 'SR', themeId: 'fusionCore', name: '聚变熔核' },
+            { rarity: 'SR', themeId: 'floraHeart', name: '花灵秘核' },
+            { rarity: 'SR', themeId: 'coralPearl', name: '珊瑚潮珠' },
+            { rarity: 'SR', themeId: 'starlightPlush', name: '星糖团子' },
             { rarity: 'SSR', themeId: 'arcOverdrive', name: '雷霆超载' },
+            { rarity: 'SSR', themeId: 'sylvanBloom', name: '森罗花境' },
+            { rarity: 'SSR', themeId: 'leviathanSurge', name: '沧澜涡流' },
             { rarity: 'UR', themeId: 'astralPrism', name: '星穹棱镜' },
+            { rarity: 'UR', themeId: 'celestialSakura', name: '天穹绯樱' },
             { rarity: 'SP', themeId: 'eventHorizon', name: '视界奇点' },
         ]);
 
         // Codex hides drop percentages and uses 「预览」 / 「停止预览」 without exposing "10 秒"
         const codexText = await codex.innerText();
-        assert.match(codexText, /已收录 2 \/ 5/);
+        assert.match(codexText, /已收录 2 \/ 16/);
         assert.doesNotMatch(codexText, /%|试看|10 秒/);
-        assert.equal(await codexCards.nth(4).getByRole('button', { name: '预览' }).isEnabled(), true);
+        assert.equal(await codexCards.nth(15).getByRole('button', { name: '预览' }).isEnabled(), true);
 
         // Start preview on unowned SP theme inside codex
-        await codexCards.nth(4).getByRole('button', { name: '预览' }).click();
+        await codexCards.nth(15).getByRole('button', { name: '预览' }).click();
         await codex.getByText('当前预览：视界奇点').waitFor();
-        assert.equal(await codexCards.nth(4).getByRole('button', { name: '停止预览' }).isVisible(), true);
+        assert.equal(await codexCards.nth(15).getByRole('button', { name: '停止预览' }).isVisible(), true);
 
         // Stop preview and verify previously equipped SSR theme (雷霆超载) is restored
-        await codexCards.nth(4).getByRole('button', { name: '停止预览' }).click();
+        await codexCards.nth(15).getByRole('button', { name: '停止预览' }).click();
         await codex.getByText('当前佩戴：雷霆超载').waitFor();
-        assert.equal(await codexCards.nth(4).getByRole('button', { name: '预览' }).isVisible(), true);
-        assert.equal(await codexCards.nth(4).getByRole('button', { name: '预览' }).isEnabled(), true);
+        assert.equal(await codexCards.nth(15).getByRole('button', { name: '预览' }).isVisible(), true);
+        assert.equal(await codexCards.nth(15).getByRole('button', { name: '预览' }).isEnabled(), true);
         assert.deepEqual(await page.evaluate(() => (window as any).__calls.preview), ['eventHorizon', null]);
 
         // Close codex and verify outer controls
@@ -239,6 +253,42 @@ test('gallery renders all 5 tiers in exact R < SR < SSR < UR < SP order with own
         await page.getByRole('button', { name: '卸下收藏主题（恢复经典外观）' }).click();
         await page.getByText('当前：经典外观').waitFor();
         assert.equal(await page.getByRole('button', { name: '重播桌面觉醒特效' }).isDisabled(), true);
+
+        // Owned grid dynamically tightens density as collected themes grow
+        const ownedGrid = page.locator('#content .collectible-owned-grid');
+        assert.equal(await ownedGrid.getAttribute('data-density'), 'comfortable');
+        await page.evaluate(() => {
+            const ids = [
+                'quantumFrost', 'emeraldVine', 'sakuraMist', 'abyssalTide', 'amberHoney',
+                'cloudMochi', 'fusionCore', 'floraHeart', 'coralPearl', 'starlightPlush',
+                'arcOverdrive', 'sylvanBloom',
+            ];
+            const makeOwned = (count: number) => Object.fromEntries(
+                ids.slice(0, count).map(id => [id, { firstObtainedAt: '2026-12-15T00:00:00Z', count: 1 }]),
+            );
+            (window as any).__setOwnedCount = (count: number) => {
+                (window as any).__handle.update({
+                    state: {
+                        version: 1,
+                        starterGrant: { issued: true, grantId: 'g1', issuedAt: '2026-12-15T00:00:00Z' },
+                        drawTickets: 0,
+                        equippedThemeId: null,
+                        owned: makeOwned(count),
+                        stats: { totalDraws: count, pityCounter: 0 },
+                        history: [],
+                    },
+                    readOnlyError: null,
+                    storagePath: 'C:\\Users\\demo\\AppData\\Roaming\\T-Cube\\collectibles.json',
+                    effectiveEquippedThemeId: null,
+                }, null);
+            };
+        });
+        await page.evaluate(() => (window as any).__setOwnedCount(5));
+        assert.equal(await ownedGrid.getAttribute('data-density'), 'balanced');
+        await page.evaluate(() => (window as any).__setOwnedCount(8));
+        assert.equal(await ownedGrid.getAttribute('data-density'), 'compact');
+        await page.evaluate(() => (window as any).__setOwnedCount(12));
+        assert.equal(await ownedGrid.getAttribute('data-density'), 'dense');
 
         assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
             equip: ['quantumFrost', null],
@@ -354,7 +404,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         assert.match(readyText, /剩余机会：1/);
         assert.doesNotMatch(readyText, /%|暂不开启|抽取 5 档|更多获取方式/);
         assert.equal(await modal.locator('.gacha-close-btn').isVisible(), true);
-        assert.equal(await modal.locator('.gacha-pool-orb').count(), 5);
+        assert.equal(await modal.locator('.gacha-pool-orb').count(), 16);
         await modal.locator('.gacha-pool-dot').nth(0).click();
         assert.match(await modal.locator('.gacha-pool-caption').innerText(), /量子冰晶/);
 
@@ -664,6 +714,9 @@ test('settings page integrates collectibles gallery, nav badge, and clears equip
             }
             if (pathname === 'assets/icon.png') {
                 return route.fulfill({ path: resolve('assets', 'icon.png') });
+            }
+            if (pathname.startsWith('renderer/assets/collectibles/') && pathname.endsWith('.png')) {
+                return route.fulfill({ path: resolve('src', pathname) });
             }
             return route.abort();
         });

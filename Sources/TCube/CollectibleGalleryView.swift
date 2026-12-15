@@ -33,12 +33,102 @@ private extension CollectibleRarity {
 
     var burstLabel: String {
         switch self {
-        case .r: "极光晶格共鸣"
-        case .sr: "聚变熔核觉醒"
-        case .ssr: "高压电弧临界"
-        case .ur: "星穹棱镜折射"
+        case .r: "晶韵流光共鸣"
+        case .sr: "核心能场觉醒"
+        case .ssr: "高阶领域展开"
+        case .ur: "天穹棱光折射"
         case .sp: "视界奇点坍缩爆发"
         }
+    }
+}
+
+private enum CollectibleCardDensity {
+    case comfortable // 1...3 owned
+    case balanced    // 4...6 owned
+    case compact     // 7...10 owned
+    case dense       // 11...16 owned
+    case codex       // 16-theme modal codex (4x4)
+
+    static func forOwnedCount(_ count: Int) -> CollectibleCardDensity {
+        switch count {
+        case ...3: return .comfortable
+        case 4...6: return .balanced
+        case 7...10: return .compact
+        default: return .dense
+        }
+    }
+
+    var columnCount: Int {
+        switch self {
+        case .comfortable, .balanced: return 3
+        case .compact, .codex: return 4
+        case .dense: return 5
+        }
+    }
+
+    var gridSpacing: CGFloat {
+        switch self {
+        case .comfortable, .codex: return 10
+        case .balanced, .compact: return 8
+        case .dense: return 6
+        }
+    }
+
+    var artworkSize: CGFloat {
+        switch self {
+        case .comfortable: return 58
+        case .balanced: return 46
+        case .compact: return 40
+        case .dense: return 34
+        case .codex: return 54
+        }
+    }
+
+    var summaryLineLimit: Int {
+        switch self {
+        case .comfortable, .codex: return 2
+        case .balanced: return 1
+        case .compact, .dense: return 0
+        }
+    }
+
+    var titleFontSize: CGFloat {
+        switch self {
+        case .comfortable, .codex: return 13
+        case .balanced: return 12.5
+        case .compact: return 12
+        case .dense: return 11
+        }
+    }
+
+    var cardPadding: CGFloat {
+        switch self {
+        case .comfortable, .codex: return 10
+        case .balanced: return 9
+        case .compact: return 8
+        case .dense: return 6
+        }
+    }
+
+    var cardSpacing: CGFloat {
+        switch self {
+        case .comfortable, .codex: return 7
+        case .balanced: return 6
+        case .compact: return 5
+        case .dense: return 4
+        }
+    }
+
+    var cornerRadius: CGFloat {
+        switch self {
+        case .dense: return 8
+        case .compact: return 9
+        default: return 10
+        }
+    }
+
+    var usesMiniControl: Bool {
+        self == .dense
     }
 }
 
@@ -48,10 +138,16 @@ struct CollectibleGalleryView: View {
     @State private var showsCeremonySheet = false
     @State private var showsCodexSheet = false
 
-    private let ownedColumns = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 10)]
-
     private var ownedSpecs: [CollectibleThemeSpec] {
         CollectibleCatalog.all.filter { collectibles.state.isOwned($0.id) }
+    }
+
+    private var ownedDensity: CollectibleCardDensity {
+        CollectibleCardDensity.forOwnedCount(ownedSpecs.count)
+    }
+
+    private var ownedColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: ownedDensity.gridSpacing), count: ownedDensity.columnCount)
     }
 
     var body: some View {
@@ -65,11 +161,12 @@ struct CollectibleGalleryView: View {
                 if ownedSpecs.isEmpty {
                     emptyOwnedPlaceholder
                 } else {
-                    LazyVGrid(columns: ownedColumns, spacing: 10) {
+                    LazyVGrid(columns: ownedColumns, spacing: ownedDensity.gridSpacing) {
                         ForEach(ownedSpecs, id: \.id) { spec in
-                            CollectibleTierCard(spec: spec, collectibles: collectibles)
+                            CollectibleTierCard(spec: spec, collectibles: collectibles, density: ownedDensity)
                         }
                     }
+                    .animation(.spring(response: 0.34, dampingFraction: 0.86), value: ownedSpecs.count)
                 }
                 if !ownedSpecs.isEmpty || collectibles.activePresentation != nil {
                     footerActions
@@ -96,7 +193,7 @@ struct CollectibleGalleryView: View {
                     Text("星穹收藏主题")
                         .font(.system(size: 14, weight: .semibold))
                 }
-                Text("通过星穹祈愿解锁 3D 科幻能量主题，静置自动 0Hz 省电")
+                Text("通过星穹祈愿解锁 3D 万象收藏主题，静置自动 0Hz 省电")
                     .font(InterfaceTypography.detail)
                     .foregroundStyle(.secondary)
             }
@@ -253,15 +350,15 @@ struct CollectibleGalleryView: View {
     }
 }
 
-/// Dedicated modal codex showing all 5 collectible tiers with preview and equip controls.
+/// Dedicated modal codex showing all 16 collectible themes in a crisp 4x4 scrollable gallery.
 private struct CollectibleCodexSheet: View {
     @ObservedObject var collectibles: CollectibleModel
     @Environment(\.dismiss) private var dismiss
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 5)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("主题图鉴")
@@ -289,20 +386,26 @@ private struct CollectibleCodexSheet: View {
                 .keyboardShortcut(.cancelAction)
             }
 
-            LazyVGrid(columns: columns, spacing: 10) {
-                ForEach(CollectibleCatalog.all, id: \.id) { spec in
-                    CollectibleTierCard(spec: spec, collectibles: collectibles)
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(CollectibleCatalog.all, id: \.id) { spec in
+                        CollectibleTierCard(spec: spec, collectibles: collectibles, density: .codex)
+                    }
                 }
+                .padding(.vertical, 2)
+                .padding(.trailing, 4)
             }
+            .frame(maxHeight: 540)
         }
-        .padding(22)
-        .frame(width: 760)
+        .padding(20)
+        .frame(width: 780)
     }
 }
 
 private struct CollectibleTierCard: View {
     let spec: CollectibleThemeSpec
     @ObservedObject var collectibles: CollectibleModel
+    let density: CollectibleCardDensity
 
     private var ownership: CollectibleOwnership? {
         collectibles.state.owned[spec.id.rawValue]
@@ -332,50 +435,80 @@ private struct CollectibleTierCard: View {
         collectibles.preview?.theme == spec.id
     }
 
+    private var compactMetaText: String {
+        if let editionBadge {
+            return editionBadge
+        }
+        if ownedCount > 1 {
+            return "×\(ownedCount)"
+        }
+        return density == .dense ? "✓" : "已拥有"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: density.cardSpacing) {
             HStack(spacing: 4) {
                 Text(spec.rarity.rawValue)
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: density == .dense ? 9 : 10, weight: .bold))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, density == .dense ? 5 : 6)
+                    .padding(.vertical, density == .dense ? 1.5 : 2)
                     .background(spec.rarity.badgeGradient, in: Capsule())
                 Spacer(minLength: 0)
                 if isOwned {
-                    Text(editionBadge ?? (ownedCount > 1 ? "×\(ownedCount)" : "已拥有"))
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    Text(compactMetaText)
+                        .font(.system(size: density == .dense ? 9.5 : 10, weight: .medium).monospacedDigit())
                         .foregroundStyle(spec.rarity.accentColor)
+                        .lineLimit(1)
                 } else {
                     Text("未拥有")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
 
-            VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Spacer(minLength: 0)
+                CollectibleThemeArtworkView(
+                    spec: spec,
+                    size: density.artworkSize,
+                    showAura: isOwned || isPreviewing
+                )
+                .opacity(isOwned || isPreviewing ? 1.0 : 0.72)
+                Spacer(minLength: 0)
+            }
+
+            VStack(alignment: density.summaryLineLimit == 0 ? .center : .leading, spacing: 2) {
                 Text(spec.displayName)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: density.titleFontSize, weight: .semibold))
                     .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: density.summaryLineLimit == 0 ? .center : .leading)
                     .foregroundStyle(isOwned || isPreviewing ? .primary : .secondary)
-                Text(spec.summary)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .frame(height: 28, alignment: .topLeading)
+
+                if density.summaryLineLimit > 0 {
+                    Text(spec.summary)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(density.summaryLineLimit)
+                        .frame(
+                            height: density.summaryLineLimit == 2 ? 27 : 14,
+                            alignment: .topLeading
+                        )
+                }
             }
 
             Spacer(minLength: 0)
 
             actionButton
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
+        .padding(density.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(
-            RoundedRectangle(cornerRadius: 10)
+            RoundedRectangle(cornerRadius: density.cornerRadius)
                 .fill(cardFill)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10)
+                    RoundedRectangle(cornerRadius: density.cornerRadius)
                         .strokeBorder(borderColor, lineWidth: isEquipped || isPreviewing ? 1.5 : 1)
                 )
         )
@@ -404,10 +537,11 @@ private struct CollectibleTierCard: View {
 
     @ViewBuilder
     private var actionButton: some View {
+        let controlSize: ControlSize = density.usesMiniControl ? .mini : .small
         if isOwned {
             if isEquipped {
                 Button("已佩戴") {}
-                    .controlSize(.small)
+                    .controlSize(controlSize)
                     .buttonStyle(.borderedProminent)
                     .tint(spec.rarity.accentColor)
                     .disabled(true)
@@ -416,7 +550,7 @@ private struct CollectibleTierCard: View {
                 Button("佩戴") {
                     collectibles.equip(spec.id)
                 }
-                .controlSize(.small)
+                .controlSize(controlSize)
                 .buttonStyle(.bordered)
                 .disabled(collectibles.isReadOnlyProtected)
                 .frame(maxWidth: .infinity)
@@ -425,7 +559,7 @@ private struct CollectibleTierCard: View {
             Button("停止预览") {
                 collectibles.previewTheme(nil)
             }
-            .controlSize(.small)
+            .controlSize(controlSize)
             .buttonStyle(.borderedProminent)
             .tint(spec.rarity.accentColor)
             .frame(maxWidth: .infinity)
@@ -433,7 +567,7 @@ private struct CollectibleTierCard: View {
             Button("预览") {
                 collectibles.previewTheme(spec.id)
             }
-            .controlSize(.small)
+            .controlSize(controlSize)
             .buttonStyle(.bordered)
             .frame(maxWidth: .infinity)
         }
@@ -525,7 +659,7 @@ private struct AstralGachaCeremonySheet: View {
     @State private var flashOpacity: Double = 0
     @State private var errorMessage: String?
     @State private var animationTask: Task<Void, Never>?
-    @State private var showcaseIndex: Int = 4 // Start spotlight on SP Event Horizon, then cycle smoothly.
+    @State private var showcaseIndex: Int = CollectibleCatalog.all.count - 1 // Start spotlight on SP Event Horizon, then cycle smoothly.
     @State private var showcaseTask: Task<Void, Never>?
 
     private var reduceMotion: Bool {
@@ -645,7 +779,7 @@ private struct AstralGachaCeremonySheet: View {
 
     private var readyView: some View {
         VStack(spacing: 14) {
-            Text("星穹祈愿 · 科幻收藏池")
+            Text("星穹祈愿 · 万象收藏池")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(.white)
                 .padding(.top, 2)
@@ -1305,7 +1439,7 @@ private struct GachaPoolShowcaseView: View {
             .id(activeSpec.id)
             .transition(.opacity)
 
-            HStack(spacing: 7) {
+            HStack(spacing: 5) {
                 ForEach(Array(specs.enumerated()), id: \.element.id) { index, spec in
                     let isSelected = index == ((activeIndex % specs.count + specs.count) % specs.count)
                     Button {
@@ -1313,7 +1447,7 @@ private struct GachaPoolShowcaseView: View {
                     } label: {
                         Capsule()
                             .fill(isSelected ? spec.rarity.accentColor : Color.white.opacity(0.24))
-                            .frame(width: isSelected ? 22 : 7, height: 7)
+                            .frame(width: isSelected ? 16 : 5, height: 5)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(spec.rarity.rawValue) \(spec.displayName)")

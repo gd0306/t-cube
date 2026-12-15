@@ -69,21 +69,49 @@ struct CollectibleStoreTests {
         #expect(!(CollectibleRarity.sp < .r))
 
         let specs = CollectibleCatalog.all
-        #expect(specs.count == 5)
-        #expect(specs.map(\.dropWeight) == [600, 250, 100, 40, 10])
-        #expect(specs.reduce(0) { $0 + $1.dropWeight } == 1000)
+        #expect(specs.count == 16)
+        #expect(specs.map(\.dropWeight) == [
+            1200, 1200, 1200, 1200, 1200, 1200,
+            500, 500, 500, 500,
+            200, 200, 200,
+            80, 80,
+            40
+        ])
+        #expect(specs.reduce(0) { $0 + $1.dropWeight } == 10000)
 
         let boundaries: [(UInt64, CollectibleThemeID, CollectibleRarity)] = [
             (0, .quantumFrost, .r),
-            (599, .quantumFrost, .r),
-            (600, .fusionCore, .sr),
-            (849, .fusionCore, .sr),
-            (850, .arcOverdrive, .ssr),
-            (949, .arcOverdrive, .ssr),
-            (950, .astralPrism, .ur),
-            (989, .astralPrism, .ur),
-            (990, .eventHorizon, .sp),
-            (999, .eventHorizon, .sp)
+            (1199, .quantumFrost, .r),
+            (1200, .emeraldVine, .r),
+            (2399, .emeraldVine, .r),
+            (2400, .sakuraMist, .r),
+            (3599, .sakuraMist, .r),
+            (3600, .abyssalTide, .r),
+            (4799, .abyssalTide, .r),
+            (4800, .amberHoney, .r),
+            (5999, .amberHoney, .r),
+            (6000, .cloudMochi, .r),
+            (7199, .cloudMochi, .r),
+            (7200, .fusionCore, .sr),
+            (7699, .fusionCore, .sr),
+            (7700, .floraHeart, .sr),
+            (8199, .floraHeart, .sr),
+            (8200, .coralPearl, .sr),
+            (8699, .coralPearl, .sr),
+            (8700, .starlightPlush, .sr),
+            (9199, .starlightPlush, .sr),
+            (9200, .arcOverdrive, .ssr),
+            (9399, .arcOverdrive, .ssr),
+            (9400, .sylvanBloom, .ssr),
+            (9599, .sylvanBloom, .ssr),
+            (9600, .leviathanSurge, .ssr),
+            (9799, .leviathanSurge, .ssr),
+            (9800, .astralPrism, .ur),
+            (9879, .astralPrism, .ur),
+            (9880, .celestialSakura, .ur),
+            (9959, .celestialSakura, .ur),
+            (9960, .eventHorizon, .sp),
+            (9999, .eventHorizon, .sp)
         ]
 
         for roll in UInt64(0)..<UInt64(CollectibleCatalog.totalDropWeight) {
@@ -275,7 +303,7 @@ struct CollectibleStoreTests {
         let store = CollectibleStore(url: fileURL, ledger: ledger)
 
         _ = try store.loadOrBootstrap().get()
-        var rng = FixedRollRNG(roll: 998) // SP: eventHorizon
+        var rng = FixedRollRNG(roll: 9995) // SP: eventHorizon
         let (updated, record) = try store.draw(using: &rng)
 
         #expect(record.themeId == .eventHorizon)

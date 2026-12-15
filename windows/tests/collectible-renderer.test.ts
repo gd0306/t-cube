@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { build } from 'esbuild';
+import { collectibleSpec } from '../src/core/collectible-catalog';
 import { createBodyGeometry, DISPLAY_TILT } from '../src/core/geometry';
 import { animationCadence, type RenderActivity } from '../src/core/render-policy';
 import { COLLECTIBLE_THEME_IDS, type CollectibleThemeId } from '../src/shared/collectibles';
@@ -72,32 +73,28 @@ test('CollectibleShell builds 4-layer hierarchy, explicit renderOrder, and exact
             const particlesUR = shell.root.getObjectByName('particles-ur') as THREE.Points;
             const particlesSP = shell.root.getObjectByName('particles-sp') as THREE.Points;
 
-            switch (theme) {
-                case 'quantumFrost':
+            switch (collectibleSpec(theme).rarity) {
+                case 'R':
                     assert.equal(outerHalo.visible, false);
                     assert.equal(innerCore.visible, false);
                     assert.equal(orbitalRings.visible, false);
                     assert.equal(floatingWings.visible, false);
                     assert.equal(floatingParticles.visible, false);
                     break;
-                case 'fusionCore':
+                case 'SR':
                     assert.equal(outerHalo.visible, false);
                     assert.equal(innerCore.visible, true);
-                    assert.equal(fusionOcta.visible, true);
                     assert.equal(fusionHalo.visible, true);
-                    assert.equal(arcPlasma.visible, false);
-                    assert.equal(prismPoly.visible, false);
+                    assert.ok(fusionOcta.visible || prismPoly.visible || arcPlasma.visible);
                     assert.equal(spSingularity.visible, false);
                     assert.equal(orbitalRings.visible, false);
                     assert.equal(floatingWings.visible, false);
                     assert.equal(floatingParticles.visible, false);
                     break;
-                case 'arcOverdrive':
+                case 'SSR':
                     assert.equal(outerHalo.visible, true);
                     assert.equal(innerCore.visible, true);
-                    assert.equal(arcPlasma.visible, true);
-                    assert.equal(arcHoopA.visible, true);
-                    assert.equal(arcHoopB.visible, true);
+                    assert.ok(arcPlasma.visible || prismPoly.visible);
                     assert.equal(fusionOcta.visible, false);
                     assert.equal(orbitalRings.visible, true);
                     assert.equal(ringPrimary.visible, true);
@@ -110,7 +107,7 @@ test('CollectibleShell builds 4-layer hierarchy, explicit renderOrder, and exact
                     assert.ok(particlesSSR.geometry.getAttribute('position').count >= 18);
                     assert.ok(particlesSSR.geometry.getAttribute('position').count <= 24);
                     break;
-                case 'astralPrism':
+                case 'UR':
                     assert.equal(outerHalo.visible, true);
                     assert.equal(innerCore.visible, true);
                     assert.equal(prismPoly.visible, true);
@@ -126,7 +123,7 @@ test('CollectibleShell builds 4-layer hierarchy, explicit renderOrder, and exact
                     assert.ok(particlesUR.geometry.getAttribute('position').count >= 36);
                     assert.ok(particlesUR.geometry.getAttribute('position').count <= 48);
                     break;
-                case 'eventHorizon':
+                case 'SP':
                     assert.equal(outerHalo.visible, true);
                     assert.equal(innerCore.visible, true);
                     assert.equal(spSingularity.visible, true);
@@ -420,7 +417,7 @@ test('CollectibleShell shaders compile cleanly in headless Chromium WebGL2 with 
                         const theme = COLLECTIBLE_THEME_IDS[i % COLLECTIBLE_THEME_IDS.length];
                         shell.update({ theme, startedAt: Date.now() - 1200, isPreview: false }, i % 2 === 0, false, 0.7, new THREE.Vector3(0.1, 0.2, 0.5), camera.quaternion);
                         renderer.render(scene, camera);
-                        if (i === 4) {
+                        if (i === 15) {
                             results.push({ mem5: { ...renderer.info.memory } });
                         }
                     }
