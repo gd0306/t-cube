@@ -219,23 +219,12 @@ test('gallery renders all 5 tiers in exact R < SR < SSR < UR < SP order with own
             { rarity: 'SP', themeId: 'eventHorizon', name: '视界奇点' },
         ]);
 
-        // Codex hides drop percentages and uses 「预览」 / 「停止预览」 without exposing "10 秒"
+        // Codex hides drop percentages and removes preview feature (unowned themes show disabled 「未解锁」)
         const codexText = await codex.innerText();
         assert.match(codexText, /已收录 2 \/ 16/);
-        assert.doesNotMatch(codexText, /%|试看|10 秒/);
-        assert.equal(await codexCards.nth(15).getByRole('button', { name: '预览' }).isEnabled(), true);
-
-        // Start preview on unowned SP theme inside codex
-        await codexCards.nth(15).getByRole('button', { name: '预览' }).click();
-        await codex.getByText('当前预览：视界奇点').waitFor();
-        assert.equal(await codexCards.nth(15).getByRole('button', { name: '停止预览' }).isVisible(), true);
-
-        // Stop preview and verify previously equipped SSR theme (雷霆超载) is restored
-        await codexCards.nth(15).getByRole('button', { name: '停止预览' }).click();
-        await codex.getByText('当前佩戴：雷霆超载').waitFor();
-        assert.equal(await codexCards.nth(15).getByRole('button', { name: '预览' }).isVisible(), true);
-        assert.equal(await codexCards.nth(15).getByRole('button', { name: '预览' }).isEnabled(), true);
-        assert.deepEqual(await page.evaluate(() => (window as any).__calls.preview), ['eventHorizon', null]);
+        assert.doesNotMatch(codexText, /%|预览|试看|10 秒/);
+        assert.equal(await codexCards.nth(15).getByRole('button', { name: '未解锁' }).isDisabled(), true);
+        assert.equal(await codex.getByRole('button', { name: '预览' }).count(), 0);
 
         // Close codex and verify outer controls
         await codex.getByRole('button', { name: '完成' }).click();
@@ -292,7 +281,7 @@ test('gallery renders all 5 tiers in exact R < SR < SSR < UR < SP order with own
 
         assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
             equip: ['quantumFrost', null],
-            preview: ['eventHorizon', null],
+            preview: [],
             replay: 1,
         });
         assert.deepEqual(await page.evaluate(() => (window as any).__cspViolations), []);
@@ -415,10 +404,10 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         assert.equal(await startBtn.isDisabled(), true);
         assert.equal(await page.evaluate(() => (window as any).__calls.draw), 1);
 
-        // Resolve backend draw -> enters mystery converging phase (no rarity spoiler!) -> transitions to revealed phase
+        // Resolve backend draw -> enters chest opening ceremony with SP rainbow tier -> transitions to revealed phase
         await page.evaluate(() => (window as any).__resolveDraw());
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'converging');
-        assert.equal(await modal.getAttribute('data-rarity'), 'mystery');
+        assert.equal(await modal.locator('.gacha-converge-stage').getAttribute('data-tier'), 'rainbow');
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed');
         assert.equal(await modal.getAttribute('data-rarity'), 'SP');
 
@@ -662,13 +651,12 @@ test('read-only corrupt state disables draw/equip, shows path + reveal/reload bu
         await roModal.getByRole('button', { name: '关闭' }).click();
         await roModal.waitFor({ state: 'detached' });
 
-        // Preview in Theme Codex must stay enabled in read-only corrupt mode
+        // Theme Codex renders all 16 themes without preview buttons in read-only corrupt mode
         await page.getByRole('button', { name: '主题图鉴' }).click();
         const codex = page.locator('.collectible-codex-backdrop');
         await codex.waitFor();
-        const previewBtn = codex.locator('.collectible-card').first().getByRole('button', { name: '预览' });
-        assert.equal(await previewBtn.isEnabled(), true);
-        await previewBtn.click();
+        assert.equal(await codex.locator('.collectible-card').first().getByRole('button', { name: '未解锁' }).isDisabled(), true);
+        assert.equal(await codex.getByRole('button', { name: '预览' }).count(), 0);
         await codex.getByRole('button', { name: '完成' }).click();
         await codex.waitFor({ state: 'detached' });
 
@@ -684,7 +672,7 @@ test('read-only corrupt state disables draw/equip, shows path + reveal/reload bu
         assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
             reveal: 1,
             reload: 1,
-            preview: ['quantumFrost'],
+            preview: [],
         });
     } finally {
         await browser.close();
@@ -1122,27 +1110,9 @@ test('destroy() prevents in-flight async IPC operations from leaking preview tim
             (window as any).__mountCase('preview');
         }, baseSnap);
 
-        await page.getByRole('button', { name: '主题图鉴' }).click();
-        await page.locator('.collectible-codex-backdrop .collectible-card[data-theme-id="eventHorizon"]').getByRole('button', { name: '预览' }).click();
-        await page.evaluate(() => {
-            (window as any).__startTrackingTimers();
-            (window as any).__handle.destroy();
-            document.querySelector('#content')!.innerHTML = '<div data-marker="replaced">detached</div>';
-            (window as any).__resolvePreview();
-        });
-        await page.waitForTimeout(50);
-
-        const previewResult = await page.evaluate(() => ({
-            html: document.querySelector('#content')!.innerHTML,
-            timersAfterDestroy: (window as any).__timersAfterDestroy,
-            callbacks: (window as any).__callbacks,
-        }));
-        assert.equal(previewResult.html, '<div data-marker="replaced">detached</div>');
-        assert.equal(previewResult.timersAfterDestroy, 0);
-        assert.deepEqual(previewResult.callbacks, { snapshotChanged: 0, error: 0 });
-
         // Case 2: in-flight equipCollectible resolves after destroy()
         await page.evaluate(() => {
+            (window as any).__startTrackingTimers();
             (window as any).__mountCase('equipResolve');
         });
         await page.locator('.collectible-card[data-theme-id="quantumFrost"]').getByRole('button', { name: '佩戴' }).click();

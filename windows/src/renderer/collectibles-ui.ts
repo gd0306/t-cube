@@ -57,12 +57,19 @@ function ownedGridDensityFor(count: number): OwnedGridDensity {
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const DEFAULT_CONVERGENCE_MS = 1720;
-const PREVIEW_DURATION_MS = 10_000;
+const DEFAULT_CONVERGENCE_MS = 3350;
+
+type CeremonyLightTier = 'blue' | 'gold' | 'rainbow';
+
+function ceremonyLightTierFor(highestRarity: CollectibleRarity): CeremonyLightTier {
+    if (highestRarity === 'SP') return 'rainbow';
+    if (highestRarity === 'SSR' || highestRarity === 'UR') return 'gold';
+    return 'blue';
+}
 
 type ModalPhase =
     | { kind: 'ready' }
-    | { kind: 'converging'; count: number; startedAt: number }
+    | { kind: 'converging'; count: number; tier: CeremonyLightTier; startedAt: number }
     | { kind: 'revealed'; records: CollectibleDrawRecord[]; newThemeIds: Set<CollectibleThemeId>; selectedIndex: number };
 
 interface ModalSession {
@@ -257,23 +264,6 @@ function clearLocalPreviewTimer(controller: CollectiblesController): void {
     }
 }
 
-function setLocalPreview(controller: CollectiblesController, themeId: CollectibleThemeId | null): void {
-    if (controller.destroyed) return;
-    clearLocalPreviewTimer(controller);
-    controller.previewThemeId = themeId;
-    if (themeId !== null) {
-        controller.localPreviewTimer = setTimeout(() => {
-            controller.localPreviewTimer = null;
-            if (controller.destroyed) return;
-            if (controller.previewThemeId === themeId) {
-                controller.previewThemeId = null;
-                controller.renderGallery();
-            }
-        }, PREVIEW_DURATION_MS);
-    }
-    controller.renderGallery();
-}
-
 function reportControllerError(controller: CollectiblesController, error: unknown): void {
     if (controller.destroyed) return;
     controller.options.onError?.(error);
@@ -285,24 +275,6 @@ function applyNewSnapshot(controller: CollectiblesController, next: CollectibleS
     controller.options.onSnapshotChanged?.(next);
     if (controller.destroyed) return;
     controller.renderGallery();
-}
-
-async function startPreview(controller: CollectiblesController, themeId: CollectibleThemeId | null): Promise<void> {
-    if (controller.destroyed || controller.busy) return;
-    controller.busy = true;
-    controller.renderGallery();
-    try {
-        await controller.api.previewCollectible(themeId);
-        if (controller.destroyed) return;
-        setLocalPreview(controller, themeId);
-    } catch (error) {
-        if (controller.destroyed) return;
-        reportControllerError(controller, error);
-    } finally {
-        if (controller.destroyed) return;
-        controller.busy = false;
-        controller.renderGallery();
-    }
 }
 
 async function equipTheme(controller: CollectiblesController, themeId: CollectibleThemeId | null): Promise<void> {
@@ -401,23 +373,9 @@ function buildStatusRight(controller: CollectiblesController): HTMLDivElement {
     const snap = controller.snapshot;
     const isReadOnly = snap.readOnlyError !== null;
     const effectiveEquipped = isReadOnly ? null : snap.effectiveEquippedThemeId;
-    const previewThemeId = controller.previewThemeId;
 
     const statusRight = el('div', undefined, 'collectible-active-status');
-    if (previewThemeId !== null) {
-        const spec = collectibleSpec(previewThemeId);
-        const label = el('span', `当前预览：${spec.displayName}`, 'collectible-status-pill');
-        label.dataset.rarity = spec.rarity;
-        const stopBtn = btn(
-            '停止预览',
-            () => {
-                void startPreview(controller, null);
-            },
-            'collectible-stop-preview-btn',
-        );
-        stopBtn.disabled = controller.busy;
-        statusRight.append(label, stopBtn);
-    } else if (effectiveEquipped !== null) {
+    if (effectiveEquipped !== null) {
         const spec = collectibleSpec(effectiveEquipped);
         const label = el('span', `当前佩戴：${spec.displayName}`, 'collectible-status-pill');
         label.dataset.rarity = spec.rarity;
@@ -436,14 +394,12 @@ function buildThemeCard(
     const snap = controller.snapshot;
     const isReadOnly = snap.readOnlyError !== null;
     const effectiveEquipped = isReadOnly ? null : snap.effectiveEquippedThemeId;
-    const previewThemeId = controller.previewThemeId;
 
     const ownedEntry = snap.state.owned[spec.id];
     const isOwned = Boolean(ownedEntry && ownedEntry.count > 0);
     const ownedCountForSpec = ownedEntry?.count ?? 0;
     const editionBadge = formatEditionBadge(ownedEntry);
     const isEquipped = effectiveEquipped === spec.id;
-    const isPreviewing = previewThemeId === spec.id;
 
     const card = el('article', undefined, 'collectible-card');
     card.dataset.themeId = spec.id;
@@ -451,7 +407,7 @@ function buildThemeCard(
     card.dataset.density = density;
     card.dataset.owned = isOwned ? 'true' : 'false';
     card.dataset.equipped = isEquipped ? 'true' : 'false';
-    card.dataset.previewing = isPreviewing ? 'true' : 'false';
+    card.dataset.previewing = 'false';
     card.title = `${spec.displayName}（${spec.englishName}）：${spec.summary}`;
 
     const top = el('div', undefined, 'collectible-card-top');
@@ -488,26 +444,10 @@ function buildThemeCard(
             actionBtn.dataset.state = 'owned';
             actionBtn.disabled = isReadOnly || controller.busy;
         }
-    } else if (isPreviewing) {
-        actionBtn = btn(
-            '停止预览',
-            () => {
-                void startPreview(controller, null);
-            },
-            'collectible-card-action',
-        );
-        actionBtn.dataset.state = 'previewing';
-        actionBtn.disabled = controller.busy;
     } else {
-        actionBtn = btn(
-            '预览',
-            () => {
-                void startPreview(controller, spec.id);
-            },
-            'collectible-card-action',
-        );
+        actionBtn = btn('未解锁', () => {}, 'collectible-card-action');
         actionBtn.dataset.state = 'locked';
-        actionBtn.disabled = controller.busy;
+        actionBtn.disabled = true;
     }
 
     if (density === 'compact' || density === 'dense') {
@@ -522,9 +462,8 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
     const snap = controller.snapshot;
     const isReadOnly = snap.readOnlyError !== null;
     const effectiveEquipped = isReadOnly ? null : snap.effectiveEquippedThemeId;
-    const previewThemeId = controller.previewThemeId;
     const ownedSpecs = ORDERED_CATALOG.filter(spec => isCollectibleOwned(snap.state, spec.id));
-    const hasActivePresentation = previewThemeId !== null || effectiveEquipped !== null;
+    const hasActivePresentation = effectiveEquipped !== null;
 
     const fragment = document.createDocumentFragment();
 
@@ -545,7 +484,7 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
         'collectible-codex-btn',
     );
     codexBtn.disabled = controller.codexModal !== null || controller.modal !== null;
-    codexBtn.title = '查看全部收藏主题并实时预览效果';
+    codexBtn.title = '查看全部收藏主题与解锁进度';
 
     const drawBtn = btn(
         '星穹祈愿',
@@ -586,7 +525,7 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
             void reloadStore(controller);
         });
         reloadBtn.disabled = controller.busy;
-        const hint = el('span', '原文件未改动，仍可在「主题图鉴」中使用「预览」体验效果', 'collectible-readonly-hint');
+        const hint = el('span', '原文件未改动，修复后点击「重新读取」即可恢复', 'collectible-readonly-hint');
         bannerActions.append(revealBtn, reloadBtn, hint);
         banner.append(bannerActions);
         fragment.append(banner);
@@ -602,7 +541,7 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
     if (ownedSpecs.length === 0) {
         const emptyBox = el(
             'div',
-            '暂未拥有收藏主题，点击「星穹祈愿」解锁，或在「主题图鉴」中提前预览。',
+            '暂未拥有收藏主题，点击「星穹祈愿」解锁，或在「主题图鉴」中浏览全部主题。',
             'collectible-empty-placeholder',
         );
         fragment.append(emptyBox);
@@ -712,7 +651,7 @@ function renderCodexBody(
     title.id = 'collectible-codex-title';
     const subtitle = el(
         'p',
-        `已收录 ${ownedCount} / ${ORDERED_CATALOG.length} · 未拥有主题可点击「预览」在桌面体验效果`,
+        `已收录 ${ownedCount} / ${ORDERED_CATALOG.length} · 通过「星穹祈愿」收集解锁更多主题`,
         'collectible-subtitle',
     );
     headingWrap.append(title, subtitle);
@@ -848,18 +787,35 @@ function createThemeArtwork(spec: CollectibleThemeSpec, className: string): HTML
     return img;
 }
 
+function hslCss(hueUnit: number, alpha = 1): string {
+    const h = (((hueUnit % 1) + 1) % 1) * 360;
+    return `hsla(${h.toFixed(1)}, 92%, 62%, ${alpha.toFixed(3)})`;
+}
+
+function ceremonyActiveStage(tier: CeremonyLightTier, p: number): 0 | 1 | 2 | 3 {
+    if (p < 0.30) return 0;
+    if (tier === 'blue') return 1;
+    if (tier === 'gold') return p >= 0.44 ? 2 : 1;
+    if (p >= 0.54) return 3;
+    if (p >= 0.41) return 2;
+    return 1;
+}
+
 function startConvergenceCanvasAnimation(
     canvas: HTMLCanvasElement,
+    titleEl: HTMLElement,
+    subtitleEl: HTMLElement,
     session: ModalSession,
     count: number,
+    tier: CeremonyLightTier,
     startedAt: number,
     durationMs: number,
 ): void {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const particleCount = count > 1 ? 34 : 22;
     const totalSec = Math.max(0.25, durationMs / 1000);
+    const sparkCount = count > 1 ? 48 : 34;
 
     const drawFrame = (now: number) => {
         if (session.phase.kind !== 'converging' || !canvas.isConnected) {
@@ -868,124 +824,398 @@ function startConvergenceCanvasAnimation(
         }
         const elapsed = Math.max(0, (now - startedAt) / 1000);
         const p = Math.min(1, elapsed / totalSec);
-        const easeInOut = p * p * (3 - 2 * p);
-        const burstPhase = Math.max(0, (p - 0.68) / 0.32);
+        const stage = ceremonyActiveStage(tier, p);
+        const crackP = Math.max(0, Math.min(1, (p - 0.30) / 0.44));
+        const openP = Math.max(0, Math.min(1, (p - 0.74) / 0.26));
+
+        const stageKey = stage === 0 ? 'sealed' : stage === 1 ? 'blue' : stage === 2 ? 'gold' : 'rainbow';
+        if (titleEl.dataset.stage !== stageKey) {
+            titleEl.dataset.stage = stageKey;
+            if (stage === 0) {
+                titleEl.textContent = count > 1 ? '十连星穹秘匣降临…' : '星穹秘匣降临…';
+                subtitleEl.textContent = '封印正在松动，静候灵光破壳';
+            } else if (stage === 1) {
+                titleEl.textContent = '苍蓝星芒破封而出…';
+                subtitleEl.textContent = count > 1 ? '十道星辉汇聚秘匣裂隙' : '晶辉正从秘匣裂隙涌出';
+            } else if (stage === 2) {
+                titleEl.textContent = '璀璨金光降临！';
+                subtitleEl.textContent = '高阶秘匣封印碎裂，金色光柱冲天而起';
+            } else {
+                titleEl.textContent = '神话彩光降临！！';
+                subtitleEl.textContent = '维度奇点撕裂苍穹，至臻星虹喷涌而出';
+            }
+        }
 
         const w = canvas.width;
         const h = canvas.height;
-        const cx = w / 2;
-        const cy = h / 2;
-        const maxR = Math.min(w, h) * 0.48;
+        const cx = w * 0.5;
+        const cy = h * 0.54;
+        const maxR = Math.min(w, h) * 0.50;
 
         ctx.clearRect(0, 0, w, h);
 
-        // 1. Ambient astral nebula pulse
-        const auraR = maxR * (0.65 + 0.35 * Math.sin(p * Math.PI));
+        let shakeAmp = 0;
+        if (p < 0.28) {
+            shakeAmp = 0.8 * (p / 0.28);
+        } else if (p < 0.76) {
+            const base = 2.0 + 4.8 * crackP;
+            shakeAmp = stage === 3 ? base * 1.45 : stage === 2 ? base * 1.22 : base;
+        }
+        const jitterX = Math.sin(elapsed * 64) * shakeAmp;
+        const jitterY = Math.cos(elapsed * 52) * shakeAmp * 0.65;
+
+        const primaryOf = (alpha: number) =>
+            stage === 0 ? `rgba(138, 158, 255, ${alpha.toFixed(3)})`
+                : stage === 1 ? `rgba(61, 194, 255, ${alpha.toFixed(3)})`
+                    : stage === 2 ? `rgba(255, 199, 41, ${alpha.toFixed(3)})`
+                        : hslCss(elapsed * 0.55, alpha);
+        const secondaryOf = (alpha: number) =>
+            stage === 0 ? `rgba(189, 163, 255, ${alpha.toFixed(3)})`
+                : stage === 1 ? `rgba(158, 240, 255, ${alpha.toFixed(3)})`
+                    : stage === 2 ? `rgba(255, 240, 143, ${alpha.toFixed(3)})`
+                        : hslCss(elapsed * 0.55 + 0.36, alpha);
+
+        // 1. Expanding deep-space radial aura
+        const auraR = maxR * (0.72 + 0.55 * crackP + 0.65 * openP);
         const auraGrad = ctx.createRadialGradient(cx, cy, 6, cx, cy, auraR);
-        auraGrad.addColorStop(0, `rgba(143, 189, 255, ${(0.28 + 0.25 * burstPhase).toFixed(3)})`);
-        auraGrad.addColorStop(0.55, 'rgba(168, 118, 255, 0.14)');
-        auraGrad.addColorStop(1, 'rgba(168, 118, 255, 0)');
+        if (stage === 3) {
+            auraGrad.addColorStop(0, hslCss(elapsed * 0.45, 0.58 + 0.32 * openP));
+            auraGrad.addColorStop(0.45, hslCss(elapsed * 0.45 + 0.28, 0.32));
+            auraGrad.addColorStop(0.78, hslCss(elapsed * 0.45 + 0.58, 0.14));
+            auraGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        } else {
+            auraGrad.addColorStop(0, primaryOf(0.24 + 0.38 * crackP + 0.30 * openP));
+            auraGrad.addColorStop(0.55, secondaryOf(0.14 + 0.20 * crackP));
+            auraGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        }
         ctx.fillStyle = auraGrad;
         ctx.beginPath();
         ctx.arc(cx, cy, auraR, 0, Math.PI * 2);
         ctx.fill();
 
-        // 2. Spiralling meteor streaks pulled into the singularity
-        for (let i = 0; i < particleCount; i++) {
-            const baseAngle = (i / particleCount) * Math.PI * 2;
-            const speed = 1.15 + (i % 5) * 0.18;
-            const localT = (p * speed + ((i * 0.17) % 0.55)) % 1;
-            const distFactor = Math.pow(Math.max(0, 1 - localT), 1.45);
-            const dir = i % 2 === 0 ? 1 : -1;
-            const spiralAngle = baseAngle + localT * (count > 1 ? 3.8 : 2.6) * dir;
-            const headR = maxR * (0.12 + 0.96 * distFactor);
-            const tailR = headR + 18 + 26 * (1 - distFactor);
-            const hx = cx + Math.cos(spiralAngle) * headR;
-            const hy = cy + Math.sin(spiralAngle) * headR;
-            const tx = cx + Math.cos(spiralAngle - 0.14 * dir) * tailR;
-            const ty = cy + Math.sin(spiralAngle - 0.14 * dir) * tailR;
+        // 2. Rotating volumetric god-rays
+        if (p >= 0.30) {
+            const rayCount = stage === 3 ? 16 : stage === 2 ? 12 : 8;
+            const rayAlpha = (stage === 3 ? 0.38 : stage === 2 ? 0.30 : 0.18) * (0.35 + 0.65 * crackP + 0.45 * openP);
+            const rayLen = maxR * (1.25 + 0.75 * openP);
+            for (let i = 0; i < rayCount; i++) {
+                const angle = (i * Math.PI * 2) / rayCount + elapsed * (stage === 3 ? 0.68 : 0.36) * (i % 2 === 0 ? 1 : -0.6);
+                const spread = stage === 3 ? 0.11 : 0.085;
+                const rayGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, rayLen);
+                rayGrad.addColorStop(
+                    0,
+                    stage === 3
+                        ? hslCss(i / rayCount + elapsed * 0.42, rayAlpha)
+                        : (i % 2 === 0 ? primaryOf(rayAlpha) : secondaryOf(rayAlpha * 0.85)),
+                );
+                rayGrad.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = rayGrad;
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+                ctx.lineTo(cx + Math.cos(angle - spread) * rayLen, cy + Math.sin(angle - spread) * rayLen);
+                ctx.lineTo(cx + Math.cos(angle + spread) * rayLen, cy + Math.sin(angle + spread) * rayLen);
+                ctx.closePath();
+                ctx.fill();
+            }
+        }
 
-            const rgb = i % 3 === 0 ? '168, 240, 255' : i % 3 === 1 ? '189, 143, 255' : '255, 255, 255';
-            const alpha = Math.sin(localT * Math.PI) * (0.55 + 0.45 * (1 - burstPhase * 0.5));
-            const grad = ctx.createLinearGradient(tx, ty, hx, hy);
-            grad.addColorStop(0, `rgba(${rgb}, 0)`);
-            grad.addColorStop(1, `rgba(${rgb}, ${alpha.toFixed(3)})`);
-            ctx.strokeStyle = grad;
-            ctx.lineWidth = i % 4 === 0 ? 2.4 : 1.5;
+        // 3. Towering Abyssal Sky Pillar
+        if (p >= 0.31) {
+            const pillarGrow = Math.min(1, (p - 0.31) / 0.18);
+            const baseHalfW = (stage === 3 ? 52 : stage === 2 ? 42 : 28) * pillarGrow + 74 * openP;
+
+            const outerGrad = ctx.createLinearGradient(cx - baseHalfW * 1.9, cy, cx + baseHalfW * 1.9, cy);
+            outerGrad.addColorStop(0, 'rgba(0,0,0,0)');
+            if (stage === 3) {
+                outerGrad.addColorStop(0.35, hslCss(elapsed * 0.55, 0.34));
+                outerGrad.addColorStop(0.65, hslCss(elapsed * 0.55 + 0.45, 0.34));
+            } else {
+                outerGrad.addColorStop(0.5, primaryOf(0.32 * pillarGrow + 0.22 * openP));
+            }
+            outerGrad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = outerGrad;
+            ctx.fillRect(cx - baseHalfW * 1.9, 0, baseHalfW * 3.8, h);
+
+            if (stage === 3) {
+                const midGrad = ctx.createLinearGradient(cx, 0, cx, h);
+                for (let s = 0; s <= 6; s++) {
+                    midGrad.addColorStop(s / 6, hslCss(s / 6 - elapsed * 0.85, 0.62 * pillarGrow + 0.25 * openP));
+                }
+                ctx.fillStyle = midGrad;
+                ctx.fillRect(cx - baseHalfW, 0, baseHalfW * 2, h);
+            } else {
+                const midGrad = ctx.createLinearGradient(cx - baseHalfW, cy, cx + baseHalfW, cy);
+                midGrad.addColorStop(0, 'rgba(0,0,0,0)');
+                midGrad.addColorStop(0.28, primaryOf(0.76 * pillarGrow));
+                midGrad.addColorStop(0.5, secondaryOf(0.88 * pillarGrow));
+                midGrad.addColorStop(0.72, primaryOf(0.76 * pillarGrow));
+                midGrad.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = midGrad;
+                ctx.fillRect(cx - baseHalfW, 0, baseHalfW * 2, h);
+            }
+
+            const coreGrad = ctx.createLinearGradient(cx - baseHalfW * 0.36, cy, cx + baseHalfW * 0.36, cy);
+            coreGrad.addColorStop(0, 'rgba(255,255,255,0)');
+            coreGrad.addColorStop(0.5, `rgba(255,255,255,${(0.90 * pillarGrow).toFixed(3)})`);
+            coreGrad.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = coreGrad;
+            ctx.fillRect(cx - baseHalfW * 0.36, 0, baseHalfW * 0.72, h);
+        }
+
+        // 4. Orbiting arcane sealing rings
+        const ringFade = Math.max(0, 1 - openP * 1.4);
+        if (ringFade > 0.01) {
+            for (let rIdx = 0; rIdx < 2; rIdx++) {
+                const rx = (rIdx === 0 ? 116 : 88) * (1 - 0.12 * crackP + 0.32 * openP);
+                const ry = rx * (rIdx === 0 ? 0.36 : 0.44);
+                ctx.save();
+                ctx.translate(cx, cy + 8);
+                ctx.rotate((rIdx === 0 ? 0.26 : -0.34) + Math.sin(elapsed * 1.4 + rIdx) * 0.06);
+                ctx.strokeStyle = stage === 3
+                    ? hslCss(elapsed * 0.6 + rIdx * 0.45, 0.78 * ringFade)
+                    : (rIdx === 0 ? primaryOf(0.72 * ringFade) : secondaryOf(0.68 * ringFade));
+                ctx.lineWidth = rIdx === 0 ? 2.2 : 1.6;
+                ctx.setLineDash(rIdx === 0 ? [12, 8] : [5, 7]);
+                ctx.lineDashOffset = elapsed * (rIdx === 0 ? 55 : -72);
+                ctx.beginPath();
+                ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        // 5. Crackling lightning arcs for Gold & Rainbow
+        if (stage >= 2 && openP < 0.85) {
+            const boltCount = stage === 3 ? 6 : 4;
+            const stepBucket = Math.floor(elapsed * 18);
+            ctx.setLineDash([]);
             ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            for (let b = 0; b < boltCount; b++) {
+                const seed = (b + 1) * 37 + stepBucket * 13;
+                const baseAngle = (b / boltCount) * Math.PI * 2 + Math.sin(seed) * 0.45;
+                ctx.beginPath();
+                ctx.moveTo(cx + jitterX, cy + jitterY);
+                for (let seg = 1; seg <= 4; seg++) {
+                    const dist = seg * (24 + 18 * crackP);
+                    const perp = baseAngle + Math.PI * 0.5;
+                    const zig = Math.sin(seed * 1.7 + seg * 3.1) * (10 + 8 * crackP);
+                    ctx.lineTo(cx + Math.cos(baseAngle) * dist + Math.cos(perp) * zig, cy + Math.sin(baseAngle) * dist + Math.sin(perp) * zig);
+                }
+                ctx.strokeStyle = stage === 3 ? hslCss(b / boltCount + elapsed * 0.9, 0.90) : 'rgba(255, 237, 140, 0.88)';
+                ctx.lineWidth = 2.0;
+                ctx.stroke();
+            }
+        }
+
+        // 6. 3D Isometric Faceted Astral Reliquary Chest
+        const chestAlpha = Math.max(0, 1 - openP * 1.55);
+        if (chestAlpha > 0.01) {
+            const bob = p < 0.30 ? Math.sin(elapsed * 3.2) * 4 : 0;
+            const bx = cx + jitterX;
+            const by = cy + 12 + bob + jitterY;
+            const cw = 52 * (1 + 0.08 * crackP + 0.16 * openP);
+            const ch = 28 * (1 + 0.06 * crackP);
+            const depth = 46;
+            const lidLift = 10 * Math.pow(crackP, 1.6) + 52 * Math.pow(openP, 1.2);
+            const trimStroke = stage === 0 ? `rgba(168, 189, 245, ${(0.65 * chestAlpha).toFixed(3)})` : primaryOf(0.92 * chestAlpha);
+
+            ctx.setLineDash([]);
+            // Left base
             ctx.beginPath();
-            ctx.moveTo(tx, ty);
-            ctx.lineTo(hx, hy);
+            ctx.moveTo(bx - cw, by);
+            ctx.lineTo(bx, by + ch);
+            ctx.lineTo(bx, by + ch + depth);
+            ctx.lineTo(bx - cw, by + depth);
+            ctx.closePath();
+            ctx.fillStyle = `rgba(22, 28, 48, ${chestAlpha.toFixed(3)})`;
+            ctx.fill();
+            ctx.strokeStyle = trimStroke;
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+
+            // Right base
+            ctx.beginPath();
+            ctx.moveTo(bx + cw, by);
+            ctx.lineTo(bx, by + ch);
+            ctx.lineTo(bx, by + ch + depth);
+            ctx.lineTo(bx + cw, by + depth);
+            ctx.closePath();
+            ctx.fillStyle = `rgba(32, 41, 68, ${chestAlpha.toFixed(3)})`;
+            ctx.fill();
+            ctx.stroke();
+
+            // Exposed seam glow
+            if (crackP > 0.02 || openP > 0.01) {
+                ctx.beginPath();
+                ctx.moveTo(bx - cw * 0.96, by - lidLift * 0.35);
+                ctx.lineTo(bx, by + ch - lidLift * 0.25);
+                ctx.lineTo(bx + cw * 0.96, by - lidLift * 0.35);
+                ctx.lineTo(bx, by - ch * 0.85 - lidLift * 0.45);
+                ctx.closePath();
+                ctx.fillStyle = `rgba(255, 255, 255, ${(Math.min(1, 0.72 + 0.28 * crackP) * chestAlpha).toFixed(3)})`;
+                ctx.fill();
+                ctx.strokeStyle = primaryOf(0.95 * chestAlpha);
+                ctx.lineWidth = 3.5;
+                ctx.stroke();
+            }
+
+            // Upper lid
+            const lidY = by - lidLift;
+            ctx.beginPath();
+            ctx.moveTo(bx, lidY - ch - 14);
+            ctx.lineTo(bx + cw, lidY - 14);
+            ctx.lineTo(bx, lidY + ch - 14);
+            ctx.lineTo(bx - cw, lidY - 14);
+            ctx.closePath();
+            ctx.fillStyle = `rgba(48, 59, 92, ${chestAlpha.toFixed(3)})`;
+            ctx.fill();
+            ctx.strokeStyle = trimStroke;
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(bx - cw, lidY - 14);
+            ctx.lineTo(bx, lidY + ch - 14);
+            ctx.lineTo(bx, lidY + ch);
+            ctx.lineTo(bx - cw, lidY);
+            ctx.closePath();
+            ctx.fillStyle = `rgba(36, 46, 74, ${chestAlpha.toFixed(3)})`;
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(bx + cw, lidY - 14);
+            ctx.lineTo(bx, lidY + ch - 14);
+            ctx.lineTo(bx, lidY + ch);
+            ctx.lineTo(bx + cw, lidY);
+            ctx.closePath();
+            ctx.fillStyle = `rgba(44, 56, 88, ${chestAlpha.toFixed(3)})`;
+            ctx.fill();
+            ctx.stroke();
+
+            // Arcane lock crest
+            const lockY = by + ch + 4 - lidLift * 0.28;
+            const lockR = 9 + 3 * crackP;
+            ctx.beginPath();
+            ctx.moveTo(bx, lockY - lockR);
+            ctx.lineTo(bx + lockR * 0.78, lockY);
+            ctx.lineTo(bx, lockY + lockR);
+            ctx.lineTo(bx - lockR * 0.78, lockY);
+            ctx.closePath();
+            ctx.fillStyle = stage === 0 ? `rgba(255,255,255,${(0.85 * chestAlpha).toFixed(3)})` : primaryOf(chestAlpha);
+            ctx.fill();
+            ctx.strokeStyle = `rgba(255,255,255,${(0.95 * chestAlpha).toFixed(3)})`;
+            ctx.lineWidth = 1.4;
             ctx.stroke();
         }
 
-        // 3. Three counter-rotating collapsing astral rings
-        const ringSpecs: Array<[number, number, number, number[], number, string]> = [
-            [0.92, 0.55, 2.2, [], 2.0, 'rgba(143, 204, 255, 0.62)'],
-            [0.70, 0.48, -3.4, [10, 7], 1.8, 'rgba(194, 143, 255, 0.75)'],
-            [0.48, 0.35, 5.2, [4, 6], 1.5, 'rgba(173, 245, 255, 0.72)'],
-        ];
-        for (const [base, collapse, spin, dash, width, color] of ringSpecs) {
-            const r = maxR * Math.max(0.08, base - collapse * easeInOut);
-            ctx.save();
-            ctx.translate(cx, cy);
-            ctx.rotate(elapsed * spin * (1 + easeInOut * 1.4));
-            ctx.strokeStyle = color;
-            ctx.lineWidth = width;
-            ctx.setLineDash(dash);
-            ctx.beginPath();
-            ctx.arc(0, 0, r, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.restore();
+        // 7. Rising luminous energy shards
+        for (let i = 0; i < sparkCount; i++) {
+            const speed = 0.55 + (i % 5) * 0.18;
+            const localT = (elapsed * speed + ((i * 0.23) % 1)) % 1;
+            const spreadX = Math.sin(i * 2.91) * (p < 0.30 ? 96 : stage === 3 ? 168 : 128);
+            const sx = cx + spreadX * (0.45 + 0.55 * localT) + Math.sin(elapsed * 3 + i) * 10;
+            const sy = cy + 68 - localT * (h * 0.88);
+            const sparkR = (i % 4 === 0 ? 3.4 : 2.1) * Math.sin(localT * Math.PI);
+            if (sparkR > 0.25) {
+                const alpha = Math.sin(localT * Math.PI) * 0.94;
+                ctx.fillStyle = stage === 3
+                    ? hslCss(i * 0.13 + elapsed * 0.5, alpha)
+                    : (i % 3 === 0 ? `rgba(255,255,255,${alpha.toFixed(3)})` : primaryOf(alpha));
+                ctx.beginPath();
+                ctx.moveTo(sx, sy - sparkR * 1.5);
+                ctx.lineTo(sx + sparkR, sy);
+                ctx.lineTo(sx, sy + sparkR * 1.5);
+                ctx.lineTo(sx - sparkR, sy);
+                ctx.closePath();
+                ctx.fill();
+            }
         }
 
-        // 4. Shockwave rings + starburst cross flare at peak convergence
-        if (burstPhase > 0.01) {
-            for (let waveIdx = 0; waveIdx < 2; waveIdx++) {
-                const wp = Math.max(0, Math.min(1, burstPhase * 1.35 - waveIdx * 0.25));
+        // 8. Tier-escalation snap shockwaves
+        const escalationMarks = tier === 'rainbow' ? [0.30, 0.41, 0.54] : tier === 'gold' ? [0.30, 0.44] : [0.30];
+        ctx.setLineDash([]);
+        for (const tMark of escalationMarks) {
+            const wp = (p - tMark) / 0.14;
+            if (wp > 0 && wp < 1) {
+                const wr = maxR * (0.12 + 1.15 * wp);
+                ctx.strokeStyle = stage === 3 ? hslCss(elapsed * 0.7 + tMark, (1 - wp) * 0.88) : primaryOf((1 - wp) * 0.85);
+                ctx.lineWidth = 3.2 * (1 - wp) + 0.8;
+                ctx.beginPath();
+                ctx.arc(cx, cy, wr, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+        }
+
+        // 9. Act 3 Climax: triple shockwave + starburst + tinted flash
+        if (openP > 0.01) {
+            for (let waveIdx = 0; waveIdx < 3; waveIdx++) {
+                const wp = Math.max(0, Math.min(1, openP * 1.45 - waveIdx * 0.22));
                 if (wp > 0) {
-                    const wr = maxR * (0.14 + 0.92 * wp);
-                    ctx.strokeStyle = `rgba(255, 255, 255, ${((1 - wp) * 0.72).toFixed(3)})`;
-                    ctx.lineWidth = 2.5 * (1 - wp) + 0.5;
-                    ctx.setLineDash([]);
+                    const wr = maxR * (0.14 + 1.32 * wp);
+                    ctx.strokeStyle = stage === 3
+                        ? hslCss(elapsed * 0.8 + waveIdx * 0.28, (1 - wp) * 0.92)
+                        : (waveIdx === 0 ? `rgba(255,255,255,${((1 - wp) * 0.90).toFixed(3)})` : primaryOf((1 - wp) * 0.82));
+                    ctx.lineWidth = 3.4 * (1 - wp) + 0.6;
                     ctx.beginPath();
                     ctx.arc(cx, cy, wr, 0, Math.PI * 2);
                     ctx.stroke();
                 }
             }
 
-            const flareLen = maxR * (0.35 + 0.95 * burstPhase);
-            const flareThin = 2 + 4 * burstPhase;
+            const flareLen = maxR * (0.55 + 1.45 * openP);
+            const flareThin = 3 + 7.5 * openP;
             const hGrad = ctx.createLinearGradient(cx - flareLen, cy, cx + flareLen, cy);
             hGrad.addColorStop(0, 'rgba(255,255,255,0)');
-            hGrad.addColorStop(0.5, `rgba(255,255,255,${(0.95 * burstPhase).toFixed(3)})`);
+            hGrad.addColorStop(0.35, primaryOf(0.95 * openP));
+            hGrad.addColorStop(0.5, `rgba(255,255,255,${openP.toFixed(3)})`);
+            hGrad.addColorStop(0.65, primaryOf(0.95 * openP));
             hGrad.addColorStop(1, 'rgba(255,255,255,0)');
             ctx.fillStyle = hGrad;
             ctx.fillRect(cx - flareLen, cy - flareThin / 2, flareLen * 2, flareThin);
 
-            const vLen = flareLen * 0.72;
+            const vLen = flareLen * 0.85;
             const vGrad = ctx.createLinearGradient(cx, cy - vLen, cx, cy + vLen);
-            vGrad.addColorStop(0, 'rgba(194,235,255,0)');
-            vGrad.addColorStop(0.5, `rgba(194,235,255,${(0.85 * burstPhase).toFixed(3)})`);
-            vGrad.addColorStop(1, 'rgba(194,235,255,0)');
+            vGrad.addColorStop(0, 'rgba(255,255,255,0)');
+            vGrad.addColorStop(0.35, secondaryOf(0.92 * openP));
+            vGrad.addColorStop(0.5, `rgba(255,255,255,${openP.toFixed(3)})`);
+            vGrad.addColorStop(0.65, secondaryOf(0.92 * openP));
+            vGrad.addColorStop(1, 'rgba(255,255,255,0)');
             ctx.fillStyle = vGrad;
             ctx.fillRect(cx - flareThin / 2, cy - vLen, flareThin, vLen * 2);
+
+            const sunR = 26 + 95 * Math.pow(openP, 1.4);
+            const sunGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, sunR);
+            sunGrad.addColorStop(0, 'rgba(255,255,255,1)');
+            sunGrad.addColorStop(0.38, secondaryOf(0.95));
+            sunGrad.addColorStop(0.75, primaryOf(0.45));
+            sunGrad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = sunGrad;
+            ctx.beginPath();
+            ctx.arc(cx, cy, sunR, 0, Math.PI * 2);
+            ctx.fill();
         }
 
-        // 5. Singularity core orb
-        const jitter = burstPhase > 0.1 ? Math.sin(elapsed * 58) * 2.2 * burstPhase : 0;
-        const kx = cx + jitter;
-        const ky = cy - jitter * 0.6;
-        const coreR = 22 + 18 * easeInOut + 24 * burstPhase;
-        const coreGrad = ctx.createRadialGradient(kx, ky, 2, kx, ky, coreR);
-        coreGrad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-        coreGrad.addColorStop(0.35, 'rgba(184, 242, 255, 0.95)');
-        coreGrad.addColorStop(0.7, 'rgba(143, 133, 255, 0.42)');
-        coreGrad.addColorStop(1, 'rgba(143, 133, 255, 0)');
-        ctx.fillStyle = coreGrad;
-        ctx.beginPath();
-        ctx.arc(kx, ky, coreR, 0, Math.PI * 2);
-        ctx.fill();
+        // Climax tinted veil right before reveal
+        if (p > 0.88) {
+            const flashAlpha = Math.min(1, (p - 0.88) / 0.12) * (tier === 'rainbow' ? 0.92 : tier === 'gold' ? 0.88 : 0.78);
+            if (tier === 'rainbow') {
+                const fg = ctx.createLinearGradient(0, 0, w, h);
+                fg.addColorStop(0, `rgba(255, 108, 158, ${flashAlpha.toFixed(3)})`);
+                fg.addColorStop(0.35, `rgba(255, 224, 96, ${flashAlpha.toFixed(3)})`);
+                fg.addColorStop(0.55, `rgba(255, 255, 255, ${flashAlpha.toFixed(3)})`);
+                fg.addColorStop(0.78, `rgba(88, 245, 224, ${flashAlpha.toFixed(3)})`);
+                fg.addColorStop(1, `rgba(164, 118, 255, ${flashAlpha.toFixed(3)})`);
+                ctx.fillStyle = fg;
+            } else if (tier === 'gold') {
+                ctx.fillStyle = `rgba(255, 232, 130, ${flashAlpha.toFixed(3)})`;
+            } else {
+                ctx.fillStyle = `rgba(165, 228, 255, ${flashAlpha.toFixed(3)})`;
+            }
+            ctx.fillRect(0, 0, w, h);
+        }
 
         session.convergenceRafId = requestAnimationFrame(drawFrame);
     };
@@ -1159,25 +1389,26 @@ function renderModalBody(
 
     if (phase.kind === 'converging') {
         const stage = el('div', undefined, 'gacha-converge-stage');
-        stage.dataset.rarity = 'mystery';
+        stage.dataset.tier = phase.tier;
         const canvas = document.createElement('canvas');
         canvas.className = 'gacha-converge-canvas';
-        canvas.width = 300;
-        canvas.height = 240;
+        canvas.width = 460;
+        canvas.height = 310;
         stage.append(canvas);
 
-        const title = el('h2', phase.count > 1 ? '十连星穹裂隙开启中…' : '星穹裂隙开启中…', 'gacha-modal-title');
+        const title = el('h2', phase.count > 1 ? '十连星穹秘匣降临…' : '星穹秘匣降临…', 'gacha-modal-title gacha-ceremony-title');
         title.id = 'gacha-modal-title';
+        title.dataset.stage = 'sealed';
         const mysteryLabel = el(
             'p',
-            phase.count > 1 ? '十道星轨同时坍缩共鸣，即将揭晓' : '命运星轨坍缩共鸣，即将揭晓',
+            '封印正在松动，静候灵光破壳',
             'gacha-burst-label gacha-mystery-label',
         );
 
         fragment.append(stage, title, mysteryLabel);
         body.replaceChildren(fragment);
         const durationMs = controller.options.convergenceMs ?? DEFAULT_CONVERGENCE_MS;
-        startConvergenceCanvasAnimation(canvas, session, phase.count, phase.startedAt, durationMs);
+        startConvergenceCanvasAnimation(canvas, title, mysteryLabel, session, phase.count, phase.tier, phase.startedAt, durationMs);
         return;
     }
 
@@ -1395,6 +1626,7 @@ async function performGachaDraw(
             }
         }
 
+        const tier = ceremonyLightTierFor(records[bestIndex].rarity);
         const durationMs = controller.options.convergenceMs ?? DEFAULT_CONVERGENCE_MS;
         if (prefersReducedMotion() || durationMs <= 0) {
             session.drawing = false;
@@ -1404,7 +1636,7 @@ async function performGachaDraw(
         }
 
         session.drawing = false;
-        session.phase = { kind: 'converging', count, startedAt: performance.now() };
+        session.phase = { kind: 'converging', count, tier, startedAt: performance.now() };
         session.render();
 
         session.convergenceTimer = setTimeout(() => {
