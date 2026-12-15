@@ -370,4 +370,87 @@ struct CollectibleModelTests {
         #expect(model.preview?.theme == record.themeId)
         #expect(model.activePresentation?.theme == record.themeId)
     }
+
+    private actor MockDeviceGrantClient: DeviceGrantClientProtocol {
+        var pendingGrants: [RemoteCollectibleGrant] = []
+        var ackedGrantIDs: [[String]] = []
+        var lastClaimAppliedIDs: [String] = []
+        var shouldFailAck = false
+
+        func setPending(_ grants: [RemoteCollectibleGrant]) {
+            pendingGrants = grants
+        }
+
+        func appendPending(_ grant: RemoteCollectibleGrant) {
+            pendingGrants.append(grant)
+        }
+
+        func setShouldFailAck(_ value: Bool) {
+            shouldFailAck = value
+        }
+
+        func claim(
+            deviceID: String,
+            appVersion: String?,
+            appliedGrantIDs: [String]
+        ) async throws -> [RemoteCollectibleGrant] {
+            lastClaimAppliedIDs = appliedGrantIDs
+            let applied = Set(appliedGrantIDs)
+            return pendingGrants.filter { !applied.contains($0.grantId) }
+        }
+
+        func ack(deviceID: String, grantIDs: [String]) async throws {
+            if shouldFailAck {
+                throw DeviceGrantClientError.httpStatus(503, "temp")
+            }
+            ackedGrantIDs.append(grantIDs)
+            let acked = Set(grantIDs)
+            pendingGrants.removeAll { acked.contains($0.grantId) }
+        }
+    }
+
+    @Test func syncRemoteGrantsCreditsTicketsIdempotentlyAndSelfHealsLostAck() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let store = CollectibleStore(url: fileURL, ledger: TestEntitlementLedger())
+        let mockClient = MockDeviceGrantClient()
+        await mockClient.setPending([
+            RemoteCollectibleGrant(grantId: "grt_alpha", type: "draw_tickets", amount: 3, reason: "VIP")
+        ])
+        await mockClient.setShouldFailAck(true)
+
+        let model = CollectibleModel(
+            store: store,
+            deviceID: "TC-M-AQD5-N770-KYT3-N",
+            grantClient: mockClient
+        )
+        #expect(model.drawTickets == 1) // Starter grant
+
+        // First sync: credits +3 locally even though ack fails.
+        let added1 = await model.syncRemoteGrants(silent: false)
+        #expect(added1 == 3)
+        #expect(model.drawTickets == 4)
+        #expect(model.state.appliedGrantIds == ["grt_alpha"])
+        #expect(model.grantSyncIsError == false)
+        #expect(model.grantSyncStatus?.contains("+3") == true)
+
+        // Second sync with ack now working: sends appliedGrantIds, does not double-credit!
+        await mockClient.setShouldFailAck(false)
+        let added2 = await model.syncRemoteGrants(silent: false)
+        #expect(added2 == 0)
+        #expect(model.drawTickets == 4)
+        #expect(await mockClient.lastClaimAppliedIDs == ["grt_alpha"])
+        #expect(model.grantSyncStatus == "当前暂无新的下发权益")
+
+        // Third sync with a brand-new grant: credits +2 and acks cleanly.
+        await mockClient.appendPending(
+            RemoteCollectibleGrant(grantId: "grt_beta", type: "draw_tickets", amount: 2, reason: "Event")
+        )
+        let added3 = await model.syncRemoteGrants(silent: true)
+        #expect(added3 == 2)
+        #expect(model.drawTickets == 6)
+        #expect(await mockClient.ackedGrantIDs.last == ["grt_beta"])
+    }
 }

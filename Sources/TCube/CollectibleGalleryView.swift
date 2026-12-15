@@ -512,6 +512,9 @@ private struct AstralGachaCeremonySheet: View {
         .frame(width: 500, height: 400)
         .onAppear {
             startShowcaseLoopIfNeeded()
+            Task { @MainActor in
+                _ = await collectibles.syncRemoteGrants(silent: true)
+            }
         }
         .onDisappear {
             showcaseTask?.cancel()

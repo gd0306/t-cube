@@ -20,7 +20,7 @@ export type CollectiblesUIBridge = Pick<
     | 'replayCollectibleAwakening'
     | 'reloadCollectibles'
     | 'revealCollectiblesFile'
-> & Partial<Pick<CollectibleBridge, 'getCollectibles' | 'onCollectibles'>>;
+> & Partial<Pick<CollectibleBridge, 'getCollectibles' | 'onCollectibles' | 'syncCollectibleGrants'>>;
 
 export interface CollectiblesSectionOptions {
     previewThemeId?: CollectibleThemeId | null;
@@ -778,6 +778,13 @@ function openGachaModal(controller: CollectiblesController): void {
     session.render();
     startShowcaseTimer();
     controller.renderGallery();
+    if (controller.api.syncCollectibleGrants && controller.snapshot.readOnlyError === null) {
+        void controller.api.syncCollectibleGrants().then(result => {
+            if (!controller.destroyed && result.addedTickets > 0) {
+                applyNewSnapshot(controller, result.snapshot);
+            }
+        }).catch(() => undefined);
+    }
 }
 
 function createCloseIcon(): SVGSVGElement {

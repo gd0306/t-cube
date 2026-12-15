@@ -22,7 +22,8 @@ export const CHANNELS = {
     previewCollectible: 'tcube:collectibles-preview',
     replayCollectibleAwakening: 'tcube:collectibles-replay',
     reloadCollectibles: 'tcube:collectibles-reload',
-    revealCollectiblesFile: 'tcube:collectibles-reveal'
+    revealCollectiblesFile: 'tcube:collectibles-reveal',
+    syncCollectibleGrants: 'tcube:collectibles-sync-grants'
 } as const;
 export type WindowRole = 'widget' | 'settings' | 'expanded' | 'library' | 'clipboard-quick' | 'cube-ai';
 interface Sender { id: number; mainFrame: unknown }
@@ -160,6 +161,7 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
     handle(CHANNELS.replayCollectibleAwakening, ['settings'], value => { noPayload(value); return host.replayCollectibleAwakening(); });
     handle(CHANNELS.reloadCollectibles, ['settings'], value => { noPayload(value); return host.reloadCollectibles(); });
     handle(CHANNELS.revealCollectiblesFile, ['settings'], value => { noPayload(value); return host.revealCollectiblesFile(); });
+    handle(CHANNELS.syncCollectibleGrants, ['settings'], value => { noPayload(value); return host.syncCollectibleGrants(); });
     return async () => {
         while (pendingMutations.size) await Promise.allSettled([...pendingMutations]);
     };

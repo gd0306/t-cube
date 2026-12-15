@@ -21,6 +21,7 @@ import {
     type CollectibleState,
     type CollectibleThemeId,
 } from '../shared/collectibles';
+import type { RemoteCollectibleGrant } from '../shared/device-identity';
 
 export interface StarterGrantAnchor {
     issued: boolean;
@@ -375,6 +376,59 @@ export class CollectibleStore {
         });
     }
 
+    /**
+     * Atomically applies remotely issued grants with strict `grantId` deduplication.
+     * Persists to disk before returning so callers only send `/v1/client/ack` after durable write.
+     */
+    applyRemoteGrants(
+        grants: readonly RemoteCollectibleGrant[],
+    ): Promise<{ snapshot: CollectibleSnapshot; newlyAppliedGrantIds: string[]; addedTickets: number }> {
+        return this.serialize(async () => {
+            const current = await this.requireWritableStateLocked();
+            const existingIds = current.appliedGrantIds ?? [];
+            const seen = new Set<string>(existingIds);
+            const next = structuredClone(current);
+            next.appliedGrantIds = [...existingIds];
+
+            const newlyAppliedGrantIds: string[] = [];
+            let addedTickets = 0;
+
+            for (const grant of grants) {
+                if (!grant || typeof grant.grantId !== 'string') continue;
+                const trimmedId = grant.grantId.trim();
+                if (
+                    !trimmedId ||
+                    seen.has(trimmedId) ||
+                    grant.type !== 'draw_tickets' ||
+                    typeof grant.amount !== 'number' ||
+                    !Number.isSafeInteger(grant.amount) ||
+                    grant.amount < 1 ||
+                    grant.amount > 1000
+                ) {
+                    continue;
+                }
+                seen.add(trimmedId);
+                next.drawTickets += grant.amount;
+                next.appliedGrantIds.push(trimmedId);
+                newlyAppliedGrantIds.push(trimmedId);
+                addedTickets += grant.amount;
+            }
+
+            if (newlyAppliedGrantIds.length > 0) {
+                await atomicWriteJSON(this.filePath, next);
+                this.cachedState = next;
+                this.lastLoadError = null;
+                this.readOnlyProtected = false;
+            }
+
+            return {
+                snapshot: this.snapshot,
+                newlyAppliedGrantIds,
+                addedTickets,
+            };
+        });
+    }
+
     private recordFailure(error: unknown): CollectibleStoreError {
         const normalized = error instanceof CollectibleStoreError
             ? error
@@ -452,6 +506,7 @@ export class CollectibleStore {
                 owned: {},
                 stats: { totalDraws: 0, pityCounter: 0 },
                 history: [],
+                appliedGrantIds: [],
             };
             await atomicWriteJSON(this.filePath, reconciled);
             this.readOnlyProtected = false;
@@ -481,6 +536,7 @@ export class CollectibleStore {
             owned: {},
             stats: { totalDraws: 0, pityCounter: 0 },
             history: [],
+            appliedGrantIds: [],
         };
         await atomicWriteJSON(this.filePath, initial);
         this.readOnlyProtected = false;
@@ -661,6 +717,20 @@ function decodeAndValidateState(bytes: Buffer): CollectibleState {
         });
     }
 
+    let appliedGrantIds: string[] = [];
+    if (parsed.appliedGrantIds !== undefined) {
+        if (!Array.isArray(parsed.appliedGrantIds)) {
+            throw new CollectibleStoreError('corruptFile', '收藏存档文件已损坏，已进入只读保护模式。');
+        }
+        appliedGrantIds = [];
+        for (const entry of parsed.appliedGrantIds) {
+            if (typeof entry !== 'string' || !entry.trim()) {
+                throw new CollectibleStoreError('corruptFile', '收藏存档文件已损坏，已进入只读保护模式。');
+            }
+            appliedGrantIds.push(entry);
+        }
+    }
+
     return {
         version: 1,
         starterGrant: {
@@ -676,5 +746,6 @@ function decodeAndValidateState(bytes: Buffer): CollectibleState {
             pityCounter: parsed.stats.pityCounter,
         },
         history,
+        appliedGrantIds,
     };
 }

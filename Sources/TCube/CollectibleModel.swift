@@ -32,21 +32,33 @@ final class CollectibleModel: ObservableObject {
     @Published private(set) var preview: ActiveCollectiblePresentation?
     @Published private(set) var awakeningEpoch: TimeInterval
     @Published private(set) var isDrawing: Bool = false
+    @Published private(set) var isSyncingGrants: Bool = false
+    @Published private(set) var grantSyncStatus: String?
+    @Published private(set) var grantSyncIsError: Bool = false
 
+    let deviceID: String
     var onPresentationChange: (() -> Void)?
 
     private let store: CollectibleStore
     private let previewDuration: Duration
     private let now: @MainActor () -> TimeInterval
     private let revealInFinder: @MainActor (URL) -> Void
+    private let grantClient: any DeviceGrantClientProtocol
+    private let appVersionProvider: @Sendable () -> String?
     private var previewTimerTask: Task<Void, Never>?
     private var previewGeneration: UInt64 = 0
+    private var activeSyncTask: Task<Int, Never>?
 
     init(
         store: CollectibleStore = CollectibleStore(),
         previewDuration: Duration = .seconds(10),
         now: @escaping @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-        revealInFinder: (@MainActor (URL) -> Void)? = nil
+        revealInFinder: (@MainActor (URL) -> Void)? = nil,
+        deviceID: String = DeviceIdentity.resolveCurrentMacOS(),
+        grantClient: any DeviceGrantClientProtocol = HTTPDeviceGrantClient(),
+        appVersionProvider: @escaping @Sendable () -> String? = {
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        }
     ) {
         self.store = store
         self.previewDuration = previewDuration
@@ -58,6 +70,9 @@ final class CollectibleModel: ObservableObject {
                 NSWorkspace.shared.open(url.deletingLastPathComponent())
             }
         }
+        self.deviceID = deviceID
+        self.grantClient = grantClient
+        self.appVersionProvider = appVersionProvider
         self.awakeningEpoch = 0
 
         switch store.loadOrBootstrap() {
@@ -219,6 +234,83 @@ final class CollectibleModel: ObservableObject {
 
     func revealStorageInFinder() {
         revealInFinder(store.url)
+    }
+
+    @discardableResult
+    func syncRemoteGrants(silent: Bool = false) async -> Int {
+        guard !isReadOnlyProtected else {
+            if !silent {
+                grantSyncIsError = true
+                grantSyncStatus = CollectibleStoreError.readOnlyProtected.localizedDescription
+            }
+            return 0
+        }
+
+        if let existingTask = activeSyncTask {
+            return await existingTask.value
+        }
+
+        isSyncingGrants = true
+        if !silent {
+            grantSyncIsError = false
+            grantSyncStatus = "正在检查下发权益…"
+        }
+
+        let currentDeviceID = deviceID
+        let currentAppVersion = appVersionProvider()
+        let currentAppliedIDs = state.appliedGrantIds
+        let client = grantClient
+        let targetStore = store
+
+        let task = Task<Int, Never> { @MainActor [weak self] in
+            defer {
+                if let self {
+                    self.isSyncingGrants = false
+                    self.activeSyncTask = nil
+                }
+            }
+
+            do {
+                let grants = try await client.claim(
+                    deviceID: currentDeviceID,
+                    appVersion: currentAppVersion,
+                    appliedGrantIDs: currentAppliedIDs
+                )
+                guard let self else { return 0 }
+
+                let applyResult = try targetStore.applyRemoteGrants(grants)
+                self.state = applyResult.state
+                self.loadErrorMessage = nil
+
+                // Only acknowledge after durable local write succeeded.
+                // Also acknowledge grants returned by server that were already applied locally.
+                let ackIDs = Array(Set(
+                    applyResult.newlyAppliedGrantIds +
+                    grants.map(\.grantId).filter { applyResult.state.appliedGrantIds.contains($0) }
+                )).sorted()
+                if !ackIDs.isEmpty {
+                    try? await client.ack(deviceID: currentDeviceID, grantIDs: ackIDs)
+                }
+
+                if applyResult.addedTickets > 0 {
+                    self.grantSyncIsError = false
+                    self.grantSyncStatus = "已到账 +\(applyResult.addedTickets) 次星穹抽卡机会"
+                } else if !silent {
+                    self.grantSyncIsError = false
+                    self.grantSyncStatus = "当前暂无新的下发权益"
+                }
+                return applyResult.addedTickets
+            } catch {
+                if let self, !silent {
+                    self.grantSyncIsError = true
+                    self.grantSyncStatus = error.localizedDescription
+                }
+                return 0
+            }
+        }
+
+        activeSyncTask = task
+        return await task.value
     }
 
     private func startPreviewPresentation(for theme: CollectibleThemeID, updateAwakeningEpoch: Bool) {

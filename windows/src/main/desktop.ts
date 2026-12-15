@@ -19,6 +19,8 @@ import { applyWindowRoundedCorners, readInputState, readReducedMotion } from '..
 import type { Face, Placement, Rect, SummonShortcutStatus } from '../shared/contracts';
 import { LauncherHost } from './application';
 import { CollectibleStore, WindowsRegistryEntitlementLedger } from './collectible-store';
+import { HttpDeviceGrantClient } from './device-grant-client';
+import { resolveWindowsDeviceId } from './device-identity';
 import { IconCache } from './icons';
 import { CHANNELS, registerIPC } from './ipc';
 import type { WindowRole } from './ipc';
@@ -117,6 +119,9 @@ export class DesktopApplication {
             },
             displayPositions: new DisplayPositionStore(path.join(app.getPath('userData'),'display-positions.json')),
             collectibles: collectiblesStore,
+            deviceIdProvider: () => resolveWindowsDeviceId(),
+            deviceGrantClient: new HttpDeviceGrantClient(),
+            appVersion: app.getVersion(),
             collectiblesChanged: snapshot => {
                 this.broadcast(CHANNELS.collectibles, snapshot);
                 this.updateTray();

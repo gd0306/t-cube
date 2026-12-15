@@ -58,7 +58,7 @@ struct EditorView: View {
                     }
                     page(.maintenance) { MaintenanceSettingsView(model: model, isActive: selection == .maintenance) }
                     if let lifecycle {
-                        page(.lifecycle) { LifecycleSettingsView(controller: lifecycle) }
+                        page(.lifecycle) { LifecycleSettingsView(controller: lifecycle, collectibles: model.collectibles) }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

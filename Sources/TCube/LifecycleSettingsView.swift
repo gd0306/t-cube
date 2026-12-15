@@ -1,7 +1,9 @@
+import AppKit
 import SwiftUI
 
 struct LifecycleSettingsView: View {
     @ObservedObject var controller: LifecycleController
+    var collectibles: CollectibleModel? = nil
 
     var body: some View {
         Form {
@@ -38,6 +40,9 @@ struct LifecycleSettingsView: View {
                     }
                 }
             }
+            if let collectibles {
+                DeviceIdentitySettingsSection(collectibles: collectibles)
+            }
         }
         .formStyle(.grouped)
             .scrollContentBackground(.hidden)
@@ -70,6 +75,62 @@ private struct ReleaseReminderSettingsView: View {
                     .disabled(model.isChecking || !model.preferencesHealthy)
                 Button("查看发布页面…", action: openReleases)
             }
+        }
+    }
+}
+
+private struct DeviceIdentitySettingsSection: View {
+    @ObservedObject var collectibles: CollectibleModel
+    @State private var copiedRecently = false
+    @State private var copyResetTask: Task<Void, Never>?
+
+    var body: some View {
+        Section("设备标识") {
+            HStack(spacing: 10) {
+                Text(collectibles.deviceID)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
+                Spacer(minLength: 0)
+                Button(copiedRecently ? "已复制" : "复制标识码") {
+                    copyDeviceID()
+                }
+                Button(collectibles.isSyncingGrants ? "正在刷新…" : "刷新下发权益") {
+                    Task { @MainActor in
+                        _ = await collectibles.syncRemoteGrants(silent: false)
+                    }
+                }
+                .disabled(collectibles.isSyncingGrants || collectibles.isReadOnlyProtected)
+            }
+            Text("基于本机硬件生成的唯一标识码，重装后保持不变，可用于定向领取下发的星穹抽卡机会等权益。")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            if let status = collectibles.grantSyncStatus {
+                Text(status)
+                    .font(.callout)
+                    .foregroundStyle(collectibles.grantSyncIsError ? Color.red : Color.secondary)
+                    .textSelection(.enabled)
+            }
+        }
+        .onDisappear {
+            copyResetTask?.cancel()
+            copyResetTask = nil
+        }
+    }
+
+    private func copyDeviceID() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(collectibles.deviceID, forType: .string)
+        copiedRecently = true
+        copyResetTask?.cancel()
+        copyResetTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            copiedRecently = false
+            copyResetTask = nil
         }
     }
 }

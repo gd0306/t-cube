@@ -7,8 +7,10 @@ import { HoverGeometry } from '../core/hover';
 import type { ConfigurationStore } from '../core/store';
 import type { InputState } from '../native/win32';
 import type { CollectibleDrawResult, CollectiblePresentation, CollectibleSnapshot, CollectibleThemeId } from '../shared/collectibles';
+import type { RemoteGrantSyncResult } from '../shared/device-identity';
 import type { Configuration, Face, Hit, LauncherItem, Placement, Point, Rect, RotationDrag, Snapshot, TargetRequest, URLTargetRequest, ViewState } from '../shared/contracts';
 import type { CollectibleStore } from './collectible-store';
+import type { DeviceGrantClient } from './device-grant-client';
 
 export interface HostServices {
     platform: string;
@@ -39,6 +41,9 @@ export interface HostServices {
     nowMs?: () => number;
     collectiblesChanged?(snapshot: CollectibleSnapshot): void;
     revealCollectiblesFile?(filePath: string): Promise<void> | void;
+    deviceIdProvider?: () => Promise<string>;
+    deviceGrantClient?: DeviceGrantClient;
+    appVersion?: string;
 }
 function hasClassicAppearanceChange(previous: Configuration, next: Configuration): boolean {
     if (
@@ -118,6 +123,9 @@ export class LauncherHost {
     private collectibleAwakeningStartedAt = 0;
     private previewTimer: NodeJS.Timeout | null = null;
     private previewToken = 0;
+    private resolvedDeviceId: string | null = null;
+    private deviceIdPromise: Promise<string> | null = null;
+    private activeGrantSync: Promise<RemoteGrantSyncResult> | null = null;
     constructor(private readonly store: ConfigurationStore, private readonly services: HostServices) {
         this.collectibles = services.collectibles ?? null;
         this.configuration = store.snapshot;
@@ -358,6 +366,20 @@ export class LauncherHost {
         timer.unref?.();
         this.previewTimer = timer;
     }
+    private async resolveDeviceId(): Promise<string | undefined> {
+        if (this.resolvedDeviceId) return this.resolvedDeviceId;
+        if (!this.services.deviceIdProvider) return undefined;
+        if (!this.deviceIdPromise) {
+            this.deviceIdPromise = this.services.deviceIdProvider().then(id => {
+                this.resolvedDeviceId = id;
+                return id;
+            });
+        }
+        return await this.deviceIdPromise;
+    }
+    private decorateCollectibleSnapshot(snapshot: CollectibleSnapshot): CollectibleSnapshot {
+        return this.resolvedDeviceId ? { ...snapshot, deviceId: this.resolvedDeviceId } : snapshot;
+    }
     private async clearEquippedForClassicAppearance({ publish = true }: { publish?: boolean } = {}): Promise<void> {
         this.cancelPreviewTimer();
         const hadPreview = this.collectiblePreview !== null;
@@ -372,7 +394,7 @@ export class LauncherHost {
             return;
         }
         if (current.state.equippedThemeId !== null) {
-            const updated = await this.trackPersistence(this.collectibles.equip(null));
+            const updated = this.decorateCollectibleSnapshot(await this.trackPersistence(this.collectibles.equip(null)));
             this.services.collectiblesChanged?.(updated);
             if (publish) this.publish();
             return;
@@ -381,15 +403,16 @@ export class LauncherHost {
     }
     async initializeCollectibles(): Promise<CollectibleSnapshot> {
         const store = this.requireCollectibleStore();
+        await this.resolveDeviceId().catch(() => undefined);
         if (this.collectiblesInitialized) {
-            return store.snapshot;
+            return this.decorateCollectibleSnapshot(store.snapshot);
         }
         if (!this.collectiblesInitPromise) {
             let settled = false;
             let pending: Promise<CollectibleSnapshot> | null = null;
             pending = (async () => {
                 try {
-                    const snap = await this.trackPersistence(store.loadOrBootstrap());
+                    const snap = this.decorateCollectibleSnapshot(await this.trackPersistence(store.loadOrBootstrap()));
                     this.collectiblesInitialized = true;
                     this.publish();
                     this.services.collectiblesChanged?.(snap);
@@ -413,14 +436,19 @@ export class LauncherHost {
         if (!this.collectiblesInitialized) {
             return await this.initializeCollectibles();
         }
-        return store.snapshot;
+        await this.resolveDeviceId().catch(() => undefined);
+        return this.decorateCollectibleSnapshot(store.snapshot);
     }
     async drawCollectible(): Promise<CollectibleDrawResult> {
         const store = this.requireCollectibleStore();
         if (!this.collectiblesInitialized) {
             await this.initializeCollectibles();
         }
-        const result = await this.trackPersistence(store.draw());
+        const raw = await this.trackPersistence(store.draw());
+        const result: CollectibleDrawResult = {
+            ...raw,
+            snapshot: this.decorateCollectibleSnapshot(raw.snapshot),
+        };
         this.startPreviewPresentation(result.record.themeId);
         this.services.collectiblesChanged?.(result.snapshot);
         return result;
@@ -430,7 +458,7 @@ export class LauncherHost {
         if (!this.collectiblesInitialized) {
             await this.initializeCollectibles();
         }
-        const updated = await this.trackPersistence(store.equip(themeId));
+        const updated = this.decorateCollectibleSnapshot(await this.trackPersistence(store.equip(themeId)));
         this.cancelPreviewTimer();
         this.collectiblePreview = null;
         if (themeId !== null) {
@@ -473,7 +501,8 @@ export class LauncherHost {
     }
     async reloadCollectibles(): Promise<CollectibleSnapshot> {
         const store = this.requireCollectibleStore();
-        const snap = await this.trackPersistence(store.reload());
+        await this.resolveDeviceId().catch(() => undefined);
+        const snap = this.decorateCollectibleSnapshot(await this.trackPersistence(store.reload()));
         this.collectiblesInitialized = true;
         this.publish();
         this.services.collectiblesChanged?.(snap);
@@ -485,6 +514,70 @@ export class LauncherHost {
             throw new Error('暂不支持打开收藏存档位置');
         }
         await this.services.revealCollectiblesFile(store.filePath);
+    }
+    async syncCollectibleGrants(): Promise<RemoteGrantSyncResult> {
+        if (this.activeGrantSync) {
+            return await this.activeGrantSync;
+        }
+        const task = (async (): Promise<RemoteGrantSyncResult> => {
+            const store = this.requireCollectibleStore();
+            if (!this.collectiblesInitialized) {
+                await this.initializeCollectibles();
+            }
+            const deviceId = await this.resolveDeviceId();
+            const currentSnap = this.decorateCollectibleSnapshot(store.snapshot);
+            if (store.isReadOnly || currentSnap.readOnlyError !== null) {
+                return {
+                    snapshot: currentSnap,
+                    addedTickets: 0,
+                    newlyAppliedGrantIds: [],
+                    error: currentSnap.readOnlyError ?? '收藏存档处于只读保护模式。',
+                };
+            }
+            if (!deviceId || !this.services.deviceGrantClient) {
+                return {
+                    snapshot: currentSnap,
+                    addedTickets: 0,
+                    newlyAppliedGrantIds: [],
+                    error: '当前环境未配置权益同步服务。',
+                };
+            }
+
+            const client = this.services.deviceGrantClient;
+            const appliedBefore = currentSnap.state.appliedGrantIds ?? [];
+            const grants = await client.claim(deviceId, this.services.appVersion, appliedBefore);
+            const applyResult = await this.trackPersistence(store.applyRemoteGrants(grants));
+            const decorated = this.decorateCollectibleSnapshot(applyResult.snapshot);
+
+            const appliedSet = new Set(decorated.state.appliedGrantIds ?? []);
+            const ackIds = [...new Set([
+                ...applyResult.newlyAppliedGrantIds,
+                ...grants.map(g => g.grantId).filter(id => appliedSet.has(id)),
+            ])];
+            if (ackIds.length > 0) {
+                await client.ack(deviceId, ackIds).catch(() => undefined);
+            }
+
+            if (applyResult.addedTickets > 0) {
+                this.services.collectiblesChanged?.(decorated);
+            }
+
+            return {
+                snapshot: decorated,
+                addedTickets: applyResult.addedTickets,
+                newlyAppliedGrantIds: applyResult.newlyAppliedGrantIds,
+                error: null,
+            };
+        })();
+
+        this.activeGrantSync = task;
+        try {
+            return await task;
+        } finally {
+            if (this.activeGrantSync === task) {
+                this.activeGrantSync = null;
+            }
+        }
     }
     dispose(): void {
         this.cancelPreviewTimer();

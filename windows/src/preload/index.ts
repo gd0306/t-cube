@@ -106,6 +106,7 @@ const bridge: DesktopBridge = {
     replayCollectibleAwakening: () => ipcRenderer.invoke(CHANNELS.replayCollectibleAwakening),
     reloadCollectibles: () => ipcRenderer.invoke(CHANNELS.reloadCollectibles),
     revealCollectiblesFile: () => ipcRenderer.invoke(CHANNELS.revealCollectiblesFile),
+    syncCollectibleGrants: () => ipcRenderer.invoke(CHANNELS.syncCollectibleGrants),
     onCollectibles: callback => subscribe(CHANNELS.collectibles, callback),
     getDroppedPaths: files => files.map(file => webUtils.getPathForFile(file)).filter(Boolean)
 };

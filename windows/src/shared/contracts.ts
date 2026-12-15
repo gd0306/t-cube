@@ -19,6 +19,11 @@ export type {
     CollectibleThemeSpec,
     StarterGrantRecord,
 } from './collectibles';
+export type {
+    DeviceIdentityPlatform,
+    RemoteCollectibleGrant,
+    RemoteGrantSyncResult,
+} from './device-identity';
 export const FACES = ['front', 'right', 'back', 'left', 'top', 'bottom'] as const;
 export type Face = typeof FACES[number];
 export type Placement = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight' | 'center';

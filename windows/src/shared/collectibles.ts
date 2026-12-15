@@ -1,3 +1,5 @@
+import type { RemoteGrantSyncResult } from './device-identity';
+
 export const COLLECTIBLE_RARITIES = ['R', 'SR', 'SSR', 'UR', 'SP'] as const;
 export type CollectibleRarity = typeof COLLECTIBLE_RARITIES[number];
 
@@ -76,6 +78,7 @@ export interface CollectibleState {
     owned: Partial<Record<CollectibleThemeId, CollectibleOwnership>>;
     stats: CollectibleStats;
     history: CollectibleDrawRecord[];
+    appliedGrantIds?: string[];
 }
 
 export interface CollectibleSnapshot {
@@ -83,6 +86,7 @@ export interface CollectibleSnapshot {
     readOnlyError: string | null;
     storagePath: string;
     effectiveEquippedThemeId: CollectibleThemeId | null;
+    deviceId?: string;
 }
 
 export interface CollectibleDrawResult {
@@ -98,6 +102,7 @@ export interface CollectibleBridge {
     replayCollectibleAwakening(): Promise<void>;
     reloadCollectibles(): Promise<CollectibleSnapshot>;
     revealCollectiblesFile(): Promise<void>;
+    syncCollectibleGrants?(): Promise<RemoteGrantSyncResult>;
     onCollectibles(callback: (snapshot: CollectibleSnapshot) => void): () => void;
 }
 
@@ -110,6 +115,7 @@ export function createEmptyCollectibleState(): CollectibleState {
         owned: {},
         stats: { totalDraws: 0, pityCounter: 0 },
         history: [],
+        appliedGrantIds: [],
     };
 }
 

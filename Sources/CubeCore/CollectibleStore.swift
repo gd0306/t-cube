@@ -94,6 +94,7 @@ public struct CollectibleState: Codable, Equatable, Sendable {
     public var owned: [String: CollectibleOwnership]
     public var stats: CollectibleStats
     public var history: [CollectibleDrawRecord]
+    public var appliedGrantIds: [String]
 
     public init(
         version: Int = CollectibleState.currentVersion,
@@ -102,7 +103,8 @@ public struct CollectibleState: Codable, Equatable, Sendable {
         equippedThemeId: CollectibleThemeID? = nil,
         owned: [String: CollectibleOwnership] = [:],
         stats: CollectibleStats = CollectibleStats(),
-        history: [CollectibleDrawRecord] = []
+        history: [CollectibleDrawRecord] = [],
+        appliedGrantIds: [String] = []
     ) {
         self.version = version
         self.starterGrant = starterGrant
@@ -111,6 +113,7 @@ public struct CollectibleState: Codable, Equatable, Sendable {
         self.owned = owned
         self.stats = stats
         self.history = history
+        self.appliedGrantIds = appliedGrantIds
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -121,6 +124,19 @@ public struct CollectibleState: Codable, Equatable, Sendable {
         case owned
         case stats
         case history
+        case appliedGrantIds
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.version = try container.decode(Int.self, forKey: .version)
+        self.starterGrant = try container.decode(StarterGrantRecord.self, forKey: .starterGrant)
+        self.drawTickets = try container.decode(Int.self, forKey: .drawTickets)
+        self.equippedThemeId = try container.decodeIfPresent(CollectibleThemeID.self, forKey: .equippedThemeId)
+        self.owned = try container.decode([String: CollectibleOwnership].self, forKey: .owned)
+        self.stats = try container.decode(CollectibleStats.self, forKey: .stats)
+        self.history = try container.decode([CollectibleDrawRecord].self, forKey: .history)
+        self.appliedGrantIds = try container.decodeIfPresent([String].self, forKey: .appliedGrantIds) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -133,6 +149,7 @@ public struct CollectibleState: Codable, Equatable, Sendable {
         try container.encode(owned, forKey: .owned)
         try container.encode(stats, forKey: .stats)
         try container.encode(history, forKey: .history)
+        try container.encode(appliedGrantIds, forKey: .appliedGrantIds)
     }
 
     /// Returns whether the given theme is owned with a positive count.
@@ -412,6 +429,45 @@ public final class CollectibleStore: @unchecked Sendable {
         return next
     }
 
+    /// Atomically applies remotely issued grants with strict `grantId` deduplication.
+    /// Writes to disk before returning so callers only send `/v1/client/ack` after durable persistence.
+    public func applyRemoteGrants(_ grants: [RemoteCollectibleGrant]) throws -> RemoteGrantApplyResult {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let current = try requireWritableStateLocked()
+        var seen = Set(current.appliedGrantIds)
+        var next = current
+        var newlyApplied: [String] = []
+        var addedTickets = 0
+
+        for grant in grants {
+            let trimmedID = grant.grantId.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedID.isEmpty,
+                  !seen.contains(trimmedID),
+                  grant.type == "draw_tickets",
+                  (1...1000).contains(grant.amount) else {
+                continue
+            }
+            seen.insert(trimmedID)
+            next.drawTickets += grant.amount
+            next.appliedGrantIds.append(trimmedID)
+            newlyApplied.append(trimmedID)
+            addedTickets += grant.amount
+        }
+
+        if !newlyApplied.isEmpty {
+            try writeStateLocked(next)
+            cachedState = next
+        }
+
+        return RemoteGrantApplyResult(
+            state: next,
+            newlyAppliedGrantIds: newlyApplied,
+            addedTickets: addedTickets
+        )
+    }
+
     private func requireWritableStateLocked() throws -> CollectibleState {
         if isReadOnlyProtected {
             throw CollectibleStoreError.readOnlyProtected
@@ -606,6 +662,7 @@ public final class CollectibleStore: @unchecked Sendable {
         guard state.drawTickets >= 0,
               state.stats.totalDraws >= 0,
               state.stats.pityCounter >= 0,
+              state.appliedGrantIds.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
               state.owned.values.allSatisfy({ ownership in
                   ownership.count >= 0
                       && (ownership.serialNumber.map { $0 >= 1 } ?? true)
