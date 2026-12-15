@@ -141,6 +141,8 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                 float softContour = smoothstep(0.30, 0.92, 1.0 - ndotv);
                 float centerClear = smoothstep(0.20, 0.78, ndotv);
                 float rSphere = length(pos) / 0.62;
+                // Smooth C1 awakening envelope: rises gently and decays seamlessly to 0 at phase = 1.0 (zero pop/dimming).
+                float awakeEnv = smoothstep(0.0, 0.14, phase) * smoothstep(1.0, 0.62, phase);
 
                 vec3 color = vec3(0.0);
                 float alpha = 0.22;
@@ -160,14 +162,10 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                     color = mix(color, coldWhite, clamp(fresnel * 0.56 + specKey * 0.68 + rimSheen * 0.36 + frostCaustic * 0.24, 0.0, 1.0));
                     color += auroraCyan * (0.14 * pulse * (0.30 + 0.70 * softContour));
 
-                    if (phase < 0.999) {
-                        float sweepCoord = dot(pos, vec3(0.577)) + 0.55 - phase * 1.45;
-                        float sweep = exp(-sq(sweepCoord / 0.15));
-                        color += coldWhite * sweep * 1.05;
-                        alpha = clamp(0.16 + 0.48 * fresnel + 0.12 * frostCaustic + 0.14 * specKey + 0.24 * sweep, 0.14, 0.76);
-                    } else {
-                        alpha = clamp(0.16 + 0.48 * fresnel + 0.10 * frostCaustic + 0.12 * specKey + 0.06 * crystal, 0.14, 0.68);
-                    }
+                    float sweepCoord = dot(pos, vec3(0.577)) + 0.55 - phase * 1.45;
+                    float sweep = exp(-sq(sweepCoord / 0.15)) * awakeEnv;
+                    color += coldWhite * sweep * 0.68;
+                    alpha = clamp(0.16 + 0.48 * fresnel + 0.10 * frostCaustic + 0.12 * specKey + 0.06 * crystal + 0.14 * sweep, 0.14, 0.72);
                 } else if (uTheme < 1.5) {
                     // SR: Fusion Core (smoked obsidian amber glass + organic molten currents)
                     float fresnel = safePow(1.0 - ndotv, 2.25);
@@ -181,13 +179,9 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                     color = mix(obsidian, moltenOrange, clamp(fresnel * 0.82 + vein * 0.88 + rimSheen * 0.42, 0.0, 1.0));
                     color = mix(color, solarGold, clamp(fresnel * 0.42 + specKey * 0.62 + sq(vein) * 0.72, 0.0, 1.0));
 
-                    if (phase < 0.999) {
-                        float surge = exp(-sq((length(pos) - (0.34 + phase * 0.44)) / 0.15));
-                        color += solarGold * surge * 0.95;
-                        alpha = clamp(0.16 + 0.46 * fresnel + 0.24 * vein + 0.12 * specKey + 0.20 * surge, 0.14, 0.76);
-                    } else {
-                        alpha = clamp(0.16 + 0.46 * fresnel + 0.22 * vein + 0.10 * specKey, 0.14, 0.70);
-                    }
+                    float surge = exp(-sq((length(pos) - (0.34 + phase * 0.44)) / 0.15)) * awakeEnv;
+                    color += solarGold * surge * 0.62;
+                    alpha = clamp(0.16 + 0.46 * fresnel + 0.22 * vein + 0.10 * specKey + 0.12 * surge, 0.14, 0.72);
                 } else if (uTheme < 2.5) {
                     // SSR: Arc Overdrive (deep thunder violet glass + organic 3D plasma arcs + pointer contact)
                     float fresnel = safePow(1.0 - ndotv, 2.35);
@@ -211,13 +205,9 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                         color = mix(color, vec3(0.90, 0.99, 1.0), clamp(contactGlow * 0.80, 0.0, 1.0));
                     }
 
-                    if (phase < 0.999) {
-                        float overcharge = sin(phase * 3.1415926) * (0.45 + 0.55 * arcs);
-                        color += arcCyan * overcharge * 0.90;
-                        alpha = clamp(0.16 + 0.48 * fresnel + 0.24 * coronaArc + 0.12 * specKey + 0.22 * overcharge, 0.14, 0.78);
-                    } else {
-                        alpha = clamp(0.16 + 0.48 * fresnel + 0.22 * coronaArc + 0.10 * specKey + 0.18 * contactGlow, 0.14, 0.72);
-                    }
+                    float overcharge = awakeEnv * (0.45 + 0.55 * arcs);
+                    color += arcCyan * overcharge * 0.58;
+                    alpha = clamp(0.16 + 0.48 * fresnel + 0.22 * coronaArc + 0.10 * specKey + 0.18 * contactGlow + 0.14 * overcharge, 0.14, 0.74);
                 } else if (uTheme < 3.5) {
                     // UR: Astral Prism (liquid holographic thin-film glass + smooth starlight dispersion)
                     float fresnel = safePow(1.0 - ndotv, 2.25);
@@ -230,13 +220,9 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                     color = mix(prism * 0.84 + starWhite * 0.16, starWhite, clamp(0.28 * fresnel + 0.55 * specKey + 0.20 * caustic, 0.0, 1.0));
                     color = mix(color, astralGold, clamp(fresnel * 0.46 + rimSheen * 0.52, 0.0, 1.0));
 
-                    if (phase < 0.999) {
-                        float bloom = exp(-sq((rSphere - phase * 1.30) / 0.22));
-                        color += mix(prism, starWhite, 0.5) * bloom * 0.95;
-                        alpha = clamp(0.14 + 0.50 * fresnel + 0.12 * specKey + 0.10 * caustic + 0.24 * bloom, 0.12, 0.76);
-                    } else {
-                        alpha = clamp(0.14 + 0.50 * fresnel + 0.11 * specKey + 0.09 * caustic, 0.12, 0.70);
-                    }
+                    float bloom = exp(-sq((rSphere - phase * 1.30) / 0.22)) * awakeEnv;
+                    color += mix(prism, starWhite, 0.5) * bloom * 0.64;
+                    alpha = clamp(0.14 + 0.50 * fresnel + 0.11 * specKey + 0.09 * caustic + 0.14 * bloom, 0.12, 0.72);
                 } else {
                     // SP: Event Horizon (ultra-clear gravitational-lens glass dome + silky violet/gold lensing halo)
                     float fresnel = safePow(1.0 - ndotv, 2.75);
@@ -253,19 +239,19 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                     color = mix(color, photonWhite, clamp(specKey * 0.62 + sq(lensingRim) * 0.45, 0.0, 1.0));
 
                     float waveBoost = 0.0;
-                    if (phase < 0.999) {
+                    if (awakeEnv > 0.0001) {
                         if (phase < 0.28) {
                             float uCollapse = phase / 0.28;
                             float pullRipple = 0.5 + 0.5 * sin(rSphere * 14.0 + uCollapse * 11.0);
                             float implosionFlash = exp(-sq((phase - 0.26) / 0.045));
-                            color = mix(color, cosmicViolet, 0.42 * pullRipple * (1.0 - centerClear * 0.35));
-                            color += photonWhite * implosionFlash * 1.25;
-                            waveBoost = 0.16 * pullRipple + 0.34 * implosionFlash;
+                            color = mix(color, cosmicViolet, 0.35 * pullRipple * awakeEnv * (1.0 - centerClear * 0.35));
+                            color += photonWhite * implosionFlash * 0.82 * awakeEnv;
+                            waveBoost = (0.10 * pullRipple + 0.22 * implosionFlash) * awakeEnv;
                         } else {
                             float uBurst = (phase - 0.28) / 0.72;
-                            float front = exp(-sq((rSphere - uBurst * 1.35) / 0.20));
-                            color += mix(accretionGold, photonWhite, 0.45) * front * 1.10;
-                            waveBoost = 0.24 * front;
+                            float front = exp(-sq((rSphere - uBurst * 1.35) / 0.20)) * awakeEnv;
+                            color += mix(accretionGold, photonWhite, 0.45) * front * 0.68;
+                            waveBoost = 0.16 * front;
                         }
                     }
 
@@ -273,8 +259,8 @@ export function createEnergyShellMaterial(side: typeof FrontSide | typeof BackSi
                 }
 
                 if (uHovered > 0.5) {
-                    color *= mix(1.0, 0.28, centerClear);
-                    alpha *= mix(1.0, 0.38, centerClear);
+                    color *= mix(1.0, 0.46, centerClear);
+                    alpha *= mix(1.0, 0.56, centerClear);
                 }
 
                 gl_FragColor = vec4(clamp(color, 0.0, 1.0), clamp(alpha * uOpacityScale, 0.0, 1.0));

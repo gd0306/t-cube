@@ -63,6 +63,8 @@ interface ModalSession {
     confirming: boolean;
     didChooseAction: boolean;
     errorMessage: string | null;
+    showcaseIndex: number;
+    showcaseTimer: ReturnType<typeof setInterval> | null;
     convergenceTimer: ReturnType<typeof setTimeout> | null;
     previousFocus: HTMLElement | null;
     cleanupKeyListener: () => void;
@@ -122,17 +124,6 @@ function createSparkleIcon(): SVGSVGElement {
         'd',
         'm12 2.5 2.1 5.9L20 10.5l-5.9 2.1L12 18.5l-2.1-5.9L4 10.5l5.9-2.1ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z',
     );
-    svg.append(path);
-    return svg;
-}
-
-function createCubeEmblemIcon(): SVGSVGElement {
-    const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.setAttribute('class', 'gacha-emblem-icon');
-    const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('d', 'm12 3 8.5 4.8v8.4L12 21l-8.5-4.8V7.8L12 3Zm0 9 8.5-4.2M12 12v9M12 12 3.5 7.8');
     svg.append(path);
     return svg;
 }
@@ -736,11 +727,17 @@ function openGachaModal(controller: CollectiblesController): void {
         confirming: false,
         didChooseAction: false,
         errorMessage: null,
+        showcaseIndex: ORDERED_CATALOG.length - 1, // Spotlight SP Event Horizon first, then cycle smoothly.
+        showcaseTimer: null,
         convergenceTimer: null,
         previousFocus,
         cleanupKeyListener: () => window.removeEventListener('keydown', onKeyDown, true),
         render: () => renderModalBody(controller, session, body),
         close: (clearUnchosenPreview: boolean) => {
+            if (session.showcaseTimer !== null) {
+                clearInterval(session.showcaseTimer);
+                session.showcaseTimer = null;
+            }
             if (session.convergenceTimer !== null) {
                 clearTimeout(session.convergenceTimer);
                 session.convergenceTimer = null;
@@ -767,10 +764,112 @@ function openGachaModal(controller: CollectiblesController): void {
         },
     };
 
+    const startShowcaseTimer = () => {
+        if (session.showcaseTimer !== null || prefersReducedMotion()) return;
+        session.showcaseTimer = setInterval(() => {
+            if (controller.destroyed || controller.modal !== session || session.phase.kind !== 'ready') return;
+            session.showcaseIndex = (session.showcaseIndex + 1) % ORDERED_CATALOG.length;
+            session.render();
+        }, 2200);
+    };
+
     controller.modal = session;
     document.body.append(backdrop);
     session.render();
+    startShowcaseTimer();
     controller.renderGallery();
+}
+
+function createCloseIcon(): SVGSVGElement {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'gacha-close-icon');
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', 'M4 4l8 8M12 4l-8 8');
+    svg.append(path);
+    return svg;
+}
+
+function buildPoolShowcase(
+    controller: CollectiblesController,
+    session: ModalSession,
+): HTMLDivElement {
+    const count = ORDERED_CATALOG.length;
+    const activeIndex = ((session.showcaseIndex % count) + count) % count;
+    const activeSpec = ORDERED_CATALOG[activeIndex];
+
+    const wrap = el('div', undefined, 'gacha-pool-showcase');
+    wrap.dataset.rarity = activeSpec.rarity;
+
+    const stage = el('div', undefined, 'gacha-pool-stage');
+    const trackOuter = el('div', undefined, 'gacha-pool-track-outer');
+    const trackInner = el('div', undefined, 'gacha-pool-track-inner');
+    stage.append(trackOuter, trackInner);
+
+    for (let i = 0; i < count; i++) {
+        const spec = ORDERED_CATALOG[i];
+        let diff = (i - activeIndex) % count;
+        if (diff > Math.floor(count / 2)) diff -= count;
+        if (diff < -Math.floor(count / 2)) diff += count;
+        const pos = diff === 0 ? 'center' : diff === -1 ? 'left' : diff === 1 ? 'right' : 'hidden';
+
+        const orb = el('button', undefined, 'gacha-pool-orb');
+        orb.type = 'button';
+        orb.dataset.themeId = spec.id;
+        orb.dataset.rarity = spec.rarity;
+        orb.dataset.position = pos;
+        orb.setAttribute('aria-label', `${spec.rarity} ${spec.displayName}`);
+        orb.onclick = () => {
+            if (controller.destroyed || session.drawing) return;
+            session.showcaseIndex = i;
+            session.render();
+        };
+
+        const aura = el('span', undefined, 'gacha-pool-orb-aura');
+        const body = el('span', undefined, 'gacha-pool-orb-body');
+        const core = el('span', undefined, 'gacha-pool-orb-core');
+        body.append(core);
+        orb.append(aura);
+        if (spec.hasOrbitalRings) {
+            orb.append(el('span', undefined, 'gacha-pool-orb-ring primary'));
+        }
+        if (spec.id === 'astralPrism' || spec.id === 'eventHorizon') {
+            orb.append(el('span', undefined, 'gacha-pool-orb-ring secondary'));
+        }
+        if (spec.hasFloatingWings) {
+            for (let w = 0; w < 4; w++) {
+                const wing = el('span', undefined, 'gacha-pool-orb-wing');
+                wing.dataset.wing = String(w);
+                orb.append(wing);
+            }
+        }
+        orb.append(body);
+        stage.append(orb);
+    }
+
+    const caption = el('div', undefined, 'gacha-pool-caption');
+    const badge = el('span', activeSpec.rarity, 'collectible-rarity-badge');
+    badge.dataset.rarity = activeSpec.rarity;
+    const name = el('span', activeSpec.displayName, 'gacha-pool-name');
+    caption.append(badge, name);
+
+    const dots = el('div', undefined, 'gacha-pool-dots');
+    for (let i = 0; i < count; i++) {
+        const spec = ORDERED_CATALOG[i];
+        const dot = btn('', () => {
+            if (controller.destroyed || session.drawing) return;
+            session.showcaseIndex = i;
+            session.render();
+        }, 'gacha-pool-dot');
+        dot.dataset.rarity = spec.rarity;
+        dot.dataset.active = i === activeIndex ? 'true' : 'false';
+        dot.setAttribute('aria-label', `${spec.rarity} ${spec.displayName}`);
+        dots.append(dot);
+    }
+
+    wrap.append(stage, caption, dots);
+    return wrap;
 }
 
 function renderModalBody(
@@ -781,54 +880,49 @@ function renderModalBody(
     const phase = session.phase;
     session.backdrop.dataset.phase = phase.kind;
     if (phase.kind === 'ready') {
-        delete session.backdrop.dataset.rarity;
+        const activeSpec = ORDERED_CATALOG[((session.showcaseIndex % ORDERED_CATALOG.length) + ORDERED_CATALOG.length) % ORDERED_CATALOG.length];
+        session.backdrop.dataset.rarity = activeSpec.rarity;
     } else {
         session.backdrop.dataset.rarity = phase.record.rarity;
     }
 
     const fragment = document.createDocumentFragment();
 
+    // Top-right close button (hidden during converging / confirming)
+    if (phase.kind !== 'converging' && !session.confirming) {
+        const closeBtn = btn('', () => {
+            if (session.drawing || session.confirming) return;
+            session.close(phase.kind !== 'ready');
+        }, 'gacha-close-btn');
+        closeBtn.setAttribute('aria-label', '关闭');
+        closeBtn.title = '关闭';
+        closeBtn.disabled = session.drawing;
+        closeBtn.append(createCloseIcon());
+        fragment.append(closeBtn);
+    }
+
     if (phase.kind === 'ready') {
         const isReadOnly = controller.snapshot.readOnlyError !== null;
         const tickets = isReadOnly ? 0 : Math.max(0, controller.snapshot.state.drawTickets);
         const isStarterFreeDraw = !isReadOnly && tickets > 0 && controller.snapshot.state.stats.totalDraws === 0;
 
-        const emblem = el('div', undefined, 'gacha-ready-emblem');
-        emblem.append(createCubeEmblemIcon());
-
         const title = el('h2', '星穹祈愿 · 科幻收藏池', 'gacha-modal-title');
         title.id = 'gacha-modal-title';
-        const subtitle = el(
-            'p',
-            '抽取 5 档 3D 多层能量魔方主题，揭晓时同步在桌面呈现觉醒特效',
-            'gacha-modal-subtitle',
-        );
 
-        const tiers = el('div', undefined, 'gacha-odds-row');
-        for (const spec of ORDERED_CATALOG) {
-            const pill = el('span', spec.rarity, 'gacha-odds-pill');
-            pill.dataset.rarity = spec.rarity;
-            tiers.append(pill);
-        }
-
-        fragment.append(emblem, title, subtitle, tiers);
+        const showcase = buildPoolShowcase(controller, session);
+        fragment.append(title, showcase);
 
         if (session.errorMessage) {
             const errorBox = el('div', session.errorMessage, 'gacha-modal-error');
             errorBox.setAttribute('role', 'alert');
             fragment.append(errorBox);
         } else if (isReadOnly) {
-            const warnBox = el('div', '收藏存档处于只读保护模式，请先处理异常文件后再抽卡', 'gacha-modal-error');
+            const warnBox = el('div', '收藏存档处于只读保护模式，请先处理异常文件', 'gacha-modal-error');
             warnBox.setAttribute('role', 'alert');
             fragment.append(warnBox);
-        } else if (tickets === 0) {
-            fragment.append(el('p', '当前暂无可用抽卡机会，更多获取方式敬请期待', 'gacha-empty-hint'));
         }
 
         const actions = el('div', undefined, 'gacha-modal-actions');
-        const cancelBtn = btn('暂不开启', () => session.close(false), 'gacha-btn-secondary');
-        cancelBtn.disabled = session.drawing;
-
         const drawBtn = btn(
             isStarterFreeDraw ? '免费开启首次星穹抽卡' : '开启星穹抽卡',
             () => {
@@ -844,11 +938,12 @@ function renderModalBody(
         const ticketsBadge = el('span', `剩余机会：${tickets}`, 'gacha-tickets-badge');
         ticketsBadge.dataset.hasTickets = tickets > 0 ? 'true' : 'false';
 
-        actions.append(cancelBtn, drawBtn, ticketsBadge);
+        actions.append(drawBtn, ticketsBadge);
         fragment.append(actions);
         body.replaceChildren(fragment);
-        if (!drawBtn.disabled) drawBtn.focus();
-        else cancelBtn.focus();
+        if (!drawBtn.disabled && document.activeElement !== drawBtn && !body.contains(document.activeElement)) {
+            drawBtn.focus();
+        }
         return;
     }
 

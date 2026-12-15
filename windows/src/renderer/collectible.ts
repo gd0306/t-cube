@@ -689,8 +689,8 @@ export class CollectibleShell {
         hovered: boolean,
         cameraQuaternion: Quaternion,
     ): void {
-        const coreHoverDim = hovered ? 0.24 : 1.0;
-        const haloHoverDim = hovered ? 0.72 : 1.0;
+        const coreHoverDim = hovered ? 0.46 : 1.0;
+        const haloHoverDim = hovered ? 0.80 : 1.0;
         const billboard = this.computeBillboardLocalQuaternion(cameraQuaternion);
 
         // Reset particle container transform for clean baseline before theme rules.

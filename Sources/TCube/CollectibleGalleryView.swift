@@ -444,6 +444,8 @@ private struct AstralGachaCeremonySheet: View {
     @State private var errorMessage: String?
     @State private var animationTask: Task<Void, Never>?
     @State private var didChooseAction = false
+    @State private var showcaseIndex: Int = 4 // Start spotlight on SP Event Horizon, then cycle smoothly.
+    @State private var showcaseTask: Task<Void, Never>?
 
     private var reduceMotion: Bool {
         envReduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -456,10 +458,24 @@ private struct AstralGachaCeremonySheet: View {
         return "开启星穹抽卡"
     }
 
+    private var canDismiss: Bool {
+        switch phase {
+        case .ready, .revealed:
+            return !collectibles.isDrawing
+        case .converging:
+            return false
+        }
+    }
+
+    private var showcaseSpec: CollectibleThemeSpec {
+        let all = CollectibleCatalog.all
+        return all[(showcaseIndex % all.count + all.count) % all.count]
+    }
+
     var body: some View {
         ZStack {
             cosmicBackground
-            VStack(spacing: 20) {
+            VStack(spacing: 16) {
                 switch phase {
                 case .ready:
                     readyView
@@ -469,10 +485,36 @@ private struct AstralGachaCeremonySheet: View {
                     revealedView(for: record)
                 }
             }
-            .padding(28)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 24)
+        }
+        .overlay(alignment: .topTrailing) {
+            if canDismiss {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.82))
+                        .frame(width: 28, height: 28)
+                        .background(Color.white.opacity(0.12), in: Circle())
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("关闭")
+                .padding(14)
+            }
         }
         .frame(width: 500, height: 400)
+        .onAppear {
+            startShowcaseLoopIfNeeded()
+        }
         .onDisappear {
+            showcaseTask?.cancel()
             animationTask?.cancel()
             if !didChooseAction {
                 switch phase {
@@ -488,7 +530,7 @@ private struct AstralGachaCeremonySheet: View {
     private var cosmicBackground: some View {
         let accent: Color = switch phase {
         case .ready:
-            Color(red: 0.42, green: 0.54, blue: 1.0)
+            showcaseSpec.rarity.accentColor
         case .converging(let record), .revealed(let record):
             record.rarity.accentColor
         }
@@ -496,62 +538,35 @@ private struct AstralGachaCeremonySheet: View {
         return ZStack {
             Color(red: 0.05, green: 0.06, blue: 0.11)
             RadialGradient(
-                colors: [accent.opacity(0.32), Color.clear],
+                colors: [accent.opacity(0.30), Color.clear],
                 center: .center,
                 startRadius: 12,
-                endRadius: 240
+                endRadius: 250
             )
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.7), value: accent)
         }
         .ignoresSafeArea()
     }
 
     private var readyView: some View {
-        VStack(spacing: 18) {
-            ZStack {
-                Circle()
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.44, green: 0.78, blue: 1.0),
-                                Color(red: 0.72, green: 0.46, blue: 1.0)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 2
-                    )
-                    .frame(width: 82, height: 82)
-                Image(systemName: "cube.transparent.fill")
-                    .font(.system(size: 34))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [.white, Color(red: 0.58, green: 0.84, blue: 1.0)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-            }
+        VStack(spacing: 14) {
+            Text("星穹祈愿 · 科幻收藏池")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.top, 2)
 
-            VStack(spacing: 6) {
-                Text("星穹祈愿 · 科幻收藏池")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.white)
-                Text("抽取 5 档 3D 多层能量魔方主题，揭晓时同步在桌面呈现觉醒特效")
-                    .font(.callout)
-                    .foregroundStyle(.white.opacity(0.75))
-                    .multilineTextAlignment(.center)
-            }
-
-            HStack(spacing: 8) {
-                ForEach(CollectibleCatalog.all, id: \.id) { spec in
-                    Text(spec.rarity.rawValue)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(spec.rarity.accentColor)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(spec.rarity.accentColor.opacity(0.14), in: Capsule())
+            GachaPoolShowcaseView(
+                activeIndex: showcaseIndex,
+                reduceMotion: reduceMotion,
+                onSelect: { index in
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.82)) {
+                        showcaseIndex = index
+                    }
+                    restartShowcaseLoop()
                 }
-            }
+            )
+            .frame(maxWidth: .infinity)
+            .frame(height: 222)
 
             if let errorMessage {
                 Text(errorMessage)
@@ -559,26 +574,15 @@ private struct AstralGachaCeremonySheet: View {
                     .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
             } else if collectibles.isReadOnlyProtected {
-                Text("收藏存档处于只读保护模式，请先处理异常文件后再抽卡")
+                Text("收藏存档处于只读保护模式，请先处理异常文件")
                     .font(InterfaceTypography.detail)
                     .foregroundStyle(.orange)
                     .multilineTextAlignment(.center)
-            } else if collectibles.drawTickets == 0 {
-                Text("当前暂无可用抽卡机会，更多获取方式敬请期待")
-                    .font(InterfaceTypography.detail)
-                    .foregroundStyle(.white.opacity(0.62))
-                    .multilineTextAlignment(.center)
             }
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 2)
 
-            HStack(spacing: 10) {
-                Button("暂不开启") {
-                    dismiss()
-                }
-                .buttonStyle(.bordered)
-                .tint(.white.opacity(0.8))
-
+            HStack(spacing: 12) {
                 Button(drawButtonTitle) {
                     startDraw()
                 }
@@ -594,6 +598,31 @@ private struct AstralGachaCeremonySheet: View {
                     .background(Color.white.opacity(0.10), in: Capsule())
             }
         }
+    }
+
+    private func startShowcaseLoopIfNeeded() {
+        guard !reduceMotion, showcaseTask == nil else { return }
+        showcaseTask = Task { @MainActor in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(2.2))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                if case .ready = phase {
+                    withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) {
+                        showcaseIndex = (showcaseIndex + 1) % CollectibleCatalog.all.count
+                    }
+                }
+            }
+        }
+    }
+
+    private func restartShowcaseLoop() {
+        showcaseTask?.cancel()
+        showcaseTask = nil
+        startShowcaseLoopIfNeeded()
     }
 
     private func convergingView(for record: CollectibleDrawRecord) -> some View {
@@ -755,5 +784,235 @@ private struct AstralGachaCeremonySheet: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+}
+
+/// Animated 5-tier Star-Dome prize pool showcase cycling smoothly in the gacha modal.
+private struct GachaPoolShowcaseView: View {
+    let activeIndex: Int
+    let reduceMotion: Bool
+    let onSelect: (Int) -> Void
+
+    private let specs = CollectibleCatalog.all
+
+    private func cyclicOffset(for index: Int) -> Int {
+        let count = specs.count
+        var diff = (index - activeIndex) % count
+        if diff > count / 2 { diff -= count }
+        if diff < -count / 2 { diff += count }
+        return diff
+    }
+
+    var body: some View {
+        let activeSpec = specs[(activeIndex % specs.count + specs.count) % specs.count]
+        VStack(spacing: 12) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+                let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
+                ZStack {
+                    // Ambient rotating orbital star-track
+                    Circle()
+                        .strokeBorder(
+                            AngularGradient(
+                                colors: [
+                                    activeSpec.rarity.accentColor.opacity(0.05),
+                                    activeSpec.rarity.accentColor.opacity(0.42),
+                                    activeSpec.rarity.secondaryColor.opacity(0.18),
+                                    activeSpec.rarity.accentColor.opacity(0.05)
+                                ],
+                                center: .center
+                            ),
+                            lineWidth: 1.5
+                        )
+                        .frame(width: 158, height: 158)
+                        .rotationEffect(.degrees(t * 22))
+
+                    Circle()
+                        .strokeBorder(
+                            activeSpec.rarity.secondaryColor.opacity(0.22),
+                            style: StrokeStyle(lineWidth: 1, dash: [5, 7])
+                        )
+                        .frame(width: 184, height: 184)
+                        .rotationEffect(.degrees(-t * 14))
+
+                    ForEach(Array(specs.enumerated()), id: \.element.id) { index, spec in
+                        let offset = cyclicOffset(for: index)
+                        let isCenter = offset == 0
+                        let visible = abs(offset) <= 1
+                        GachaPoolOrbView(spec: spec, time: t, featured: isCenter, reduceMotion: reduceMotion)
+                            .scaleEffect(isCenter ? 1.0 : 0.58)
+                            .opacity(isCenter ? 1.0 : (visible ? 0.42 : 0.0))
+                            .offset(x: CGFloat(offset) * 142, y: isCenter ? sin(t * 2.2) * 3.5 : 8)
+                            .zIndex(isCenter ? 3 : (visible ? 1 : 0))
+                            .onTapGesture {
+                                onSelect(index)
+                            }
+                    }
+                }
+                .frame(height: 162)
+            }
+
+            HStack(spacing: 7) {
+                Text(activeSpec.rarity.rawValue)
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(activeSpec.rarity.badgeGradient, in: Capsule())
+                Text(activeSpec.displayName)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.95))
+            }
+            .id(activeSpec.id)
+            .transition(.opacity)
+
+            HStack(spacing: 7) {
+                ForEach(Array(specs.enumerated()), id: \.element.id) { index, spec in
+                    let isSelected = index == ((activeIndex % specs.count + specs.count) % specs.count)
+                    Button {
+                        onSelect(index)
+                    } label: {
+                        Capsule()
+                            .fill(isSelected ? spec.rarity.accentColor : Color.white.opacity(0.24))
+                            .frame(width: isSelected ? 22 : 7, height: 7)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(spec.rarity.rawValue) \(spec.displayName)")
+                }
+            }
+        }
+    }
+}
+
+private struct GachaPoolOrbView: View {
+    let spec: CollectibleThemeSpec
+    let time: Double
+    let featured: Bool
+    let reduceMotion: Bool
+
+    var body: some View {
+        let primary = spec.rarity.accentColor
+        let secondary = spec.rarity.secondaryColor
+        let spin = reduceMotion ? 0.0 : time
+
+        ZStack {
+            // Soft outer aura
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [primary.opacity(featured ? 0.42 : 0.22), Color.clear],
+                        center: .center,
+                        startRadius: 8,
+                        endRadius: 68
+                    )
+                )
+                .frame(width: 132, height: 132)
+
+            // Outer tilted orbital rings for SSR / UR / SP
+            if spec.hasOrbitalRings {
+                Ellipse()
+                    .strokeBorder(
+                        LinearGradient(colors: [primary, secondary.opacity(0.35), primary], startPoint: .leading, endPoint: .trailing),
+                        lineWidth: 1.8
+                    )
+                    .frame(width: 112, height: 36)
+                    .rotationEffect(.degrees(26 + spin * 18))
+            }
+            if spec.id == .astralPrism || spec.id == .eventHorizon {
+                Ellipse()
+                    .strokeBorder(
+                        LinearGradient(colors: [secondary, primary.opacity(0.30), secondary], startPoint: .top, endPoint: .bottom),
+                        lineWidth: 1.5
+                    )
+                    .frame(width: 108, height: 34)
+                    .rotationEffect(.degrees(-34 - spin * 14))
+            }
+
+            // Soft-glass rounded cube silhouette body
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(
+                    RadialGradient(
+                        colors: spec.id == .eventHorizon
+                            ? [Color(red: 0.06, green: 0.04, blue: 0.14).opacity(0.92), primary.opacity(0.28)]
+                            : [primary.opacity(0.36), secondary.opacity(0.22), Color(red: 0.08, green: 0.10, blue: 0.18).opacity(0.75)],
+                        center: .topLeading,
+                        startRadius: 6,
+                        endRadius: 56
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [.white.opacity(0.72), primary.opacity(0.75), secondary.opacity(0.45)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.6
+                        )
+                )
+                .frame(width: 74, height: 74)
+                .rotationEffect(.degrees(12 + sin(spin * 1.1) * 4))
+                .shadow(color: primary.opacity(featured ? 0.50 : 0.20), radius: 14)
+
+            // Tier-specific inner core emblem
+            switch spec.id {
+            case .quantumFrost:
+                Image(systemName: "snowflake")
+                    .font(.system(size: 24, weight: .light))
+                    .foregroundStyle(Color.white.opacity(0.90))
+                    .rotationEffect(.degrees(spin * 15))
+            case .fusionCore:
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(
+                        LinearGradient(colors: [.yellow, .orange, Color(red: 0.9, green: 0.25, blue: 0.05)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    )
+                    .frame(width: 24, height: 24)
+                    .rotationEffect(.degrees(45 + spin * 28))
+                    .shadow(color: .orange.opacity(0.8), radius: 8)
+            case .arcOverdrive:
+                ZStack {
+                    Circle()
+                        .fill(RadialGradient(colors: [.white, secondary, primary.opacity(0.2)], center: .center, startRadius: 2, endRadius: 18))
+                        .frame(width: 30, height: 30)
+                    Circle()
+                        .strokeBorder(secondary.opacity(0.85), lineWidth: 1.5)
+                        .frame(width: 44, height: 22)
+                        .rotationEffect(.degrees(spin * 55))
+                }
+            case .astralPrism:
+                Image(systemName: "sparkle")
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(
+                        LinearGradient(colors: [.white, primary, secondary, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    )
+                    .rotationEffect(.degrees(spin * 24))
+                    .shadow(color: primary.opacity(0.75), radius: 8)
+            case .eventHorizon:
+                ZStack {
+                    Circle()
+                        .fill(Color.black)
+                        .frame(width: 28, height: 28)
+                        .overlay(Circle().strokeBorder(primary, lineWidth: 2))
+                        .shadow(color: primary.opacity(0.9), radius: 8)
+                    Ellipse()
+                        .strokeBorder(LinearGradient(colors: [primary, .white, secondary], startPoint: .leading, endPoint: .trailing), lineWidth: 1.6)
+                        .frame(width: 50, height: 14)
+                        .rotationEffect(.degrees(-16))
+                    // 4 miniature floating wings at corners
+                    ForEach(0..<4, id: \.self) { wing in
+                        let angle = Double(wing) * (.pi / 2) + .pi / 4
+                        Capsule()
+                            .fill(LinearGradient(colors: [.white, secondary], startPoint: .top, endPoint: .bottom))
+                            .frame(width: 5, height: 14)
+                            .rotationEffect(.radians(angle + .pi / 2))
+                            .offset(
+                                x: cos(angle) * 52,
+                                y: sin(angle) * 52 + sin(spin * 2.4 + Double(wing)) * 2.5
+                            )
+                    }
+                }
+            }
+        }
+        .frame(width: 136, height: 136)
     }
 }

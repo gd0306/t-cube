@@ -242,6 +242,8 @@ final class CollectibleShader {
         float softContour = smoothstep(0.30, 0.92, 1.0 - ndotv);
         float centerClear = smoothstep(0.20, 0.78, ndotv);
         float rSphere = length(pos) / 0.62;
+        // Smooth C1 awakening envelope: rises gently and decays seamlessly to 0 at phase = 1.0 (zero pop/dimming).
+        float awakeEnv = smoothstep(0.0, 0.14, phase) * smoothstep(1.0, 0.62, phase);
 
         float3 color = float3(0.0);
         float alpha = 0.22;
@@ -261,14 +263,10 @@ final class CollectibleShader {
             color = mix(color, coldWhite, clamp(fresnel * 0.56 + specKey * 0.68 + rimSheen * 0.36 + frostCaustic * 0.24, 0.0, 1.0));
             color += auroraCyan * (0.14 * pulse * (0.30 + 0.70 * softContour));
 
-            if (phase < 0.999) {
-                float sweepCoord = dot(pos, float3(0.577)) + 0.55 - phase * 1.45;
-                float sweep = exp(-sq(sweepCoord / 0.15));
-                color += coldWhite * sweep * 0.65;
-                alpha = clamp(0.11 + 0.44 * fresnel + 0.10 * frostCaustic + 0.12 * specKey + 0.20 * sweep, 0.10, 0.66);
-            } else {
-                alpha = clamp(0.11 + 0.44 * fresnel + 0.09 * frostCaustic + 0.10 * specKey + 0.06 * crystal, 0.10, 0.60);
-            }
+            float sweepCoord = dot(pos, float3(0.577)) + 0.55 - phase * 1.45;
+            float sweep = exp(-sq(sweepCoord / 0.15)) * awakeEnv;
+            color += coldWhite * sweep * 0.45;
+            alpha = clamp(0.11 + 0.44 * fresnel + 0.09 * frostCaustic + 0.10 * specKey + 0.06 * crystal + 0.12 * sweep, 0.10, 0.64);
         } else if (theme == 1) {
             // SR: Fusion Core (smoked obsidian amber glass + organic molten currents)
             float fresnel = safePow(1.0 - ndotv, 2.25);
@@ -282,13 +280,9 @@ final class CollectibleShader {
             color = mix(obsidian, moltenOrange, clamp(fresnel * 0.82 + vein * 0.88 + rimSheen * 0.42, 0.0, 1.0));
             color = mix(color, solarGold, clamp(fresnel * 0.42 + specKey * 0.62 + sq(vein) * 0.72, 0.0, 1.0));
 
-            if (phase < 0.999) {
-                float surge = exp(-sq((length(pos) - (0.34 + phase * 0.44)) / 0.15));
-                color += solarGold * surge * 0.60;
-                alpha = clamp(0.11 + 0.42 * fresnel + 0.22 * vein + 0.10 * specKey + 0.16 * surge, 0.10, 0.66);
-            } else {
-                alpha = clamp(0.11 + 0.42 * fresnel + 0.20 * vein + 0.09 * specKey, 0.10, 0.62);
-            }
+            float surge = exp(-sq((length(pos) - (0.34 + phase * 0.44)) / 0.15)) * awakeEnv;
+            color += solarGold * surge * 0.42;
+            alpha = clamp(0.11 + 0.42 * fresnel + 0.20 * vein + 0.09 * specKey + 0.10 * surge, 0.10, 0.64);
         } else if (theme == 2) {
             // SSR: Arc Overdrive (deep thunder violet glass + organic 3D plasma arcs + pointer contact)
             float fresnel = safePow(1.0 - ndotv, 2.35);
@@ -312,13 +306,9 @@ final class CollectibleShader {
                 color = mix(color, float3(0.90, 0.99, 1.0), clamp(contactGlow * 0.80, 0.0, 1.0));
             }
 
-            if (phase < 0.999) {
-                float overcharge = sin(phase * 3.1415926) * (0.45 + 0.55 * arcs);
-                color += arcCyan * overcharge * 0.90;
-                alpha = clamp(0.13 + 0.46 * fresnel + 0.24 * coronaArc + 0.10 * specKey + 0.22 * overcharge, 0.12, 0.74);
-            } else {
-                alpha = clamp(0.13 + 0.46 * fresnel + 0.22 * coronaArc + 0.09 * specKey + 0.18 * contactGlow, 0.12, 0.68);
-            }
+            float overcharge = awakeEnv * (0.45 + 0.55 * arcs);
+            color += arcCyan * overcharge * 0.55;
+            alpha = clamp(0.13 + 0.46 * fresnel + 0.22 * coronaArc + 0.09 * specKey + 0.18 * contactGlow + 0.14 * overcharge, 0.12, 0.72);
         } else if (theme == 3) {
             // UR: Astral Prism (liquid holographic thin-film glass + smooth starlight dispersion)
             float fresnel = safePow(1.0 - ndotv, 2.25);
@@ -331,13 +321,9 @@ final class CollectibleShader {
             color = mix(prism * 0.84 + starWhite * 0.16, starWhite, clamp(0.28 * fresnel + 0.55 * specKey + 0.20 * caustic, 0.0, 1.0));
             color = mix(color, astralGold, clamp(fresnel * 0.46 + rimSheen * 0.52, 0.0, 1.0));
 
-            if (phase < 0.999) {
-                float bloom = exp(-sq((rSphere - phase * 1.30) / 0.22));
-                color += mix(prism, starWhite, 0.5) * bloom * 0.95;
-                alpha = clamp(0.11 + 0.48 * fresnel + 0.12 * specKey + 0.10 * caustic + 0.24 * bloom, 0.10, 0.72);
-            } else {
-                alpha = clamp(0.11 + 0.48 * fresnel + 0.11 * specKey + 0.09 * caustic, 0.10, 0.66);
-            }
+            float bloom = exp(-sq((rSphere - phase * 1.30) / 0.22)) * awakeEnv;
+            color += mix(prism, starWhite, 0.5) * bloom * 0.62;
+            alpha = clamp(0.11 + 0.48 * fresnel + 0.11 * specKey + 0.09 * caustic + 0.14 * bloom, 0.10, 0.70);
         } else {
             // SP: Event Horizon (ultra-clear gravitational-lens glass dome + silky violet/gold lensing halo)
             float fresnel = safePow(1.0 - ndotv, 2.75);
@@ -354,21 +340,19 @@ final class CollectibleShader {
             color = mix(color, photonWhite, clamp(specKey * 0.62 + sq(lensingRim) * 0.45, 0.0, 1.0));
 
             float waveBoost = 0.0;
-            if (phase < 0.999) {
+            if (awakeEnv > 0.0001) {
                 if (phase < 0.28) {
-                    // Collapse phase: smooth inward gravitational pull ripples.
                     float uCollapse = phase / 0.28;
                     float pullRipple = 0.5 + 0.5 * sin(rSphere * 14.0 + uCollapse * 11.0);
                     float implosionFlash = exp(-sq((phase - 0.26) / 0.045));
-                    color = mix(color, cosmicViolet, 0.42 * pullRipple * (1.0 - centerClear * 0.35));
-                    color += photonWhite * implosionFlash * 0.95;
-                    waveBoost = 0.12 * pullRipple + 0.26 * implosionFlash;
+                    color = mix(color, cosmicViolet, 0.35 * pullRipple * awakeEnv * (1.0 - centerClear * 0.35));
+                    color += photonWhite * implosionFlash * 0.65 * awakeEnv;
+                    waveBoost = (0.08 * pullRipple + 0.18 * implosionFlash) * awakeEnv;
                 } else {
-                    // Burst phase: smooth outward shockwave after singularity flash.
                     float uBurst = (phase - 0.28) / 0.72;
-                    float front = exp(-sq((rSphere - uBurst * 1.35) / 0.20));
-                    color += mix(accretionGold, photonWhite, 0.45) * front * 0.65;
-                    waveBoost = 0.16 * front;
+                    float front = exp(-sq((rSphere - uBurst * 1.35) / 0.20)) * awakeEnv;
+                    color += mix(accretionGold, photonWhite, 0.45) * front * 0.48;
+                    waveBoost = 0.12 * front;
                 }
             }
 
@@ -377,8 +361,8 @@ final class CollectibleShader {
         }
 
         if (hovered) {
-            color *= mix(1.0, 0.28, centerClear);
-            alpha *= mix(1.0, 0.38, centerClear);
+            color *= mix(1.0, 0.46, centerClear);
+            alpha *= mix(1.0, 0.56, centerClear);
         }
 
         float3 linearRGB = pow(clamp(color, 0.0001, 1.0), float3(2.2));

@@ -470,13 +470,13 @@ final class CollectibleShell {
         wingBobExtent = 0
         particleScale = 1
 
-        let coreHoverDim: Float = hovered ? 0.24 : 1.0
-        let haloHoverDim: Float = hovered ? 0.72 : 1.0
+        let coreHoverDim: Float = hovered ? 0.46 : 1.0
+        let haloHoverDim: Float = hovered ? 0.80 : 1.0
         let invCube = orientation.inverse
 
         // Energy shell back opacity adjusts per tier so SP center stays ultra-clean.
         let backBaseAlpha: Float = theme == .eventHorizon ? 0.14 : (theme == .astralPrism ? 0.22 : 0.28)
-        energyShellBack.components.set(OpacityComponent(opacity: backBaseAlpha * (hovered ? 0.40 : 1.0)))
+        energyShellBack.components.set(OpacityComponent(opacity: backBaseAlpha * (hovered ? 0.56 : 1.0)))
 
         switch theme {
         case .quantumFrost:

@@ -379,9 +379,9 @@ function render() {
         const wantsAnimation = !state.reducedMotion && (
             state.hovered
             || state.interactionActive
-            || (!state.idlePowerSaving && state.configuration.autoRotatesWhenIdle)
+            || state.idlePowerSaving !== true
         );
-        const candidateTime = state.reducedMotion ? 0 : collectibleActiveTime + dt;
+        const candidateTime = state.reducedMotion ? 0 : (wantsAnimation ? collectibleActiveTime + dt : collectibleActiveTime);
         let contact: THREE.Vector3 | null = null;
         if (state.collectible.theme === 'arcOverdrive' && state.hovered && !state.interactionActive && !state.reducedMotion) {
             const p = normalizedCollectiblePointer(state);
@@ -398,13 +398,12 @@ function render() {
             contact,
             camera.quaternion,
         );
-        if (collectibleAwakening || wantsAnimation) {
+        if (collectibleAwakening) {
+            collectibleActiveTime = state.reducedMotion ? 0 : (wantsAnimation ? candidateTime : collectibleActiveTime + dt);
+        } else if (wantsAnimation) {
             collectibleActiveTime = candidateTime;
-        } else {
-            if (candidateTime !== 0 || contact !== null) {
-                collectible.update(state.collectible, state.hovered, state.reducedMotion, 0, null, camera.quaternion);
-            }
-            collectibleActiveTime = 0;
+        } else if (contact !== null) {
+            collectible.update(state.collectible, state.hovered, state.reducedMotion, collectibleActiveTime, null, camera.quaternion);
         }
     } else {
         disposeCollectible();
@@ -449,7 +448,8 @@ function render() {
         settling: !isCollectible && Math.abs(motion.engagement - (state.hovered ? 1 : 0)) > 0.001,
         glow: isCollectible ? 0 : palette.glow,
         themeTransition: !isCollectible && themeTransition.active(now),
-        collectibleAwakening});
+        collectibleAwakening,
+        collectibleContinuous: isCollectible && state.idlePowerSaving !== true});
     metrics.cadence = cadence;
     if (!cadence) last = 0;
     timer = cadence ? window.setTimeout(render, 1000 / cadence) : 0;

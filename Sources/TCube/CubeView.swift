@@ -57,11 +57,12 @@ final class CubeView: ARView {
             at: ProcessInfo.processInfo.systemUptime,
             reducedMotion: reducedMotion
         ) ?? false
+        let collectibleContinuous = activePresentation != nil && !idlePowerSavingEnabled
         let slimeRunning = activePresentation == nil && slimeEnabled && slime.isActive
         return CubeRenderingPolicy.mode(visible: window?.isVisible == true, hovered: isHovered,
             interacting: leftTracker.origin != nil || rightTracker.origin != nil,
             autoRotates: model.configuration.autoRotatesWhenIdle && !idlePowerSavingEnabled,
-            slimeActive: slimeRunning || awakening,
+            slimeActive: slimeRunning || awakening || collectibleContinuous,
             reducedMotion: reducedMotion) != .suspended
     }
     private(set) var animationUpdatesRunning = false
@@ -262,7 +263,11 @@ final class CubeView: ARView {
             guard let self else { return }
             self.applyAppearance(self.model.displayedAppearance, presentation: self.model.activeCollectiblePresentation)
         }
-        if appliedAppearance != nil, let appearanceTransitionRequested {
+        // Live collectible switches apply directly without a static snapshot crossfade (prevents brief dimming).
+        // Hidden/occluded surfaces and classic-theme switches still route through `appearanceTransitionRequested`.
+        let useStaticTransition = appliedAppearance != nil
+            && (update.effectivePresentation == nil || !canMaterializeCollectible)
+        if useStaticTransition, let appearanceTransitionRequested {
             appearanceTransitionRequested { apply() }
         } else { apply() }
     }
@@ -387,20 +392,21 @@ final class CubeView: ARView {
         }
         let activePresentation = effectiveActiveCollectiblePresentation
         let awakening = activePresentation?.isAwakening(at: now, reducedMotion: reducedMotion) ?? false
+        let collectibleContinuous = activePresentation != nil && !idlePowerSavingEnabled
         let mode = CubeRenderingPolicy.mode(visible: true, hovered: isHovered,
             interacting: leftTracker.origin != nil || rightTracker.origin != nil,
             autoRotates: model.configuration.autoRotatesWhenIdle && !idlePowerSavingEnabled,
-            slimeActive: (activePresentation == nil && slimeEnabled && slime.isActive) || awakening,
+            slimeActive: (activePresentation == nil && slimeEnabled && slime.isActive) || awakening || collectibleContinuous,
             reducedMotion: reducedMotion)
         if mode == .suspended, preparedFrames == 0, !presentationTransitionActive, now >= keepRenderingUntil,
            let staticFrameRequested {
             if let collectible {
-                let hadActiveState = collectibleTime != 0 || collectibleContact != nil
+                // Freeze smoothly in-place at the current `collectibleTime` instead of snapping back to 0.
+                let hadContact = collectibleContact != nil
                 let previousSubmissions = collectible.submissions
-                collectibleTime = 0
                 collectibleContact = nil
                 drawCollectibleFrame(at: now, reducedMotion: reducedMotion)
-                if hadActiveState || collectible.submissions != previousSubmissions {
+                if hadContact || collectible.submissions != previousSubmissions {
                     preparedFrames = 2
                     lightElapsed = 0
                     return
@@ -416,7 +422,7 @@ final class CubeView: ARView {
         cube.orientation = idleRotation.advance(from: cube.orientation, deltaTime: lightElapsed, paused: paused)
         if collectible != nil, activePresentation != nil {
             let interacting = leftTracker.origin != nil || rightTracker.origin != nil
-            let collectibleActive = !reducedMotion && (isHovered || interacting || awakening || (!idlePowerSavingEnabled && model.configuration.autoRotatesWhenIdle))
+            let collectibleActive = !reducedMotion && (isHovered || interacting || awakening || !idlePowerSavingEnabled)
             if collectibleActive {
                 if !presentationTransitionActive {
                     collectibleTime += Float(lightElapsed)
@@ -427,7 +433,6 @@ final class CubeView: ARView {
                     collectibleContact = nil
                 }
             } else {
-                collectibleTime = 0
                 collectibleContact = nil
             }
             drawCollectibleFrame(at: now, reducedMotion: reducedMotion)

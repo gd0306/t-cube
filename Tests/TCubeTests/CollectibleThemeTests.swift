@@ -139,6 +139,31 @@ struct CollectibleThemeTests {
         #expect(view.collectibleTime == 0)
         #expect(activeShell.submissions == frozenSubmissions)
         #expect(!view.requiresContinuousRendering)
+
+        // Turning power saving OFF keeps collectible animation running continuously even when autoRotatesWhenIdle is false.
+        view.idlePowerSavingEnabled = false
+        #expect(view.requiresContinuousRendering)
+        view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false)
+        view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false)
+        let continuousTime = view.collectibleTime
+        #expect(continuousTime > 0)
+
+        // Turning power saving ON plays continuously while hovered, then freezes in-place (without snapping back to 0) on leave.
+        view.idlePowerSavingEnabled = true
+        view.setHovered(true)
+        #expect(view.requiresContinuousRendering)
+        view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false)
+        let hoveredTime = view.collectibleTime
+        #expect(hoveredTime > continuousTime)
+
+        view.setHovered(false)
+        #expect(!view.requiresContinuousRendering)
+        let leaveSubmissions = activeShell.submissions
+        for _ in 0..<10 {
+            view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false)
+        }
+        #expect(view.collectibleTime == hoveredTime, "Leaving hover in power-saving mode must freeze in-place without jumping back to 0")
+        #expect(activeShell.submissions == leaveSubmissions)
     }
 
     @Test func repeatedSwitchesReuseShellWithoutLeakingEntities() throws {
