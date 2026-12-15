@@ -105,6 +105,17 @@ final class CollectibleModel: ObservableObject {
         !isReadOnlyProtected && drawTickets > 0 && state.stats.totalDraws == 0
     }
 
+    var hasUnseenGrantBadge: Bool {
+        !isReadOnlyProtected && state.hasUnseenGrantBadge
+    }
+
+    func markGrantBadgeSeen() {
+        guard !isReadOnlyProtected, state.hasUnseenGrantBadge else { return }
+        if let updated = try? store.clearUnseenGrantBadge() {
+            state = updated
+        }
+    }
+
     var activePresentation: ActiveCollectiblePresentation? {
         if let preview {
             return preview
@@ -237,7 +248,7 @@ final class CollectibleModel: ObservableObject {
     }
 
     @discardableResult
-    func syncRemoteGrants(silent: Bool = false) async -> Int {
+    func syncRemoteGrants(silent: Bool = false, markSeenImmediately: Bool = false) async -> Int {
         guard !isReadOnlyProtected else {
             if !silent {
                 grantSyncIsError = true
@@ -247,7 +258,11 @@ final class CollectibleModel: ObservableObject {
         }
 
         if let existingTask = activeSyncTask {
-            return await existingTask.value
+            let added = await existingTask.value
+            if markSeenImmediately {
+                markGrantBadgeSeen()
+            }
+            return added
         }
 
         isSyncingGrants = true
@@ -279,7 +294,11 @@ final class CollectibleModel: ObservableObject {
                 guard let self else { return 0 }
 
                 let applyResult = try targetStore.applyRemoteGrants(grants)
-                self.state = applyResult.state
+                var latestState = applyResult.state
+                if markSeenImmediately && latestState.hasUnseenGrantBadge {
+                    latestState = (try? targetStore.clearUnseenGrantBadge()) ?? latestState
+                }
+                self.state = latestState
                 self.loadErrorMessage = nil
 
                 // Only acknowledge after durable local write succeeded.

@@ -28,30 +28,70 @@ export function renderLifecycle(content: HTMLElement) {
     copyIdBtn.type = 'button';
     copyIdBtn.textContent = '复制标识码';
     copyIdBtn.disabled = true;
-    const syncGrantsBtn = document.createElement('button');
-    syncGrantsBtn.type = 'button';
-    syncGrantsBtn.textContent = '刷新下发权益';
-    syncGrantsBtn.disabled = true;
-    identityActions.append(copyIdBtn, syncGrantsBtn);
+
+    const helpWrap = document.createElement('div');
+    helpWrap.className = 'device-identity-help-wrap';
+    const helpBtn = document.createElement('button');
+    helpBtn.type = 'button';
+    helpBtn.className = 'device-identity-help-btn';
+    helpBtn.textContent = '?';
+    helpBtn.title = '查看设备标识码说明';
+    helpBtn.setAttribute('aria-label', '设备标识码功能说明');
+    helpBtn.setAttribute('aria-expanded', 'false');
+
+    const helpPopover = document.createElement('div');
+    helpPopover.className = 'device-identity-popover';
+    helpPopover.setAttribute('role', 'dialog');
+    helpPopover.setAttribute('aria-label', '设备标识码说明');
+    helpPopover.hidden = true;
+    const helpHeading = document.createElement('strong');
+    helpHeading.className = 'device-identity-popover-title';
+    helpHeading.textContent = '设备标识码说明';
+    const helpList = document.createElement('ul');
+    helpList.className = 'device-identity-popover-list';
+    for (const item of [
+        '本机硬件唯一标识，重新下载或重装后保持不变',
+        '定向领取星穹觉醒抽卡机会与活动权益',
+        '支持后续限量主题发放、问题排查与专属功能体验',
+        '仅通过单向哈希生成，不上传原始硬件信息',
+    ]) {
+        const li = document.createElement('li');
+        li.textContent = item;
+        helpList.append(li);
+    }
+    helpPopover.append(helpHeading, helpList);
+    helpWrap.append(helpBtn, helpPopover);
+
+    identityActions.append(copyIdBtn, helpWrap);
     identityRow.append(identityCode, identityActions);
-    const identityHint = document.createElement('p');
-    identityHint.className = 'device-identity-hint';
-    identityHint.textContent = '基于本机硬件生成的唯一标识码，重装后保持不变，可用于定向领取下发的星穹抽卡机会等权益。';
-    const identityStatus = document.createElement('p');
-    identityStatus.className = 'device-identity-status';
-    identityStatus.hidden = true;
-    identitySection.append(identityTitle, identityRow, identityHint, identityStatus);
+    identitySection.append(identityTitle, identityRow);
     root.append(identitySection);
 
     content.append(root);
 
     let currentDeviceId = '';
     let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
-    function setIdentityStatus(message: string, isError = false) {
-        identityStatus.textContent = message;
-        identityStatus.dataset.error = isError ? 'true' : 'false';
-        identityStatus.hidden = !message;
+    function setHelpOpen(open: boolean) {
+        helpPopover.hidden = !open;
+        helpBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
+    helpBtn.onclick = event => {
+        event.stopPropagation();
+        setHelpOpen(Boolean(helpPopover.hidden));
+    };
+    const onOutsideClick = (event: MouseEvent) => {
+        if (!helpPopover.hidden && !helpWrap.contains(event.target as Node)) {
+            setHelpOpen(false);
+        }
+    };
+    const onEscapeKey = (event: KeyboardEvent) => {
+        if (event.key === 'Escape' && !helpPopover.hidden) {
+            setHelpOpen(false);
+        }
+    };
+    document.addEventListener('click', onOutsideClick);
+    document.addEventListener('keydown', onEscapeKey);
+
     copyIdBtn.onclick = () => {
         if (!currentDeviceId) return;
         void navigator.clipboard?.writeText(currentDeviceId).then(() => {
@@ -61,34 +101,7 @@ export function renderLifecycle(content: HTMLElement) {
                 copyIdBtn.textContent = '复制标识码';
                 copyResetTimer = null;
             }, 2000);
-        }).catch(() => {
-            setIdentityStatus('复制失败，请手动选中标识码复制。', true);
-        });
-    };
-    syncGrantsBtn.onclick = () => {
-        if (!bridge.syncCollectibleGrants) return;
-        syncGrantsBtn.disabled = true;
-        syncGrantsBtn.textContent = '正在刷新…';
-        setIdentityStatus('正在检查下发权益…', false);
-        void bridge.syncCollectibleGrants().then(result => {
-            if (result.snapshot.deviceId) {
-                currentDeviceId = result.snapshot.deviceId;
-                identityCode.textContent = currentDeviceId;
-                copyIdBtn.disabled = false;
-            }
-            if (result.error) {
-                setIdentityStatus(result.error, true);
-            } else if (result.addedTickets > 0) {
-                setIdentityStatus(`已到账 +${result.addedTickets} 次星穹抽卡机会`, false);
-            } else {
-                setIdentityStatus('当前暂无新的下发权益', false);
-            }
-        }).catch(error => {
-            setIdentityStatus(error instanceof Error ? error.message : String(error), true);
-        }).finally(() => {
-            syncGrantsBtn.textContent = '刷新下发权益';
-            syncGrantsBtn.disabled = !currentDeviceId || !bridge.syncCollectibleGrants;
-        });
+        }).catch(() => undefined);
     };
     if (bridge.getCollectibles) {
         void bridge.getCollectibles().then(snap => {
@@ -96,7 +109,6 @@ export function renderLifecycle(content: HTMLElement) {
                 currentDeviceId = snap.deviceId;
                 identityCode.textContent = currentDeviceId;
                 copyIdBtn.disabled = false;
-                syncGrantsBtn.disabled = !bridge.syncCollectibleGrants || snap.readOnlyError !== null;
             } else {
                 identityCode.textContent = '暂不可用';
             }

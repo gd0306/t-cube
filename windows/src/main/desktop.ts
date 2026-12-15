@@ -167,6 +167,7 @@ export class DesktopApplication {
         await this.host.initializeCollectibles().catch(error => {
             this.host.reportError(error);
         });
+        void this.host.syncCollectibleGrants().catch(() => undefined);
         this.office = new OfficeServices({...this.officeOptions,host:this.host,directory:app.getPath('userData'),rendererPath:this.html('library'),
             whenLauncherOperationsIdle:()=>this.whenLauncherOperationsIdle(),historyChanged:()=>this.updateTray(),
             openAISettings:()=>this.showSettings('ai'),

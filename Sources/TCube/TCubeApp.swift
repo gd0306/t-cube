@@ -134,6 +134,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onAppearanceChange = { [weak self] in self?.cubeView.refreshAppearance() }
         model.onIconsChange = { [weak self] in self?.cubeView.refreshTextures() }
         model.startWebsiteIcons()
+        Task { @MainActor [weak self] in
+            _ = await self?.model.collectibles.syncRemoteGrants(silent: true)
+        }
         applySize(restoring: true)
         let hover = CubeHoverController(window: panel, settings: model.configuration.hover)
         hoverController = hover
@@ -462,5 +465,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         editor?.makeKeyAndOrderFront(nil)
+        Task { @MainActor [weak self] in
+            _ = await self?.model.collectibles.syncRemoteGrants(silent: true)
+        }
     }
 }

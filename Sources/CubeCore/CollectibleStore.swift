@@ -95,6 +95,7 @@ public struct CollectibleState: Codable, Equatable, Sendable {
     public var stats: CollectibleStats
     public var history: [CollectibleDrawRecord]
     public var appliedGrantIds: [String]
+    public var hasUnseenGrantBadge: Bool
 
     public init(
         version: Int = CollectibleState.currentVersion,
@@ -104,7 +105,8 @@ public struct CollectibleState: Codable, Equatable, Sendable {
         owned: [String: CollectibleOwnership] = [:],
         stats: CollectibleStats = CollectibleStats(),
         history: [CollectibleDrawRecord] = [],
-        appliedGrantIds: [String] = []
+        appliedGrantIds: [String] = [],
+        hasUnseenGrantBadge: Bool = false
     ) {
         self.version = version
         self.starterGrant = starterGrant
@@ -114,6 +116,7 @@ public struct CollectibleState: Codable, Equatable, Sendable {
         self.stats = stats
         self.history = history
         self.appliedGrantIds = appliedGrantIds
+        self.hasUnseenGrantBadge = hasUnseenGrantBadge
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -125,6 +128,7 @@ public struct CollectibleState: Codable, Equatable, Sendable {
         case stats
         case history
         case appliedGrantIds
+        case hasUnseenGrantBadge
     }
 
     public init(from decoder: Decoder) throws {
@@ -137,6 +141,7 @@ public struct CollectibleState: Codable, Equatable, Sendable {
         self.stats = try container.decode(CollectibleStats.self, forKey: .stats)
         self.history = try container.decode([CollectibleDrawRecord].self, forKey: .history)
         self.appliedGrantIds = try container.decodeIfPresent([String].self, forKey: .appliedGrantIds) ?? []
+        self.hasUnseenGrantBadge = try container.decodeIfPresent(Bool.self, forKey: .hasUnseenGrantBadge) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -150,6 +155,7 @@ public struct CollectibleState: Codable, Equatable, Sendable {
         try container.encode(stats, forKey: .stats)
         try container.encode(history, forKey: .history)
         try container.encode(appliedGrantIds, forKey: .appliedGrantIds)
+        try container.encode(hasUnseenGrantBadge, forKey: .hasUnseenGrantBadge)
     }
 
     /// Returns whether the given theme is owned with a positive count.
@@ -457,6 +463,9 @@ public final class CollectibleStore: @unchecked Sendable {
         }
 
         if !newlyApplied.isEmpty {
+            if addedTickets > 0 {
+                next.hasUnseenGrantBadge = true
+            }
             try writeStateLocked(next)
             cachedState = next
         }
@@ -466,6 +475,22 @@ public final class CollectibleStore: @unchecked Sendable {
             newlyAppliedGrantIds: newlyApplied,
             addedTickets: addedTickets
         )
+    }
+
+    /// Clears the red-dot indicator after the user opens the Astral Awakening sheet.
+    public func clearUnseenGrantBadge() throws -> CollectibleState {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let current = try requireWritableStateLocked()
+        guard current.hasUnseenGrantBadge else {
+            return current
+        }
+        var next = current
+        next.hasUnseenGrantBadge = false
+        try writeStateLocked(next)
+        cachedState = next
+        return next
     }
 
     private func requireWritableStateLocked() throws -> CollectibleState {

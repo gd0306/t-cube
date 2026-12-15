@@ -415,6 +415,9 @@ export class CollectibleStore {
             }
 
             if (newlyAppliedGrantIds.length > 0) {
+                if (addedTickets > 0) {
+                    next.hasUnseenGrantBadge = true;
+                }
                 await atomicWriteJSON(this.filePath, next);
                 this.cachedState = next;
                 this.lastLoadError = null;
@@ -426,6 +429,23 @@ export class CollectibleStore {
                 newlyAppliedGrantIds,
                 addedTickets,
             };
+        });
+    }
+
+    /** Clears the red-dot indicator after the user opens the Astral Awakening modal. */
+    clearUnseenGrantBadge(): Promise<CollectibleSnapshot> {
+        return this.serialize(async () => {
+            const current = await this.requireWritableStateLocked();
+            if (!current.hasUnseenGrantBadge) {
+                return this.snapshot;
+            }
+            const next = structuredClone(current);
+            next.hasUnseenGrantBadge = false;
+            await atomicWriteJSON(this.filePath, next);
+            this.cachedState = next;
+            this.lastLoadError = null;
+            this.readOnlyProtected = false;
+            return this.snapshot;
         });
     }
 
@@ -507,6 +527,7 @@ export class CollectibleStore {
                 stats: { totalDraws: 0, pityCounter: 0 },
                 history: [],
                 appliedGrantIds: [],
+                hasUnseenGrantBadge: false,
             };
             await atomicWriteJSON(this.filePath, reconciled);
             this.readOnlyProtected = false;
@@ -537,6 +558,7 @@ export class CollectibleStore {
             stats: { totalDraws: 0, pityCounter: 0 },
             history: [],
             appliedGrantIds: [],
+            hasUnseenGrantBadge: false,
         };
         await atomicWriteJSON(this.filePath, initial);
         this.readOnlyProtected = false;
@@ -731,6 +753,14 @@ function decodeAndValidateState(bytes: Buffer): CollectibleState {
         }
     }
 
+    let hasUnseenGrantBadge = false;
+    if (parsed.hasUnseenGrantBadge !== undefined) {
+        if (typeof parsed.hasUnseenGrantBadge !== 'boolean') {
+            throw new CollectibleStoreError('corruptFile', '收藏存档文件已损坏，已进入只读保护模式。');
+        }
+        hasUnseenGrantBadge = parsed.hasUnseenGrantBadge;
+    }
+
     return {
         version: 1,
         starterGrant: {
@@ -747,5 +777,6 @@ function decodeAndValidateState(bytes: Buffer): CollectibleState {
         },
         history,
         appliedGrantIds,
+        hasUnseenGrantBadge,
     };
 }

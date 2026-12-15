@@ -67,6 +67,13 @@ struct EditorView: View {
         }
         .background(SettingsGlass(material: .sidebar).ignoresSafeArea())
         .frame(minWidth: 960, idealWidth: 1020, minHeight: 600, idealHeight: 700)
+        .onChange(of: navigation.selection) { _, next in
+            if next == .appearance {
+                Task { @MainActor in
+                    _ = await model.collectibles.syncRemoteGrants(silent: true)
+                }
+            }
+        }
     }
 
     private var sidebar: some View {

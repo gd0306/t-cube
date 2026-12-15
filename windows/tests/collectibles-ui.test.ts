@@ -345,7 +345,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         assert.equal(await page.locator('#content .collectible-card').count(), 0);
         assert.match(await page.locator('#content').innerText(), /暂未拥有收藏主题/);
 
-        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await page.getByRole('button', { name: '星穹觉醒' }).click();
         const modal = page.locator('.gacha-modal-backdrop');
         await modal.waitFor();
         assert.equal(await modal.getAttribute('data-phase'), 'ready');
@@ -386,7 +386,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         });
 
         // After ticket is exhausted, user can still open Gacha modal to see 剩余机会：0 with disabled draw button & top-right close
-        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await page.getByRole('button', { name: '星穹觉醒' }).click();
         await modal.waitFor();
         assert.match(await modal.innerText(), /剩余机会：0/);
         assert.doesNotMatch(await modal.innerText(), /暂不开启|更多获取方式/);
@@ -443,7 +443,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
             );
         }, initial);
 
-        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await page.getByRole('button', { name: '星穹觉醒' }).click();
         await modal.getByRole('button', { name: '免费开启首次星穹抽卡' }).click();
         // Should be immediately revealed without waiting 2.6s!
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed', undefined, { timeout: 500 });
@@ -501,7 +501,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
             );
         }, initial);
 
-        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await page.getByRole('button', { name: '星穹觉醒' }).click();
         await modal.getByRole('button', { name: '关闭' }).click();
         await modal.waitFor({ state: 'detached' });
         assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
@@ -510,7 +510,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
             preview: [],
         });
 
-        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await page.getByRole('button', { name: '星穹觉醒' }).click();
         await modal.getByRole('button', { name: '免费开启首次星穹抽卡' }).click();
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed', undefined, { timeout: 500 });
         await page.keyboard.press('Escape');
@@ -597,7 +597,7 @@ test('read-only corrupt state disables draw/equip, shows path + reveal/reload bu
         assert.match(bannerText, /C:\\Users\\demo\\AppData\\Roaming\\T-Cube\\collectibles\.json/);
 
         // Opening Gacha modal in read-only mode disables the draw action and shows warning
-        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await page.getByRole('button', { name: '星穹觉醒' }).click();
         const roModal = page.locator('.gacha-modal-backdrop');
         await roModal.waitFor();
         assert.equal(await roModal.getByRole('button', { name: '开启星穹抽卡' }).isDisabled(), true);
@@ -617,7 +617,7 @@ test('read-only corrupt state disables draw/equip, shows path + reveal/reload bu
         await page.getByRole('button', { name: '在资源管理器中显示' }).click();
         await page.getByRole('button', { name: '重新读取' }).click();
         await banner.waitFor({ state: 'detached' });
-        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await page.getByRole('button', { name: '星穹觉醒' }).click();
         await roModal.waitFor();
         assert.equal(await roModal.getByRole('button', { name: '免费开启首次星穹抽卡' }).isEnabled(), true);
         await roModal.getByRole('button', { name: '关闭' }).click();
@@ -929,7 +929,7 @@ test('forced-colors light high contrast keeps gallery, banner, and gacha modal r
         assert.notEqual(ownedCardCheck.metaColor, ownedCardCheck.cardBg);
         assert.notEqual(ownedCardCheck.btnColor, ownedCardCheck.btnBg);
 
-        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await page.getByRole('button', { name: '星穹觉醒' }).click();
         await page.locator('.gacha-modal-backdrop').waitFor();
 
         const checkModalContrast = async () => page.evaluate(() => {

@@ -20,7 +20,7 @@ export type CollectiblesUIBridge = Pick<
     | 'replayCollectibleAwakening'
     | 'reloadCollectibles'
     | 'revealCollectiblesFile'
-> & Partial<Pick<CollectibleBridge, 'getCollectibles' | 'onCollectibles' | 'syncCollectibleGrants'>>;
+> & Partial<Pick<CollectibleBridge, 'getCollectibles' | 'onCollectibles' | 'syncCollectibleGrants' | 'markCollectibleGrantBadgeSeen'>>;
 
 export interface CollectiblesSectionOptions {
     previewThemeId?: CollectibleThemeId | null;
@@ -214,6 +214,13 @@ export function renderCollectiblesSection(
     controllers.set(container, controller);
 
     controller.renderGallery();
+    if (api.syncCollectibleGrants && initialSnapshot.readOnlyError === null) {
+        void api.syncCollectibleGrants().then(result => {
+            if (!controller.destroyed && result.addedTickets > 0) {
+                applyNewSnapshot(controller, result.snapshot);
+            }
+        }).catch(() => undefined);
+    }
 
     return {
         update(snapshot: CollectibleSnapshot, previewThemeId?: CollectibleThemeId | null) {
@@ -518,12 +525,28 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
     codexBtn.title = '查看全部收藏主题并实时预览效果';
 
     const drawBtn = btn(
-        '开启星穹抽卡',
-        () => openGachaModal(controller),
+        '星穹觉醒',
+        () => {
+            if (controller.snapshot.state.hasUnseenGrantBadge) {
+                controller.snapshot.state.hasUnseenGrantBadge = false;
+                controller.renderGallery();
+                if (controller.api.markCollectibleGrantBadgeSeen) {
+                    void controller.api.markCollectibleGrantBadgeSeen().then(next => {
+                        if (!controller.destroyed) applyNewSnapshot(controller, next);
+                    }).catch(() => undefined);
+                }
+            }
+            openGachaModal(controller);
+        },
         'collectible-draw-btn',
     );
     drawBtn.disabled = controller.modal !== null;
-    drawBtn.title = '开启星穹抽卡与查看剩余抽卡机会';
+    drawBtn.title = '开启星穹觉醒与查看剩余抽卡机会';
+    if (!isReadOnly && snap.state.hasUnseenGrantBadge === true) {
+        const dot = el('span', undefined, 'collectible-draw-red-dot');
+        dot.setAttribute('aria-label', '有新下发的抽卡机会');
+        drawBtn.append(dot);
+    }
 
     headerActions.append(codexBtn, drawBtn);
     headerRow.append(headingWrap, headerActions);
@@ -564,7 +587,7 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
     if (ownedSpecs.length === 0) {
         const emptyBox = el(
             'div',
-            '暂未拥有收藏主题，点击「开启星穹抽卡」解锁，或在「主题图鉴」中提前预览。',
+            '暂未拥有收藏主题，点击「星穹觉醒」解锁，或在「主题图鉴」中提前预览。',
             'collectible-empty-placeholder',
         );
         fragment.append(emptyBox);
@@ -781,7 +804,10 @@ function openGachaModal(controller: CollectiblesController): void {
     if (controller.api.syncCollectibleGrants && controller.snapshot.readOnlyError === null) {
         void controller.api.syncCollectibleGrants().then(result => {
             if (!controller.destroyed && result.addedTickets > 0) {
-                applyNewSnapshot(controller, result.snapshot);
+                const snap = structuredClone(result.snapshot);
+                snap.state.hasUnseenGrantBadge = false;
+                applyNewSnapshot(controller, snap);
+                void controller.api.markCollectibleGrantBadgeSeen?.().catch(() => undefined);
             }
         }).catch(() => undefined);
     }

@@ -428,29 +428,36 @@ struct CollectibleModelTests {
         )
         #expect(model.drawTickets == 1) // Starter grant
 
-        // First sync: credits +3 locally even though ack fails.
+        // First sync: credits +3 locally even though ack fails, and activates unseen grant red dot.
         let added1 = await model.syncRemoteGrants(silent: false)
         #expect(added1 == 3)
         #expect(model.drawTickets == 4)
+        #expect(model.hasUnseenGrantBadge == true)
         #expect(model.state.appliedGrantIds == ["grt_alpha"])
         #expect(model.grantSyncIsError == false)
         #expect(model.grantSyncStatus?.contains("+3") == true)
 
-        // Second sync with ack now working: sends appliedGrantIds, does not double-credit!
+        // Clicking「星穹觉醒」clears the red dot durably.
+        model.markGrantBadgeSeen()
+        #expect(model.hasUnseenGrantBadge == false)
+
+        // Second sync with ack now working: sends appliedGrantIds, does not double-credit or re-enable badge!
         await mockClient.setShouldFailAck(false)
         let added2 = await model.syncRemoteGrants(silent: false)
         #expect(added2 == 0)
         #expect(model.drawTickets == 4)
+        #expect(model.hasUnseenGrantBadge == false)
         #expect(await mockClient.lastClaimAppliedIDs == ["grt_alpha"])
         #expect(model.grantSyncStatus == "当前暂无新的下发权益")
 
-        // Third sync with a brand-new grant: credits +2 and acks cleanly.
+        // Third sync with a brand-new grant: credits +2, acks cleanly, and re-enables badge.
         await mockClient.appendPending(
             RemoteCollectibleGrant(grantId: "grt_beta", type: "draw_tickets", amount: 2, reason: "Event")
         )
         let added3 = await model.syncRemoteGrants(silent: true)
         #expect(added3 == 2)
         #expect(model.drawTickets == 6)
+        #expect(model.hasUnseenGrantBadge == true)
         #expect(await mockClient.ackedGrantIDs.last == ["grt_beta"])
     }
 }

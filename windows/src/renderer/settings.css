@@ -1692,6 +1692,21 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     }
 }
 
+.collectible-draw-btn {
+    position: relative;
+}
+.collectible-draw-red-dot {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #ff4545;
+    box-shadow: 0 0 0 1.5px var(--bg, #1c1f26);
+    pointer-events: none;
+}
+
 .device-identity-card {
     margin-top: 20px;
     padding: 14px 16px;
@@ -1725,36 +1740,75 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
 .device-identity-actions {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
 }
-.device-identity-hint {
-    margin: 10px 0 0;
-    font-size: 12.5px;
-    opacity: 0.78;
+.device-identity-help-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
 }
-.device-identity-status {
-    margin: 8px 0 0;
-    font-size: 12.5px;
+.device-identity-help-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.device-identity-popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 30;
+    width: 276px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border, #ffffff28);
+    background: var(--bg, #1f2430);
+    box-shadow: 0 10px 28px #00000044;
+    text-align: left;
+}
+.device-identity-popover-title {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 13px;
+    font-weight: 650;
+}
+.device-identity-popover-list {
+    margin: 0;
+    padding-left: 16px;
+    font-size: 12px;
+    line-height: 1.55;
     opacity: 0.85;
 }
-.device-identity-status[data-error='true'] {
-    color: #ef4444;
-    opacity: 1;
+.device-identity-popover-list li + li {
+    margin-top: 3px;
 }
 
 @media (forced-colors: active) {
-    .device-identity-card {
+    .collectible-draw-red-dot {
+        background: Highlight;
+        border: 1px solid Canvas;
+        box-shadow: none;
+    }
+    .device-identity-card,
+    .device-identity-popover {
         border: 1px solid CanvasText;
         background: Canvas;
+        box-shadow: none;
     }
     .device-identity-code {
         border: 1px solid CanvasText;
         background: Canvas;
         color: CanvasText;
     }
-    .device-identity-hint,
-    .device-identity-status,
-    .device-identity-status[data-error='true'] {
+    .device-identity-popover-title,
+    .device-identity-popover-list {
         color: CanvasText;
         opacity: 1;
     }

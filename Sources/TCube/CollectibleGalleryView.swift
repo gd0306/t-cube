@@ -107,11 +107,26 @@ struct CollectibleGalleryView: View {
             .buttonStyle(.bordered)
             .help("查看全部收藏主题并实时预览效果")
 
-            Button("开启星穹抽卡") {
+            Button("星穹觉醒") {
+                collectibles.markGrantBadgeSeen()
                 showsCeremonySheet = true
             }
             .buttonStyle(.borderedProminent)
-            .help("开启星穹抽卡与查看剩余抽卡机会")
+            .overlay(alignment: .topTrailing) {
+                if collectibles.hasUnseenGrantBadge {
+                    Circle()
+                        .fill(Color(red: 1.0, green: 0.27, blue: 0.27))
+                        .frame(width: 9, height: 9)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5)
+                        )
+                        .offset(x: 3, y: -3)
+                        .allowsHitTesting(false)
+                        .accessibilityLabel("有新下发的抽卡机会")
+                }
+            }
+            .help("开启星穹觉醒与查看剩余抽卡机会")
         }
     }
 
@@ -119,7 +134,7 @@ struct CollectibleGalleryView: View {
         HStack(spacing: 8) {
             Image(systemName: "cube.transparent")
                 .foregroundStyle(.secondary)
-            Text("暂未拥有收藏主题，点击「开启星穹抽卡」解锁，或在「主题图鉴」中提前预览。")
+            Text("暂未拥有收藏主题，点击「星穹觉醒」解锁，或在「主题图鉴」中提前预览。")
                 .font(InterfaceTypography.detail)
                 .foregroundStyle(.secondary)
         }
@@ -512,8 +527,9 @@ private struct AstralGachaCeremonySheet: View {
         .frame(width: 500, height: 400)
         .onAppear {
             startShowcaseLoopIfNeeded()
+            collectibles.markGrantBadgeSeen()
             Task { @MainActor in
-                _ = await collectibles.syncRemoteGrants(silent: true)
+                _ = await collectibles.syncRemoteGrants(silent: true, markSeenImmediately: true)
             }
         }
         .onDisappear {

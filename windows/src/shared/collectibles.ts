@@ -79,6 +79,7 @@ export interface CollectibleState {
     stats: CollectibleStats;
     history: CollectibleDrawRecord[];
     appliedGrantIds?: string[];
+    hasUnseenGrantBadge?: boolean;
 }
 
 export interface CollectibleSnapshot {
@@ -103,6 +104,7 @@ export interface CollectibleBridge {
     reloadCollectibles(): Promise<CollectibleSnapshot>;
     revealCollectiblesFile(): Promise<void>;
     syncCollectibleGrants?(): Promise<RemoteGrantSyncResult>;
+    markCollectibleGrantBadgeSeen?(): Promise<CollectibleSnapshot>;
     onCollectibles(callback: (snapshot: CollectibleSnapshot) => void): () => void;
 }
 
@@ -116,6 +118,7 @@ export function createEmptyCollectibleState(): CollectibleState {
         stats: { totalDraws: 0, pityCounter: 0 },
         history: [],
         appliedGrantIds: [],
+        hasUnseenGrantBadge: false,
     };
 }
 

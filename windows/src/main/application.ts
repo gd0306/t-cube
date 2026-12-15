@@ -579,6 +579,19 @@ export class LauncherHost {
             }
         }
     }
+    async markCollectibleGrantBadgeSeen(): Promise<CollectibleSnapshot> {
+        const store = this.requireCollectibleStore();
+        if (!this.collectiblesInitialized) {
+            await this.initializeCollectibles();
+        }
+        const current = this.decorateCollectibleSnapshot(store.snapshot);
+        if (store.isReadOnly || current.readOnlyError !== null || !current.state.hasUnseenGrantBadge) {
+            return current;
+        }
+        const updated = this.decorateCollectibleSnapshot(await this.trackPersistence(store.clearUnseenGrantBadge()));
+        this.services.collectiblesChanged?.(updated);
+        return updated;
+    }
     dispose(): void {
         this.cancelPreviewTimer();
     }

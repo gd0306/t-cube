@@ -82,11 +82,19 @@ private struct ReleaseReminderSettingsView: View {
 private struct DeviceIdentitySettingsSection: View {
     @ObservedObject var collectibles: CollectibleModel
     @State private var copiedRecently = false
+    @State private var showsIdentityHelp = false
     @State private var copyResetTask: Task<Void, Never>?
+
+    private static let capabilityItems: [String] = [
+        "本机硬件唯一标识，重新下载或重装后保持不变",
+        "定向领取星穹觉醒抽卡机会与活动权益",
+        "支持后续限量主题发放、问题排查与专属功能体验",
+        "仅通过单向哈希生成，不上传原始硬件信息"
+    ]
 
     var body: some View {
         Section("设备标识") {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Text(collectibles.deviceID)
                     .font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .textSelection(.enabled)
@@ -97,21 +105,36 @@ private struct DeviceIdentitySettingsSection: View {
                 Button(copiedRecently ? "已复制" : "复制标识码") {
                     copyDeviceID()
                 }
-                Button(collectibles.isSyncingGrants ? "正在刷新…" : "刷新下发权益") {
-                    Task { @MainActor in
-                        _ = await collectibles.syncRemoteGrants(silent: false)
-                    }
+                Button {
+                    showsIdentityHelp.toggle()
+                } label: {
+                    Image(systemName: "questionmark.circle")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
                 }
-                .disabled(collectibles.isSyncingGrants || collectibles.isReadOnlyProtected)
-            }
-            Text("基于本机硬件生成的唯一标识码，重装后保持不变，可用于定向领取下发的星穹抽卡机会等权益。")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            if let status = collectibles.grantSyncStatus {
-                Text(status)
-                    .font(.callout)
-                    .foregroundStyle(collectibles.grantSyncIsError ? Color.red : Color.secondary)
-                    .textSelection(.enabled)
+                .buttonStyle(.plain)
+                .help("查看设备标识码说明")
+                .accessibilityLabel("设备标识码功能说明")
+                .popover(isPresented: $showsIdentityHelp, arrowEdge: .trailing) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("设备标识码说明")
+                            .font(.system(size: 13, weight: .semibold))
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(Self.capabilityItems, id: \.self) { item in
+                                HStack(alignment: .top, spacing: 6) {
+                                    Text("•")
+                                        .foregroundStyle(.secondary)
+                                    Text(item)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .frame(width: 280, alignment: .leading)
+                }
             }
         }
         .onDisappear {
