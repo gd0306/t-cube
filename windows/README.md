@@ -16,6 +16,9 @@ Automatic classification waits for active requests to finish. Turning it off or 
 
 Download [T-Cube 0.27.2 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.27.2/T-Cube-0.27.2-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.27.2). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
 
+> [!NOTE]
+> Source builds on this branch also include the five-tier sci-fi collectible themes (`R` → `SP`) and Star-Dome Gacha (`星穹抽卡`); the published Windows installer remains at `0.27.2` until tagged.
+
 ## Preview
 
 Resting size on dark and light backgrounds:
@@ -31,6 +34,31 @@ Resting size on dark and light backgrounds:
 </picture>
 
 Cube and expansion captures come from the installed source client on Windows CI and are composited over a graphite background for readability. The light/dark settings previews use the production renderer with isolated configuration; they demonstrate layout, not native Acrylic on a Windows desktop. See [settings preview and verification](../docs/verification/2026-11-12-settings-release.md).
+
+<details>
+<summary><strong>Preview five-tier sci-fi collectible themes (R → SP) & Theme Lab</strong></summary>
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/images/collectibles/windows-5-tiers-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="../docs/images/collectibles/windows-5-tiers-light.png">
+    <img src="../docs/images/collectibles/windows-5-tiers-light.png" width="760" alt="Five-tier sci-fi collectible themes captured from the Electron widget: Quantum Frost (R), Fusion Core (SR), Arc Overdrive (SSR), Astral Prism (UR), and Event Horizon (SP)">
+  </picture>
+</p>
+
+<p>
+  <img src="../docs/images/collectibles/windows-sp-hovered.png" width="320" alt="Event Horizon (SP) hovered state showing curved launcher icons over a dimmed shell center, orbital rings, four floating wings, and vortex particles">
+</p>
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/images/collectibles/windows-theme-lab-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="../docs/images/collectibles/windows-theme-lab-light.png">
+    <img src="../docs/images/collectibles/windows-theme-lab-light.png" width="760" alt="Offline 5-tier collectible theme lab showing SP Event Horizon, 0 Hz telemetry, envelope radius check, and tier cards">
+  </picture>
+</p>
+
+</details>
 
 ## Controls
 
@@ -85,6 +113,12 @@ Under **外观与主题 → 材质**, choose **玻璃** or **史莱姆**. All ni
 Under **交互与位置**, adjust hover multiplier, hover delay, resting size and idle rotation. Use **快速放置** for any screen corner or center; display positions are remembered independently across connection changes. **点击展开面** chooses between a four-icon panel and direct icon launching. Face expansion defaults on, while explicit existing preferences are preserved.
 
 Windows uses its own translucent cube and panel rendering. On macOS, Apple's Clear Liquid Glass is used for the expanded panel. Windows 10 and 11 share the same features and configuration schema; Windows ARM64 is outside the x64 validation scope.
+
+### Five-tier sci-fi collectibles & Star-Dome Gacha
+
+Under **外观与主题 → 星穹抽卡 · 科幻收藏主题**, T-Cube adds five 3D sci-fi collectible tiers drawn locally via Node `crypto.randomInt` (`42%` **R** `量子冰晶` / Quantum Frost, `30%` **SR** `聚变熔核` / Fusion Core, `16%` **SSR** `雷霆超载` / Arc Overdrive, `9%` **UR** `星穹棱镜` / Astral Prism, `3%` **SP** `视界奇点` / Event Horizon). Each tier is built from shared Three.js WebGL2 layers (`outer-halo`, suspended `inner-core`, translucent Fresnel/shader `energy-shell`, plus overflowing `orbital-rings`, four `floating-wings` on `SP`, and `22` / `42` / `72` `THREE.Points` particles on `SSR`/`UR`/`SP`) within envelope radius `≤ 0.92`—avoiding heavy full-screen post-processing Bloom and keeping transparent edges clean. Hovering dims the cube center for icon legibility and directs `Arc Overdrive` arcs toward the pointer contact point.
+
+Each user receives `1` free starter draw (`免费首抽 × 1`) on first launch/upgrade, surfaced via a glowing badge on the **外观与主题** tab and a tray menu shortcut (`星穹抽卡（免费 1 次）`). Clicking **开启星穹抽卡** opens an embedded modal inside Settings (no extra persistent renderer process); **消耗 1 次抽卡机会开启** deducts the ticket and persists the draw atomically before the `2.6`-second convergence ceremony and `3.4`-second desktop awakening preview (skipped when reduced motion is active). Use **佩戴**, **卸下收藏主题（恢复经典外观）**, **重播桌面觉醒特效**, or **试看 10 秒** on unowned tiers. Switching to classic presets, custom colors, theme cycling, or **恢复默认外观** clears only the active collectible equip state without removing owned items.
 
 ### Edge collapse and fullscreen hiding
 
@@ -149,7 +183,7 @@ Settings use a persistent sidebar with eight pages:
 | UI label | Purpose |
 | :--- | :--- |
 | **立方体入口** | Six faces and their launcher slots |
-| **外观与主题** | Material, colors, optical effects and theme cycling |
+| **外观与主题** | Material, classic themes, optical effects, cycling, and **星穹抽卡 · 科幻收藏主题** |
 | **交互与位置** | Hover, size, rotation, face expansion and desktop placement |
 | **性能** | Idle power saving |
 | **AI 助手** | Local or remote models (DPAPI when available, restricted file otherwise), optional 7-day text archive, weekly digest schedule, and custom AI text actions |
@@ -163,6 +197,8 @@ Changes save immediately on appearance/launcher/interaction pages (while **跨�
 
 **配置与备份** offers validated import/export previews, automatic pre-import backups, manual restore and broken-launcher relinking. Configuration remains in `%APPDATA%\T-Cube\configuration.json`; session clipboard history is excluded. Display-input mappings have their own file and are excluded from launcher exports, as described below.
 
+Collectible inventory and gacha state live separately in `%APPDATA%\T-Cube\collectibles.json` and are excluded from configuration backups/imports. To prevent duplicate starter draws across reinstalls, upgrades, or `%APPDATA%\T-Cube` removal, Windows writes a secondary local anchor to `HKCU\Software\T-Cube\Collectibles` (`StarterGrantIssued`, `StarterGrantId`, `StarterGrantIssuedAt`) via `reg.exe` without shell interpolation (retained across uninstalls). Corrupt or unsupported-version `collectibles.json` files stay untouched in read-only protection mode (showing the file path, **在资源管理器中显示**, and **重新读取**, while keeping **试看 10 秒** available).
+
 ### Login startup and updates
 
 **启动与更新** shows actual login-item state. An installed copy enables launch at login on its first run; an explicit opt-out is saved and later launches never force it back on. Windows startup restrictions are respected and registration failures appear here. Both the NSIS installer and source installer apply this default through the app on first launch.
@@ -171,7 +207,7 @@ Unsigned installers offer manual checks and opt-in six-hour release reminders, d
 
 ## Performance and power saving
 
-Under **性能**, idle power saving is opt-in and **off by default on Windows**: enable it to stop stationary frames until interaction. Disable it to retain 15 Hz idle animation; hover/slime interaction runs at 30 Hz. Hidden surfaces stop rendering, and idle/hidden native input polling slows down.
+Under **性能**, idle power saving is opt-in and **off by default on Windows**: enable it to stop stationary frames until interaction. Disable it to retain 15 Hz idle animation; hover/slime interaction runs at 30 Hz. Hidden surfaces stop rendering, and idle/hidden native input polling slows down. When idle power saving is enabled on an active collectible theme, rendering drops strictly to `0 Hz` (zero frame submissions) as soon as the `3.4`-second awakening finishes; `CollectibleShell` initializes lazily only while equipped or previewing and disposes back to baseline WebGL geometry/texture counts when unequipped, while the gacha modal runs inside Settings so idle memory stays at a single `widget` renderer process.
 
 ## Display input switching and brightness
 
@@ -253,6 +289,11 @@ npx tsx scripts/clipboard-quick-ui.ts
 npx tsx scripts/desktop-clipboard-ui.ts
 npx tsx scripts/clipboard-quick-electron.ts
 npx tsx scripts/content-library-template-ui.ts
+
+# Build and verify the offline 5-tier collectible Theme Lab + Electron widget (0 Hz, <= 0.92 envelope, 80 switches)
+node scripts/theme-lab/build.mjs
+node scripts/theme-lab/verify.mjs
+node scripts/theme-lab/verify-widget.mjs
 ```
 
 The quick-list renderer check covers enable, edit/save/cancel, rejected edits, copy, image deletion and failure recovery against an owned in-memory recorder. The history-manager check covers the full history UI. The Electron host check covers real window/IPC lifecycle with an isolated configuration and never reads or writes the system clipboard. The content-library check uses a simulated clipboard to verify that the template preview and final output use the same snapshot. macOS runs are previews and do not validate Win32 behavior.
