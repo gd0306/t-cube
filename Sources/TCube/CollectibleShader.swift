@@ -170,6 +170,14 @@ final class CollectibleShader {
         return clamp(0.5 + 0.5 * cos(6.2831853 * (t + float3(0.0, 0.33, 0.67))), 0.0, 1.0);
     }
 
+    inline float sq(float x) {
+        return x * x;
+    }
+
+    inline float safePow(float base, float exponent) {
+        return pow(max(0.0001, base), exponent);
+    }
+
     kernel void collectibleAtlasKernel(
         texture2d<float, access::write> outTexture [[texture(0)]],
         constant Uniforms& u [[buffer(0)]],
@@ -212,7 +220,7 @@ final class CollectibleShader {
 
         float3 dir = normalize(forward + s * right + t * up);
         float3 d4 = dir * dir * dir * dir;
-        float3 pos = 0.5 * dir / pow(d4.x + d4.y + d4.z, 0.25);
+        float3 pos = 0.5 * dir / safePow(d4.x + d4.y + d4.z, 0.25);
         float3 pUnit = pos / 0.5;
         float3 N = normalize(pUnit * pUnit * pUnit);
         float3 V = normalize(u.viewDirAndPhase.xyz);
@@ -235,7 +243,7 @@ final class CollectibleShader {
 
         if (theme == 0) {
             // R: Quantum Frost (aurora ice cyan + crisp geometric frost circuits)
-            float fresnel = pow(1.0 - ndotv, 2.5);
+            float fresnel = safePow(1.0 - ndotv, 2.5);
             float crystal = fbm3(pos * 7.2 + float3(time * 0.16, -time * 0.12, time * 0.14));
             float diag = abs(abs(s) - abs(t));
             float diagTrace = (1.0 - smoothstep(0.015, 0.055, diag)) * smoothstep(0.45, 0.90, faceEdge);
@@ -252,7 +260,7 @@ final class CollectibleShader {
 
             if (phase < 0.999) {
                 float sweepCoord = dot(pos, float3(0.577)) + 0.55 - phase * 1.45;
-                float sweep = exp(-pow(sweepCoord / 0.14, 2.0));
+                float sweep = exp(-sq(sweepCoord / 0.14));
                 color += coldWhite * sweep * 0.62;
                 alpha = clamp(0.15 + 0.38 * fresnel + 0.24 * bevelFrame + 0.14 * rail + 0.18 * sweep, 0.14, 0.68);
             } else {
@@ -260,8 +268,8 @@ final class CollectibleShader {
             }
         } else if (theme == 1) {
             // SR: Fusion Core (dark smoked amber obsidian + molten magma fractures)
-            float fresnel = pow(1.0 - ndotv, 2.2);
-            float magma = pow(ridgedFbm3(pos * 5.8 + float3(0.0, time * 0.32, -time * 0.24)), 2.4);
+            float fresnel = safePow(1.0 - ndotv, 2.2);
+            float magma = safePow(ridgedFbm3(pos * 5.8 + float3(0.0, time * 0.32, -time * 0.24)), 2.4);
             float vein = smoothstep(0.42, 0.88, magma) * smoothstep(0.24, 0.92, faceEdge);
 
             float3 obsidian = float3(0.18, 0.065, 0.02);
@@ -269,10 +277,10 @@ final class CollectibleShader {
             float3 solarGold = float3(1.0, 0.86, 0.32);
 
             color = mix(obsidian, moltenOrange, clamp(fresnel * 0.85 + vein * 0.92 + bevelFrame * 0.82, 0.0, 1.0));
-            color = mix(color, solarGold, clamp(bevelFrame * 0.74 + cornerAccent * 0.88 + pow(vein, 2.0) * 0.75, 0.0, 1.0));
+            color = mix(color, solarGold, clamp(bevelFrame * 0.74 + cornerAccent * 0.88 + sq(vein) * 0.75, 0.0, 1.0));
 
             if (phase < 0.999) {
-                float surge = exp(-pow((length(pos) - (0.35 + phase * 0.45)) / 0.14, 2.0));
+                float surge = exp(-sq((length(pos) - (0.35 + phase * 0.45)) / 0.14));
                 color += solarGold * surge * 0.58;
                 alpha = clamp(0.16 + 0.36 * fresnel + 0.24 * bevelFrame + 0.20 * vein + 0.14 * surge, 0.14, 0.70);
             } else {
@@ -280,9 +288,9 @@ final class CollectibleShader {
             }
         } else if (theme == 2) {
             // SSR: Arc Overdrive (deep thunder violet + high-voltage neon cyan arcs + pointer contact)
-            float fresnel = pow(1.0 - ndotv, 2.4);
+            float fresnel = safePow(1.0 - ndotv, 2.4);
             float arcNoise = ridgedFbm3(pos * 6.8 + float3(time * 0.75, -time * 0.55, time * 0.45));
-            float arcs = pow(clamp(arcNoise, 0.0, 1.0), 3.2);
+            float arcs = safePow(clamp(arcNoise, 0.0, 1.0), 3.2);
             float edgeArc = smoothstep(0.45, 0.92, arcs) * smoothstep(0.25, 0.95, faceEdge);
 
             float3 deepViolet = float3(0.16, 0.06, 0.44);
@@ -296,7 +304,7 @@ final class CollectibleShader {
             if (u.contactAndActive.w > 0.5) {
                 float d = length(pos - u.contactAndActive.xyz);
                 float attract = exp(-d * 5.2);
-                float filament = pow(ridgedFbm3(pos * 10.0 + float3(time * 1.4, 0.0, -time * 1.1)), 2.5) * exp(-d * 2.6);
+                float filament = safePow(ridgedFbm3(pos * 10.0 + float3(time * 1.4, 0.0, -time * 1.1)), 2.5) * exp(-d * 2.6);
                 contactGlow = clamp(attract * 0.85 + filament * 1.1, 0.0, 1.4);
                 color = mix(color, float3(0.90, 0.99, 1.0), clamp(contactGlow * 0.80, 0.0, 1.0));
             }
@@ -310,7 +318,7 @@ final class CollectibleShader {
             }
         } else if (theme == 3) {
             // UR: Astral Prism (holographic thin-film dispersion + gilded celestial ridges)
-            float fresnel = pow(1.0 - ndotv, 2.3);
+            float fresnel = safePow(1.0 - ndotv, 2.3);
             float caustic = fbm3(pos * 5.8 + float3(-time * 0.22, time * 0.28, time * 0.16));
             float huePhase = ndotv * 1.15 + dot(pos, float3(0.65, 0.48, 0.37)) + caustic * 0.42 + time * 0.12;
             float3 prism = holographicSpectrum(huePhase);
@@ -321,7 +329,7 @@ final class CollectibleShader {
             color = mix(color, astralGold, clamp(bevelFrame * 0.85 + innerTrack * 0.65 + cornerAccent * 0.90, 0.0, 1.0));
 
             if (phase < 0.999) {
-                float bloom = exp(-pow((rFace - phase * 1.35) / 0.20, 2.0));
+                float bloom = exp(-sq((rFace - phase * 1.35) / 0.20));
                 color += mix(prism, starWhite, 0.5) * bloom * 1.05;
                 alpha = clamp(0.18 + 0.44 * fresnel + 0.26 * bevelFrame + 0.16 * innerTrack + 0.25 * bloom, 0.16, 0.80);
             } else {
@@ -329,7 +337,7 @@ final class CollectibleShader {
             }
         } else {
             // SP: Event Horizon (ultra-clear center showcasing black hole + gilded/violet force-field frame)
-            float fresnel = pow(1.0 - ndotv, 2.9);
+            float fresnel = safePow(1.0 - ndotv, 2.9);
             float swirl = fbm3(pos * 4.8 + float3(time * 0.25, -time * 0.20, time * 0.30));
             float spRim = smoothstep(0.86, 0.94, faceEdge) * (1.0 - smoothstep(0.965, 1.0, faceEdge));
 
@@ -340,7 +348,7 @@ final class CollectibleShader {
 
             color = mix(voidIndigo, cosmicViolet, clamp(fresnel * 0.85 + swirl * 0.35, 0.0, 1.0));
             color = mix(color, accretionGold, clamp(spRim * 0.82 + cornerAccent * 0.92 + innerTrack * 0.30, 0.0, 1.0));
-            color = mix(color, photonWhite, clamp(pow(spRim, 2.0) * 0.65 + cornerAccent * 0.55, 0.0, 1.0));
+            color = mix(color, photonWhite, clamp(sq(spRim) * 0.65 + cornerAccent * 0.55, 0.0, 1.0));
 
             float waveBoost = 0.0;
             if (phase < 0.999) {
@@ -348,14 +356,14 @@ final class CollectibleShader {
                     // Collapse phase: inward gravitational pull toward face centers.
                     float uCollapse = phase / 0.28;
                     float pullRipple = 0.5 + 0.5 * sin(rFace * 16.0 + uCollapse * 11.0);
-                    float implosionFlash = exp(-pow((phase - 0.26) / 0.045, 2.0));
+                    float implosionFlash = exp(-sq((phase - 0.26) / 0.045));
                     color = mix(color, cosmicViolet, 0.45 * pullRipple * (1.0 - centerMask * 0.4));
                     color += photonWhite * implosionFlash * 0.95;
                     waveBoost = 0.12 * pullRipple + 0.26 * implosionFlash;
                 } else {
                     // Burst phase: outward shockwave after singularity flash.
                     float uBurst = (phase - 0.28) / 0.72;
-                    float front = exp(-pow((rFace - uBurst * 1.45) / 0.18, 2.0));
+                    float front = exp(-sq((rFace - uBurst * 1.45) / 0.18));
                     color += mix(accretionGold, photonWhite, 0.45) * front * 0.65;
                     waveBoost = 0.16 * front;
                 }
@@ -370,7 +378,7 @@ final class CollectibleShader {
             alpha *= mix(1.0, 0.36, centerMask);
         }
 
-        float3 linearRGB = pow(clamp(color, 0.0, 1.0), float3(2.2));
+        float3 linearRGB = pow(clamp(color, 0.0001, 1.0), float3(2.2));
         outTexture.write(float4(linearRGB, clamp(alpha, 0.0, 1.0)), gid);
     }
     """

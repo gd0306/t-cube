@@ -29,23 +29,35 @@ final class CubeView: ARView {
     private(set) var appliedAppearance: CubeAppearance?
     private(set) var collectible: CollectibleShell?
     private(set) var appliedCollectiblePresentation: ActiveCollectiblePresentation?
+    private(set) var failedCollectiblePresentation: ActiveCollectiblePresentation?
     private(set) var collectibleTime: Float = 0
     private(set) var collectibleContact: SIMD3<Float>?
     private let collectibleSortGroup = ModelSortGroup(depthPass: .postPass)
     private var surfaceManagedVisible: Bool?
+    var collectibleShellFactory: (ModelSortGroup) throws -> CollectibleShell = { try CollectibleShell(sortGroup: $0) }
+    var errorReporter: ((Error) -> Void)?
 
     func afterPreparedFrames(_ completion: @escaping () -> Void) {
         preparedFrames = 2
         framePrepared = completion
     }
 
+    private var effectiveActiveCollectiblePresentation: ActiveCollectiblePresentation? {
+        guard let presentation = model.activeCollectiblePresentation,
+              failedCollectiblePresentation != presentation else {
+            return nil
+        }
+        return presentation
+    }
+
     var requiresContinuousRendering: Bool {
         let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let awakening = model.activeCollectiblePresentation?.isAwakening(
+        let activePresentation = effectiveActiveCollectiblePresentation
+        let awakening = activePresentation?.isAwakening(
             at: ProcessInfo.processInfo.systemUptime,
             reducedMotion: reducedMotion
         ) ?? false
-        let slimeRunning = model.activeCollectiblePresentation == nil && slimeEnabled && slime.isActive
+        let slimeRunning = activePresentation == nil && slimeEnabled && slime.isActive
         return CubeRenderingPolicy.mode(visible: window?.isVisible == true, hovered: isHovered,
             interacting: leftTracker.origin != nil || rightTracker.origin != nil,
             autoRotates: model.configuration.autoRotatesWhenIdle && !idlePowerSavingEnabled,
@@ -159,7 +171,7 @@ final class CubeView: ARView {
         super.viewDidMoveToWindow()
         guard surfaceManagedVisible == nil else { return }
         if window == nil {
-            disposeCollectible()
+            disposeCollectible(clearingFailure: false)
         } else if window?.isVisible == true {
             materializeCollectibleIfNeeded()
         }
@@ -175,7 +187,7 @@ final class CubeView: ARView {
     func setSurfaceVisibleForCollectible(_ visible: Bool, materializeIfNeeded: Bool) {
         surfaceManagedVisible = visible
         if !visible {
-            disposeCollectible()
+            disposeCollectible(clearingFailure: false)
         } else if materializeIfNeeded {
             materializeCollectibleIfNeeded()
         }
@@ -183,7 +195,7 @@ final class CubeView: ARView {
 
     func materializeCollectibleIfNeeded() {
         guard canMaterializeCollectible,
-              let presentation = model.activeCollectiblePresentation else { return }
+              let presentation = effectiveActiveCollectiblePresentation else { return }
         if collectible == nil || appliedCollectiblePresentation != presentation {
             materializeCollectible(presentation)
         }
@@ -220,14 +232,30 @@ final class CubeView: ARView {
         }
     }
 
-    func refreshAppearance() {
-        let appearance = model.displayedAppearance
-        let presentation = model.activeCollectiblePresentation
+    private func reportError(_ error: Error) {
+        if let errorReporter {
+            errorReporter(error)
+        } else {
+            model.report(error)
+        }
+    }
+
+    private func appearanceUpdateState(
+        for appearance: CubeAppearance,
+        presentation: ActiveCollectiblePresentation?
+    ) -> (effectivePresentation: ActiveCollectiblePresentation?, appearanceChanged: Bool, needsUpdate: Bool) {
+        let effectivePresentation = (presentation != nil && presentation == failedCollectiblePresentation) ? nil : presentation
         let appearanceChanged = appearance != appliedAppearance
-        let collectibleChanged = presentation != appliedCollectiblePresentation
-        let needsMaterialize = presentation != nil && collectible == nil && canMaterializeCollectible
-        let needsDispose = presentation == nil && collectible != nil
-        guard appearanceChanged || collectibleChanged || needsMaterialize || needsDispose else { return }
+        let collectibleChanged = effectivePresentation != appliedCollectiblePresentation
+        let needsMaterialize = effectivePresentation != nil && collectible == nil && canMaterializeCollectible
+        let needsDispose = (presentation == nil && (collectible != nil || appliedCollectiblePresentation != nil || failedCollectiblePresentation != nil))
+            || (effectivePresentation == nil && (collectible != nil || appliedCollectiblePresentation != nil))
+        return (effectivePresentation, appearanceChanged, appearanceChanged || collectibleChanged || needsMaterialize || needsDispose)
+    }
+
+    func refreshAppearance() {
+        let update = appearanceUpdateState(for: model.displayedAppearance, presentation: model.activeCollectiblePresentation)
+        guard update.needsUpdate else { return }
         // A hidden surface can defer this request across many theme ticks, including
         // a wrap back to the already-applied theme. Resolve the latest value on reveal.
         let apply = { [weak self] in
@@ -240,13 +268,10 @@ final class CubeView: ARView {
     }
 
     private func applyAppearance(_ appearance: CubeAppearance, presentation: ActiveCollectiblePresentation?) {
-        let appearanceChanged = appearance != appliedAppearance
-        let collectibleChanged = presentation != appliedCollectiblePresentation
-        let needsMaterialize = presentation != nil && collectible == nil && canMaterializeCollectible
-        let needsDispose = presentation == nil && collectible != nil
-        guard appearanceChanged || collectibleChanged || needsMaterialize || needsDispose else { return }
+        let update = appearanceUpdateState(for: appearance, presentation: presentation)
+        guard update.needsUpdate else { return }
         requestRendering()
-        if appearanceChanged {
+        if update.appearanceChanged {
             appliedAppearance = appearance
             let enabled = appearance.material == .slime
             if enabled != slimeEnabled {
@@ -256,16 +281,30 @@ final class CubeView: ARView {
             }
             aura.update(appearance: appearance)
         }
-        if let presentation {
+        if let effectivePresentation = update.effectivePresentation {
             if canMaterializeCollectible {
-                materializeCollectible(presentation)
+                materializeCollectible(effectivePresentation)
             }
         } else {
-            disposeCollectible()
+            disposeCollectible(clearingFailure: presentation == nil)
         }
     }
 
     private func materializeCollectible(_ presentation: ActiveCollectiblePresentation) {
+        guard failedCollectiblePresentation != presentation else { return }
+        failedCollectiblePresentation = nil
+        if collectible == nil {
+            do {
+                let shell = try collectibleShellFactory(collectibleSortGroup)
+                cube.addChild(shell.entity)
+                collectible = shell
+            } catch {
+                failedCollectiblePresentation = presentation
+                disposeCollectible(clearingFailure: false, restoreClassic: true)
+                reportError(error)
+                return
+            }
+        }
         let previous = appliedCollectiblePresentation
         appliedCollectiblePresentation = presentation
         if previous != presentation {
@@ -275,16 +314,6 @@ final class CubeView: ARView {
         if presentation.theme != .arcOverdrive {
             collectibleContact = nil
         }
-        if collectible == nil {
-            do {
-                let shell = try CollectibleShell(sortGroup: collectibleSortGroup)
-                cube.addChild(shell.entity)
-                collectible = shell
-            } catch {
-                model.report(error)
-                return
-            }
-        }
         cube.findEntity(named: "cube-aura")?.isEnabled = false
         setPanelsCollectibleOrdering(enabled: true)
         drawCollectibleFrame(
@@ -293,14 +322,17 @@ final class CubeView: ARView {
         )
     }
 
-    private func disposeCollectible() {
+    private func disposeCollectible(clearingFailure: Bool = true, restoreClassic: Bool = false) {
         let hadCollectible = collectible != nil || appliedCollectiblePresentation != nil
         collectible?.entity.removeFromParent()
         collectible = nil
         appliedCollectiblePresentation = nil
         collectibleTime = 0
         collectibleContact = nil
-        if hadCollectible {
+        if clearingFailure {
+            failedCollectiblePresentation = nil
+        }
+        if hadCollectible || restoreClassic {
             cube.findEntity(named: "cube-aura")?.isEnabled = true
             setPanelsCollectibleOrdering(enabled: false)
         }
@@ -321,7 +353,7 @@ final class CubeView: ARView {
     }
 
     private func drawCollectibleFrame(at now: TimeInterval, reducedMotion: Bool) {
-        guard let collectible, let presentation = appliedCollectiblePresentation ?? model.activeCollectiblePresentation else { return }
+        guard let collectible, let presentation = appliedCollectiblePresentation ?? effectiveActiveCollectiblePresentation else { return }
         let phase = presentation.phase(at: now, reducedMotion: reducedMotion)
         let effectiveTime: Float = reducedMotion ? 0 : collectibleTime
         do {
@@ -334,7 +366,9 @@ final class CubeView: ARView {
                 contact: presentation.theme == .arcOverdrive ? collectibleContact : nil
             )
         } catch {
-            model.report(error)
+            failedCollectiblePresentation = presentation
+            disposeCollectible(clearingFailure: false)
+            reportError(error)
         }
     }
 
@@ -343,12 +377,15 @@ final class CubeView: ARView {
         guard deltaTime.isFinite, deltaTime > 0 else { return }
         lightElapsed += min(deltaTime, 0.1)
         let now = ProcessInfo.processInfo.systemUptime
-        let activePresentation = model.activeCollectiblePresentation
-        if let activePresentation, collectible == nil, canMaterializeCollectible {
-            materializeCollectible(activePresentation)
-        } else if activePresentation == nil, collectible != nil {
+        let rawPresentation = model.activeCollectiblePresentation
+        if let rawPresentation {
+            if collectible == nil, canMaterializeCollectible, failedCollectiblePresentation != rawPresentation {
+                materializeCollectible(rawPresentation)
+            }
+        } else if collectible != nil || appliedCollectiblePresentation != nil || failedCollectiblePresentation != nil {
             disposeCollectible()
         }
+        let activePresentation = effectiveActiveCollectiblePresentation
         let awakening = activePresentation?.isAwakening(at: now, reducedMotion: reducedMotion) ?? false
         let mode = CubeRenderingPolicy.mode(visible: true, hovered: isHovered,
             interacting: leftTracker.origin != nil || rightTracker.origin != nil,
@@ -430,8 +467,9 @@ final class CubeView: ARView {
     }
 
     func updateSlimePointer(atWindowPoint point: NSPoint?) {
-        let usesArcContact = (appliedCollectiblePresentation ?? model.activeCollectiblePresentation)?.theme == .arcOverdrive
-        if usesArcContact || (model.activeCollectiblePresentation == nil && slimeEnabled) {
+        let activePresentation = appliedCollectiblePresentation ?? effectiveActiveCollectiblePresentation
+        let usesArcContact = activePresentation?.theme == .arcOverdrive
+        if usesArcContact || (activePresentation == nil && slimeEnabled) {
             requestRendering()
         }
         guard let point, let window, isHovered, leftTracker.origin == nil, rightTracker.origin == nil else {

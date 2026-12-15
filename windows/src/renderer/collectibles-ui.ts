@@ -74,6 +74,7 @@ interface CollectiblesController {
     previewThemeId: CollectibleThemeId | null;
     localPreviewTimer: ReturnType<typeof setTimeout> | null;
     busy: boolean;
+    destroyed: boolean;
     modal: ModalSession | null;
     api: CollectiblesUIBridge;
     options: CollectiblesSectionOptions;
@@ -179,11 +180,17 @@ export function renderCollectiblesSection(
         previewThemeId: options.previewThemeId ?? null,
         localPreviewTimer: null,
         busy: false,
+        destroyed: false,
         modal: null,
         api,
         options,
-        renderGallery: () => renderGalleryInto(root, controller),
+        renderGallery: () => {
+            if (controller.destroyed) return;
+            renderGalleryInto(root, controller);
+        },
         destroy: () => {
+            if (controller.destroyed) return;
+            controller.destroyed = true;
             clearLocalPreviewTimer(controller);
             controller.modal?.close(true);
             controller.modal = null;
@@ -196,6 +203,7 @@ export function renderCollectiblesSection(
 
     return {
         update(nextSnapshot: CollectibleSnapshot, nextPreviewThemeId?: CollectibleThemeId | null) {
+            if (controller.destroyed) return;
             controller.snapshot = structuredClone(nextSnapshot);
             if (nextPreviewThemeId !== undefined) {
                 clearLocalPreviewTimer(controller);
@@ -217,11 +225,13 @@ function clearLocalPreviewTimer(controller: CollectiblesController): void {
 }
 
 function setLocalPreview(controller: CollectiblesController, themeId: CollectibleThemeId | null): void {
+    if (controller.destroyed) return;
     clearLocalPreviewTimer(controller);
     controller.previewThemeId = themeId;
     if (themeId !== null) {
         controller.localPreviewTimer = setTimeout(() => {
             controller.localPreviewTimer = null;
+            if (controller.destroyed) return;
             if (controller.previewThemeId === themeId) {
                 controller.previewThemeId = null;
                 controller.renderGallery();
@@ -232,51 +242,59 @@ function setLocalPreview(controller: CollectiblesController, themeId: Collectibl
 }
 
 function reportControllerError(controller: CollectiblesController, error: unknown): void {
+    if (controller.destroyed) return;
     if (controller.options.onError) {
         controller.options.onError(error);
     }
 }
 
 function applyNewSnapshot(controller: CollectiblesController, next: CollectibleSnapshot): void {
+    if (controller.destroyed) return;
     controller.snapshot = structuredClone(next);
     controller.options.onSnapshotChanged?.(next);
     controller.renderGallery();
 }
 
 async function startPreview(controller: CollectiblesController, themeId: CollectibleThemeId | null): Promise<void> {
-    if (controller.busy) return;
+    if (controller.destroyed || controller.busy) return;
     controller.busy = true;
     controller.renderGallery();
     try {
         await controller.api.previewCollectible(themeId);
+        if (controller.destroyed) return;
         setLocalPreview(controller, themeId);
     } catch (error) {
+        if (controller.destroyed) return;
         reportControllerError(controller, error);
     } finally {
+        if (controller.destroyed) return;
         controller.busy = false;
         controller.renderGallery();
     }
 }
 
 async function equipTheme(controller: CollectiblesController, themeId: CollectibleThemeId | null): Promise<void> {
-    if (controller.busy) return;
+    if (controller.destroyed || controller.busy) return;
     controller.busy = true;
     controller.renderGallery();
     try {
         const next = await controller.api.equipCollectible(themeId);
+        if (controller.destroyed) return;
         clearLocalPreviewTimer(controller);
         controller.previewThemeId = null;
         applyNewSnapshot(controller, next);
     } catch (error) {
+        if (controller.destroyed) return;
         reportControllerError(controller, error);
     } finally {
+        if (controller.destroyed) return;
         controller.busy = false;
         controller.renderGallery();
     }
 }
 
 async function unequipToClassic(controller: CollectiblesController): Promise<void> {
-    if (controller.busy) return;
+    if (controller.destroyed || controller.busy) return;
     const isReadOnly = controller.snapshot.readOnlyError !== null;
     const hasEquipped = !isReadOnly && controller.snapshot.effectiveEquippedThemeId !== null;
     const hasPreview = controller.previewThemeId !== null;
@@ -287,54 +305,66 @@ async function unequipToClassic(controller: CollectiblesController): Promise<voi
     try {
         if (hasPreview) {
             await controller.api.previewCollectible(null);
+            if (controller.destroyed) return;
             clearLocalPreviewTimer(controller);
             controller.previewThemeId = null;
         }
         if (hasEquipped) {
             const next = await controller.api.equipCollectible(null);
+            if (controller.destroyed) return;
             applyNewSnapshot(controller, next);
         }
     } catch (error) {
+        if (controller.destroyed) return;
         reportControllerError(controller, error);
     } finally {
+        if (controller.destroyed) return;
         controller.busy = false;
         controller.renderGallery();
     }
 }
 
 async function replayAwakening(controller: CollectiblesController): Promise<void> {
-    if (controller.busy) return;
+    if (controller.destroyed || controller.busy) return;
     controller.busy = true;
     controller.renderGallery();
     try {
         await controller.api.replayCollectibleAwakening();
+        if (controller.destroyed) return;
     } catch (error) {
+        if (controller.destroyed) return;
         reportControllerError(controller, error);
     } finally {
+        if (controller.destroyed) return;
         controller.busy = false;
         controller.renderGallery();
     }
 }
 
 async function reloadStore(controller: CollectiblesController): Promise<void> {
-    if (controller.busy) return;
+    if (controller.destroyed || controller.busy) return;
     controller.busy = true;
     controller.renderGallery();
     try {
         const next = await controller.api.reloadCollectibles();
+        if (controller.destroyed) return;
         applyNewSnapshot(controller, next);
     } catch (error) {
+        if (controller.destroyed) return;
         reportControllerError(controller, error);
     } finally {
+        if (controller.destroyed) return;
         controller.busy = false;
         controller.renderGallery();
     }
 }
 
 async function revealStorageFile(controller: CollectiblesController): Promise<void> {
+    if (controller.destroyed) return;
     try {
         await controller.api.revealCollectiblesFile();
     } catch (error) {
+        if (controller.destroyed) return;
         reportControllerError(controller, error);
     }
 }
@@ -544,7 +574,7 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
 }
 
 function openGachaModal(controller: CollectiblesController): void {
-    if (controller.modal) return;
+    if (controller.destroyed || controller.modal) return;
     const isReadOnly = controller.snapshot.readOnlyError !== null;
     const drawTickets = isReadOnly ? 0 : Math.max(0, controller.snapshot.state.drawTickets);
     if (isReadOnly || drawTickets === 0) return;
@@ -602,8 +632,10 @@ function openGachaModal(controller: CollectiblesController): void {
             if (session.previousFocus && session.previousFocus.isConnected) {
                 session.previousFocus.focus();
             }
-            controller.renderGallery();
-            controller.options.onModalClosed?.();
+            if (!controller.destroyed) {
+                controller.renderGallery();
+                controller.options.onModalClosed?.();
+            }
         },
     };
 
@@ -740,7 +772,7 @@ function renderModalBody(
     const keepBtn = btn(
         '放入图鉴',
         () => {
-            if (session.confirming) return;
+            if (controller.destroyed || session.confirming) return;
             session.confirming = true;
             session.didChooseAction = true;
             clearLocalPreviewTimer(controller);
@@ -770,7 +802,7 @@ function renderModalBody(
 }
 
 async function performGachaDraw(controller: CollectiblesController, session: ModalSession): Promise<void> {
-    if (session.drawing || session.phase.kind !== 'ready') return;
+    if (controller.destroyed || session.drawing || session.phase.kind !== 'ready') return;
     session.drawing = true;
     session.errorMessage = null;
     session.render();
@@ -778,7 +810,7 @@ async function performGachaDraw(controller: CollectiblesController, session: Mod
     try {
         // Backend atomically deducts ticket and persists ownership before reveal animation starts.
         const result = await controller.api.drawCollectible();
-        if (controller.modal !== session) return;
+        if (controller.destroyed || controller.modal !== session) return;
 
         applyNewSnapshot(controller, result.snapshot);
         setLocalPreview(controller, result.record.themeId);
@@ -797,12 +829,12 @@ async function performGachaDraw(controller: CollectiblesController, session: Mod
 
         session.convergenceTimer = setTimeout(() => {
             session.convergenceTimer = null;
-            if (controller.modal !== session) return;
+            if (controller.destroyed || controller.modal !== session) return;
             session.phase = { kind: 'revealed', record: result.record };
             session.render();
         }, durationMs);
     } catch (error) {
-        if (controller.modal !== session) return;
+        if (controller.destroyed || controller.modal !== session) return;
         session.drawing = false;
         session.errorMessage = formatSettingsError(error) || '抽卡失败，请稍后重试。';
         session.render();
@@ -814,21 +846,21 @@ async function confirmEquipDrawnTheme(
     session: ModalSession,
     themeId: CollectibleThemeId,
 ): Promise<void> {
-    if (session.confirming) return;
+    if (controller.destroyed || session.confirming) return;
     session.confirming = true;
     session.errorMessage = null;
     session.render();
 
     try {
         const next = await controller.api.equipCollectible(themeId);
-        if (controller.modal !== session) return;
+        if (controller.destroyed || controller.modal !== session) return;
         session.didChooseAction = true;
         clearLocalPreviewTimer(controller);
         controller.previewThemeId = null;
         applyNewSnapshot(controller, next);
         session.close(false);
     } catch (error) {
-        if (controller.modal !== session) return;
+        if (controller.destroyed || controller.modal !== session) return;
         session.confirming = false;
         session.errorMessage = formatSettingsError(error) || '佩戴失败，请稍后重试。';
         session.render();

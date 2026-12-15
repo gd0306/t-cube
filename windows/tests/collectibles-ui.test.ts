@@ -206,6 +206,13 @@ test('gallery renders all 5 tiers in exact R < SR < SSR < UR < SP order with own
         await page.getByText('当前试看：视界奇点').waitFor();
         assert.equal(await cards.nth(4).getByRole('button', { name: '停止试看' }).isVisible(), true);
 
+        // Stop preview and verify previously equipped SSR theme (雷霆超载) is restored
+        await cards.nth(4).getByRole('button', { name: '停止试看' }).click();
+        await page.getByText('当前佩戴：雷霆超载').waitFor();
+        assert.equal(await cards.nth(4).getByRole('button', { name: '试看 10 秒' }).isVisible(), true);
+        assert.equal(await cards.nth(4).getByRole('button', { name: '试看 10 秒' }).isEnabled(), true);
+        assert.deepEqual(await page.evaluate(() => (window as any).__calls.preview), ['eventHorizon', null]);
+
         // Replay awakening
         await page.getByRole('button', { name: '重播桌面觉醒特效' }).click();
 
@@ -221,7 +228,7 @@ test('gallery renders all 5 tiers in exact R < SR < SSR < UR < SP order with own
 
         assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
             equip: ['quantumFrost', null],
-            preview: ['eventHorizon'],
+            preview: ['eventHorizon', null],
             replay: 1,
         });
         assert.deepEqual(await page.evaluate(() => (window as any).__cspViolations), []);
@@ -903,6 +910,164 @@ test('forced-colors light high contrast keeps gallery, banner, and gacha modal r
         const revealedCheck = await checkModalContrast();
         assert.deepEqual(revealedCheck.forcedNone, []);
         assert.deepEqual(revealedCheck.invisibleText, []);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('destroy() prevents in-flight async IPC operations from leaking preview timers, mutating detached DOM, or invoking callbacks', { skip: !chrome }, async () => {
+    const built = await build({
+        stdin: {
+            contents: `
+                import { renderCollectiblesSection } from './src/renderer/collectibles-ui';
+                (window as any).__renderCollectibles = renderCollectiblesSection;
+            `,
+            resolveDir: process.cwd(),
+            loader: 'ts',
+        },
+        bundle: true,
+        write: false,
+        platform: 'browser',
+        format: 'iife',
+    });
+
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    try {
+        const page = await browser.newPage({ viewport: { width: 920, height: 740 } });
+        page.setDefaultTimeout(3000);
+        const pageErrors: string[] = [];
+        page.on('pageerror', err => pageErrors.push(err.message));
+
+        await page.setContent('<main id="content"></main>');
+        await page.addStyleTag({ path: resolve('src/renderer/controls.css') });
+        await page.addStyleTag({ path: resolve('src/renderer/settings.css') });
+        await page.addScriptTag({ content: 'window.__name = (value) => value;' });
+        await page.addScriptTag({ content: built.outputFiles[0].text });
+
+        const baseSnap = makeSnapshot({
+            state: {
+                ...createEmptyCollectibleState(),
+                drawTickets: 1,
+                owned: {
+                    quantumFrost: { firstObtainedAt: '2026-12-15T00:00:00Z', count: 1 },
+                },
+            },
+        });
+
+        // Case 1: in-flight previewCollectible resolves after destroy() -> must NOT start 10s timer or mutate DOM
+        await page.evaluate(snap => {
+            const origSetTimeout = window.setTimeout.bind(window);
+            let trackTimers = false;
+            (window as any).__timersAfterDestroy = 0;
+            window.setTimeout = ((fn: TimerHandler, delay?: number, ...args: any[]) => {
+                if (trackTimers) (window as any).__timersAfterDestroy += 1;
+                return origSetTimeout(fn, delay, ...args);
+            }) as typeof window.setTimeout;
+            (window as any).__startTrackingTimers = () => {
+                trackTimers = true;
+            };
+
+            let resolvePreview!: () => void;
+            let resolveEquip!: (s: any) => void;
+            let rejectEquip!: (err: Error) => void;
+            (window as any).__callbacks = { snapshotChanged: 0, error: 0 };
+
+            const container = document.querySelector('#content') as HTMLElement;
+            const makeApi = (mode: 'preview' | 'equipResolve' | 'equipReject') => ({
+                drawCollectible: async () => { throw new Error('unused'); },
+                equipCollectible: () => new Promise((resolve, reject) => {
+                    if (mode === 'equipResolve') resolveEquip = resolve;
+                    else rejectEquip = reject;
+                }),
+                previewCollectible: () => new Promise<void>(resolve => {
+                    resolvePreview = resolve;
+                }),
+                replayCollectibleAwakening: async () => {},
+                reloadCollectibles: async () => structuredClone(snap),
+                revealCollectiblesFile: async () => {},
+            });
+
+            (window as any).__mountCase = (mode: 'preview' | 'equipResolve' | 'equipReject') => {
+                (window as any).__handle = (window as any).__renderCollectibles(
+                    container,
+                    structuredClone(snap),
+                    makeApi(mode),
+                    {
+                        onSnapshotChanged: () => { (window as any).__callbacks.snapshotChanged += 1; },
+                        onError: () => { (window as any).__callbacks.error += 1; },
+                    },
+                );
+            };
+            (window as any).__resolvePreview = () => resolvePreview();
+            (window as any).__resolveEquip = () => resolveEquip({
+                ...structuredClone(snap),
+                state: { ...snap.state, equippedThemeId: 'quantumFrost' },
+                effectiveEquippedThemeId: 'quantumFrost',
+            });
+            (window as any).__rejectEquip = () => rejectEquip(new Error('equip failed after destroy'));
+            (window as any).__mountCase('preview');
+        }, baseSnap);
+
+        await page.locator('.collectible-card[data-theme-id="eventHorizon"]').getByRole('button', { name: '试看 10 秒' }).click();
+        await page.evaluate(() => {
+            (window as any).__startTrackingTimers();
+            (window as any).__handle.destroy();
+            document.querySelector('#content')!.innerHTML = '<div data-marker="replaced">detached</div>';
+            (window as any).__resolvePreview();
+        });
+        await page.waitForTimeout(50);
+
+        const previewResult = await page.evaluate(() => ({
+            html: document.querySelector('#content')!.innerHTML,
+            timersAfterDestroy: (window as any).__timersAfterDestroy,
+            callbacks: (window as any).__callbacks,
+        }));
+        assert.equal(previewResult.html, '<div data-marker="replaced">detached</div>');
+        assert.equal(previewResult.timersAfterDestroy, 0);
+        assert.deepEqual(previewResult.callbacks, { snapshotChanged: 0, error: 0 });
+
+        // Case 2: in-flight equipCollectible resolves after destroy()
+        await page.evaluate(() => {
+            (window as any).__mountCase('equipResolve');
+        });
+        await page.locator('.collectible-card[data-theme-id="quantumFrost"]').getByRole('button', { name: '佩戴' }).click();
+        await page.evaluate(() => {
+            (window as any).__handle.destroy();
+            document.querySelector('#content')!.innerHTML = '<div data-marker="replaced-2">detached</div>';
+            (window as any).__resolveEquip();
+        });
+        await page.waitForTimeout(50);
+
+        const equipResolveResult = await page.evaluate(() => ({
+            html: document.querySelector('#content')!.innerHTML,
+            timersAfterDestroy: (window as any).__timersAfterDestroy,
+            callbacks: (window as any).__callbacks,
+        }));
+        assert.equal(equipResolveResult.html, '<div data-marker="replaced-2">detached</div>');
+        assert.equal(equipResolveResult.timersAfterDestroy, 0);
+        assert.deepEqual(equipResolveResult.callbacks, { snapshotChanged: 0, error: 0 });
+
+        // Case 3: in-flight equipCollectible rejects after destroy()
+        await page.evaluate(() => {
+            (window as any).__mountCase('equipReject');
+        });
+        await page.locator('.collectible-card[data-theme-id="quantumFrost"]').getByRole('button', { name: '佩戴' }).click();
+        await page.evaluate(() => {
+            (window as any).__handle.destroy();
+            document.querySelector('#content')!.innerHTML = '<div data-marker="replaced-3">detached</div>';
+            (window as any).__rejectEquip();
+        });
+        await page.waitForTimeout(50);
+
+        const equipRejectResult = await page.evaluate(() => ({
+            html: document.querySelector('#content')!.innerHTML,
+            timersAfterDestroy: (window as any).__timersAfterDestroy,
+            callbacks: (window as any).__callbacks,
+        }));
+        assert.equal(equipRejectResult.html, '<div data-marker="replaced-3">detached</div>');
+        assert.equal(equipRejectResult.timersAfterDestroy, 0);
+        assert.deepEqual(equipRejectResult.callbacks, { snapshotChanged: 0, error: 0 });
+        assert.deepEqual(pageErrors, []);
     } finally {
         await browser.close();
     }

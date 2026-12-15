@@ -17,7 +17,7 @@ struct CollectibleThemeTests {
         #expect(shell.entity.children.count == 6)
 
         for theme in CollectibleThemeID.allCases {
-            for (phase, time) in [(Float(0.2), Float(0.714)), (Float(0.35), Float(0.714)), (Float(0.5), Float(0.714)), (Float(0.65), Float(0.714)), (Float(0.8), Float(0.714)), (Float(1.0), Float(0.0))] {
+            for (phase, time) in [(Float(0.0), Float(0.05)), (Float(0.2), Float(0.714)), (Float(0.26), Float(0.88)), (Float(0.35), Float(0.714)), (Float(0.5), Float(0.714)), (Float(0.65), Float(0.714)), (Float(0.8), Float(0.714)), (Float(1.0), Float(0.0))] {
                 try shell.draw(
                     theme: theme,
                     phase: phase,
@@ -327,6 +327,130 @@ struct CollectibleThemeTests {
             try #require(hoverBitmap.representation(using: .png, properties: [:]))
                 .write(to: output.appendingPathComponent("\(theme.rawValue)-hovered-icons.png"))
         }
+    }
+
+    @Test func failedCollectibleMaterializationReportsOnceAndFallsBackToClassicCube() throws {
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ConfigurationStore(url: folder.appendingPathComponent("configuration.json"))
+        var config = CubeConfiguration()
+        config.autoRotatesWhenIdle = false
+        try store.save(config)
+        let model = AppModel(store: store)
+        let view = CubeView(model: model)
+        view.idlePowerSavingEnabled = true
+
+        var factoryAttempts = 0
+        var shouldFailFactory = true
+        var reportedErrors: [Error] = []
+        view.collectibleShellFactory = { sortGroup in
+            factoryAttempts += 1
+            if shouldFailFactory {
+                throw CollectibleShaderError.metalUnavailable
+            }
+            return try CollectibleShell(sortGroup: sortGroup)
+        }
+        view.errorReporter = { error in
+            reportedErrors.append(error)
+        }
+
+        let window = NSPanel(
+            contentRect: NSRect(x: 120, y: 120, width: 164, height: 164),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil); window.contentView = nil; model.stopThemeCycle() }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        let firstPresentation = ActiveCollectiblePresentation(theme: .eventHorizon, awakeningStart: now, isPreview: false)
+        model.setActiveCollectiblePresentation(firstPresentation)
+        view.refreshAppearance()
+
+        #expect(factoryAttempts == 1)
+        #expect(reportedErrors.count == 1)
+        #expect(view.collectible == nil)
+        #expect(view.appliedCollectiblePresentation == nil)
+        #expect(view.failedCollectiblePresentation == firstPresentation)
+        #expect(view.alphaValue == 1)
+        #expect(view.cube.findEntity(named: "cube-aura")?.isEnabled == true)
+        let frontPanel = try #require(view.cube.findEntity(named: "front"))
+        #expect(frontPanel.components[ModelSortGroupComponent.self] == nil)
+        #expect(!view.requiresContinuousRendering)
+
+        // Repeated animation ticks, appearance refreshes, and materialization checks must NOT retry or spam errors.
+        for _ in 0..<25 {
+            view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false)
+        }
+        view.refreshAppearance()
+        view.materializeCollectibleIfNeeded()
+
+        #expect(factoryAttempts == 1)
+        #expect(reportedErrors.count == 1)
+        #expect(view.collectible == nil)
+        #expect(view.cube.findEntity(named: "cube-aura")?.isEnabled == true)
+        #expect(frontPanel.components[ModelSortGroupComponent.self] == nil)
+
+        // Switching directly to a different presentation attempts materialization once for that new presentation.
+        let secondPresentation = ActiveCollectiblePresentation(theme: .astralPrism, awakeningStart: now + 1, isPreview: true)
+        model.setActiveCollectiblePresentation(secondPresentation)
+        view.refreshAppearance()
+        view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false)
+
+        #expect(factoryAttempts == 2)
+        #expect(reportedErrors.count == 2)
+        #expect(view.failedCollectiblePresentation == secondPresentation)
+        #expect(view.cube.findEntity(named: "cube-aura")?.isEnabled == true)
+
+        // Switching back to classic clears the failure guard.
+        model.setActiveCollectiblePresentation(nil)
+        view.refreshAppearance()
+        #expect(view.failedCollectiblePresentation == nil)
+        #expect(view.cube.findEntity(named: "cube-aura")?.isEnabled == true)
+
+        // Re-entering a collectible presentation after classic reset retries when factory recovers.
+        shouldFailFactory = false
+        model.setActiveCollectiblePresentation(firstPresentation)
+        view.refreshAppearance()
+
+        #expect(factoryAttempts == 3)
+        #expect(reportedErrors.count == 2)
+        #expect(view.collectible != nil)
+        #expect(view.appliedCollectiblePresentation == firstPresentation)
+        #expect(view.failedCollectiblePresentation == nil)
+        #expect(view.cube.findEntity(named: "cube-aura")?.isEnabled == false)
+        #expect(frontPanel.components[ModelSortGroupComponent.self] != nil)
+
+        // Verify CubeSurfaceView integration also keeps classic fallback visible and un-hidden when materialization fails.
+        shouldFailFactory = true
+        model.setActiveCollectiblePresentation(nil)
+        view.refreshAppearance()
+        var surfaceCaptures: [(NSImage?) -> Void] = []
+        let surface = CubeSurfaceView(cubeView: view, frameCapture: { surfaceCaptures.append($0) })
+        window.contentView = surface
+        surface.enableRenderingManagement()
+        _ = surface.resumeRendering(forInput: true)
+
+        let thirdPresentation = ActiveCollectiblePresentation(theme: .fusionCore, awakeningStart: now + 2, isPreview: false)
+        model.setActiveCollectiblePresentation(thirdPresentation)
+        view.refreshAppearance()
+        surfaceCaptures.popLast()?(nil)
+        for _ in 0..<3 {
+            view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false)
+        }
+        surfaceCaptures.popLast()?(nil)
+        _ = surface.resumeRendering(forInput: true)
+
+        #expect(factoryAttempts == 4)
+        #expect(reportedErrors.count == 3)
+        #expect(view.collectible == nil)
+        #expect(view.alphaValue == 1)
+        #expect(!surface.hasFrozenFrame)
+        #expect(view.cube.findEntity(named: "cube-aura")?.isEnabled == true)
     }
 
     private func descendantCount(of entity: Entity) -> Int {
