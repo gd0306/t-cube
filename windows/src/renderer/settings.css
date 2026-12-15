@@ -1007,20 +1007,110 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     }
 }
 @media (forced-colors: active) {
-    .nav-badge,
-    .collectible-rarity-badge,
-    .collectible-ticket-pill,
     .collectible-readonly-banner,
     .collectible-card,
+    .collectible-storage-path,
+    .gacha-modal-backdrop,
+    .gacha-modal-card,
+    .gacha-modal-error {
+        border: 1px solid ButtonBorder;
+        background: Canvas;
+        color: CanvasText;
+        box-shadow: none;
+        backdrop-filter: none;
+    }
     .gacha-modal-card {
-        forced-color-adjust: none;
+        border: 2px solid ButtonText;
+    }
+    .gacha-cosmic-bg {
+        background: none;
+    }
+    .collectible-sparkle-icon {
+        fill: CanvasText;
+    }
+    .gacha-ready-emblem {
+        border-color: ButtonText;
+        background: Canvas;
+        box-shadow: none;
+    }
+    .gacha-emblem-icon {
+        stroke: CanvasText;
+    }
+    .gacha-orb-outer,
+    .gacha-orb-inner,
+    .gacha-burst-ring {
+        border-color: Highlight;
+    }
+    .gacha-orb-core {
+        background: Highlight;
+        box-shadow: none;
+    }
+    .collectible-card[data-owned='true'] .collectible-card-meta,
+    .collectible-card-meta,
+    .collectible-card[data-owned='false'][data-previewing='false'] .collectible-card-title,
+    .collectible-card-title,
+    .collectible-card-summary,
+    .collectible-subtitle,
+    .collectible-count,
+    .collectible-classic-status,
+    .collectible-readonly-detail,
+    .collectible-readonly-hint,
+    .gacha-modal-title,
+    .gacha-modal-subtitle,
+    .gacha-burst-label,
+    .gacha-reveal-title,
+    .gacha-reveal-english,
+    .gacha-reveal-summary,
+    .gacha-preview-hint {
+        color: CanvasText;
+    }
+    .collectible-rarity-badge,
+    .collectible-ticket-pill,
+    .collectible-status-pill,
+    .gacha-odds-pill,
+    .gacha-feature-tag {
         border: 1px solid ButtonText;
         background: Canvas;
         color: CanvasText;
         box-shadow: none;
+        text-shadow: none;
+    }
+    .nav-badge,
+    .collectible-ticket-pill[data-has-tickets='true'] {
+        border: 1px solid Highlight;
+        background: Highlight;
+        color: HighlightText;
+        box-shadow: none;
+        text-shadow: none;
+    }
+    .collectible-draw-btn,
+    .gacha-btn-primary,
+    .gacha-btn-secondary,
+    .collectible-card-action {
+        border: 1px solid ButtonText;
+        background: ButtonFace;
+        color: ButtonText;
+        box-shadow: none;
+    }
+    .collectible-draw-btn:disabled,
+    .gacha-btn-primary:disabled,
+    .gacha-btn-secondary:disabled,
+    .collectible-card-action:disabled {
+        border-color: GrayText;
+        color: GrayText;
+        opacity: 1;
+    }
+    .collectible-card-action[data-state='equipped'],
+    .collectible-card-action[data-state='previewing'],
+    .gacha-btn-primary:not(:disabled) {
+        border: 1px solid Highlight;
+        background: Highlight;
+        color: HighlightText;
+        opacity: 1;
     }
     .collectible-card[data-equipped='true'],
     .collectible-card[data-previewing='true'] {
+        border-color: Highlight;
         outline: 2px solid Highlight;
     }
 }

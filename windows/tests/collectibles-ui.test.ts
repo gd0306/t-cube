@@ -751,6 +751,163 @@ test('settings page integrates collectibles gallery, nav badge, and clears equip
     }
 });
 
+test('forced-colors light high contrast keeps gallery, banner, and gacha modal readable without forced-color-adjust: none', { skip: !chrome }, async () => {
+    const built = await build({
+        stdin: {
+            contents: `
+                import { renderCollectiblesSection, updateAppearanceNavBadge } from './src/renderer/collectibles-ui';
+                (window as any).__renderCollectibles = renderCollectiblesSection;
+                (window as any).__updateBadge = updateAppearanceNavBadge;
+            `,
+            resolveDir: process.cwd(),
+            loader: 'ts',
+        },
+        bundle: true,
+        write: false,
+        platform: 'browser',
+        format: 'iife',
+    });
+
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    try {
+        const page = await browser.newPage({ viewport: { width: 920, height: 740 } });
+        page.setDefaultTimeout(3000);
+        await page.emulateMedia({ forcedColors: 'active', colorScheme: 'light', reducedMotion: 'reduce' });
+        await page.setContent(`
+            <nav>
+                <button data-page="appearance">
+                    <span>外观与主题</span>
+                    <span class="nav-badge" hidden></span>
+                </button>
+            </nav>
+            <main id="content"></main>
+        `);
+        await page.addStyleTag({ path: resolve('src/renderer/controls.css') });
+        await page.addStyleTag({ path: resolve('src/renderer/settings.css') });
+        await page.addScriptTag({ content: 'window.__name = (value) => value;' });
+        await page.addScriptTag({ content: built.outputFiles[0].text });
+
+        const snap = makeSnapshot({
+            state: {
+                ...createEmptyCollectibleState(),
+                drawTickets: 1,
+                equippedThemeId: 'arcOverdrive',
+                owned: {
+                    quantumFrost: { firstObtainedAt: '2026-12-15T00:00:00Z', count: 1 },
+                    arcOverdrive: { firstObtainedAt: '2026-12-15T00:01:00Z', count: 1 },
+                },
+            },
+            readOnlyError: '收藏存档文件已损坏，已进入只读保护模式。',
+            effectiveEquippedThemeId: 'arcOverdrive',
+        });
+
+        await page.evaluate(initial => {
+            (window as any).__updateBadge(1);
+            const drawableSnap = {
+                ...structuredClone(initial),
+                readOnlyError: null,
+            };
+            const api: any = {
+                getCollectibles: async () => structuredClone(drawableSnap),
+                drawCollectible: async () => ({
+                    snapshot: {
+                        ...structuredClone(drawableSnap),
+                        state: { ...drawableSnap.state, drawTickets: 0 },
+                    },
+                    record: {
+                        id: 'draw-hc',
+                        themeId: 'eventHorizon',
+                        rarity: 'SP',
+                        source: 'starter',
+                        drawnAt: '2026-12-15T00:10:00Z',
+                    },
+                }),
+                equipCollectible: async () => structuredClone(drawableSnap),
+                previewCollectible: async () => {},
+                replayCollectibleAwakening: async () => {},
+                reloadCollectibles: async () => structuredClone(drawableSnap),
+                revealCollectiblesFile: async () => {},
+                onCollectibles: () => () => {},
+            };
+            // First mount corrupt read-only banner to inspect banner + path contrast
+            const handle = (window as any).__renderCollectibles(
+                document.querySelector('#content'),
+                structuredClone(initial),
+                api,
+            );
+            (window as any).__switchToDrawable = () => handle.update(structuredClone(drawableSnap), null);
+        }, snap);
+
+        const bannerCheck = await page.evaluate(() => {
+            const nodes = Array.from(document.querySelectorAll('.nav-badge, .collectible-section *, .collectible-readonly-banner, .collectible-readonly-banner *, .collectible-card, .collectible-card *'));
+            const blocked = nodes
+                .filter(node => getComputedStyle(node).forcedColorAdjust === 'none')
+                .map(node => `${node.tagName}.${node.className}`);
+            const pathStyle = getComputedStyle(document.querySelector('.collectible-storage-path')!);
+            const cardStyle = getComputedStyle(document.querySelector('.collectible-card')!);
+            return { blocked, pathColor: pathStyle.color, pathBg: pathStyle.backgroundColor, cardColor: cardStyle.color, cardBg: cardStyle.backgroundColor };
+        });
+        assert.deepEqual(bannerCheck.blocked, []);
+        assert.notEqual(bannerCheck.pathColor, bannerCheck.pathBg);
+        assert.notEqual(bannerCheck.cardColor, bannerCheck.cardBg);
+
+        // Switch to drawable state and verify owned/equipped card contrast before opening gacha modal
+        await page.evaluate(() => (window as any).__switchToDrawable());
+        const ownedCardCheck = await page.evaluate(() => {
+            const card = document.querySelector('.collectible-card[data-equipped="true"]')!;
+            const meta = card.querySelector('.collectible-card-meta')!;
+            const equippedBtn = card.querySelector('.collectible-card-action[data-state="equipped"]')!;
+            const cardStyle = getComputedStyle(card);
+            const metaStyle = getComputedStyle(meta);
+            const btnStyle = getComputedStyle(equippedBtn);
+            return {
+                metaColor: metaStyle.color,
+                cardBg: cardStyle.backgroundColor,
+                btnColor: btnStyle.color,
+                btnBg: btnStyle.backgroundColor,
+            };
+        });
+        assert.notEqual(ownedCardCheck.metaColor, ownedCardCheck.cardBg);
+        assert.notEqual(ownedCardCheck.btnColor, ownedCardCheck.btnBg);
+
+        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await page.locator('.gacha-modal-backdrop').waitFor();
+
+        const checkModalContrast = async () => page.evaluate(() => {
+            const modalCard = document.querySelector('.gacha-modal-card')!;
+            const cardBg = getComputedStyle(modalCard).backgroundColor;
+            const elements = [modalCard, ...Array.from(modalCard.querySelectorAll('*'))];
+            const forcedNone = elements
+                .filter(node => getComputedStyle(node).forcedColorAdjust === 'none')
+                .map(node => `${node.tagName}.${node.className}`);
+            const textNodes = elements.filter(node =>
+                node.matches('.gacha-modal-title, .gacha-modal-subtitle, .gacha-reveal-title, .gacha-reveal-english, .gacha-reveal-summary, .gacha-feature-tag, .gacha-preview-hint, .gacha-btn-secondary'),
+            );
+            const invisibleText = textNodes
+                .filter(node => {
+                    const style = getComputedStyle(node);
+                    const bg = style.backgroundColor !== 'rgba(0, 0, 0, 0)' ? style.backgroundColor : cardBg;
+                    return style.color === cardBg || style.color === bg;
+                })
+                .map(node => `${node.className} (${getComputedStyle(node).color} on ${cardBg})`);
+            return { forcedNone, invisibleText, cardBg };
+        });
+
+        const readyCheck = await checkModalContrast();
+        assert.deepEqual(readyCheck.forcedNone, []);
+        assert.deepEqual(readyCheck.invisibleText, []);
+
+        // Transition to revealed phase and re-check contrast
+        await page.getByRole('button', { name: '消耗 1 次抽卡机会开启' }).click();
+        await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed');
+        const revealedCheck = await checkModalContrast();
+        assert.deepEqual(revealedCheck.forcedNone, []);
+        assert.deepEqual(revealedCheck.invisibleText, []);
+    } finally {
+        await browser.close();
+    }
+});
+
 test('desktop.ts wires CollectibleStore, starter-draw tray entry, and preserves v0.27.2 settings window disposal', async () => {
     const desktopSrc = await readFile(path.resolve('src/main/desktop.ts'), 'utf8');
     assert.match(desktopSrc, /CollectibleStore/);
