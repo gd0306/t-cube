@@ -428,4 +428,66 @@ struct CollectibleStoreTests {
         #expect(reinstalled.starterGrant.grantId == first.starterGrant.grantId)
         #expect(reinstalled.drawTickets == 0)
     }
+
+    @Test func ownershipEditionMetadataDecodesBackwardCompatiblyAndValidatesBounds() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let dated = Date(timeIntervalSince1970: 1_765_800_000)
+
+        // Legacy payload without serialNumber / editionLimit must still decode cleanly.
+        let legacyJSON = """
+        {
+          "version": 1,
+          "starterGrant": { "issued": true, "grantId": "g-1", "issuedAt": "2025-12-15T12:00:00Z" },
+          "drawTickets": 0,
+          "equippedThemeId": "eventHorizon",
+          "owned": {
+            "eventHorizon": { "firstObtainedAt": "2025-12-15T12:00:00Z", "count": 1 }
+          },
+          "stats": { "totalDraws": 1, "pityCounter": 0 },
+          "history": []
+        }
+        """
+        try Data(legacyJSON.utf8).write(to: fileURL)
+        let legacyLoaded = try CollectibleStore(url: fileURL, ledger: InMemoryEntitlementLedger()).loadOrBootstrap().get()
+        #expect(legacyLoaded.owned["eventHorizon"]?.serialNumber == nil)
+        #expect(legacyLoaded.owned["eventHorizon"]?.editionLimit == nil)
+
+        // Reserved limited-edition fields round-trip and reject invalid serial > limit.
+        let limitedJSON = """
+        {
+          "version": 1,
+          "starterGrant": { "issued": true, "grantId": "g-2", "issuedAt": "2025-12-15T12:00:00Z" },
+          "drawTickets": 0,
+          "equippedThemeId": "eventHorizon",
+          "owned": {
+            "eventHorizon": {
+              "firstObtainedAt": "2025-12-15T12:00:00Z",
+              "count": 1,
+              "serialNumber": 7,
+              "editionLimit": 50
+            }
+          },
+          "stats": { "totalDraws": 1, "pityCounter": 0 },
+          "history": []
+        }
+        """
+        try Data(limitedJSON.utf8).write(to: fileURL)
+        let limitedLoaded = try CollectibleStore(url: fileURL, ledger: InMemoryEntitlementLedger()).loadOrBootstrap().get()
+        #expect(limitedLoaded.owned["eventHorizon"]?.serialNumber == 7)
+        #expect(limitedLoaded.owned["eventHorizon"]?.editionLimit == 50)
+        #expect(CollectibleOwnership(firstObtainedAt: dated, count: 1, serialNumber: 7, editionLimit: 50).serialNumber == 7)
+
+        let invalidJSON = limitedJSON.replacingOccurrences(of: "\"serialNumber\": 7", with: "\"serialNumber\": 51")
+        try Data(invalidJSON.utf8).write(to: fileURL)
+        let invalidStore = CollectibleStore(url: fileURL, ledger: InMemoryEntitlementLedger())
+        let invalidResult = invalidStore.loadOrBootstrap()
+        if case .failure(let error) = invalidResult {
+            #expect(error as? CollectibleStoreError == .corruptFile)
+        } else {
+            Issue.record("Expected corruptFile for serialNumber > editionLimit")
+        }
+    }
 }

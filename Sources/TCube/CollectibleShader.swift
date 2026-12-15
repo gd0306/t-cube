@@ -231,74 +231,77 @@ final class CollectibleShader {
         bool hovered = u.state.y > 0.5;
         int theme = int(round(u.state.z));
 
-        float faceEdge = max(abs(s), abs(t));
-        float rFace = length(float2(s, t));
-        float bevelFrame = smoothstep(0.75, 0.91, faceEdge) * (1.0 - smoothstep(0.955, 1.0, faceEdge));
-        float innerTrack = smoothstep(0.66, 0.70, faceEdge) * (1.0 - smoothstep(0.70, 0.74, faceEdge));
-        float cornerAccent = smoothstep(0.68, 0.95, min(abs(s), abs(t))) * smoothstep(0.76, 0.98, faceEdge);
-        float centerMask = 1.0 - smoothstep(0.16, 0.84, faceEdge);
+        // Pure 3D optical soft-glass basis: continuous across the superellipsoid with zero square edge outlines.
+        float3 upHint = abs(V.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
+        float3 rightV = normalize(cross(upHint, V));
+        float3 upV = cross(V, rightV);
+        float3 lightKey = normalize(V * 0.74 + upV * 0.54 + rightV * 0.38);
+        float3 lightFill = normalize(V * 0.55 - upV * 0.50 - rightV * 0.66);
+        float specKey = safePow(max(0.0, dot(N, normalize(lightKey + V))), 26.0);
+        float rimSheen = safePow(max(0.0, dot(N, normalize(lightFill + V))), 12.0) * (1.0 - ndotv);
+        float softContour = smoothstep(0.30, 0.92, 1.0 - ndotv);
+        float centerClear = smoothstep(0.20, 0.78, ndotv);
+        float rSphere = length(pos) / 0.62;
 
         float3 color = float3(0.0);
-        float alpha = 0.25;
+        float alpha = 0.22;
 
         if (theme == 0) {
-            // R: Quantum Frost (aurora ice cyan + crisp geometric frost circuits)
-            float fresnel = safePow(1.0 - ndotv, 2.5);
-            float crystal = fbm3(pos * 7.2 + float3(time * 0.16, -time * 0.12, time * 0.14));
-            float diag = abs(abs(s) - abs(t));
-            float diagTrace = (1.0 - smoothstep(0.015, 0.055, diag)) * smoothstep(0.45, 0.90, faceEdge);
-            float rail = smoothstep(0.76, 0.80, faceEdge) * (1.0 - smoothstep(0.82, 0.86, faceEdge));
-            float pulse = 0.5 + 0.5 * sin(time * 2.0 + (pos.x + pos.y + pos.z) * 5.0);
+            // R: Quantum Frost (silky aurora ice glass + organic crystalline flow)
+            float fresnel = safePow(1.0 - ndotv, 2.35);
+            float crystal = fbm3(pos * 6.4 + float3(time * 0.16, -time * 0.12, time * 0.14));
+            float frostCaustic = safePow(ridgedFbm3(pos * 4.4 + float3(-time * 0.10, time * 0.14, time * 0.08)), 2.2);
+            float pulse = 0.5 + 0.5 * sin(time * 2.0 + (pos.x + pos.y + pos.z) * 4.5);
 
-            float3 deepIce = float3(0.05, 0.36, 0.68);
-            float3 auroraCyan = float3(0.24, 0.86, 1.0);
+            float3 deepIce = float3(0.06, 0.34, 0.66);
+            float3 auroraCyan = float3(0.28, 0.88, 1.0);
             float3 coldWhite = float3(0.92, 0.98, 1.0);
 
-            color = mix(deepIce, auroraCyan, 0.48 + 0.42 * crystal + 0.36 * fresnel);
-            color = mix(color, coldWhite, clamp(bevelFrame * 0.82 + rail * 0.65 + diagTrace * 0.58 + cornerAccent * 0.68 + fresnel * 0.38, 0.0, 1.0));
-            color += auroraCyan * (0.14 * pulse * (0.25 + 0.75 * bevelFrame));
+            color = mix(deepIce, auroraCyan, clamp(0.42 + 0.38 * crystal + 0.44 * fresnel + 0.28 * frostCaustic, 0.0, 1.0));
+            color = mix(color, coldWhite, clamp(fresnel * 0.56 + specKey * 0.68 + rimSheen * 0.36 + frostCaustic * 0.24, 0.0, 1.0));
+            color += auroraCyan * (0.14 * pulse * (0.30 + 0.70 * softContour));
 
             if (phase < 0.999) {
                 float sweepCoord = dot(pos, float3(0.577)) + 0.55 - phase * 1.45;
-                float sweep = exp(-sq(sweepCoord / 0.14));
-                color += coldWhite * sweep * 0.62;
-                alpha = clamp(0.15 + 0.38 * fresnel + 0.24 * bevelFrame + 0.14 * rail + 0.18 * sweep, 0.14, 0.68);
+                float sweep = exp(-sq(sweepCoord / 0.15));
+                color += coldWhite * sweep * 0.65;
+                alpha = clamp(0.11 + 0.44 * fresnel + 0.10 * frostCaustic + 0.12 * specKey + 0.20 * sweep, 0.10, 0.66);
             } else {
-                alpha = clamp(0.15 + 0.38 * fresnel + 0.24 * bevelFrame + 0.14 * rail + 0.08 * crystal, 0.14, 0.66);
+                alpha = clamp(0.11 + 0.44 * fresnel + 0.09 * frostCaustic + 0.10 * specKey + 0.06 * crystal, 0.10, 0.60);
             }
         } else if (theme == 1) {
-            // SR: Fusion Core (dark smoked amber obsidian + molten magma fractures)
-            float fresnel = safePow(1.0 - ndotv, 2.2);
-            float magma = safePow(ridgedFbm3(pos * 5.8 + float3(0.0, time * 0.32, -time * 0.24)), 2.4);
-            float vein = smoothstep(0.42, 0.88, magma) * smoothstep(0.24, 0.92, faceEdge);
+            // SR: Fusion Core (smoked obsidian amber glass + organic molten currents)
+            float fresnel = safePow(1.0 - ndotv, 2.25);
+            float magma = safePow(ridgedFbm3(pos * 5.2 + float3(0.0, time * 0.30, -time * 0.22)), 2.3);
+            float vein = smoothstep(0.38, 0.86, magma) * (0.35 + 0.65 * softContour);
 
-            float3 obsidian = float3(0.18, 0.065, 0.02);
-            float3 moltenOrange = float3(1.0, 0.38, 0.04);
-            float3 solarGold = float3(1.0, 0.86, 0.32);
+            float3 obsidian = float3(0.15, 0.052, 0.018);
+            float3 moltenOrange = float3(1.0, 0.40, 0.06);
+            float3 solarGold = float3(1.0, 0.86, 0.36);
 
-            color = mix(obsidian, moltenOrange, clamp(fresnel * 0.85 + vein * 0.92 + bevelFrame * 0.82, 0.0, 1.0));
-            color = mix(color, solarGold, clamp(bevelFrame * 0.74 + cornerAccent * 0.88 + sq(vein) * 0.75, 0.0, 1.0));
+            color = mix(obsidian, moltenOrange, clamp(fresnel * 0.82 + vein * 0.88 + rimSheen * 0.42, 0.0, 1.0));
+            color = mix(color, solarGold, clamp(fresnel * 0.42 + specKey * 0.62 + sq(vein) * 0.72, 0.0, 1.0));
 
             if (phase < 0.999) {
-                float surge = exp(-sq((length(pos) - (0.35 + phase * 0.45)) / 0.14));
-                color += solarGold * surge * 0.58;
-                alpha = clamp(0.16 + 0.36 * fresnel + 0.24 * bevelFrame + 0.20 * vein + 0.14 * surge, 0.14, 0.70);
+                float surge = exp(-sq((length(pos) - (0.34 + phase * 0.44)) / 0.15));
+                color += solarGold * surge * 0.60;
+                alpha = clamp(0.11 + 0.42 * fresnel + 0.22 * vein + 0.10 * specKey + 0.16 * surge, 0.10, 0.66);
             } else {
-                alpha = clamp(0.16 + 0.36 * fresnel + 0.24 * bevelFrame + 0.20 * vein, 0.14, 0.68);
+                alpha = clamp(0.11 + 0.42 * fresnel + 0.20 * vein + 0.09 * specKey, 0.10, 0.62);
             }
         } else if (theme == 2) {
-            // SSR: Arc Overdrive (deep thunder violet + high-voltage neon cyan arcs + pointer contact)
-            float fresnel = safePow(1.0 - ndotv, 2.4);
-            float arcNoise = ridgedFbm3(pos * 6.8 + float3(time * 0.75, -time * 0.55, time * 0.45));
-            float arcs = safePow(clamp(arcNoise, 0.0, 1.0), 3.2);
-            float edgeArc = smoothstep(0.45, 0.92, arcs) * smoothstep(0.25, 0.95, faceEdge);
+            // SSR: Arc Overdrive (deep thunder violet glass + organic 3D plasma arcs + pointer contact)
+            float fresnel = safePow(1.0 - ndotv, 2.35);
+            float arcNoise = ridgedFbm3(pos * 6.4 + float3(time * 0.72, -time * 0.52, time * 0.42));
+            float arcs = safePow(clamp(arcNoise, 0.0, 1.0), 3.0);
+            float coronaArc = smoothstep(0.42, 0.90, arcs) * (0.38 + 0.62 * softContour);
 
-            float3 deepViolet = float3(0.16, 0.06, 0.44);
+            float3 deepViolet = float3(0.15, 0.055, 0.42);
             float3 neonViolet = float3(0.58, 0.24, 1.0);
             float3 arcCyan = float3(0.52, 0.96, 1.0);
 
-            color = mix(deepViolet, neonViolet, 0.40 + 0.50 * fresnel + 0.35 * arcs);
-            color = mix(color, arcCyan, clamp(bevelFrame * 0.75 + edgeArc * 0.95 + cornerAccent * 0.70 + fresnel * 0.35, 0.0, 1.0));
+            color = mix(deepViolet, neonViolet, clamp(0.36 + 0.52 * fresnel + 0.34 * arcs, 0.0, 1.0));
+            color = mix(color, arcCyan, clamp(fresnel * 0.54 + coronaArc * 0.92 + specKey * 0.52 + rimSheen * 0.38, 0.0, 1.0));
 
             float contactGlow = 0.0;
             if (u.contactAndActive.w > 0.5) {
@@ -311,71 +314,71 @@ final class CollectibleShader {
 
             if (phase < 0.999) {
                 float overcharge = sin(phase * 3.1415926) * (0.45 + 0.55 * arcs);
-                color += arcCyan * overcharge * 0.95;
-                alpha = clamp(0.20 + 0.40 * fresnel + 0.26 * bevelFrame + 0.25 * edgeArc + 0.24 * overcharge, 0.18, 0.82);
+                color += arcCyan * overcharge * 0.90;
+                alpha = clamp(0.13 + 0.46 * fresnel + 0.24 * coronaArc + 0.10 * specKey + 0.22 * overcharge, 0.12, 0.74);
             } else {
-                alpha = clamp(0.20 + 0.40 * fresnel + 0.26 * bevelFrame + 0.24 * edgeArc + 0.18 * contactGlow, 0.18, 0.78);
+                alpha = clamp(0.13 + 0.46 * fresnel + 0.22 * coronaArc + 0.09 * specKey + 0.18 * contactGlow, 0.12, 0.68);
             }
         } else if (theme == 3) {
-            // UR: Astral Prism (holographic thin-film dispersion + gilded celestial ridges)
-            float fresnel = safePow(1.0 - ndotv, 2.3);
-            float caustic = fbm3(pos * 5.8 + float3(-time * 0.22, time * 0.28, time * 0.16));
-            float huePhase = ndotv * 1.15 + dot(pos, float3(0.65, 0.48, 0.37)) + caustic * 0.42 + time * 0.12;
+            // UR: Astral Prism (liquid holographic thin-film glass + smooth starlight dispersion)
+            float fresnel = safePow(1.0 - ndotv, 2.25);
+            float caustic = fbm3(pos * 5.4 + float3(-time * 0.22, time * 0.28, time * 0.16));
+            float huePhase = ndotv * 1.25 + dot(pos, float3(0.65, 0.48, 0.37)) + caustic * 0.40 + time * 0.12;
             float3 prism = holographicSpectrum(huePhase);
             float3 starWhite = float3(0.96, 0.98, 1.0);
-            float3 astralGold = float3(1.0, 0.82, 0.36);
+            float3 astralGold = float3(1.0, 0.84, 0.42);
 
-            color = mix(prism * 0.85 + starWhite * 0.15, starWhite, 0.28 * fresnel + 0.22 * caustic);
-            color = mix(color, astralGold, clamp(bevelFrame * 0.85 + innerTrack * 0.65 + cornerAccent * 0.90, 0.0, 1.0));
+            color = mix(prism * 0.84 + starWhite * 0.16, starWhite, clamp(0.28 * fresnel + 0.55 * specKey + 0.20 * caustic, 0.0, 1.0));
+            color = mix(color, astralGold, clamp(fresnel * 0.46 + rimSheen * 0.52, 0.0, 1.0));
 
             if (phase < 0.999) {
-                float bloom = exp(-sq((rFace - phase * 1.35) / 0.20));
-                color += mix(prism, starWhite, 0.5) * bloom * 1.05;
-                alpha = clamp(0.18 + 0.44 * fresnel + 0.26 * bevelFrame + 0.16 * innerTrack + 0.25 * bloom, 0.16, 0.80);
+                float bloom = exp(-sq((rSphere - phase * 1.30) / 0.22));
+                color += mix(prism, starWhite, 0.5) * bloom * 0.95;
+                alpha = clamp(0.11 + 0.48 * fresnel + 0.12 * specKey + 0.10 * caustic + 0.24 * bloom, 0.10, 0.72);
             } else {
-                alpha = clamp(0.18 + 0.44 * fresnel + 0.26 * bevelFrame + 0.14 * innerTrack + 0.10 * caustic, 0.16, 0.74);
+                alpha = clamp(0.11 + 0.48 * fresnel + 0.11 * specKey + 0.09 * caustic, 0.10, 0.66);
             }
         } else {
-            // SP: Event Horizon (ultra-clear center showcasing black hole + gilded/violet force-field frame)
-            float fresnel = safePow(1.0 - ndotv, 2.9);
-            float swirl = fbm3(pos * 4.8 + float3(time * 0.25, -time * 0.20, time * 0.30));
-            float spRim = smoothstep(0.86, 0.94, faceEdge) * (1.0 - smoothstep(0.965, 1.0, faceEdge));
+            // SP: Event Horizon (ultra-clear gravitational-lens glass dome + silky violet/gold lensing halo)
+            float fresnel = safePow(1.0 - ndotv, 2.75);
+            float lensingRim = safePow(1.0 - ndotv, 4.4);
+            float swirl = fbm3(pos * 4.6 + float3(time * 0.24, -time * 0.20, time * 0.28));
 
-            float3 voidIndigo = float3(0.04, 0.025, 0.10);
-            float3 cosmicViolet = float3(0.55, 0.28, 1.0);
+            float3 voidIndigo = float3(0.04, 0.025, 0.11);
+            float3 cosmicViolet = float3(0.56, 0.30, 1.0);
             float3 accretionGold = float3(1.0, 0.78, 0.36);
-            float3 photonWhite = float3(1.0, 0.95, 0.84);
+            float3 photonWhite = float3(1.0, 0.96, 0.86);
 
-            color = mix(voidIndigo, cosmicViolet, clamp(fresnel * 0.85 + swirl * 0.35, 0.0, 1.0));
-            color = mix(color, accretionGold, clamp(spRim * 0.82 + cornerAccent * 0.92 + innerTrack * 0.30, 0.0, 1.0));
-            color = mix(color, photonWhite, clamp(sq(spRim) * 0.65 + cornerAccent * 0.55, 0.0, 1.0));
+            color = mix(voidIndigo, cosmicViolet, clamp(fresnel * 0.88 + swirl * 0.34, 0.0, 1.0));
+            color = mix(color, accretionGold, clamp(lensingRim * 0.86 + rimSheen * 0.48, 0.0, 1.0));
+            color = mix(color, photonWhite, clamp(specKey * 0.62 + sq(lensingRim) * 0.45, 0.0, 1.0));
 
             float waveBoost = 0.0;
             if (phase < 0.999) {
                 if (phase < 0.28) {
-                    // Collapse phase: inward gravitational pull toward face centers.
+                    // Collapse phase: smooth inward gravitational pull ripples.
                     float uCollapse = phase / 0.28;
-                    float pullRipple = 0.5 + 0.5 * sin(rFace * 16.0 + uCollapse * 11.0);
+                    float pullRipple = 0.5 + 0.5 * sin(rSphere * 14.0 + uCollapse * 11.0);
                     float implosionFlash = exp(-sq((phase - 0.26) / 0.045));
-                    color = mix(color, cosmicViolet, 0.45 * pullRipple * (1.0 - centerMask * 0.4));
+                    color = mix(color, cosmicViolet, 0.42 * pullRipple * (1.0 - centerClear * 0.35));
                     color += photonWhite * implosionFlash * 0.95;
                     waveBoost = 0.12 * pullRipple + 0.26 * implosionFlash;
                 } else {
-                    // Burst phase: outward shockwave after singularity flash.
+                    // Burst phase: smooth outward shockwave after singularity flash.
                     float uBurst = (phase - 0.28) / 0.72;
-                    float front = exp(-sq((rFace - uBurst * 1.45) / 0.18));
+                    float front = exp(-sq((rSphere - uBurst * 1.35) / 0.20));
                     color += mix(accretionGold, photonWhite, 0.45) * front * 0.65;
                     waveBoost = 0.16 * front;
                 }
             }
 
-            // SP center stays ultra-clear and keeps bevel lines refined so the black hole shines cleanly.
-            alpha = clamp(0.035 + 0.34 * fresnel + 0.16 * spRim + 0.06 * innerTrack + waveBoost, 0.03, 0.58);
+            // SP center stays ultra-clear like an optical lens so the black hole singularity shines cleanly.
+            alpha = clamp(0.028 + 0.40 * fresnel + 0.14 * lensingRim + 0.08 * specKey + waveBoost, 0.025, 0.56);
         }
 
         if (hovered) {
-            color *= mix(1.0, 0.24, centerMask);
-            alpha *= mix(1.0, 0.36, centerMask);
+            color *= mix(1.0, 0.28, centerClear);
+            alpha *= mix(1.0, 0.38, centerClear);
         }
 
         float3 linearRGB = pow(clamp(color, 0.0001, 1.0), float3(2.2));

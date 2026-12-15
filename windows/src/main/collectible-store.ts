@@ -603,7 +603,30 @@ function decodeAndValidateState(bytes: Buffer): CollectibleState {
         if (!isValidIsoTimestamp(entry.firstObtainedAt) || !isNonNegativeInt(entry.count)) {
             throw new CollectibleStoreError('corruptFile', '收藏存档文件已损坏，已进入只读保护模式。');
         }
-        owned[key] = { firstObtainedAt: entry.firstObtainedAt, count: entry.count };
+        const ownership: CollectibleOwnership = {
+            firstObtainedAt: entry.firstObtainedAt,
+            count: entry.count,
+        };
+        if (entry.serialNumber !== undefined && entry.serialNumber !== null) {
+            if (!isNonNegativeInt(entry.serialNumber) || entry.serialNumber < 1) {
+                throw new CollectibleStoreError('corruptFile', '收藏存档文件已损坏，已进入只读保护模式。');
+            }
+            ownership.serialNumber = entry.serialNumber;
+        }
+        if (entry.editionLimit !== undefined && entry.editionLimit !== null) {
+            if (!isNonNegativeInt(entry.editionLimit) || entry.editionLimit < 1) {
+                throw new CollectibleStoreError('corruptFile', '收藏存档文件已损坏，已进入只读保护模式。');
+            }
+            ownership.editionLimit = entry.editionLimit;
+        }
+        if (
+            ownership.serialNumber !== undefined &&
+            ownership.editionLimit !== undefined &&
+            ownership.serialNumber > ownership.editionLimit
+        ) {
+            throw new CollectibleStoreError('corruptFile', '收藏存档文件已损坏，已进入只读保护模式。');
+        }
+        owned[key] = ownership;
     }
 
     if (!isPlainRecord(parsed.stats) || !isNonNegativeInt(parsed.stats.totalDraws) || !isNonNegativeInt(parsed.stats.pityCounter)) {

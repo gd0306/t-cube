@@ -4,6 +4,7 @@ import {
     isCollectibleOwned,
     type CollectibleBridge,
     type CollectibleDrawRecord,
+    type CollectibleOwnership,
     type CollectibleRarity,
     type CollectibleSnapshot,
     type CollectibleThemeId,
@@ -69,6 +70,14 @@ interface ModalSession {
     close(clearUnchosenPreview: boolean): void;
 }
 
+interface CodexSession {
+    backdrop: HTMLDivElement;
+    previousFocus: HTMLElement | null;
+    cleanupKeyListener: () => void;
+    render(): void;
+    close(): void;
+}
+
 interface CollectiblesController {
     snapshot: CollectibleSnapshot;
     previewThemeId: CollectibleThemeId | null;
@@ -76,6 +85,7 @@ interface CollectiblesController {
     busy: boolean;
     destroyed: boolean;
     modal: ModalSession | null;
+    codexModal: CodexSession | null;
     api: CollectiblesUIBridge;
     options: CollectiblesSectionOptions;
     renderGallery(): void;
@@ -136,12 +146,21 @@ function prefersReducedMotion(): boolean {
 }
 
 function featureTagsFor(spec: CollectibleThemeSpec): string[] {
-    const tags = ['半透科幻晶壳'];
+    const tags = ['软玻璃光学晶壳'];
     if (spec.hasInnerCore) tags.push('内部 3D 能量核');
     if (spec.hasOrbitalRings) tags.push('外溢轨道光环');
     if (spec.hasParticles) tags.push('悬浮星尘粒子');
     if (spec.hasFloatingWings) tags.push('四枚浮游光翼');
     return tags;
+}
+
+function formatEditionBadge(ownership: CollectibleOwnership | undefined): string | null {
+    if (!ownership || ownership.serialNumber === undefined) return null;
+    const serial = String(ownership.serialNumber).padStart(2, '0');
+    if (ownership.editionLimit !== undefined) {
+        return `#${serial}/${ownership.editionLimit}`;
+    }
+    return `#${serial}`;
 }
 
 /** Updates the glowing ticket count badge on the Appearance sidebar button. */
@@ -160,40 +179,44 @@ export function updateAppearanceNavBadge(tickets: number): void {
     }
 }
 
-/** Renders the Star-Dome Gacha & 5-tier Collectible Gallery section inside the given container. */
+/** Renders the owned collectible themes section with Codex & Gacha modal entry points. */
 export function renderCollectiblesSection(
     container: HTMLElement,
-    snapshot: CollectibleSnapshot,
+    initialSnapshot: CollectibleSnapshot,
     api: CollectiblesUIBridge,
     options: CollectiblesSectionOptions = {},
 ): CollectiblesSectionHandle {
-    const existing = controllers.get(container);
-    if (existing) {
-        existing.destroy();
-    }
+    controllers.get(container)?.destroy();
 
     const root = el('div', undefined, 'collectible-root');
     container.replaceChildren(root);
 
     const controller: CollectiblesController = {
-        snapshot: structuredClone(snapshot),
+        snapshot: structuredClone(initialSnapshot),
         previewThemeId: options.previewThemeId ?? null,
         localPreviewTimer: null,
         busy: false,
         destroyed: false,
         modal: null,
+        codexModal: null,
         api,
         options,
-        renderGallery: () => {
+        renderGallery() {
             if (controller.destroyed) return;
             renderGalleryInto(root, controller);
+            controller.codexModal?.render();
+            if (controller.modal?.phase.kind === 'ready') {
+                controller.modal.render();
+            }
         },
-        destroy: () => {
+        destroy() {
             if (controller.destroyed) return;
             controller.destroyed = true;
             clearLocalPreviewTimer(controller);
-            controller.modal?.close(true);
+            controller.modal?.close(false);
             controller.modal = null;
+            controller.codexModal?.close();
+            controller.codexModal = null;
             controllers.delete(container);
         },
     };
@@ -202,12 +225,14 @@ export function renderCollectiblesSection(
     controller.renderGallery();
 
     return {
-        update(nextSnapshot: CollectibleSnapshot, nextPreviewThemeId?: CollectibleThemeId | null) {
+        update(snapshot: CollectibleSnapshot, previewThemeId?: CollectibleThemeId | null) {
             if (controller.destroyed) return;
-            controller.snapshot = structuredClone(nextSnapshot);
-            if (nextPreviewThemeId !== undefined) {
-                clearLocalPreviewTimer(controller);
-                controller.previewThemeId = nextPreviewThemeId;
+            controller.snapshot = structuredClone(snapshot);
+            if (previewThemeId !== undefined) {
+                controller.previewThemeId = previewThemeId;
+                if (previewThemeId === null) {
+                    clearLocalPreviewTimer(controller);
+                }
             }
             controller.renderGallery();
         },
@@ -243,15 +268,14 @@ function setLocalPreview(controller: CollectiblesController, themeId: Collectibl
 
 function reportControllerError(controller: CollectiblesController, error: unknown): void {
     if (controller.destroyed) return;
-    if (controller.options.onError) {
-        controller.options.onError(error);
-    }
+    controller.options.onError?.(error);
 }
 
 function applyNewSnapshot(controller: CollectiblesController, next: CollectibleSnapshot): void {
     if (controller.destroyed) return;
-    controller.snapshot = structuredClone(next);
+    controller.snapshot = next;
     controller.options.onSnapshotChanged?.(next);
+    if (controller.destroyed) return;
     controller.renderGallery();
 }
 
@@ -296,20 +320,16 @@ async function equipTheme(controller: CollectiblesController, themeId: Collectib
 async function unequipToClassic(controller: CollectiblesController): Promise<void> {
     if (controller.destroyed || controller.busy) return;
     const isReadOnly = controller.snapshot.readOnlyError !== null;
-    const hasEquipped = !isReadOnly && controller.snapshot.effectiveEquippedThemeId !== null;
-    const hasPreview = controller.previewThemeId !== null;
-    if (!hasEquipped && !hasPreview) return;
-
     controller.busy = true;
     controller.renderGallery();
     try {
-        if (hasPreview) {
+        if (controller.previewThemeId !== null) {
             await controller.api.previewCollectible(null);
             if (controller.destroyed) return;
             clearLocalPreviewTimer(controller);
             controller.previewThemeId = null;
         }
-        if (hasEquipped) {
+        if (!isReadOnly && controller.snapshot.state.equippedThemeId !== null) {
             const next = await controller.api.equipCollectible(null);
             if (controller.destroyed) return;
             applyNewSnapshot(controller, next);
@@ -369,49 +389,152 @@ async function revealStorageFile(controller: CollectiblesController): Promise<vo
     }
 }
 
+function buildStatusRight(controller: CollectiblesController): HTMLDivElement {
+    const snap = controller.snapshot;
+    const isReadOnly = snap.readOnlyError !== null;
+    const effectiveEquipped = isReadOnly ? null : snap.effectiveEquippedThemeId;
+    const previewThemeId = controller.previewThemeId;
+
+    const statusRight = el('div', undefined, 'collectible-active-status');
+    if (previewThemeId !== null) {
+        const spec = collectibleSpec(previewThemeId);
+        const label = el('span', `当前预览：${spec.displayName}`, 'collectible-status-pill');
+        label.dataset.rarity = spec.rarity;
+        const stopBtn = btn(
+            '停止预览',
+            () => {
+                void startPreview(controller, null);
+            },
+            'collectible-stop-preview-btn',
+        );
+        stopBtn.disabled = controller.busy;
+        statusRight.append(label, stopBtn);
+    } else if (effectiveEquipped !== null) {
+        const spec = collectibleSpec(effectiveEquipped);
+        const label = el('span', `当前佩戴：${spec.displayName}`, 'collectible-status-pill');
+        label.dataset.rarity = spec.rarity;
+        statusRight.append(label);
+    } else {
+        statusRight.append(el('span', '当前：经典外观', 'collectible-classic-status'));
+    }
+    return statusRight;
+}
+
+function buildThemeCard(spec: CollectibleThemeSpec, controller: CollectiblesController): HTMLElement {
+    const snap = controller.snapshot;
+    const isReadOnly = snap.readOnlyError !== null;
+    const effectiveEquipped = isReadOnly ? null : snap.effectiveEquippedThemeId;
+    const previewThemeId = controller.previewThemeId;
+
+    const ownedEntry = snap.state.owned[spec.id];
+    const isOwned = Boolean(ownedEntry && ownedEntry.count > 0);
+    const ownedCountForSpec = ownedEntry?.count ?? 0;
+    const editionBadge = formatEditionBadge(ownedEntry);
+    const isEquipped = effectiveEquipped === spec.id;
+    const isPreviewing = previewThemeId === spec.id;
+
+    const card = el('article', undefined, 'collectible-card');
+    card.dataset.themeId = spec.id;
+    card.dataset.rarity = spec.rarity;
+    card.dataset.owned = isOwned ? 'true' : 'false';
+    card.dataset.equipped = isEquipped ? 'true' : 'false';
+    card.dataset.previewing = isPreviewing ? 'true' : 'false';
+    card.title = `${spec.displayName}（${spec.englishName}）：${spec.summary}`;
+
+    const top = el('div', undefined, 'collectible-card-top');
+    const rarityBadge = el('span', spec.rarity, 'collectible-rarity-badge');
+    rarityBadge.dataset.rarity = spec.rarity;
+    const meta = el(
+        'span',
+        isOwned ? (editionBadge ?? (ownedCountForSpec > 1 ? `×${ownedCountForSpec}` : '已拥有')) : '未拥有',
+        'collectible-card-meta',
+    );
+    top.append(rarityBadge, meta);
+
+    const name = el('div', spec.displayName, 'collectible-card-title');
+    const summary = el('p', spec.summary, 'collectible-card-summary');
+
+    let actionBtn: HTMLButtonElement;
+    if (isOwned) {
+        if (isEquipped) {
+            actionBtn = btn('已佩戴', () => {}, 'collectible-card-action');
+            actionBtn.dataset.state = 'equipped';
+            actionBtn.disabled = true;
+        } else {
+            actionBtn = btn(
+                '佩戴',
+                () => {
+                    void equipTheme(controller, spec.id);
+                },
+                'collectible-card-action',
+            );
+            actionBtn.dataset.state = 'owned';
+            actionBtn.disabled = isReadOnly || controller.busy;
+        }
+    } else if (isPreviewing) {
+        actionBtn = btn(
+            '停止预览',
+            () => {
+                void startPreview(controller, null);
+            },
+            'collectible-card-action',
+        );
+        actionBtn.dataset.state = 'previewing';
+        actionBtn.disabled = controller.busy;
+    } else {
+        actionBtn = btn(
+            '预览',
+            () => {
+                void startPreview(controller, spec.id);
+            },
+            'collectible-card-action',
+        );
+        actionBtn.dataset.state = 'locked';
+        actionBtn.disabled = controller.busy;
+    }
+
+    card.append(top, name, summary, actionBtn);
+    return card;
+}
+
 function renderGalleryInto(root: HTMLElement, controller: CollectiblesController): void {
     const snap = controller.snapshot;
     const isReadOnly = snap.readOnlyError !== null;
-    const drawTickets = isReadOnly ? 0 : Math.max(0, snap.state.drawTickets);
-    const hasTickets = drawTickets > 0;
     const effectiveEquipped = isReadOnly ? null : snap.effectiveEquippedThemeId;
     const previewThemeId = controller.previewThemeId;
-    const ownedCount = ORDERED_CATALOG.filter(spec => isCollectibleOwned(snap.state, spec.id)).length;
+    const ownedSpecs = ORDERED_CATALOG.filter(spec => isCollectibleOwned(snap.state, spec.id));
     const hasActivePresentation = previewThemeId !== null || effectiveEquipped !== null;
 
     const fragment = document.createDocumentFragment();
 
-    // Header row
+    // Header row (no outer ticket pill; codex + gacha buttons side by side)
     const headerRow = el('div', undefined, 'collectible-header');
     const headingWrap = el('div', undefined, 'collectible-heading');
     const titleRow = el('div', undefined, 'collectible-title-row');
-    titleRow.append(createSparkleIcon(), el('strong', '星穹抽卡 · 科幻收藏主题', 'collectible-title'));
+    titleRow.append(createSparkleIcon(), el('strong', '星穹收藏主题', 'collectible-title'));
     headingWrap.append(
         titleRow,
-        el('p', '通过抽卡解锁 5 档 3D 科幻能量主题，静置自动 0Hz 省电', 'collectible-subtitle'),
+        el('p', '通过星穹抽卡解锁 3D 科幻能量主题，静置自动 0Hz 省电', 'collectible-subtitle'),
     );
 
     const headerActions = el('div', undefined, 'collectible-header-actions');
-    const ticketPill = el(
-        'span',
-        hasTickets ? `免费首抽 × ${drawTickets}` : '抽卡次数 × 0',
-        'collectible-ticket-pill',
+    const codexBtn = btn(
+        '主题图鉴',
+        () => openCodexModal(controller),
+        'collectible-codex-btn',
     );
-    ticketPill.dataset.hasTickets = hasTickets ? 'true' : 'false';
-    ticketPill.setAttribute('aria-label', hasTickets ? `免费首抽 ${drawTickets} 次` : '当前抽卡次数为 0');
+    codexBtn.disabled = controller.codexModal !== null || controller.modal !== null;
+    codexBtn.title = '查看全部收藏主题并实时预览效果';
 
     const drawBtn = btn(
         '开启星穹抽卡',
         () => openGachaModal(controller),
         'collectible-draw-btn',
     );
-    drawBtn.disabled = isReadOnly || drawTickets === 0 || controller.modal !== null;
-    drawBtn.title = isReadOnly
-        ? '收藏存档处于只读保护模式，请先处理异常文件'
-        : hasTickets
-            ? '开启星穹抽卡揭晓仪式'
-            : '当前暂无可用抽卡次数';
-    headerActions.append(ticketPill, drawBtn);
+    drawBtn.disabled = controller.modal !== null;
+    drawBtn.title = '开启星穹抽卡与查看剩余抽卡机会';
+
+    headerActions.append(codexBtn, drawBtn);
     headerRow.append(headingWrap, headerActions);
     fragment.append(headerRow);
 
@@ -434,7 +557,7 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
             void reloadStore(controller);
         });
         reloadBtn.disabled = controller.busy;
-        const hint = el('span', '原文件未改动，仍可使用「试看 10 秒」体验效果', 'collectible-readonly-hint');
+        const hint = el('span', '原文件未改动，仍可在「主题图鉴」中使用「预览」体验效果', 'collectible-readonly-hint');
         bannerActions.append(revealBtn, reloadBtn, hint);
         banner.append(bannerActions);
         fragment.append(banner);
@@ -442,142 +565,147 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
 
     // Status row
     const statusRow = el('div', undefined, 'collectible-status-row');
-    statusRow.append(el('span', `收藏图鉴 (${ownedCount} / ${ORDERED_CATALOG.length})`, 'collectible-count'));
-    const statusRight = el('div', undefined, 'collectible-active-status');
-    if (previewThemeId !== null) {
-        const spec = collectibleSpec(previewThemeId);
-        const label = el('span', `当前试看：${spec.displayName}`, 'collectible-status-pill');
-        label.dataset.rarity = spec.rarity;
-        const stopBtn = btn(
-            '停止试看',
-            () => {
-                void startPreview(controller, null);
-            },
-            'collectible-stop-preview-btn',
-        );
-        stopBtn.disabled = controller.busy;
-        statusRight.append(label, stopBtn);
-    } else if (effectiveEquipped !== null) {
-        const spec = collectibleSpec(effectiveEquipped);
-        const label = el('span', `当前佩戴：${spec.displayName}`, 'collectible-status-pill');
-        label.dataset.rarity = spec.rarity;
-        statusRight.append(label);
-    } else {
-        statusRight.append(el('span', '当前：经典外观', 'collectible-classic-status'));
-    }
-    statusRow.append(statusRight);
+    statusRow.append(el('span', `已拥有主题 (${ownedSpecs.length})`, 'collectible-count'));
+    statusRow.append(buildStatusRight(controller));
     fragment.append(statusRow);
 
-    // 5-tier gallery cards in R < SR < SSR < UR < SP order
-    const grid = el('div', undefined, 'collectible-grid');
-    for (const spec of ORDERED_CATALOG) {
-        const ownedEntry = snap.state.owned[spec.id];
-        const isOwned = Boolean(ownedEntry && ownedEntry.count > 0);
-        const ownedCountForSpec = ownedEntry?.count ?? 0;
-        const isEquipped = effectiveEquipped === spec.id;
-        const isPreviewing = previewThemeId === spec.id;
-
-        const card = el('article', undefined, 'collectible-card');
-        card.dataset.themeId = spec.id;
-        card.dataset.rarity = spec.rarity;
-        card.dataset.owned = isOwned ? 'true' : 'false';
-        card.dataset.equipped = isEquipped ? 'true' : 'false';
-        card.dataset.previewing = isPreviewing ? 'true' : 'false';
-        card.title = `${spec.displayName}（${spec.englishName}）：${spec.summary}`;
-
-        const top = el('div', undefined, 'collectible-card-top');
-        const rarityBadge = el('span', spec.rarity, 'collectible-rarity-badge');
-        rarityBadge.dataset.rarity = spec.rarity;
-        const metaText = isOwned
-            ? (ownedCountForSpec > 1 ? `×${ownedCountForSpec}` : '已拥有')
-            : `${spec.dropWeight}%`;
-        const meta = el('span', metaText, 'collectible-card-meta');
-        meta.dataset.rarity = spec.rarity;
-        top.append(rarityBadge, meta);
-
-        const title = el('div', spec.displayName, 'collectible-card-title');
-        const summary = el('p', spec.summary, 'collectible-card-summary');
-
-        let actionBtn: HTMLButtonElement;
-        if (isOwned) {
-            if (isEquipped) {
-                actionBtn = btn('已佩戴', () => {}, 'collectible-card-action');
-                actionBtn.dataset.state = 'equipped';
-                actionBtn.dataset.rarity = spec.rarity;
-                actionBtn.disabled = true;
-            } else {
-                actionBtn = btn(
-                    '佩戴',
-                    () => {
-                        void equipTheme(controller, spec.id);
-                    },
-                    'collectible-card-action',
-                );
-                actionBtn.dataset.state = 'equip';
-                actionBtn.dataset.rarity = spec.rarity;
-                actionBtn.disabled = isReadOnly || controller.busy;
-            }
-        } else if (isPreviewing) {
-            actionBtn = btn(
-                '停止试看',
-                () => {
-                    void startPreview(controller, null);
-                },
-                'collectible-card-action',
-            );
-            actionBtn.dataset.state = 'previewing';
-            actionBtn.dataset.rarity = spec.rarity;
-            actionBtn.disabled = controller.busy;
-        } else {
-            actionBtn = btn(
-                '试看 10 秒',
-                () => {
-                    void startPreview(controller, spec.id);
-                },
-                'collectible-card-action',
-            );
-            actionBtn.dataset.state = 'preview';
-            actionBtn.dataset.rarity = spec.rarity;
-            // Preview remains available even in corrupt read-only mode.
-            actionBtn.disabled = controller.busy;
+    // Owned-only themes grid or sleek empty placeholder
+    if (ownedSpecs.length === 0) {
+        const emptyBox = el(
+            'div',
+            '暂未拥有收藏主题，点击「开启星穹抽卡」解锁，或在「主题图鉴」中提前预览。',
+            'collectible-empty-placeholder',
+        );
+        fragment.append(emptyBox);
+    } else {
+        const grid = el('div', undefined, 'collectible-grid collectible-owned-grid');
+        for (const spec of ownedSpecs) {
+            grid.append(buildThemeCard(spec, controller));
         }
-
-        card.append(top, title, summary, actionBtn);
-        grid.append(card);
+        fragment.append(grid);
     }
-    fragment.append(grid);
 
-    // Footer actions
-    const footer = el('div', undefined, 'collectible-footer');
-    const unequipBtn = btn(
-        '卸下收藏主题（恢复经典外观）',
-        () => {
-            void unequipToClassic(controller);
-        },
-        'collectible-unequip-btn',
-    );
-    unequipBtn.disabled = (!effectiveEquipped && previewThemeId === null) || controller.busy;
+    // Footer actions (only when owned themes exist or a collectible is active)
+    if (ownedSpecs.length > 0 || hasActivePresentation) {
+        const footer = el('div', undefined, 'collectible-footer');
+        const unequipBtn = btn(
+            '卸下收藏主题（恢复经典外观）',
+            () => {
+                void unequipToClassic(controller);
+            },
+            'collectible-unequip-btn',
+        );
+        unequipBtn.disabled = controller.busy || !hasActivePresentation;
 
-    const replayBtn = btn(
-        '重播桌面觉醒特效',
-        () => {
-            void replayAwakening(controller);
-        },
-        'collectible-replay-btn',
-    );
-    replayBtn.disabled = !hasActivePresentation || controller.busy;
+        const replayBtn = btn(
+            '重播桌面觉醒特效',
+            () => {
+                void replayAwakening(controller);
+            },
+            'collectible-replay-btn',
+        );
+        replayBtn.disabled = controller.busy || !hasActivePresentation;
 
-    footer.append(unequipBtn, replayBtn);
-    fragment.append(footer);
+        footer.append(unequipBtn, replayBtn);
+        fragment.append(footer);
+    }
 
     root.replaceChildren(fragment);
 }
 
+function openCodexModal(controller: CollectiblesController): void {
+    if (controller.destroyed || controller.codexModal || controller.modal) return;
+
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const backdrop = el('div', undefined, 'collectible-codex-backdrop');
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-labelledby', 'collectible-codex-title');
+
+    const card = el('div', undefined, 'collectible-codex-card');
+    const body = el('div', undefined, 'collectible-codex-body');
+    card.append(body);
+    backdrop.append(card);
+
+    backdrop.addEventListener('click', event => {
+        if (event.target === backdrop) {
+            session.close();
+        }
+    });
+
+    const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            session.close();
+        }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+
+    const session: CodexSession = {
+        backdrop,
+        previousFocus,
+        cleanupKeyListener: () => window.removeEventListener('keydown', onKeyDown, true),
+        render: () => renderCodexBody(controller, session, body),
+        close: () => {
+            session.cleanupKeyListener();
+            backdrop.remove();
+            if (controller.codexModal === session) {
+                controller.codexModal = null;
+            }
+            if (session.previousFocus && session.previousFocus.isConnected) {
+                session.previousFocus.focus();
+            }
+            if (!controller.destroyed) {
+                controller.renderGallery();
+            }
+        },
+    };
+
+    controller.codexModal = session;
+    document.body.append(backdrop);
+    session.render();
+    controller.renderGallery();
+}
+
+function renderCodexBody(
+    controller: CollectiblesController,
+    session: CodexSession,
+    body: HTMLElement,
+): void {
+    const ownedCount = ORDERED_CATALOG.filter(spec => isCollectibleOwned(controller.snapshot.state, spec.id)).length;
+    const fragment = document.createDocumentFragment();
+
+    const header = el('div', undefined, 'collectible-codex-header');
+    const headingWrap = el('div', undefined, 'collectible-codex-heading');
+    const title = el('h2', '主题图鉴', 'collectible-codex-title');
+    title.id = 'collectible-codex-title';
+    const subtitle = el(
+        'p',
+        `已收录 ${ownedCount} / ${ORDERED_CATALOG.length} · 未拥有主题可点击「预览」在桌面体验效果`,
+        'collectible-subtitle',
+    );
+    headingWrap.append(title, subtitle);
+
+    const headerRight = el('div', undefined, 'collectible-codex-actions');
+    headerRight.append(buildStatusRight(controller));
+    const closeBtn = btn('完成', () => session.close(), 'collectible-codex-close-btn');
+    headerRight.append(closeBtn);
+    header.append(headingWrap, headerRight);
+
+    const grid = el('div', undefined, 'collectible-grid collectible-codex-grid');
+    for (const spec of ORDERED_CATALOG) {
+        grid.append(buildThemeCard(spec, controller));
+    }
+
+    fragment.append(header, grid);
+    body.replaceChildren(fragment);
+}
+
 function openGachaModal(controller: CollectiblesController): void {
     if (controller.destroyed || controller.modal) return;
-    const isReadOnly = controller.snapshot.readOnlyError !== null;
-    const drawTickets = isReadOnly ? 0 : Math.max(0, controller.snapshot.state.drawTickets);
-    if (isReadOnly || drawTickets === 0) return;
+    if (controller.codexModal) {
+        controller.codexModal.close();
+    }
 
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const backdrop = el('div', undefined, 'gacha-modal-backdrop');
@@ -661,6 +789,10 @@ function renderModalBody(
     const fragment = document.createDocumentFragment();
 
     if (phase.kind === 'ready') {
+        const isReadOnly = controller.snapshot.readOnlyError !== null;
+        const tickets = isReadOnly ? 0 : Math.max(0, controller.snapshot.state.drawTickets);
+        const isStarterFreeDraw = !isReadOnly && tickets > 0 && controller.snapshot.state.stats.totalDraws === 0;
+
         const emblem = el('div', undefined, 'gacha-ready-emblem');
         emblem.append(createCubeEmblemIcon());
 
@@ -668,23 +800,29 @@ function renderModalBody(
         title.id = 'gacha-modal-title';
         const subtitle = el(
             'p',
-            '抽取 5 档 3D 多层能量魔方主题，立即在桌面预览觉醒特效',
+            '抽取 5 档 3D 多层能量魔方主题，揭晓时同步在桌面呈现觉醒特效',
             'gacha-modal-subtitle',
         );
 
-        const odds = el('div', undefined, 'gacha-odds-row');
+        const tiers = el('div', undefined, 'gacha-odds-row');
         for (const spec of ORDERED_CATALOG) {
-            const pill = el('span', `${spec.rarity} ${spec.dropWeight}%`, 'gacha-odds-pill');
+            const pill = el('span', spec.rarity, 'gacha-odds-pill');
             pill.dataset.rarity = spec.rarity;
-            odds.append(pill);
+            tiers.append(pill);
         }
 
-        fragment.append(emblem, title, subtitle, odds);
+        fragment.append(emblem, title, subtitle, tiers);
 
         if (session.errorMessage) {
             const errorBox = el('div', session.errorMessage, 'gacha-modal-error');
             errorBox.setAttribute('role', 'alert');
             fragment.append(errorBox);
+        } else if (isReadOnly) {
+            const warnBox = el('div', '收藏存档处于只读保护模式，请先处理异常文件后再抽卡', 'gacha-modal-error');
+            warnBox.setAttribute('role', 'alert');
+            fragment.append(warnBox);
+        } else if (tickets === 0) {
+            fragment.append(el('p', '当前暂无可用抽卡机会，更多获取方式敬请期待', 'gacha-empty-hint'));
         }
 
         const actions = el('div', undefined, 'gacha-modal-actions');
@@ -692,19 +830,21 @@ function renderModalBody(
         cancelBtn.disabled = session.drawing;
 
         const drawBtn = btn(
-            '消耗 1 次抽卡机会开启',
+            isStarterFreeDraw ? '免费开启首次星穹抽卡' : '开启星穹抽卡',
             () => {
                 void performGachaDraw(controller, session);
             },
             'gacha-btn-primary',
         );
-        const isReadOnly = controller.snapshot.readOnlyError !== null;
-        const tickets = isReadOnly ? 0 : controller.snapshot.state.drawTickets;
         drawBtn.disabled = session.drawing || isReadOnly || tickets === 0;
         if (session.drawing) {
             drawBtn.setAttribute('aria-busy', 'true');
         }
-        actions.append(cancelBtn, drawBtn);
+
+        const ticketsBadge = el('span', `剩余机会：${tickets}`, 'gacha-tickets-badge');
+        ticketsBadge.dataset.hasTickets = tickets > 0 ? 'true' : 'false';
+
+        actions.append(cancelBtn, drawBtn, ticketsBadge);
         fragment.append(actions);
         body.replaceChildren(fragment);
         if (!drawBtn.disabled) drawBtn.focus();
@@ -758,7 +898,7 @@ function renderModalBody(
         tagsRow.append(chip);
     }
 
-    const previewHint = el('p', '桌面立方体正在同步预览 3.4 秒觉醒特效', 'gacha-preview-hint');
+    const previewHint = el('p', '桌面立方体正在同步呈现觉醒特效', 'gacha-preview-hint');
 
     panel.append(badgeRow, nameBlock, summary, tagsRow, previewHint);
 
@@ -813,10 +953,11 @@ async function performGachaDraw(controller: CollectiblesController, session: Mod
         if (controller.destroyed || controller.modal !== session) return;
 
         applyNewSnapshot(controller, result.snapshot);
-        setLocalPreview(controller, result.record.themeId);
+        if (controller.destroyed || controller.modal !== session) return;
 
         const durationMs = controller.options.convergenceMs ?? DEFAULT_CONVERGENCE_MS;
         if (prefersReducedMotion() || durationMs <= 0) {
+            setLocalPreview(controller, result.record.themeId);
             session.drawing = false;
             session.phase = { kind: 'revealed', record: result.record };
             session.render();
@@ -830,6 +971,8 @@ async function performGachaDraw(controller: CollectiblesController, session: Mod
         session.convergenceTimer = setTimeout(() => {
             session.convergenceTimer = null;
             if (controller.destroyed || controller.modal !== session) return;
+            setLocalPreview(controller, result.record.themeId);
+            void controller.api.replayCollectibleAwakening().catch(() => {});
             session.phase = { kind: 'revealed', record: result.record };
             session.render();
         }, durationMs);

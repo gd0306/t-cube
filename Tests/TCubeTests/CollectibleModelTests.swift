@@ -349,4 +349,25 @@ struct CollectibleModelTests {
         editor.layoutSubtreeIfNeeded()
         #expect(editor.fittingSize.width > 0 && editor.fittingSize.height > 0)
     }
+
+    @Test func deferredDrawPreviewPersistsImmediatelyAndStartsOnReveal() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let store = CollectibleStore(url: fileURL, ledger: TestEntitlementLedger())
+        let model = CollectibleModel(store: store, previewDuration: .seconds(10))
+
+        #expect(model.isStarterFreeDrawAvailable == true)
+        let record = try model.performDraw(previewImmediately: false)
+        #expect(model.drawTickets == 0)
+        #expect(model.isStarterFreeDrawAvailable == false)
+        #expect(model.state.isOwned(record.themeId))
+        #expect(model.preview == nil)
+        #expect(model.activePresentation == nil)
+
+        model.previewTheme(record.themeId)
+        #expect(model.preview?.theme == record.themeId)
+        #expect(model.activePresentation?.theme == record.themeId)
+    }
 }

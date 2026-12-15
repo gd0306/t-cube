@@ -30,10 +30,20 @@ public struct StarterGrantRecord: Codable, Equatable, Sendable {
 public struct CollectibleOwnership: Codable, Equatable, Sendable {
     public var firstObtainedAt: Date
     public var count: Int
+    /// Reserved for future limited-edition numbered releases (e.g. SP #01/50).
+    public var serialNumber: Int?
+    public var editionLimit: Int?
 
-    public init(firstObtainedAt: Date, count: Int) {
+    public init(
+        firstObtainedAt: Date,
+        count: Int,
+        serialNumber: Int? = nil,
+        editionLimit: Int? = nil
+    ) {
         self.firstObtainedAt = firstObtainedAt
         self.count = count
+        self.serialNumber = serialNumber
+        self.editionLimit = editionLimit
     }
 }
 
@@ -596,7 +606,13 @@ public final class CollectibleStore: @unchecked Sendable {
         guard state.drawTickets >= 0,
               state.stats.totalDraws >= 0,
               state.stats.pityCounter >= 0,
-              state.owned.values.allSatisfy({ $0.count >= 0 }) else {
+              state.owned.values.allSatisfy({ ownership in
+                  ownership.count >= 0
+                      && (ownership.serialNumber.map { $0 >= 1 } ?? true)
+                      && (ownership.editionLimit.map { $0 >= 1 } ?? true)
+                      && (ownership.serialNumber == nil || ownership.editionLimit == nil
+                          || ownership.serialNumber! <= ownership.editionLimit!)
+              }) else {
             throw CollectibleStoreError.corruptFile
         }
 

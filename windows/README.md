@@ -116,9 +116,9 @@ Windows uses its own translucent cube and panel rendering. On macOS, Apple's Cle
 
 ### Five-tier sci-fi collectibles & Star-Dome Gacha
 
-Under **外观与主题 → 星穹抽卡 · 科幻收藏主题**, T-Cube adds five 3D sci-fi collectible tiers drawn locally via Node `crypto.randomInt` (`42%` **R** `量子冰晶` / Quantum Frost, `30%` **SR** `聚变熔核` / Fusion Core, `16%` **SSR** `雷霆超载` / Arc Overdrive, `9%` **UR** `星穹棱镜` / Astral Prism, `3%` **SP** `视界奇点` / Event Horizon). Each tier is built from shared Three.js WebGL2 layers (`outer-halo`, suspended `inner-core`, translucent Fresnel/shader `energy-shell`, plus overflowing `orbital-rings`, four `floating-wings` on `SP`, and `22` / `42` / `72` `THREE.Points` particles on `SSR`/`UR`/`SP`) within envelope radius `≤ 0.92`—avoiding heavy full-screen post-processing Bloom and keeping transparent edges clean. Hovering dims the cube center for icon legibility and directs `Arc Overdrive` arcs toward the pointer contact point.
+Under **外观与主题 → 星穹收藏主题**, T-Cube adds five 3D sci-fi collectible tiers drawn locally via Node `crypto.randomInt` (**R** `量子冰晶` / Quantum Frost, **SR** `聚变熔核` / Fusion Core, **SSR** `雷霆超载` / Arc Overdrive, **UR** `星穹棱镜` / Astral Prism, **SP** `视界奇点` / Event Horizon). Each tier is built from shared Three.js WebGL2 layers (`outer-halo`, suspended `inner-core`, pure-optical soft-glass Fresnel `energy-shell`, plus overflowing `orbital-rings`, four `floating-wings` on `SP`, and `22` / `42` / `72` `THREE.Points` particles on `SSR`/`UR`/`SP`) within envelope radius `≤ 0.92`—avoiding heavy full-screen post-processing Bloom and keeping transparent edges smooth and rounded. Hovering dims the cube center for icon legibility and directs `Arc Overdrive` arcs toward the pointer contact point.
 
-Each user receives `1` free starter draw (`免费首抽 × 1`) on first launch/upgrade, surfaced via a glowing badge on the **外观与主题** tab and a tray menu shortcut (`星穹抽卡（免费 1 次）`). Clicking **开启星穹抽卡** opens an embedded modal inside Settings (no extra persistent renderer process); **消耗 1 次抽卡机会开启** deducts the ticket and persists the draw atomically before the `2.6`-second convergence ceremony and `3.4`-second desktop awakening preview (skipped when reduced motion is active). Use **佩戴**, **卸下收藏主题（恢复经典外观）**, **重播桌面觉醒特效**, or **试看 10 秒** on unowned tiers. Switching to classic presets, custom colors, theme cycling, or **恢复默认外观** clears only the active collectible equip state without removing owned items.
+Each user receives a free starter draw on first launch/upgrade, surfaced via a glowing badge on the **外观与主题** tab and a tray menu shortcut (`星穹抽卡（免费 1 次）`). The settings card shows only owned themes alongside **主题图鉴** (full 5-tier codex with **预览** / **停止预览** on unowned tiers) and **开启星穹抽卡**. Clicking **开启星穹抽卡** opens an embedded modal inside Settings (no extra persistent renderer process) displaying **免费开启首次星穹抽卡** and remaining chances (`剩余机会：N`); triggering a draw deducts the ticket and persists ownership atomically before the `2.6`-second convergence ceremony and syncs the `3.4`-second desktop awakening burst at reveal (skipped when reduced motion is active). Use **佩戴**, **卸下收藏主题（恢复经典外观）**, or **重播桌面觉醒特效** on owned themes. Switching to classic presets, custom colors, theme cycling, or **恢复默认外观** clears only the active collectible equip state without removing owned items.
 
 ### Edge collapse and fullscreen hiding
 
@@ -183,7 +183,7 @@ Settings use a persistent sidebar with eight pages:
 | UI label | Purpose |
 | :--- | :--- |
 | **立方体入口** | Six faces and their launcher slots |
-| **外观与主题** | Material, classic themes, optical effects, cycling, and **星穹抽卡 · 科幻收藏主题** |
+| **外观与主题** | Material, classic themes, optical effects, cycling, and **星穹收藏主题** (owned themes, **主题图鉴** codex & preview, and **开启星穹抽卡**) |
 | **交互与位置** | Hover, size, rotation, face expansion and desktop placement |
 | **性能** | Idle power saving |
 | **AI 助手** | Local or remote models (DPAPI when available, restricted file otherwise), optional 7-day text archive, weekly digest schedule, and custom AI text actions |
@@ -197,7 +197,7 @@ Changes save immediately on appearance/launcher/interaction pages (while **跨�
 
 **配置与备份** offers validated import/export previews, automatic pre-import backups, manual restore and broken-launcher relinking. Configuration remains in `%APPDATA%\T-Cube\configuration.json`; session clipboard history is excluded. Display-input mappings have their own file and are excluded from launcher exports, as described below.
 
-Collectible inventory and gacha state live separately in `%APPDATA%\T-Cube\collectibles.json` and are excluded from configuration backups/imports. To prevent duplicate starter draws across reinstalls, upgrades, or `%APPDATA%\T-Cube` removal, Windows writes a secondary local anchor to `HKCU\Software\T-Cube\Collectibles` (`StarterGrantIssued`, `StarterGrantId`, `StarterGrantIssuedAt`) via `reg.exe` without shell interpolation (retained across uninstalls). Corrupt or unsupported-version `collectibles.json` files stay untouched in read-only protection mode (showing the file path, **在资源管理器中显示**, and **重新读取**, while keeping **试看 10 秒** available).
+Collectible inventory and gacha state live separately in `%APPDATA%\T-Cube\collectibles.json` and are excluded from configuration backups/imports. To prevent duplicate starter draws across reinstalls, upgrades, or `%APPDATA%\T-Cube` removal, Windows writes a secondary local anchor to `HKCU\Software\T-Cube\Collectibles` (`StarterGrantIssued`, `StarterGrantId`, `StarterGrantIssuedAt`) via `reg.exe` without shell interpolation (retained across uninstalls). Corrupt or unsupported-version `collectibles.json` files stay untouched in read-only protection mode (showing the file path, **在资源管理器中显示**, and **重新读取**, while keeping **主题图鉴** **预览** available).
 
 ### Login startup and updates
 

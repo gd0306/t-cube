@@ -173,10 +173,24 @@ test('gallery renders all 5 tiers in exact R < SR < SSR < UR < SP order with own
             );
         }, initial);
 
-        // Verify exact 5-tier order R < SR < SSR < UR < SP
-        const cards = page.locator('.collectible-card');
-        assert.equal(await cards.count(), 5);
-        const order = await cards.evaluateAll(elements =>
+        // Outer settings section only shows owned themes (2 owned) with no ticket pill or drop rates
+        const ownedCards = page.locator('#content .collectible-card');
+        assert.equal(await ownedCards.count(), 2);
+        const outerText = await page.locator('#content').innerText();
+        assert.match(outerText, /已拥有主题 \(2\)/);
+        assert.match(outerText, /当前佩戴：雷霆超载/);
+        assert.doesNotMatch(outerText, /免费首抽|抽卡次数|%|试看|10 秒/);
+        assert.match(await ownedCards.nth(0).innerText(), /×2/);
+        assert.equal(await ownedCards.nth(0).getByRole('button', { name: '佩戴' }).isEnabled(), true);
+        assert.equal(await ownedCards.nth(1).getByRole('button', { name: '已佩戴' }).isDisabled(), true);
+
+        // Open dedicated Theme Codex modal (主题图鉴) and verify exact 5-tier order R < SR < SSR < UR < SP
+        await page.getByRole('button', { name: '主题图鉴' }).click();
+        const codex = page.locator('.collectible-codex-backdrop');
+        await codex.waitFor();
+        const codexCards = codex.locator('.collectible-card');
+        assert.equal(await codexCards.count(), 5);
+        const order = await codexCards.evaluateAll(elements =>
             elements.map(el => ({
                 rarity: el.getAttribute('data-rarity'),
                 themeId: el.getAttribute('data-theme-id'),
@@ -191,35 +205,35 @@ test('gallery renders all 5 tiers in exact R < SR < SSR < UR < SP order with own
             { rarity: 'SP', themeId: 'eventHorizon', name: '视界奇点' },
         ]);
 
-        // Verify collection summary, equipped indicator, and card states
-        const text = await page.locator('#content').innerText();
-        assert.match(text, /收藏图鉴 \(2 \/ 5\)/);
-        assert.match(text, /当前佩戴：雷霆超载/);
-        assert.match(text, /免费首抽 × 1/);
-        assert.match(await cards.nth(0).innerText(), /×2/);
-        assert.equal(await cards.nth(0).getByRole('button', { name: '佩戴' }).isEnabled(), true);
-        assert.equal(await cards.nth(2).getByRole('button', { name: '已佩戴' }).isDisabled(), true);
-        assert.equal(await cards.nth(4).getByRole('button', { name: '试看 10 秒' }).isEnabled(), true);
+        // Codex hides drop percentages and uses 「预览」 / 「停止预览」 without exposing "10 秒"
+        const codexText = await codex.innerText();
+        assert.match(codexText, /已收录 2 \/ 5/);
+        assert.doesNotMatch(codexText, /%|试看|10 秒/);
+        assert.equal(await codexCards.nth(4).getByRole('button', { name: '预览' }).isEnabled(), true);
 
-        // Start preview on unowned SP theme
-        await cards.nth(4).getByRole('button', { name: '试看 10 秒' }).click();
-        await page.getByText('当前试看：视界奇点').waitFor();
-        assert.equal(await cards.nth(4).getByRole('button', { name: '停止试看' }).isVisible(), true);
+        // Start preview on unowned SP theme inside codex
+        await codexCards.nth(4).getByRole('button', { name: '预览' }).click();
+        await codex.getByText('当前预览：视界奇点').waitFor();
+        assert.equal(await codexCards.nth(4).getByRole('button', { name: '停止预览' }).isVisible(), true);
 
         // Stop preview and verify previously equipped SSR theme (雷霆超载) is restored
-        await cards.nth(4).getByRole('button', { name: '停止试看' }).click();
-        await page.getByText('当前佩戴：雷霆超载').waitFor();
-        assert.equal(await cards.nth(4).getByRole('button', { name: '试看 10 秒' }).isVisible(), true);
-        assert.equal(await cards.nth(4).getByRole('button', { name: '试看 10 秒' }).isEnabled(), true);
+        await codexCards.nth(4).getByRole('button', { name: '停止预览' }).click();
+        await codex.getByText('当前佩戴：雷霆超载').waitFor();
+        assert.equal(await codexCards.nth(4).getByRole('button', { name: '预览' }).isVisible(), true);
+        assert.equal(await codexCards.nth(4).getByRole('button', { name: '预览' }).isEnabled(), true);
         assert.deepEqual(await page.evaluate(() => (window as any).__calls.preview), ['eventHorizon', null]);
+
+        // Close codex and verify outer controls
+        await codex.getByRole('button', { name: '完成' }).click();
+        await codex.waitFor({ state: 'detached' });
 
         // Replay awakening
         await page.getByRole('button', { name: '重播桌面觉醒特效' }).click();
 
-        // Equip owned R theme
-        await cards.nth(0).getByRole('button', { name: '佩戴' }).click();
+        // Equip owned R theme directly from outer settings section
+        await ownedCards.nth(0).getByRole('button', { name: '佩戴' }).click();
         await page.getByText('当前佩戴：量子冰晶').waitFor();
-        assert.equal(await cards.nth(0).getByRole('button', { name: '已佩戴' }).isDisabled(), true);
+        assert.equal(await ownedCards.nth(0).getByRole('button', { name: '已佩戴' }).isDisabled(), true);
 
         // Unequip back to classic appearance
         await page.getByRole('button', { name: '卸下收藏主题（恢复经典外观）' }).click();
@@ -270,7 +284,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         });
 
         await page.evaluate(snap => {
-            const calls: any = { draw: 0, equip: [], preview: [] };
+            const calls: any = { draw: 0, equip: [], preview: [], replay: 0 };
             (window as any).__calls = calls;
             let resolveDraw!: (value: any) => void;
             let current = structuredClone(snap);
@@ -294,7 +308,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
                 previewCollectible: async (id: CollectibleThemeId | null) => {
                     calls.preview.push(id);
                 },
-                replayCollectibleAwakening: async () => {},
+                replayCollectibleAwakening: async () => { calls.replay += 1; },
                 reloadCollectibles: async () => structuredClone(current),
                 revealCollectiblesFile: async () => {},
                 onCollectibles: () => () => {},
@@ -327,19 +341,27 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
             );
         }, initial);
 
+        // Empty state before any theme is owned
+        assert.equal(await page.locator('#content .collectible-card').count(), 0);
+        assert.match(await page.locator('#content').innerText(), /暂未拥有收藏主题/);
+
         await page.getByRole('button', { name: '开启星穹抽卡' }).click();
         const modal = page.locator('.gacha-modal-backdrop');
         await modal.waitFor();
         assert.equal(await modal.getAttribute('data-phase'), 'ready');
 
-        const startBtn = page.getByRole('button', { name: '消耗 1 次抽卡机会开启' });
+        const readyText = await modal.innerText();
+        assert.match(readyText, /剩余机会：1/);
+        assert.doesNotMatch(readyText, /%/);
+
+        const startBtn = modal.getByRole('button', { name: '免费开启首次星穹抽卡' });
         await startBtn.click();
         // Rapid second click while in-flight must be ignored (disabled + locked)
         await startBtn.click({ force: true });
         assert.equal(await startBtn.isDisabled(), true);
         assert.equal(await page.evaluate(() => (window as any).__calls.draw), 1);
 
-        // Resolve backend draw -> enters converging phase -> transitions to revealed phase
+        // Resolve backend draw -> enters converging phase -> transitions to revealed phase (syncing awakening)
         await page.evaluate(() => (window as any).__resolveDraw());
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'converging');
         assert.equal(await modal.getAttribute('data-rarity'), 'SP');
@@ -356,7 +378,17 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
             draw: 1,
             equip: ['eventHorizon'],
             preview: [],
+            replay: 1,
         });
+
+        // After ticket is exhausted, user can still open Gacha modal to see 剩余机会：0 with disabled draw button
+        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await modal.waitFor();
+        assert.match(await modal.innerText(), /剩余机会：0/);
+        assert.match(await modal.innerText(), /更多获取方式敬请期待/);
+        assert.equal(await modal.getByRole('button', { name: '开启星穹抽卡' }).isDisabled(), true);
+        await modal.getByRole('button', { name: '暂不开启' }).click();
+        await modal.waitFor({ state: 'detached' });
 
         // Test 2: Reduced motion reveals instantly AND 放入图鉴 clears preview
         await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -408,7 +440,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         }, initial);
 
         await page.getByRole('button', { name: '开启星穹抽卡' }).click();
-        await page.getByRole('button', { name: '消耗 1 次抽卡机会开启' }).click();
+        await modal.getByRole('button', { name: '免费开启首次星穹抽卡' }).click();
         // Should be immediately revealed without waiting 2.6s!
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed', undefined, { timeout: 500 });
         assert.match(await modal.innerText(), /星穹棱镜/);
@@ -475,7 +507,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         });
 
         await page.getByRole('button', { name: '开启星穹抽卡' }).click();
-        await page.getByRole('button', { name: '消耗 1 次抽卡机会开启' }).click();
+        await modal.getByRole('button', { name: '免费开启首次星穹抽卡' }).click();
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed', undefined, { timeout: 500 });
         await page.keyboard.press('Escape');
         await modal.waitFor({ state: 'detached' });
@@ -559,17 +591,33 @@ test('read-only corrupt state disables draw/equip, shows path + reveal/reload bu
         const bannerText = await banner.innerText();
         assert.match(bannerText, /收藏存档文件已损坏/);
         assert.match(bannerText, /C:\\Users\\demo\\AppData\\Roaming\\T-Cube\\collectibles\.json/);
-        assert.equal(await page.getByRole('button', { name: '开启星穹抽卡' }).isDisabled(), true);
 
-        // 10s preview must stay enabled in read-only corrupt mode
-        const previewBtn = page.locator('.collectible-card').first().getByRole('button', { name: '试看 10 秒' });
+        // Opening Gacha modal in read-only mode disables the draw action and shows warning
+        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        const roModal = page.locator('.gacha-modal-backdrop');
+        await roModal.waitFor();
+        assert.equal(await roModal.getByRole('button', { name: '开启星穹抽卡' }).isDisabled(), true);
+        await roModal.getByRole('button', { name: '暂不开启' }).click();
+        await roModal.waitFor({ state: 'detached' });
+
+        // Preview in Theme Codex must stay enabled in read-only corrupt mode
+        await page.getByRole('button', { name: '主题图鉴' }).click();
+        const codex = page.locator('.collectible-codex-backdrop');
+        await codex.waitFor();
+        const previewBtn = codex.locator('.collectible-card').first().getByRole('button', { name: '预览' });
         assert.equal(await previewBtn.isEnabled(), true);
         await previewBtn.click();
+        await codex.getByRole('button', { name: '完成' }).click();
+        await codex.waitFor({ state: 'detached' });
 
         await page.getByRole('button', { name: '在资源管理器中显示' }).click();
         await page.getByRole('button', { name: '重新读取' }).click();
         await banner.waitFor({ state: 'detached' });
-        assert.equal(await page.getByRole('button', { name: '开启星穹抽卡' }).isEnabled(), true);
+        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await roModal.waitFor();
+        assert.equal(await roModal.getByRole('button', { name: '免费开启首次星穹抽卡' }).isEnabled(), true);
+        await roModal.getByRole('button', { name: '暂不开启' }).click();
+        await roModal.waitFor({ state: 'detached' });
 
         assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
             reveal: 1,
@@ -905,7 +953,7 @@ test('forced-colors light high contrast keeps gallery, banner, and gacha modal r
         assert.deepEqual(readyCheck.invisibleText, []);
 
         // Transition to revealed phase and re-check contrast
-        await page.getByRole('button', { name: '消耗 1 次抽卡机会开启' }).click();
+        await page.locator('.gacha-modal-backdrop').getByRole('button', { name: '免费开启首次星穹抽卡' }).click();
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed');
         const revealedCheck = await checkModalContrast();
         assert.deepEqual(revealedCheck.forcedNone, []);
@@ -1008,7 +1056,8 @@ test('destroy() prevents in-flight async IPC operations from leaking preview tim
             (window as any).__mountCase('preview');
         }, baseSnap);
 
-        await page.locator('.collectible-card[data-theme-id="eventHorizon"]').getByRole('button', { name: '试看 10 秒' }).click();
+        await page.getByRole('button', { name: '主题图鉴' }).click();
+        await page.locator('.collectible-codex-backdrop .collectible-card[data-theme-id="eventHorizon"]').getByRole('button', { name: '预览' }).click();
         await page.evaluate(() => {
             (window as any).__startTrackingTimers();
             (window as any).__handle.destroy();

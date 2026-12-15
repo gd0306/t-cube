@@ -42,12 +42,17 @@ private extension CollectibleRarity {
     }
 }
 
-/// Collection gallery card and gacha launch section embedded in Appearance settings.
+/// Owned collectible themes card and gacha/codex entry embedded in Appearance settings.
 struct CollectibleGalleryView: View {
     @ObservedObject var collectibles: CollectibleModel
     @State private var showsCeremonySheet = false
+    @State private var showsCodexSheet = false
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 5)
+    private let ownedColumns = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 10)]
+
+    private var ownedSpecs: [CollectibleThemeSpec] {
+        CollectibleCatalog.all.filter { collectibles.state.isOwned($0.id) }
+    }
 
     var body: some View {
         Section {
@@ -57,84 +62,78 @@ struct CollectibleGalleryView: View {
                     readOnlyBanner
                 }
                 galleryStatusRow
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(CollectibleCatalog.all, id: \.id) { spec in
-                        CollectibleTierCard(spec: spec, collectibles: collectibles)
+                if ownedSpecs.isEmpty {
+                    emptyOwnedPlaceholder
+                } else {
+                    LazyVGrid(columns: ownedColumns, spacing: 10) {
+                        ForEach(ownedSpecs, id: \.id) { spec in
+                            CollectibleTierCard(spec: spec, collectibles: collectibles)
+                        }
                     }
                 }
-                footerActions
+                if !ownedSpecs.isEmpty || collectibles.activePresentation != nil {
+                    footerActions
+                }
             }
             .padding(.vertical, 4)
         } header: {
-            Text("星穹抽卡")
+            Text("星穹收藏")
         }
         .sheet(isPresented: $showsCeremonySheet) {
             AstralGachaCeremonySheet(collectibles: collectibles)
         }
+        .sheet(isPresented: $showsCodexSheet) {
+            CollectibleCodexSheet(collectibles: collectibles)
+        }
     }
 
     private var headerRow: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkles")
                         .foregroundStyle(Color(red: 0.56, green: 0.62, blue: 1.0))
-                    Text("星穹抽卡 · 科幻收藏主题")
+                    Text("星穹收藏主题")
                         .font(.system(size: 14, weight: .semibold))
                 }
-                Text("通过抽卡解锁 5 档 3D 科幻能量主题，静置自动 0Hz 省电")
+                Text("通过星穹抽卡解锁 3D 科幻能量主题，静置自动 0Hz 省电")
                     .font(InterfaceTypography.detail)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            ticketPill
+            Button("主题图鉴") {
+                showsCodexSheet = true
+            }
+            .buttonStyle(.bordered)
+            .help("查看全部收藏主题并实时预览效果")
+
             Button("开启星穹抽卡") {
                 showsCeremonySheet = true
             }
             .buttonStyle(.borderedProminent)
-            .disabled(collectibles.isReadOnlyProtected || collectibles.drawTickets == 0)
-            .help(
-                collectibles.isReadOnlyProtected
-                    ? "收藏存档处于只读保护模式，请先处理异常文件"
-                    : (collectibles.drawTickets > 0 ? "开启星穹抽卡揭晓仪式" : "当前暂无可用抽卡次数")
-            )
+            .help("开启星穹抽卡与查看剩余抽卡机会")
         }
     }
 
-    private var ticketPill: some View {
-        let count = collectibles.drawTickets
-        let hasTickets = count > 0
-        return HStack(spacing: 5) {
-            Image(systemName: hasTickets ? "ticket.fill" : "ticket")
-                .font(.caption.weight(.semibold))
-            Text(hasTickets ? "免费首抽 × \(count)" : "抽卡次数 × 0")
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+    private var emptyOwnedPlaceholder: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "cube.transparent")
+                .foregroundStyle(.secondary)
+            Text("暂未拥有收藏主题，点击「开启星穹抽卡」解锁，或在「主题图鉴」中提前预览。")
+                .font(InterfaceTypography.detail)
+                .foregroundStyle(.secondary)
         }
-        .foregroundStyle(hasTickets ? Color.white : Color.secondary)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            Capsule().fill(
-                hasTickets
-                    ? AnyShapeStyle(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.34, green: 0.62, blue: 1.0),
-                                Color(red: 0.66, green: 0.40, blue: 1.0)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    : AnyShapeStyle(Color.secondary.opacity(0.14))
-            )
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color.secondary.opacity(0.06))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(Color.secondary.opacity(0.14), lineWidth: 1)
+                )
         )
-        .shadow(
-            color: hasTickets ? Color(red: 0.45, green: 0.55, blue: 1.0).opacity(0.45) : .clear,
-            radius: 6,
-            y: 1
-        )
-        .accessibilityLabel(hasTickets ? "免费首抽 \(count) 次" : "当前抽卡次数为 0")
     }
 
     private var readOnlyBanner: some View {
@@ -142,7 +141,7 @@ struct CollectibleGalleryView: View {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
-                Text(collectibles.isReadOnlyProtected ? "收藏存档处于只读保护模式" : "无法加载收藏存档")
+                Text(collectibles.isReadOnlyProtected ? "收藏存档处于只读保护模式" : "无法保存或读取收藏存档")
                     .font(.system(size: 13, weight: .semibold))
             }
             if let message = collectibles.loadErrorMessage {
@@ -165,7 +164,7 @@ struct CollectibleGalleryView: View {
                 .controlSize(.small)
                 Spacer(minLength: 0)
                 if collectibles.isReadOnlyProtected {
-                    Text("原文件未改动，仍可使用「试看 10 秒」体验效果")
+                    Text("原文件未改动，仍可在「主题图鉴」中使用「预览」体验效果")
                         .font(InterfaceTypography.detail)
                         .foregroundStyle(.secondary)
                 }
@@ -185,34 +184,39 @@ struct CollectibleGalleryView: View {
 
     private var galleryStatusRow: some View {
         HStack(spacing: 8) {
-            Text("收藏图鉴 (\(collectibles.state.ownedCount) / \(CollectibleCatalog.all.count))")
+            Text("已拥有主题 (\(ownedSpecs.count))")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
             Spacer(minLength: 8)
-            if let preview = collectibles.preview {
-                let spec = CollectibleCatalog.spec(for: preview.theme)
-                HStack(spacing: 6) {
-                    Text("当前试看：\(spec.displayName)")
-                        .font(InterfaceTypography.detail.weight(.medium))
-                        .foregroundStyle(spec.rarity.accentColor)
-                    Button("停止试看") {
-                        collectibles.previewTheme(nil)
-                    }
-                    .controlSize(.mini)
-                }
-            } else if let equipped = collectibles.state.effectiveEquippedThemeID {
-                let spec = CollectibleCatalog.spec(for: equipped)
-                Text("当前佩戴：\(spec.displayName)")
+            activeStatusBadge
+        }
+    }
+
+    @ViewBuilder
+    private var activeStatusBadge: some View {
+        if let preview = collectibles.preview {
+            let spec = CollectibleCatalog.spec(for: preview.theme)
+            HStack(spacing: 6) {
+                Text("当前预览：\(spec.displayName)")
                     .font(InterfaceTypography.detail.weight(.medium))
                     .foregroundStyle(spec.rarity.accentColor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(spec.rarity.accentColor.opacity(0.14), in: Capsule())
-            } else {
-                Text("当前：经典外观")
-                    .font(InterfaceTypography.detail)
-                    .foregroundStyle(.secondary)
+                Button("停止预览") {
+                    collectibles.previewTheme(nil)
+                }
+                .controlSize(.mini)
             }
+        } else if let equipped = collectibles.state.effectiveEquippedThemeID {
+            let spec = CollectibleCatalog.spec(for: equipped)
+            Text("当前佩戴：\(spec.displayName)")
+                .font(InterfaceTypography.detail.weight(.medium))
+                .foregroundStyle(spec.rarity.accentColor)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(spec.rarity.accentColor.opacity(0.14), in: Capsule())
+        } else {
+            Text("当前：经典外观")
+                .font(InterfaceTypography.detail)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -235,16 +239,75 @@ struct CollectibleGalleryView: View {
     }
 }
 
+/// Dedicated modal codex showing all 5 collectible tiers with preview and equip controls.
+private struct CollectibleCodexSheet: View {
+    @ObservedObject var collectibles: CollectibleModel
+    @Environment(\.dismiss) private var dismiss
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 5)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("主题图鉴")
+                        .font(.system(size: 18, weight: .semibold))
+                    Text("已收录 \(collectibles.state.ownedCount) / \(CollectibleCatalog.all.count) · 未拥有主题可点击「预览」在桌面体验效果")
+                        .font(InterfaceTypography.detail)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                if let preview = collectibles.preview {
+                    let spec = CollectibleCatalog.spec(for: preview.theme)
+                    HStack(spacing: 6) {
+                        Text("当前预览：\(spec.displayName)")
+                            .font(InterfaceTypography.detail.weight(.medium))
+                            .foregroundStyle(spec.rarity.accentColor)
+                        Button("停止预览") {
+                            collectibles.previewTheme(nil)
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                Button("完成") {
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+            }
+
+            LazyVGrid(columns: columns, spacing: 10) {
+                ForEach(CollectibleCatalog.all, id: \.id) { spec in
+                    CollectibleTierCard(spec: spec, collectibles: collectibles)
+                }
+            }
+        }
+        .padding(22)
+        .frame(width: 760)
+    }
+}
+
 private struct CollectibleTierCard: View {
     let spec: CollectibleThemeSpec
     @ObservedObject var collectibles: CollectibleModel
+
+    private var ownership: CollectibleOwnership? {
+        collectibles.state.owned[spec.id.rawValue]
+    }
 
     private var isOwned: Bool {
         collectibles.state.isOwned(spec.id)
     }
 
     private var ownedCount: Int {
-        collectibles.state.owned[spec.id.rawValue]?.count ?? 0
+        ownership?.count ?? 0
+    }
+
+    private var editionBadge: String? {
+        guard let serial = ownership?.serialNumber else { return nil }
+        if let limit = ownership?.editionLimit {
+            return String(format: "#%02d/%d", serial, limit)
+        }
+        return String(format: "#%02d", serial)
     }
 
     private var isEquipped: Bool {
@@ -266,12 +329,12 @@ private struct CollectibleTierCard: View {
                     .background(spec.rarity.badgeGradient, in: Capsule())
                 Spacer(minLength: 0)
                 if isOwned {
-                    Text(ownedCount > 1 ? "×\(ownedCount)" : "已拥有")
+                    Text(editionBadge ?? (ownedCount > 1 ? "×\(ownedCount)" : "已拥有"))
                         .font(.system(size: 10, weight: .medium).monospacedDigit())
                         .foregroundStyle(spec.rarity.accentColor)
                 } else {
-                    Text("\(spec.dropWeight)%")
-                        .font(.system(size: 10).monospacedDigit())
+                    Text("未拥有")
+                        .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -345,7 +408,7 @@ private struct CollectibleTierCard: View {
                 .frame(maxWidth: .infinity)
             }
         } else if isPreviewing {
-            Button("停止试看") {
+            Button("停止预览") {
                 collectibles.previewTheme(nil)
             }
             .controlSize(.small)
@@ -353,7 +416,7 @@ private struct CollectibleTierCard: View {
             .tint(spec.rarity.accentColor)
             .frame(maxWidth: .infinity)
         } else {
-            Button("试看 10 秒") {
+            Button("预览") {
                 collectibles.previewTheme(spec.id)
             }
             .controlSize(.small)
@@ -386,6 +449,13 @@ private struct AstralGachaCeremonySheet: View {
         envReduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
+    private var drawButtonTitle: String {
+        if collectibles.isStarterFreeDrawAvailable {
+            return "免费开启首次星穹抽卡"
+        }
+        return "开启星穹抽卡"
+    }
+
     var body: some View {
         ZStack {
             cosmicBackground
@@ -401,7 +471,7 @@ private struct AstralGachaCeremonySheet: View {
             }
             .padding(28)
         }
-        .frame(width: 480, height: 390)
+        .frame(width: 500, height: 400)
         .onDisappear {
             animationTask?.cancel()
             if !didChooseAction {
@@ -466,7 +536,7 @@ private struct AstralGachaCeremonySheet: View {
                 Text("星穹祈愿 · 科幻收藏池")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(.white)
-                Text("抽取 5 档 3D 多层能量魔方主题，立即在桌面预览觉醒特效")
+                Text("抽取 5 档 3D 多层能量魔方主题，揭晓时同步在桌面呈现觉醒特效")
                     .font(.callout)
                     .foregroundStyle(.white.opacity(0.75))
                     .multilineTextAlignment(.center)
@@ -474,10 +544,10 @@ private struct AstralGachaCeremonySheet: View {
 
             HStack(spacing: 8) {
                 ForEach(CollectibleCatalog.all, id: \.id) { spec in
-                    Text("\(spec.rarity.rawValue) \(spec.dropWeight)%")
-                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    Text(spec.rarity.rawValue)
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(spec.rarity.accentColor)
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 3)
                         .background(spec.rarity.accentColor.opacity(0.14), in: Capsule())
                 }
@@ -488,23 +558,40 @@ private struct AstralGachaCeremonySheet: View {
                     .font(InterfaceTypography.detail)
                     .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
+            } else if collectibles.isReadOnlyProtected {
+                Text("收藏存档处于只读保护模式，请先处理异常文件后再抽卡")
+                    .font(InterfaceTypography.detail)
+                    .foregroundStyle(.orange)
+                    .multilineTextAlignment(.center)
+            } else if collectibles.drawTickets == 0 {
+                Text("当前暂无可用抽卡机会，更多获取方式敬请期待")
+                    .font(InterfaceTypography.detail)
+                    .foregroundStyle(.white.opacity(0.62))
+                    .multilineTextAlignment(.center)
             }
 
             Spacer(minLength: 4)
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Button("暂不开启") {
                     dismiss()
                 }
                 .buttonStyle(.bordered)
                 .tint(.white.opacity(0.8))
 
-                Button("消耗 1 次抽卡机会开启") {
+                Button(drawButtonTitle) {
                     startDraw()
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color(red: 0.42, green: 0.58, blue: 1.0))
                 .disabled(collectibles.isDrawing || collectibles.drawTickets == 0 || collectibles.isReadOnlyProtected)
+
+                Text("剩余机会：\(collectibles.drawTickets)")
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(collectibles.drawTickets > 0 ? Color.white.opacity(0.92) : Color.white.opacity(0.55))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.white.opacity(0.10), in: Capsule())
             }
         }
     }
@@ -583,7 +670,7 @@ private struct AstralGachaCeremonySheet: View {
 
             featureTags(for: spec)
 
-            Text("桌面立方体正在同步预览 3.4 秒觉醒特效")
+            Text("桌面立方体正在同步呈现觉醒特效")
                 .font(InterfaceTypography.detail)
                 .foregroundStyle(.white.opacity(0.62))
 
@@ -612,7 +699,7 @@ private struct AstralGachaCeremonySheet: View {
     @ViewBuilder
     private func featureTags(for spec: CollectibleThemeSpec) -> some View {
         let tags: [String] = [
-            "半透科幻晶壳",
+            "软玻璃光学晶壳",
             spec.hasInnerCore ? "内部 3D 能量核" : nil,
             spec.hasOrbitalRings ? "外溢轨道光环" : nil,
             spec.hasParticles ? "悬浮星尘粒子" : nil,
@@ -636,7 +723,7 @@ private struct AstralGachaCeremonySheet: View {
         errorMessage = nil
         do {
             // Persist ticket deduction & ownership before any reveal animation plays (anti-SL).
-            let record = try collectibles.performDraw()
+            let record = try collectibles.performDraw(previewImmediately: reduceMotion)
             if reduceMotion {
                 phase = .revealed(record)
                 return
@@ -660,6 +747,7 @@ private struct AstralGachaCeremonySheet: View {
                     return
                 }
                 guard !Task.isCancelled else { return }
+                collectibles.previewTheme(record.themeId)
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
                     phase = .revealed(record)
                 }

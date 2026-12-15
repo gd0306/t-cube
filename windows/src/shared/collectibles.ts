@@ -50,6 +50,9 @@ export interface StarterGrantRecord {
 export interface CollectibleOwnership {
     firstObtainedAt: string;
     count: number;
+    /** Reserved for future limited-edition numbered releases (e.g. SP #01/50). */
+    serialNumber?: number;
+    editionLimit?: number;
 }
 
 export interface CollectibleStats {

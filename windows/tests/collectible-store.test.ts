@@ -563,3 +563,38 @@ test('ConfigurationArchiveStore backup and restore leave collectibles.json isola
         assert.deepEqual(await readFile(collectiblesPath), beforeBytes);
     });
 });
+
+test('ownership optional serialNumber and editionLimit round-trip and validate bounds', async () => {
+    await withTempDir(async dir => {
+        const filePath = path.join(dir, 'collectibles.json');
+        const limitedPayload = {
+            version: 1,
+            starterGrant: { issued: true, grantId: 'g-1', issuedAt: '2026-12-15T00:00:00Z' },
+            drawTickets: 0,
+            equippedThemeId: 'eventHorizon',
+            owned: {
+                eventHorizon: {
+                    firstObtainedAt: '2026-12-15T00:00:00Z',
+                    count: 1,
+                    serialNumber: 7,
+                    editionLimit: 50,
+                },
+            },
+            stats: { totalDraws: 1, pityCounter: 0 },
+            history: [],
+        };
+        await writeFile(filePath, JSON.stringify(limitedPayload, null, 2), 'utf8');
+
+        const store = new CollectibleStore(filePath, { ledger: new InMemoryEntitlementLedger() });
+        const snap = await store.loadOrBootstrap();
+        assert.equal(snap.readOnlyError, null);
+        assert.equal(snap.state.owned.eventHorizon?.serialNumber, 7);
+        assert.equal(snap.state.owned.eventHorizon?.editionLimit, 50);
+
+        const invalidPayload = structuredClone(limitedPayload);
+        invalidPayload.owned.eventHorizon.serialNumber = 51;
+        await writeFile(filePath, JSON.stringify(invalidPayload, null, 2), 'utf8');
+        const invalidSnap = await new CollectibleStore(filePath, { ledger: new InMemoryEntitlementLedger() }).loadOrBootstrap();
+        assert.notEqual(invalidSnap.readOnlyError, null);
+    });
+});

@@ -601,6 +601,101 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 10px;
 }
+.collectible-owned-grid {
+    grid-template-columns: repeat(auto-fill, minmax(156px, 210px));
+}
+.collectible-empty-placeholder {
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--control);
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--muted);
+}
+.collectible-codex-btn {
+    padding: 7px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+.collectible-codex-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1150;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: #05081499;
+    backdrop-filter: blur(10px);
+}
+.collectible-codex-card {
+    width: min(820px, calc(100vw - 48px));
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+    border-radius: 16px;
+    border: 1px solid var(--line);
+    background: var(--surface, var(--panel, #171a24));
+    color: var(--ink);
+    box-shadow: 0 24px 72px #00000073;
+}
+.collectible-codex-body {
+    padding: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.collectible-codex-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.collectible-codex-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.collectible-codex-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--ink);
+}
+.collectible-codex-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.collectible-codex-close-btn {
+    padding: 6px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+.gacha-tickets-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    color: #ffffffeb;
+    background: #ffffff1a;
+    border: 1px solid #ffffff26;
+    white-space: nowrap;
+}
+.gacha-tickets-badge[data-has-tickets='false'] {
+    color: #ffffff8c;
+    background: #ffffff0e;
+}
+.gacha-empty-hint {
+    margin: 0;
+    font-size: 12.5px;
+    color: #ffffff9e;
+}
 .collectible-card {
     display: flex;
     flex-direction: column;
@@ -734,9 +829,11 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
 }
 .gacha-modal-card {
     position: relative;
-    overflow: hidden;
-    width: min(500px, calc(100vw - 48px));
+    overflow-x: hidden;
+    overflow-y: auto;
+    width: min(520px, calc(100vw - 48px));
     min-height: 390px;
+    max-height: calc(100vh - 48px);
     border-radius: 18px;
     border: 1px solid #ffffff2b;
     background: #0c1020;
@@ -1009,6 +1106,9 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
 @media (forced-colors: active) {
     .collectible-readonly-banner,
     .collectible-card,
+    .collectible-empty-placeholder,
+    .collectible-codex-backdrop,
+    .collectible-codex-card,
     .collectible-storage-path,
     .gacha-modal-backdrop,
     .gacha-modal-card,
@@ -1019,6 +1119,7 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
         box-shadow: none;
         backdrop-filter: none;
     }
+    .collectible-codex-card,
     .gacha-modal-card {
         border: 2px solid ButtonText;
     }
@@ -1057,6 +1158,8 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     .collectible-readonly-hint,
     .gacha-modal-title,
     .gacha-modal-subtitle,
+    .gacha-empty-hint,
+    .collectible-codex-title,
     .gacha-burst-label,
     .gacha-reveal-title,
     .gacha-reveal-english,
@@ -1067,6 +1170,7 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     .collectible-rarity-badge,
     .collectible-ticket-pill,
     .collectible-status-pill,
+    .gacha-tickets-badge,
     .gacha-odds-pill,
     .gacha-feature-tag {
         border: 1px solid ButtonText;
@@ -1084,6 +1188,8 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
         text-shadow: none;
     }
     .collectible-draw-btn,
+    .collectible-codex-btn,
+    .collectible-codex-close-btn,
     .gacha-btn-primary,
     .gacha-btn-secondary,
     .collectible-card-action {
@@ -1093,6 +1199,8 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
         box-shadow: none;
     }
     .collectible-draw-btn:disabled,
+    .collectible-codex-btn:disabled,
+    .collectible-codex-close-btn:disabled,
     .gacha-btn-primary:disabled,
     .gacha-btn-secondary:disabled,
     .collectible-card-action:disabled {

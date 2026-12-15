@@ -86,6 +86,10 @@ final class CollectibleModel: ObservableObject {
         isReadOnlyProtected ? 0 : max(0, state.drawTickets)
     }
 
+    var isStarterFreeDrawAvailable: Bool {
+        !isReadOnlyProtected && drawTickets > 0 && state.stats.totalDraws == 0
+    }
+
     var activePresentation: ActiveCollectiblePresentation? {
         if let preview {
             return preview
@@ -101,7 +105,7 @@ final class CollectibleModel: ObservableObject {
     }
 
     @discardableResult
-    func performDraw() throws -> CollectibleDrawRecord {
+    func performDraw(previewImmediately: Bool = true) throws -> CollectibleDrawRecord {
         guard !isDrawing else {
             throw CollectibleStoreError.noTicketsAvailable
         }
@@ -118,7 +122,9 @@ final class CollectibleModel: ObservableObject {
         let (updatedState, record) = try store.draw()
         state = updatedState
         loadErrorMessage = nil
-        startPreviewPresentation(for: record.themeId, updateAwakeningEpoch: true)
+        if previewImmediately {
+            startPreviewPresentation(for: record.themeId, updateAwakeningEpoch: true)
+        }
         return record
     }
 
