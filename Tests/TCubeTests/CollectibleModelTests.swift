@@ -107,7 +107,7 @@ struct CollectibleModelTests {
 
         #expect(!model.isReadOnlyProtected)
         #expect(model.loadErrorMessage == nil)
-        #expect(model.drawTickets == 1)
+        #expect(model.drawTickets == 3)
         #expect(model.state.starterGrant.issued == true)
         #expect(model.state.owned.isEmpty)
         #expect(model.activePresentation == nil)
@@ -115,7 +115,7 @@ struct CollectibleModelTests {
         clock.value = 512.5
         let record = try model.performDraw()
 
-        #expect(model.drawTickets == 0)
+        #expect(model.drawTickets == 2)
         #expect(model.state.isOwned(record.themeId))
         #expect(model.state.stats.totalDraws == 1)
         #expect(model.state.history == [record])
@@ -123,13 +123,15 @@ struct CollectibleModelTests {
         #expect(model.activePresentation?.theme == record.themeId)
         #expect(model.activePresentation?.isAwakening(at: 512.5, reducedMotion: false) == true)
 
+        _ = try model.performDraw()
+        _ = try model.performDraw()
         #expect(throws: CollectibleStoreError.noTicketsAvailable) {
             _ = try model.performDraw()
         }
         #expect(model.drawTickets == 0)
     }
 
-    @Test func rapidDoubleDrawOnlySucceedsOnceAndNeverDropsBelowZero() throws {
+    @Test func rapidDrawsNeverExceedStarterGrantOrDropBelowZero() throws {
         let dir = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -138,11 +140,11 @@ struct CollectibleModelTests {
             ledger: TestEntitlementLedger()
         )
         let model = CollectibleModel(store: store)
-        #expect(model.drawTickets == 1)
+        #expect(model.drawTickets == 3)
 
         var successes = 0
         var failures = 0
-        for _ in 0..<2 {
+        for _ in 0..<4 {
             do {
                 _ = try model.performDraw()
                 successes += 1
@@ -151,10 +153,10 @@ struct CollectibleModelTests {
             }
         }
 
-        #expect(successes == 1)
+        #expect(successes == 3)
         #expect(failures == 1)
         #expect(model.drawTickets == 0)
-        #expect(model.state.stats.totalDraws == 1)
+        #expect(model.state.stats.totalDraws == 3)
     }
 
     @Test func previewingUnownedThemeRestoresPreviouslyEquippedCollectible() async throws {
@@ -299,7 +301,7 @@ struct CollectibleModelTests {
         #expect(model.state.effectiveEquippedThemeID == .fusionCore)
     }
 
-    @Test func statusMenuShowsStarterDrawEntryOnlyWhenTicketsPositive() throws {
+    @Test func statusMenuOmitsFreeDrawPromptItem() throws {
         _ = NSApplication.shared
         let target = CollectibleMenuTarget()
         let action = #selector(CollectibleMenuTarget.handleAction(_:))
@@ -319,15 +321,7 @@ struct CollectibleModelTests {
             placementMenu: CubePlacementMenu(selection: { _ in })
         )
 
-        StatusMenuLayout.updateCollectibleEntry(in: menu, tickets: 1)
-        let entry = try #require(menu.item(withTitle: "星穹祈愿（免费 1 次）"))
-        #expect(!entry.isHidden)
-        let entryAction = try #require(entry.action)
-        #expect(NSApp.sendAction(entryAction, to: entry.target, from: entry))
-        #expect(target.invokedTitles == ["星穹祈愿（免费 1 次）"])
-
-        StatusMenuLayout.updateCollectibleEntry(in: menu, tickets: 0)
-        #expect(entry.isHidden)
+        #expect(menu.items.allSatisfy { !$0.title.contains("星穹祈愿") })
     }
 
     @Test func galleryAndEditorLayoutRenderCleanlyWithIsolatedStore() throws {
@@ -338,7 +332,7 @@ struct CollectibleModelTests {
         let appModel = AppModel(store: ConfigurationStore(url: dir.appendingPathComponent("configuration.json")))
         defer { appModel.stopThemeCycle() }
 
-        #expect(appModel.collectibles.drawTickets == 1)
+        #expect(appModel.collectibles.drawTickets == 3)
 
         let navigation = SettingsNavigation()
         navigation.select(.appearance)
@@ -360,7 +354,7 @@ struct CollectibleModelTests {
 
         #expect(model.isStarterFreeDrawAvailable == true)
         let record = try model.performDraw(previewImmediately: false)
-        #expect(model.drawTickets == 0)
+        #expect(model.drawTickets == 2)
         #expect(model.isStarterFreeDrawAvailable == false)
         #expect(model.state.isOwned(record.themeId))
         #expect(model.preview == nil)
@@ -426,18 +420,18 @@ struct CollectibleModelTests {
             deviceID: "TC-M-AQD5-N770-KYT3-N",
             grantClient: mockClient
         )
-        #expect(model.drawTickets == 1) // Starter grant
+        #expect(model.drawTickets == 3) // Starter grant
 
         // First sync: credits +3 locally even though ack fails, and activates unseen grant red dot.
         let added1 = await model.syncRemoteGrants(silent: false)
         #expect(added1 == 3)
-        #expect(model.drawTickets == 4)
+        #expect(model.drawTickets == 6)
         #expect(model.hasUnseenGrantBadge == true)
         #expect(model.state.appliedGrantIds == ["grt_alpha"])
         #expect(model.grantSyncIsError == false)
         #expect(model.grantSyncStatus?.contains("+3") == true)
 
-        // Clicking「星穹觉醒」clears the red dot durably.
+        // Clicking「星穹祈愿」clears the red dot durably.
         model.markGrantBadgeSeen()
         #expect(model.hasUnseenGrantBadge == false)
 
@@ -445,7 +439,7 @@ struct CollectibleModelTests {
         await mockClient.setShouldFailAck(false)
         let added2 = await model.syncRemoteGrants(silent: false)
         #expect(added2 == 0)
-        #expect(model.drawTickets == 4)
+        #expect(model.drawTickets == 6)
         #expect(model.hasUnseenGrantBadge == false)
         #expect(await mockClient.lastClaimAppliedIDs == ["grt_alpha"])
         #expect(model.grantSyncStatus == "当前暂无新的下发权益")
@@ -456,7 +450,7 @@ struct CollectibleModelTests {
         )
         let added3 = await model.syncRemoteGrants(silent: true)
         #expect(added3 == 2)
-        #expect(model.drawTickets == 6)
+        #expect(model.drawTickets == 8)
         #expect(model.hasUnseenGrantBadge == true)
         #expect(await mockClient.ackedGrantIDs.last == ["grt_beta"])
     }

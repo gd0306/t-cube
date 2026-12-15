@@ -564,7 +564,7 @@ export class CollectibleStore {
                 grantId,
                 issuedAt: timestamp,
             },
-            drawTickets: 1,
+            drawTickets: 3,
             equippedThemeId: null,
             owned: {},
             stats: { totalDraws: 0, pityCounter: 0 },
@@ -627,7 +627,7 @@ export class CollectibleStore {
                 grantId,
                 issuedAt: timestamp,
             };
-            updated.drawTickets += 1;
+            updated.drawTickets += 3;
         }
 
         await atomicWriteJSON(this.filePath, updated);

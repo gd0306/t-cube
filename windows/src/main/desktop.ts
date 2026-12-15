@@ -655,14 +655,9 @@ export class DesktopApplication {
                 openPanel: () => { if (this.tray) this.displayInput?.show(this.tray); },
             })
             : [];
-        const drawTickets = this.host?.drawTickets ?? 0;
-        const gachaTrayItems: Electron.MenuItemConstructorOptions[] = drawTickets > 0
-            ? [{ label: `星穹祈愿（免费 ${drawTickets} 次）`, click: () => this.showSettings('appearance') }]
-            : [];
         this.tray?.setContextMenu(Menu.buildFromTemplate([
             ...displayInputItems,
             { label: `${this.host.snapshot.state.visible ? '隐藏立方体' : '显示立方体'}${summonHint}`, click: () => this.toggleWidget() },
-            ...gachaTrayItems,
             { label: '设置…', click: () => this.showSettings() },
             { label: '显示器亮度与校准…', click: () => { if (this.tray) this.displayInput?.show(this.tray); } },
             { label: '常用内容…    Ctrl+Shift+Space', click: run(() => this.office?.showLibrary()) },

@@ -1304,12 +1304,14 @@ test('LauncherHost coalesces pre-init draws, propagates corrupt errors, and supp
         try {
             const p1 = f.host.drawCollectible();
             const p2 = f.host.drawCollectible();
+            const p3 = f.host.drawCollectible();
+            const p4 = f.host.drawCollectible();
             await nextTurn();
             releaseRead();
-            const settled = await Promise.allSettled([p1, p2]);
+            const settled = await Promise.allSettled([p1, p2, p3, p4]);
             assert.equal(ledgerReads, 1);
-            assert.deepEqual(changedTickets, [1, 0]);
-            assert.equal(settled.filter(r => r.status === 'fulfilled').length, 1);
+            assert.deepEqual(changedTickets, [3, 2, 1, 0]);
+            assert.equal(settled.filter(r => r.status === 'fulfilled').length, 3);
             const rejected = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
             assert.equal(rejected.length, 1);
             assert.ok(rejected[0].reason instanceof CollectibleStoreError);
@@ -1429,12 +1431,12 @@ test('LauncherHost resets collectiblesInitPromise after loadOrBootstrap rejectio
         // Subsequent retry runs loadOrBootstrap() again and succeeds across initialize/get/draw.
         const snap = await f.host.getCollectibles();
         assert.equal(attempts, 2);
-        assert.equal(snap.state.drawTickets, 1);
-        assert.equal(f.host.drawTickets, 1);
+        assert.equal(snap.state.drawTickets, 3);
+        assert.equal(f.host.drawTickets, 3);
 
         const drawn = await f.host.drawCollectible();
         assert.equal(drawn.record.themeId, 'quantumFrost');
-        assert.equal(f.host.drawTickets, 0);
+        assert.equal(f.host.drawTickets, 2);
         assert.equal(attempts, 2);
     } finally {
         f.host.dispose();

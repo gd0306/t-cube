@@ -255,7 +255,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             checkUpdates: #selector(checkUpdates),
             changeSize: #selector(changeSize(_:)), quit: #selector(quit)),
             placementMenu: CubePlacementMenu { [weak self] in self?.placeCube(at: $0) })
-        StatusMenuLayout.updateCollectibleEntry(in: menu, tickets: model.collectibles.drawTickets)
         menu.delegate = self
         statusItem.menu = menu
         brightnessMenu = DisplayBrightnessMenu(menu: menu)
@@ -311,7 +310,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             toggleRecord.isHidden = false
         }
         StatusMenuLayout.updateSizeSelection(in: menu, scale: model.configuration.scale)
-        StatusMenuLayout.updateCollectibleEntry(in: menu, tickets: model.collectibles.drawTickets)
     }
     @objc private func toggleCube() {
         faceExpansion.close()

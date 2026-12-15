@@ -228,16 +228,16 @@ test('LauncherHost.syncCollectibleGrants claims, persists, acks, and self-heals 
 
         const initial = await host.getCollectibles();
         assert.equal(initial.deviceId, 'TC-W-6P4A-HZF9-DHX7-E');
-        assert.equal(initial.state.drawTickets, 1);
+        assert.equal(initial.state.drawTickets, 3);
 
         // First sync: +2 credited locally even though ack returns 503, and unseen grant red dot turns on.
         const r1 = await host.syncCollectibleGrants();
         assert.equal(r1.addedTickets, 2);
-        assert.equal(r1.snapshot.state.drawTickets, 3);
+        assert.equal(r1.snapshot.state.drawTickets, 5);
         assert.equal(r1.snapshot.state.hasUnseenGrantBadge, true);
         assert.equal(r1.snapshot.deviceId, 'TC-W-6P4A-HZF9-DHX7-E');
 
-        // Clicking「星穹觉醒」clears the red dot durably.
+        // Clicking「星穹祈愿」clears the red dot durably.
         const cleared = await host.markCollectibleGrantBadgeSeen();
         assert.equal(cleared.state.hasUnseenGrantBadge, false);
 
@@ -246,7 +246,7 @@ test('LauncherHost.syncCollectibleGrants claims, persists, acks, and self-heals 
         const r2 = await host.syncCollectibleGrants();
         assert.equal(r2.addedTickets, 0);
         assert.deepEqual(lastClaimApplied, ['grt_win_1']);
-        assert.equal(r2.snapshot.state.drawTickets, 3);
+        assert.equal(r2.snapshot.state.drawTickets, 5);
         assert.equal(r2.snapshot.state.hasUnseenGrantBadge, false);
 
         // Third sync with new grant: credits +4, acks cleanly, and re-enables red dot.
@@ -259,10 +259,10 @@ test('LauncherHost.syncCollectibleGrants claims, persists, acks, and self-heals 
         });
         const r3 = await host.syncCollectibleGrants();
         assert.equal(r3.addedTickets, 4);
-        assert.equal(r3.snapshot.state.drawTickets, 7);
+        assert.equal(r3.snapshot.state.drawTickets, 9);
         assert.equal(r3.snapshot.state.hasUnseenGrantBadge, true);
         assert.deepEqual(ackedBatches[ackedBatches.length - 1], ['grt_win_2']);
-        assert.ok(snapshotsChanged.includes(7));
+        assert.ok(snapshotsChanged.includes(9));
     } finally {
         server.close();
         await rm(dir, { recursive: true, force: true });

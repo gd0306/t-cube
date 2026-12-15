@@ -376,7 +376,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
                 document.querySelector('#content'),
                 structuredClone(current),
                 api,
-                { convergenceMs: 80 },
+                { convergenceMs: 1200 },
             );
         }, initial);
 
@@ -404,10 +404,13 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         assert.equal(await startBtn.isDisabled(), true);
         assert.equal(await page.evaluate(() => (window as any).__calls.draw), 1);
 
-        // Resolve backend draw -> enters chest opening ceremony with SP rainbow tier -> transitions to revealed phase
+        // Resolve backend draw -> enters chest opening ceremony with SP rainbow tier & skip button -> clicking 跳过动画 reveals immediately
         await page.evaluate(() => (window as any).__resolveDraw());
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'converging');
         assert.equal(await modal.locator('.gacha-converge-stage').getAttribute('data-tier'), 'rainbow');
+        const skipBtn = modal.getByRole('button', { name: '跳过动画' });
+        assert.equal(await skipBtn.isVisible(), true);
+        await skipBtn.click();
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed');
         assert.equal(await modal.getAttribute('data-rarity'), 'SP');
 
@@ -1166,8 +1169,7 @@ test('desktop.ts wires CollectibleStore, starter-draw tray entry, and preserves 
     assert.match(desktopSrc, /initializeCollectibles/);
     assert.match(desktopSrc, /CHANNELS\.collectibles/);
     assert.match(desktopSrc, /revealCollectiblesFile/);
-    assert.match(desktopSrc, /星穹祈愿（免费 \$\{[^}]+\} 次）/);
-    assert.match(desktopSrc, /this\.showSettings\('appearance'\)/);
+    assert.doesNotMatch(desktopSrc, /星穹祈愿（免费/);
     assert.match(desktopSrc, /this\.host\?\.dispose\(\)|this\.host\.dispose\(\)/);
 
     // v0.27.2 memory optimization invariants remain intact: closing Settings still destroys its renderer process

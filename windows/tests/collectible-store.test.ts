@@ -178,7 +178,7 @@ test('first launch grants 1 starter ticket and writes Anchor 2 ledger before col
             grantId: 'grant-0001',
             issuedAt: '2026-12-15T00:00:00Z',
         });
-        assert.equal(snapshot.state.drawTickets, 1);
+        assert.equal(snapshot.state.drawTickets, 3);
         assert.equal(snapshot.state.equippedThemeId, null);
         assert.deepEqual(snapshot.state.owned, {});
         assert.deepEqual(snapshot.state.stats, { totalDraws: 0, pityCounter: 0 });
@@ -193,7 +193,7 @@ test('first launch grants 1 starter ticket and writes Anchor 2 ledger before col
 
         const disk = JSON.parse(await readFile(filePath, 'utf8'));
         assert.equal(disk.version, 1);
-        assert.equal(disk.drawTickets, 1);
+        assert.equal(disk.drawTickets, 3);
         assert.equal(disk.equippedThemeId, null);
         assert.ok(Object.hasOwn(disk, 'equippedThemeId'));
     });
@@ -395,7 +395,7 @@ test('corrupt JSON, unsupported version, negative counts, and unknown theme IDs 
     });
 });
 
-test('concurrent Promise.all([store.draw(), store.draw()]) with 1 ticket yields 1 success and 1 noTicketsAvailable', async () => {
+test('concurrent Promise.all with 3 starter tickets yields 3 successes and 1 noTicketsAvailable', async () => {
     await withTempDir(async dir => {
         const filePath = path.join(dir, 'collectibles.json');
         const ledger = new InMemoryEntitlementLedger();
@@ -408,33 +408,33 @@ test('concurrent Promise.all([store.draw(), store.draw()]) with 1 ticket yields 
         });
 
         const bootstrapped = await store.loadOrBootstrap();
-        assert.equal(bootstrapped.state.drawTickets, 1);
+        assert.equal(bootstrapped.state.drawTickets, 3);
 
-        const settled = await Promise.allSettled([store.draw(), store.draw()]);
+        const settled = await Promise.allSettled([store.draw(), store.draw(), store.draw(), store.draw()]);
         const fulfilled = settled.filter(
             (r): r is PromiseFulfilledResult<Awaited<ReturnType<CollectibleStore['draw']>>> => r.status === 'fulfilled',
         );
         const rejected = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
 
-        assert.equal(fulfilled.length, 1);
+        assert.equal(fulfilled.length, 3);
         assert.equal(rejected.length, 1);
         assert.ok(rejected[0].reason instanceof CollectibleStoreError);
         assert.equal((rejected[0].reason as CollectibleStoreError).code, 'noTicketsAvailable');
 
-        const result = fulfilled[0].value;
-        assert.equal(result.record.themeId, 'eventHorizon');
-        assert.equal(result.record.rarity, 'SP');
-        assert.equal(result.record.source, 'starter');
-        assert.equal(result.snapshot.state.drawTickets, 0);
-        assert.equal(result.snapshot.state.stats.totalDraws, 1);
-        assert.equal(result.snapshot.state.owned.eventHorizon?.count, 1);
-        assert.equal(result.snapshot.state.history.length, 1);
+        const lastResult = fulfilled[fulfilled.length - 1].value;
+        assert.equal(lastResult.record.themeId, 'eventHorizon');
+        assert.equal(lastResult.record.rarity, 'SP');
+        assert.equal(lastResult.record.source, 'starter');
+        assert.equal(lastResult.snapshot.state.drawTickets, 0);
+        assert.equal(lastResult.snapshot.state.stats.totalDraws, 3);
+        assert.equal(lastResult.snapshot.state.owned.eventHorizon?.count, 3);
+        assert.equal(lastResult.snapshot.state.history.length, 3);
 
         const fresh = new CollectibleStore(filePath, { ledger });
         const persisted = await fresh.loadOrBootstrap();
         assert.equal(persisted.state.drawTickets, 0);
-        assert.equal(persisted.state.stats.totalDraws, 1);
-        assert.deepEqual(persisted.state.history, [result.record]);
+        assert.equal(persisted.state.stats.totalDraws, 3);
+        assert.equal(persisted.state.history.length, 3);
     });
 });
 

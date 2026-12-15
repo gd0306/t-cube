@@ -1845,11 +1845,35 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
 .gacha-ceremony-title[data-stage='blue'] {
     color: #7ad9ff;
 }
+.gacha-ceremony-title[data-stage='purple'] {
+    color: #d294ff;
+}
+.gacha-ceremony-title[data-stage='red'] {
+    color: #ff707a;
+}
 .gacha-ceremony-title[data-stage='gold'] {
     color: #ffd852;
 }
 .gacha-ceremony-title[data-stage='rainbow'] {
     color: #ffb8f0;
+}
+.gacha-skip-btn {
+    position: absolute;
+    right: 18px;
+    bottom: 16px;
+    z-index: 4;
+    padding: 6px 13px;
+    border-radius: 999px;
+    border: 1px solid #ffffff3d;
+    background: #ffffff1f;
+    color: #ffffffeb;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.gacha-skip-btn:hover:not(:disabled) {
+    background: #ffffff33;
+    color: #fff;
 }
 .gacha-new-badge {
     padding: 1px 6px;
@@ -2070,6 +2094,11 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     .gacha-reveal-art-stage {
         border-color: ButtonText;
         background: Canvas;
+    }
+    .gacha-skip-btn {
+        border: 1px solid ButtonText;
+        background: ButtonFace;
+        color: ButtonText;
     }
     .device-identity-card,
     .device-identity-popover {

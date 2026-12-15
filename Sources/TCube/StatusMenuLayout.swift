@@ -81,11 +81,6 @@ enum StatusMenuLayout {
         menu.addItem(command("暂停剪贴板记录", actions.pauseClipboard))
         menu.addItem(.separator())
 
-        let gacha = command("星穹祈愿（免费 1 次）", actions.collectibleGacha ?? actions.settings)
-        gacha.identifier = collectibleID
-        gacha.isHidden = true
-        menu.addItem(gacha)
-
         menu.addItem(command("设置…", actions.settings, key: ","))
         menu.addItem(command("检查更新…", actions.checkUpdates))
         let help = NSMenuItem(title: "操作说明", action: nil, keyEquivalent: "")

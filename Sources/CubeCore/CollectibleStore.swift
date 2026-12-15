@@ -604,7 +604,7 @@ public final class CollectibleStore: @unchecked Sendable {
                 grantId: grantId,
                 issuedAt: timestamp
             ),
-            drawTickets: 1
+            drawTickets: 3
         )
         do {
             try writeStateLocked(initial)
@@ -669,7 +669,7 @@ public final class CollectibleStore: @unchecked Sendable {
                 grantId: grantId,
                 issuedAt: timestamp
             )
-            updated.drawTickets += 1
+            updated.drawTickets += 3
         }
 
         do {

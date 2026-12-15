@@ -139,7 +139,7 @@ struct CollectibleStoreTests {
         #expect(state.starterGrant.issued == true)
         #expect(state.starterGrant.grantId != nil)
         #expect(state.starterGrant.grantId?.isEmpty == false)
-        #expect(state.drawTickets == 1)
+        #expect(state.drawTickets == 3)
         #expect(state.equippedThemeId == nil)
         #expect(state.effectiveEquippedThemeID == nil)
         #expect(state.owned.isEmpty)
@@ -155,7 +155,7 @@ struct CollectibleStoreTests {
         let data = try Data(contentsOf: fileURL)
         let jsonObject = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(jsonObject["version"] as? Int == 1)
-        #expect(jsonObject["drawTickets"] as? Int == 1)
+        #expect(jsonObject["drawTickets"] as? Int == 3)
         #expect(jsonObject["equippedThemeId"] is NSNull)
         #expect(jsonObject["starterGrant"] is [String: Any])
         #expect(jsonObject["owned"] is [String: Any])
@@ -309,7 +309,7 @@ struct CollectibleStoreTests {
         #expect(record.themeId == .eventHorizon)
         #expect(record.rarity == .sp)
         #expect(record.source == "starter")
-        #expect(updated.drawTickets == 0)
+        #expect(updated.drawTickets == 2)
         #expect(updated.stats.totalDraws == 1)
         #expect(updated.owned[CollectibleThemeID.eventHorizon.rawValue]?.count == 1)
         #expect(updated.history == [record])
@@ -318,13 +318,15 @@ struct CollectibleStoreTests {
         let reloaded = try CollectibleStore(url: fileURL, ledger: ledger).reload().get()
         #expect(reloaded == updated)
 
-        // Second draw must fail without tickets and preserve state
+        // Exhaust the remaining 2 starter tickets; the 4th draw must fail without tickets and preserve state
+        _ = try store.draw(using: &rng)
+        _ = try store.draw(using: &rng)
         #expect(throws: CollectibleStoreError.noTicketsAvailable) {
             _ = try store.draw(using: &rng)
         }
         let afterFailedDraw = try CollectibleStore(url: fileURL, ledger: ledger).reload().get()
         #expect(afterFailedDraw.drawTickets == 0)
-        #expect(afterFailedDraw.stats.totalDraws == 1)
+        #expect(afterFailedDraw.stats.totalDraws == 3)
     }
 
     @Test func equipRejectsUnownedAndSanitizesHandEditedEquippedID() throws {
@@ -387,12 +389,12 @@ struct CollectibleStoreTests {
         let store = CollectibleStore(url: fileURL, ledger: ledger)
 
         let initial = try store.loadOrBootstrap().get()
-        #expect(initial.drawTickets == 1)
+        #expect(initial.drawTickets == 3)
 
         let results: [Result<CollectibleDrawRecord, Error>] = await withTaskGroup(
             of: Result<CollectibleDrawRecord, Error>.self
         ) { group in
-            for _ in 0..<2 {
+            for _ in 0..<4 {
                 group.addTask {
                     do {
                         let (_, record) = try store.draw()
@@ -419,13 +421,13 @@ struct CollectibleStoreTests {
             return nil
         }
 
-        #expect(successes.count == 1)
+        #expect(successes.count == 3)
         #expect(failures == [.noTicketsAvailable])
 
         let persisted = try CollectibleStore(url: fileURL, ledger: ledger).reload().get()
         #expect(persisted.drawTickets == 0)
-        #expect(persisted.stats.totalDraws == 1)
-        #expect(persisted.history == successes)
+        #expect(persisted.stats.totalDraws == 3)
+        #expect(persisted.history.count == 3)
     }
 
     @Test func userDefaultsLedgerRoundTripAndReinstallProtection() throws {
@@ -441,7 +443,7 @@ struct CollectibleStoreTests {
         let fileURL = dir.appendingPathComponent("collectibles.json")
         let store = CollectibleStore(url: fileURL, ledger: ledger)
         let first = try store.loadOrBootstrap().get()
-        #expect(first.drawTickets == 1)
+        #expect(first.drawTickets == 3)
         #expect(first.starterGrant.issued == true)
 
         let recorded = try #require(try ledger.readStarterGrant())
