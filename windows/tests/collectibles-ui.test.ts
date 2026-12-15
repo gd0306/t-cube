@@ -1,0 +1,771 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import path, { resolve } from 'node:path';
+import test from 'node:test';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import { defaultConfiguration } from '../src/core/configuration';
+import {
+    createEmptyCollectibleState,
+    type CollectibleSnapshot,
+    type CollectibleThemeId,
+} from '../src/shared/collectibles';
+
+const chrome = [
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    resolve(process.env.ProgramFiles ?? 'C:/Program Files', 'Google/Chrome/Application/chrome.exe'),
+    resolve(process.env['ProgramFiles(x86)'] ?? 'C:/Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe'),
+    chromium.executablePath(),
+].find(file => existsSync(file));
+
+function makeSnapshot(overrides: Partial<CollectibleSnapshot> = {}): CollectibleSnapshot {
+    return {
+        state: createEmptyCollectibleState(),
+        readOnlyError: null,
+        storagePath: 'C:\\Users\\demo\\AppData\\Roaming\\T-Cube\\collectibles.json',
+        effectiveEquippedThemeId: null,
+        ...overrides,
+    };
+}
+
+test('badge helper renders count when drawTickets > 0 and hides badge when drawTickets === 0', { skip: !chrome }, async () => {
+    const built = await build({
+        stdin: {
+            contents: `
+                import { updateAppearanceNavBadge } from './src/renderer/collectibles-ui';
+                (window as any).__updateBadge = updateAppearanceNavBadge;
+            `,
+            resolveDir: process.cwd(),
+            loader: 'ts',
+        },
+        bundle: true,
+        write: false,
+        platform: 'browser',
+        format: 'iife',
+    });
+
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    try {
+        const page = await browser.newPage();
+        await page.setContent(`
+            <nav>
+                <button data-page="appearance">
+                    <span>外观与主题</span>
+                    <span class="nav-badge" hidden></span>
+                </button>
+            </nav>
+        `);
+        await page.addStyleTag({ path: resolve('src/renderer/settings.css') });
+        await page.addScriptTag({ content: 'window.__name = (value) => value;' });
+        await page.addScriptTag({ content: built.outputFiles[0].text });
+
+        const badge = page.locator('nav button[data-page="appearance"] .nav-badge');
+        assert.equal(await badge.isVisible(), false);
+
+        await page.evaluate(() => (window as any).__updateBadge(1));
+        assert.equal(await badge.isVisible(), true);
+        assert.equal(await badge.textContent(), '1');
+        assert.equal(await badge.getAttribute('hidden'), null);
+
+        await page.evaluate(() => (window as any).__updateBadge(0));
+        assert.equal(await badge.isVisible(), false);
+        assert.equal(await badge.textContent(), '');
+        assert.notEqual(await badge.getAttribute('hidden'), null);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('gallery renders all 5 tiers in exact R < SR < SSR < UR < SP order with owned, equipped, and preview states', { skip: !chrome }, async () => {
+    const built = await build({
+        stdin: {
+            contents: `
+                import { renderCollectiblesSection } from './src/renderer/collectibles-ui';
+                (window as any).__renderCollectibles = renderCollectiblesSection;
+            `,
+            resolveDir: process.cwd(),
+            loader: 'ts',
+        },
+        bundle: true,
+        write: false,
+        platform: 'browser',
+        format: 'iife',
+    });
+
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    try {
+        const page = await browser.newPage({ viewport: { width: 920, height: 740 } });
+        page.setDefaultTimeout(3000);
+        await page.route('https://collectibles.invalid/**', async route => {
+            const name = new URL(route.request().url()).pathname.slice(1);
+            if (name === 'index.html') {
+                return route.fulfill({
+                    contentType: 'text/html',
+                    body: `<!doctype html><html lang="zh-CN"><head>
+                        <meta charset="utf-8" />
+                        <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
+                        <link rel="stylesheet" href="controls.css" />
+                        <link rel="stylesheet" href="settings.css" />
+                    </head><body><main id="content"></main><script src="bundle.js"></script></body></html>`,
+                });
+            }
+            if (name === 'controls.css' || name === 'settings.css') {
+                return route.fulfill({ path: resolve('src/renderer', name) });
+            }
+            if (name === 'bundle.js') {
+                return route.fulfill({ contentType: 'text/javascript', body: built.outputFiles[0].text });
+            }
+            return route.abort();
+        });
+        await page.addInitScript(() => {
+            (window as any).__name = (value: unknown) => value;
+            (window as any).__cspViolations = [];
+            document.addEventListener('securitypolicyviolation', event => {
+                (window as any).__cspViolations.push(`${event.violatedDirective}:${event.blockedURI}`);
+            });
+        });
+        await page.goto('https://collectibles.invalid/index.html');
+
+        const initial = makeSnapshot({
+            state: {
+                ...createEmptyCollectibleState(),
+                drawTickets: 1,
+                equippedThemeId: 'arcOverdrive',
+                owned: {
+                    quantumFrost: { firstObtainedAt: '2026-12-15T00:00:00Z', count: 2 },
+                    arcOverdrive: { firstObtainedAt: '2026-12-15T00:01:00Z', count: 1 },
+                },
+            },
+            effectiveEquippedThemeId: 'arcOverdrive',
+        });
+
+        await page.evaluate(snap => {
+            const calls: any = { equip: [], preview: [], replay: 0 };
+            (window as any).__calls = calls;
+            let current = structuredClone(snap);
+            const api: any = {
+                getCollectibles: async () => structuredClone(current),
+                drawCollectible: async () => { throw new Error('unused'); },
+                equipCollectible: async (id: CollectibleThemeId | null) => {
+                    calls.equip.push(id);
+                    current = {
+                        ...current,
+                        state: { ...current.state, equippedThemeId: id },
+                        effectiveEquippedThemeId: id,
+                    };
+                    (window as any).__handle.update(structuredClone(current), null);
+                    return structuredClone(current);
+                },
+                previewCollectible: async (id: CollectibleThemeId | null) => {
+                    calls.preview.push(id);
+                    (window as any).__handle.update(structuredClone(current), id);
+                },
+                replayCollectibleAwakening: async () => { calls.replay += 1; },
+                reloadCollectibles: async () => structuredClone(current),
+                revealCollectiblesFile: async () => {},
+                onCollectibles: () => () => {},
+            };
+            (window as any).__handle = (window as any).__renderCollectibles(
+                document.querySelector('#content'),
+                structuredClone(current),
+                api,
+            );
+        }, initial);
+
+        // Verify exact 5-tier order R < SR < SSR < UR < SP
+        const cards = page.locator('.collectible-card');
+        assert.equal(await cards.count(), 5);
+        const order = await cards.evaluateAll(elements =>
+            elements.map(el => ({
+                rarity: el.getAttribute('data-rarity'),
+                themeId: el.getAttribute('data-theme-id'),
+                name: el.querySelector('.collectible-card-title')?.textContent?.trim(),
+            })),
+        );
+        assert.deepEqual(order, [
+            { rarity: 'R', themeId: 'quantumFrost', name: '量子冰晶' },
+            { rarity: 'SR', themeId: 'fusionCore', name: '聚变熔核' },
+            { rarity: 'SSR', themeId: 'arcOverdrive', name: '雷霆超载' },
+            { rarity: 'UR', themeId: 'astralPrism', name: '星穹棱镜' },
+            { rarity: 'SP', themeId: 'eventHorizon', name: '视界奇点' },
+        ]);
+
+        // Verify collection summary, equipped indicator, and card states
+        const text = await page.locator('#content').innerText();
+        assert.match(text, /收藏图鉴 \(2 \/ 5\)/);
+        assert.match(text, /当前佩戴：雷霆超载/);
+        assert.match(text, /免费首抽 × 1/);
+        assert.match(await cards.nth(0).innerText(), /×2/);
+        assert.equal(await cards.nth(0).getByRole('button', { name: '佩戴' }).isEnabled(), true);
+        assert.equal(await cards.nth(2).getByRole('button', { name: '已佩戴' }).isDisabled(), true);
+        assert.equal(await cards.nth(4).getByRole('button', { name: '试看 10 秒' }).isEnabled(), true);
+
+        // Start preview on unowned SP theme
+        await cards.nth(4).getByRole('button', { name: '试看 10 秒' }).click();
+        await page.getByText('当前试看：视界奇点').waitFor();
+        assert.equal(await cards.nth(4).getByRole('button', { name: '停止试看' }).isVisible(), true);
+
+        // Replay awakening
+        await page.getByRole('button', { name: '重播桌面觉醒特效' }).click();
+
+        // Equip owned R theme
+        await cards.nth(0).getByRole('button', { name: '佩戴' }).click();
+        await page.getByText('当前佩戴：量子冰晶').waitFor();
+        assert.equal(await cards.nth(0).getByRole('button', { name: '已佩戴' }).isDisabled(), true);
+
+        // Unequip back to classic appearance
+        await page.getByRole('button', { name: '卸下收藏主题（恢复经典外观）' }).click();
+        await page.getByText('当前：经典外观').waitFor();
+        assert.equal(await page.getByRole('button', { name: '重播桌面觉醒特效' }).isDisabled(), true);
+
+        assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
+            equip: ['quantumFrost', null],
+            preview: ['eventHorizon'],
+            replay: 1,
+        });
+        assert.deepEqual(await page.evaluate(() => (window as any).__cspViolations), []);
+        assert.equal(await page.locator('[style]').count(), 0);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('gacha ceremony enforces single in-flight draw, supports instant reduced-motion reveal, and wires equip/keep actions', { skip: !chrome }, async () => {
+    const built = await build({
+        stdin: {
+            contents: `
+                import { renderCollectiblesSection } from './src/renderer/collectibles-ui';
+                (window as any).__renderCollectibles = renderCollectiblesSection;
+            `,
+            resolveDir: process.cwd(),
+            loader: 'ts',
+        },
+        bundle: true,
+        write: false,
+        platform: 'browser',
+        format: 'iife',
+    });
+
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    try {
+        // Test 1: In-flight lock prevents double-click + normal 2.6s converging -> revealed flow -> 立即佩戴
+        const page = await browser.newPage({ viewport: { width: 960, height: 760 } });
+        page.setDefaultTimeout(4000);
+        await page.setContent('<main id="content"></main>');
+        await page.addStyleTag({ path: resolve('src/renderer/controls.css') });
+        await page.addStyleTag({ path: resolve('src/renderer/settings.css') });
+        await page.addScriptTag({ content: 'window.__name = (value) => value;' });
+        await page.addScriptTag({ content: built.outputFiles[0].text });
+
+        const initial = makeSnapshot({
+            state: { ...createEmptyCollectibleState(), drawTickets: 1 },
+        });
+
+        await page.evaluate(snap => {
+            const calls: any = { draw: 0, equip: [], preview: [] };
+            (window as any).__calls = calls;
+            let resolveDraw!: (value: any) => void;
+            let current = structuredClone(snap);
+            const api: any = {
+                getCollectibles: async () => structuredClone(current),
+                drawCollectible: () => {
+                    calls.draw += 1;
+                    return new Promise(resolve => {
+                        resolveDraw = resolve;
+                    });
+                },
+                equipCollectible: async (id: CollectibleThemeId | null) => {
+                    calls.equip.push(id);
+                    current = {
+                        ...current,
+                        state: { ...current.state, equippedThemeId: id },
+                        effectiveEquippedThemeId: id,
+                    };
+                    return structuredClone(current);
+                },
+                previewCollectible: async (id: CollectibleThemeId | null) => {
+                    calls.preview.push(id);
+                },
+                replayCollectibleAwakening: async () => {},
+                reloadCollectibles: async () => structuredClone(current),
+                revealCollectiblesFile: async () => {},
+                onCollectibles: () => () => {},
+            };
+            (window as any).__resolveDraw = () => {
+                const record = {
+                    id: 'draw-1',
+                    themeId: 'eventHorizon' as const,
+                    rarity: 'SP' as const,
+                    source: 'starter',
+                    drawnAt: '2026-12-15T00:05:00Z',
+                };
+                current = {
+                    ...current,
+                    state: {
+                        ...current.state,
+                        drawTickets: 0,
+                        owned: { eventHorizon: { firstObtainedAt: record.drawnAt, count: 1 } },
+                        stats: { totalDraws: 1, pityCounter: 0 },
+                        history: [record],
+                    },
+                };
+                resolveDraw({ snapshot: structuredClone(current), record });
+            };
+            (window as any).__renderCollectibles(
+                document.querySelector('#content'),
+                structuredClone(current),
+                api,
+                { convergenceMs: 80 },
+            );
+        }, initial);
+
+        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        const modal = page.locator('.gacha-modal-backdrop');
+        await modal.waitFor();
+        assert.equal(await modal.getAttribute('data-phase'), 'ready');
+
+        const startBtn = page.getByRole('button', { name: '消耗 1 次抽卡机会开启' });
+        await startBtn.click();
+        // Rapid second click while in-flight must be ignored (disabled + locked)
+        await startBtn.click({ force: true });
+        assert.equal(await startBtn.isDisabled(), true);
+        assert.equal(await page.evaluate(() => (window as any).__calls.draw), 1);
+
+        // Resolve backend draw -> enters converging phase -> transitions to revealed phase
+        await page.evaluate(() => (window as any).__resolveDraw());
+        await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'converging');
+        assert.equal(await modal.getAttribute('data-rarity'), 'SP');
+        await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed');
+
+        const modalText = await modal.innerText();
+        assert.match(modalText, /视界奇点/);
+        assert.match(modalText, /Event Horizon/);
+        assert.match(modalText, /四枚浮游光翼/);
+
+        await page.getByRole('button', { name: '立即佩戴' }).click();
+        await modal.waitFor({ state: 'detached' });
+        assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
+            draw: 1,
+            equip: ['eventHorizon'],
+            preview: [],
+        });
+
+        // Test 2: Reduced motion reveals instantly AND 放入图鉴 clears preview
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.evaluate(snap => {
+            const calls: any = { draw: 0, equip: [], preview: [] };
+            (window as any).__calls = calls;
+            let current = structuredClone(snap);
+            const api: any = {
+                getCollectibles: async () => structuredClone(current),
+                drawCollectible: async () => {
+                    calls.draw += 1;
+                    const record = {
+                        id: 'draw-2',
+                        themeId: 'astralPrism' as const,
+                        rarity: 'UR' as const,
+                        source: 'starter',
+                        drawnAt: '2026-12-15T00:06:00Z',
+                    };
+                    current = {
+                        ...current,
+                        state: {
+                            ...current.state,
+                            drawTickets: 0,
+                            owned: { astralPrism: { firstObtainedAt: record.drawnAt, count: 1 } },
+                            stats: { totalDraws: 1, pityCounter: 0 },
+                            history: [record],
+                        },
+                    };
+                    return { snapshot: structuredClone(current), record };
+                },
+                equipCollectible: async (id: CollectibleThemeId | null) => {
+                    calls.equip.push(id);
+                    return structuredClone(current);
+                },
+                previewCollectible: async (id: CollectibleThemeId | null) => {
+                    calls.preview.push(id);
+                },
+                replayCollectibleAwakening: async () => {},
+                reloadCollectibles: async () => structuredClone(current),
+                revealCollectiblesFile: async () => {},
+                onCollectibles: () => () => {},
+            };
+            (window as any).__renderCollectibles(
+                document.querySelector('#content'),
+                structuredClone(current),
+                api,
+                { convergenceMs: 2600 },
+            );
+        }, initial);
+
+        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await page.getByRole('button', { name: '消耗 1 次抽卡机会开启' }).click();
+        // Should be immediately revealed without waiting 2.6s!
+        await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed', undefined, { timeout: 500 });
+        assert.match(await modal.innerText(), /星穹棱镜/);
+        await page.getByRole('button', { name: '放入图鉴' }).click();
+        await modal.waitFor({ state: 'detached' });
+        assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
+            draw: 1,
+            equip: [],
+            preview: [null],
+        });
+
+        // Test 3: Cancelling in ready phase does NOT clear preview, while Escape after draw DOES clear preview
+        await page.evaluate(snap => {
+            const calls: any = { draw: 0, equip: [], preview: [] };
+            (window as any).__calls = calls;
+            let current = structuredClone(snap);
+            const api: any = {
+                getCollectibles: async () => structuredClone(current),
+                drawCollectible: async () => {
+                    calls.draw += 1;
+                    const record = {
+                        id: 'draw-3',
+                        themeId: 'quantumFrost' as const,
+                        rarity: 'R' as const,
+                        source: 'starter',
+                        drawnAt: '2026-12-15T00:07:00Z',
+                    };
+                    current = {
+                        ...current,
+                        state: {
+                            ...current.state,
+                            drawTickets: 0,
+                            owned: { quantumFrost: { firstObtainedAt: record.drawnAt, count: 1 } },
+                            stats: { totalDraws: 1, pityCounter: 0 },
+                            history: [record],
+                        },
+                    };
+                    return { snapshot: structuredClone(current), record };
+                },
+                equipCollectible: async () => structuredClone(current),
+                previewCollectible: async (id: CollectibleThemeId | null) => {
+                    calls.preview.push(id);
+                },
+                replayCollectibleAwakening: async () => {},
+                reloadCollectibles: async () => structuredClone(current),
+                revealCollectiblesFile: async () => {},
+                onCollectibles: () => () => {},
+            };
+            (window as any).__renderCollectibles(
+                document.querySelector('#content'),
+                structuredClone(current),
+                api,
+                { convergenceMs: 2600 },
+            );
+        }, initial);
+
+        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await page.getByRole('button', { name: '暂不开启' }).click();
+        await modal.waitFor({ state: 'detached' });
+        assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
+            draw: 0,
+            equip: [],
+            preview: [],
+        });
+
+        await page.getByRole('button', { name: '开启星穹抽卡' }).click();
+        await page.getByRole('button', { name: '消耗 1 次抽卡机会开启' }).click();
+        await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed', undefined, { timeout: 500 });
+        await page.keyboard.press('Escape');
+        await modal.waitFor({ state: 'detached' });
+        assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
+            draw: 1,
+            equip: [],
+            preview: [null],
+        });
+    } finally {
+        await browser.close();
+    }
+});
+
+test('read-only corrupt state disables draw/equip, shows path + reveal/reload buttons, and keeps 10s preview enabled', { skip: !chrome }, async () => {
+    const built = await build({
+        stdin: {
+            contents: `
+                import { renderCollectiblesSection } from './src/renderer/collectibles-ui';
+                (window as any).__renderCollectibles = renderCollectiblesSection;
+            `,
+            resolveDir: process.cwd(),
+            loader: 'ts',
+        },
+        bundle: true,
+        write: false,
+        platform: 'browser',
+        format: 'iife',
+    });
+
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    try {
+        const page = await browser.newPage({ viewport: { width: 920, height: 740 } });
+        page.setDefaultTimeout(3000);
+        await page.setContent('<main id="content"></main>');
+        await page.addStyleTag({ path: resolve('src/renderer/controls.css') });
+        await page.addStyleTag({ path: resolve('src/renderer/settings.css') });
+        await page.addScriptTag({ content: 'window.__name = (value) => value;' });
+        await page.addScriptTag({ content: built.outputFiles[0].text });
+
+        const corrupt = makeSnapshot({
+            readOnlyError: '收藏存档文件已损坏，已进入只读保护模式。',
+            storagePath: 'C:\\Users\\demo\\AppData\\Roaming\\T-Cube\\collectibles.json',
+        });
+
+        await page.evaluate(snap => {
+            const calls = { reveal: 0, reload: 0, preview: [] as Array<string | null> };
+            (window as any).__calls = calls;
+            let current = structuredClone(snap);
+            const api: any = {
+                getCollectibles: async () => structuredClone(current),
+                drawCollectible: async () => { throw new Error('read-only'); },
+                equipCollectible: async () => { throw new Error('read-only'); },
+                previewCollectible: async (id: CollectibleThemeId | null) => {
+                    calls.preview.push(id);
+                },
+                replayCollectibleAwakening: async () => {},
+                reloadCollectibles: async () => {
+                    calls.reload += 1;
+                    current = {
+                        ...current,
+                        readOnlyError: null,
+                        state: { ...current.state, drawTickets: 1 },
+                    };
+                    (window as any).__handle.update(structuredClone(current), null);
+                    return structuredClone(current);
+                },
+                revealCollectiblesFile: async () => {
+                    calls.reveal += 1;
+                },
+                onCollectibles: () => () => {},
+            };
+            (window as any).__handle = (window as any).__renderCollectibles(
+                document.querySelector('#content'),
+                structuredClone(current),
+                api,
+            );
+        }, corrupt);
+
+        const banner = page.locator('.collectible-readonly-banner');
+        await banner.waitFor();
+        const bannerText = await banner.innerText();
+        assert.match(bannerText, /收藏存档文件已损坏/);
+        assert.match(bannerText, /C:\\Users\\demo\\AppData\\Roaming\\T-Cube\\collectibles\.json/);
+        assert.equal(await page.getByRole('button', { name: '开启星穹抽卡' }).isDisabled(), true);
+
+        // 10s preview must stay enabled in read-only corrupt mode
+        const previewBtn = page.locator('.collectible-card').first().getByRole('button', { name: '试看 10 秒' });
+        assert.equal(await previewBtn.isEnabled(), true);
+        await previewBtn.click();
+
+        await page.getByRole('button', { name: '在资源管理器中显示' }).click();
+        await page.getByRole('button', { name: '重新读取' }).click();
+        await banner.waitFor({ state: 'detached' });
+        assert.equal(await page.getByRole('button', { name: '开启星穹抽卡' }).isEnabled(), true);
+
+        assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
+            reveal: 1,
+            reload: 1,
+            preview: ['quantumFrost'],
+        });
+    } finally {
+        await browser.close();
+    }
+});
+
+test('settings page integrates collectibles gallery, nav badge, and clears equipped collectible when clicking already-matching classic preset or Reset Appearance', { skip: !chrome }, async () => {
+    const built = await build({
+        entryPoints: [resolve('src/renderer/settings.ts')],
+        bundle: true,
+        write: false,
+        platform: 'browser',
+        format: 'esm',
+    });
+
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    try {
+        const page = await browser.newPage({ viewport: { width: 800, height: 740 } });
+        page.setDefaultTimeout(3000);
+        await page.route('https://settings.invalid/**', async route => {
+            const pathname = new URL(route.request().url()).pathname.slice(1);
+            if (pathname === 'renderer/settings.js') {
+                return route.fulfill({ contentType: 'text/javascript', body: built.outputFiles[0].text });
+            }
+            if (pathname.startsWith('renderer/') && ['settings.html', 'settings.css', 'controls.css'].includes(pathname.slice('renderer/'.length))) {
+                return route.fulfill({ path: resolve('src', pathname) });
+            }
+            if (pathname === 'assets/icon.png') {
+                return route.fulfill({ path: resolve('assets', 'icon.png') });
+            }
+            return route.abort();
+        });
+
+        const baseConfig = defaultConfiguration();
+        const equippedSnap = makeSnapshot({
+            state: {
+                ...createEmptyCollectibleState(),
+                drawTickets: 1,
+                equippedThemeId: 'fusionCore',
+                owned: {
+                    fusionCore: { firstObtainedAt: '2026-12-15T00:00:00Z', count: 1 },
+                },
+            },
+            effectiveEquippedThemeId: 'fusionCore',
+        });
+
+        await page.addInitScript(({ config, collectibles }) => {
+            (window as any).__name = (value: unknown) => value;
+            let currentConfig = structuredClone(config);
+            let currentCollectibles = structuredClone(collectibles);
+            const stateListeners: Array<(s: any) => void> = [];
+            const collectibleListeners: Array<(s: any) => void> = [];
+            const calls: any = { equip: [], preview: [], apply: 0 };
+            (window as any).__settingsCalls = calls;
+            let selectPageHandler: ((page: string) => void) | undefined;
+            (window as any).__triggerSelectPage = (p: string) => selectPageHandler?.(p);
+            (window as any).__emitCollectiblesForTest = (next: any) => {
+                currentCollectibles = structuredClone(next);
+                collectibleListeners.forEach(fn => fn(structuredClone(currentCollectibles)));
+                stateListeners.forEach(fn => fn(makeViewState()));
+            };
+
+            const makeViewState = () => ({
+                configuration: currentConfig,
+                displayedAppearance: currentConfig.appearance,
+                activeTheme: null,
+                ...(currentCollectibles.effectiveEquippedThemeId
+                    ? { collectible: { theme: currentCollectibles.effectiveEquippedThemeId, startedAt: 1, isPreview: false } }
+                    : {}),
+                hovered: false,
+                pointer: null,
+                controlHeld: false,
+                interactionActive: false,
+                rotationDrag: null,
+                reducedMotion: false,
+                visible: true,
+                expandedFace: null,
+                platform: 'win32',
+            });
+
+            (window as any).tcube = {
+                getAIState: async () => ({ settings: { customTextActions: [] } }),
+                onAIStateChanged: () => () => {},
+                onSelectSettingsPage: (cb: (p: string) => void) => {
+                    selectPageHandler = cb;
+                    return () => {};
+                },
+                onError: () => () => {},
+                onIcons: (cb: (icons: any) => void) => { cb({}); return () => {}; },
+                onState: (cb: (s: any) => void) => {
+                    stateListeners.push(cb);
+                    cb(makeViewState());
+                    return () => {};
+                },
+                getSnapshot: async () => ({ state: makeViewState(), icons: {} }),
+                applyConfiguration: async (next: any) => {
+                    calls.apply += 1;
+                    currentConfig = structuredClone(next);
+                    stateListeners.forEach(fn => fn(makeViewState()));
+                },
+                getCollectibles: async () => structuredClone(currentCollectibles),
+                onCollectibles: (cb: (s: any) => void) => {
+                    collectibleListeners.push(cb);
+                    return () => {};
+                },
+                drawCollectible: async () => { throw new Error('unused'); },
+                equipCollectible: async (id: CollectibleThemeId | null) => {
+                    calls.equip.push(id);
+                    currentCollectibles = {
+                        ...currentCollectibles,
+                        state: { ...currentCollectibles.state, equippedThemeId: id },
+                        effectiveEquippedThemeId: id,
+                    };
+                    collectibleListeners.forEach(fn => fn(structuredClone(currentCollectibles)));
+                    stateListeners.forEach(fn => fn(makeViewState()));
+                    return structuredClone(currentCollectibles);
+                },
+                previewCollectible: async (id: CollectibleThemeId | null) => {
+                    calls.preview.push(id);
+                },
+                replayCollectibleAwakening: async () => {},
+                reloadCollectibles: async () => structuredClone(currentCollectibles),
+                revealCollectiblesFile: async () => {},
+            };
+        }, { config: baseConfig, collectibles: equippedSnap });
+
+        await page.goto('https://settings.invalid/renderer/settings.html');
+        const badge = page.locator('nav button[data-page="appearance"] .nav-badge');
+        await badge.waitFor({ state: 'visible' });
+        assert.equal(await badge.textContent(), '1');
+
+        // Host-requested route navigates directly to appearance without extra windows
+        await page.evaluate(() => (window as any).__triggerSelectPage('appearance'));
+        assert.equal(await page.locator('nav button[data-page="appearance"]').getAttribute('aria-current'), 'page');
+        await page.getByText('当前佩戴：聚变熔核').waitFor();
+
+        // No horizontal overflow even at 800px minimum Settings width
+        assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.querySelector('.detail')!.scrollWidth <= document.querySelector('.detail')!.clientWidth),
+            true,
+        );
+
+        // Clicking an already-matching classic preset (极光) still clears equipped collectible
+        await page.locator('.themes').getByRole('button', { name: '极光', exact: true }).click();
+        await page.getByText('当前：经典外观').waitFor();
+        assert.deepEqual(await page.evaluate(() => (window as any).__settingsCalls.equip), [null]);
+
+        // Re-equip fusionCore, then click 恢复默认外观 when appearance already matches defaults
+        await page.locator('.collectible-card[data-theme-id="fusionCore"]').getByRole('button', { name: '佩戴' }).click();
+        await page.getByText('当前佩戴：聚变熔核').waitFor();
+        await page.getByRole('button', { name: '恢复默认外观' }).click();
+        await page.getByText('当前：经典外观').waitFor();
+        assert.deepEqual(await page.evaluate(() => (window as any).__settingsCalls.equip), [null, 'fusionCore', null]);
+
+        // In read-only corrupt state, clicking classic appearance controls must NOT call equipCollectible(null)
+        await page.evaluate(() => {
+            (window as any).__settingsCalls.equip.length = 0;
+            const corrupt = {
+                state: {
+                    version: 1,
+                    starterGrant: { issued: false, grantId: null, issuedAt: null },
+                    drawTickets: 0,
+                    equippedThemeId: null,
+                    owned: {},
+                    stats: { totalDraws: 0, pityCounter: 0 },
+                    history: [],
+                },
+                readOnlyError: '收藏存档文件已损坏，已进入只读保护模式。',
+                storagePath: 'C:\\Users\\demo\\AppData\\Roaming\\T-Cube\\collectibles.json',
+                effectiveEquippedThemeId: null,
+            };
+            (window as any).__emitCollectiblesForTest(corrupt);
+        });
+        await page.locator('.collectible-readonly-banner').waitFor();
+        assert.equal(await badge.isVisible(), false);
+        await page.locator('.themes').getByRole('button', { name: '极光', exact: true }).click();
+        await page.getByRole('button', { name: '恢复默认外观' }).click();
+        assert.deepEqual(await page.evaluate(() => (window as any).__settingsCalls.equip), []);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('desktop.ts wires CollectibleStore, starter-draw tray entry, and preserves v0.27.2 settings window disposal', async () => {
+    const desktopSrc = await readFile(path.resolve('src/main/desktop.ts'), 'utf8');
+    assert.match(desktopSrc, /CollectibleStore/);
+    assert.match(desktopSrc, /WindowsRegistryEntitlementLedger/);
+    assert.match(desktopSrc, /collectibles\.json/);
+    assert.match(desktopSrc, /initializeCollectibles/);
+    assert.match(desktopSrc, /CHANNELS\.collectibles/);
+    assert.match(desktopSrc, /revealCollectiblesFile/);
+    assert.match(desktopSrc, /星穹抽卡（免费 \$\{[^}]+\} 次）/);
+    assert.match(desktopSrc, /this\.showSettings\('appearance'\)/);
+    assert.match(desktopSrc, /this\.host\?\.dispose\(\)|this\.host\.dispose\(\)/);
+
+    // v0.27.2 memory optimization invariants remain intact: closing Settings still destroys its renderer process
+    assert.match(desktopSrc, /if\s*\(role\s*===\s*'widget'\s*\|\|\s*role\s*===\s*'clipboard-quick'\)/);
+    assert.match(desktopSrc, /paintWhenInitiallyHidden:\s*false/);
+    assert.match(desktopSrc, /scheduleSettingsDispose\(\)/);
+    assert.match(desktopSrc, /window\s*&&\s*!window\.isDestroyed\(\)\s*&&\s*window\.isVisible\(\)/);
+});

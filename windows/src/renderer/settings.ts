@@ -5,6 +5,7 @@ import { renderAISettings } from './ai-settings';
 import { renderClipboardSyncSettings } from './clipboard-sync-settings';
 import { defaultConfiguration, THEMES } from '../core/configuration';
 import type { AICustomTextAction } from '../shared/ai-assistant';
+import type { CollectibleSnapshot, CollectibleThemeId } from '../shared/collectibles';
 import { AI_ACTIONS, AI_WORK_FACES, matchAIActionTarget, type BuiltInCubeAIActionId } from '../shared/shortcut-targets';
 import {
     FACES,
@@ -17,6 +18,11 @@ import {
 import { subscribe } from './util';
 import { NameDraft, PreferenceQueue, formatSettingsError, shouldDeferSettingsRender } from './state';
 import { ApplicationPicker } from './application-picker';
+import {
+    renderCollectiblesSection,
+    updateAppearanceNavBadge,
+    type CollectiblesSectionHandle,
+} from './collectibles-ui';
 const applicationPicker = new ApplicationPicker();
 const content = document.querySelector<HTMLElement>('#content')!,
     error = document.querySelector<HTMLElement>('#error')!;
@@ -28,9 +34,25 @@ let contentPointerActive = false;
 let renderPending = false;
 let aiCleanup: (() => void) | null = null;
 let syncCleanup: (() => void) | null = null;
+let collectiblesCleanup: (() => void) | null = null;
+let collectiblesHandle: CollectiblesSectionHandle | null = null;
+let collectiblesSnapshot: CollectibleSnapshot | null = null;
+let lastPreviewThemeId: CollectibleThemeId | null = null;
 let aiCustomActions: AICustomTextAction[] = [];
+function currentPreviewThemeId(viewState = snapshot?.state): CollectibleThemeId | null {
+    return viewState?.collectible?.isPreview ? viewState.collectible.theme : null;
+}
+function applyCollectiblesSnapshot(next: CollectibleSnapshot) {
+    collectiblesSnapshot = next;
+    updateAppearanceNavBadge(next.readOnlyError ? 0 : next.state.drawTickets);
+    if (page === 'appearance') {
+        collectiblesHandle?.update(next, currentPreviewThemeId());
+    }
+}
 void window.tcube.getAIState().then(state => { aiCustomActions = state.settings.customTextActions; }).catch(() => {});
 window.tcube.onAIStateChanged(state => { aiCustomActions = state.settings.customTextActions; });
+void window.tcube.getCollectibles?.().then(applyCollectiblesSnapshot).catch(() => {});
+window.tcube.onCollectibles?.(applyCollectiblesSnapshot);
 const nameDraft = new NameDraft();
 const labels: Record<ThemeId, string> = {
     aurora: '极光',
@@ -401,15 +423,68 @@ function renderGroups(data: Snapshot) {
     });
     content.append(slots, element('p', '可拖入应用、文件夹或文件。网站和文件使用系统默认程序打开。'));
 }
+function clearCollectibleForClassicAppearance() {
+    const previewing = Boolean(snapshot?.state.collectible?.isPreview);
+    const snap = collectiblesSnapshot;
+    const hasEquipped = snap
+        ? (!snap.readOnlyError && snap.effectiveEquippedThemeId !== null)
+        : Boolean(snapshot?.state.collectible && !snapshot.state.collectible.isPreview);
+    if (previewing) {
+        void window.tcube.previewCollectible?.(null).then(() => {
+            if (page === 'appearance' && collectiblesSnapshot) {
+                collectiblesHandle?.update(collectiblesSnapshot, null);
+            }
+        }).catch(() => {});
+    }
+    if (hasEquipped) {
+        void (window.tcube.equipCollectible?.(null).then(next => {
+            if (next) applyCollectiblesSnapshot(next);
+        }) ?? Promise.resolve()).catch(showError);
+    }
+}
 function renderAppearance(data: Snapshot) {
     const config = data.state.configuration;
     heading('外观与主题', '选择材质、颜色与动效。修改后立即生效并保存。');
-    const reset = button('恢复默认外观', () => save(c => {
-        c.appearance = structuredClone(defaultConfiguration().appearance);
-        c.themeCycle = structuredClone(defaultConfiguration().themeCycle);
-    }), 'restore-defaults');
+    const reset = button('恢复默认外观', () => {
+        clearCollectibleForClassicAppearance();
+        save(c => {
+            c.appearance = structuredClone(defaultConfiguration().appearance);
+            c.themeCycle = structuredClone(defaultConfiguration().themeCycle);
+        });
+    }, 'restore-defaults');
     reset.title = '恢复本页的材质、颜色、光效和轮换设置，保留入口与其他设置';
     content.append(reset);
+    if (typeof window.tcube.getCollectibles === 'function' || collectiblesSnapshot) {
+        const collectiblesHost = element('section', undefined, 'settings-group collectible-section');
+        content.append(collectiblesHost);
+        const initialCollectibles: CollectibleSnapshot = collectiblesSnapshot ?? {
+            state: {
+                version: 1,
+                starterGrant: { issued: false, grantId: null, issuedAt: null },
+                drawTickets: 0,
+                equippedThemeId: null,
+                owned: {},
+                stats: { totalDraws: 0, pityCounter: 0 },
+                history: [],
+            },
+            readOnlyError: null,
+            storagePath: '',
+            effectiveEquippedThemeId: null,
+        };
+        const handle = renderCollectiblesSection(collectiblesHost, initialCollectibles, window.tcube, {
+            previewThemeId: currentPreviewThemeId(data.state),
+            onSnapshotChanged: applyCollectiblesSnapshot,
+            onError: showError,
+            onModalClosed: () => {
+                if (renderPending) render();
+            },
+        });
+        collectiblesHandle = handle;
+        collectiblesCleanup = () => {
+            handle.destroy();
+            if (collectiblesHandle === handle) collectiblesHandle = null;
+        };
+    }
     content.append(element('h3', '立方体材质'));
     const material = element('select');
     for (const [value, title] of [['glass', '玻璃'], ['slime', '史莱姆']]) {
@@ -418,7 +493,10 @@ function renderAppearance(data: Snapshot) {
         material.append(option);
     }
     material.value = config.appearance.material;
-    material.onchange = () => save(c => { c.appearance.material = material.value as Configuration['appearance']['material']; });
+    material.onchange = () => {
+        clearCollectibleForClassicAppearance();
+        save(c => { c.appearance.material = material.value as Configuration['appearance']['material']; });
+    };
     row('材质', material);
     content.append(element('p', '史莱姆随鼠标牵引并弹性回弹，图标保持稳定；切换或轮换主题不会改变材质。'));
     content.append(element('h3', '主题预设'));
@@ -426,10 +504,12 @@ function renderAppearance(data: Snapshot) {
     for (const id of Object.keys(THEMES) as ThemeId[]) {
         const b = button(
             labels[id],
-            () =>
+            () => {
+                clearCollectibleForClassicAppearance();
                 save((c) => {
                     c.appearance = { ...THEMES[id], glowIntensity: c.appearance.glowIntensity, material: c.appearance.material };
-                }),
+                });
+            },
             JSON.stringify(THEMES[id]) ===
                 JSON.stringify({
                     primaryHex: config.appearance.primaryHex,
@@ -454,10 +534,12 @@ function renderAppearance(data: Snapshot) {
         color.type = 'color';
         color.value = config.appearance[key];
         color.disabled = config.themeCycle.isEnabled;
-        color.onchange = () =>
+        color.onchange = () => {
+            clearCollectibleForClassicAppearance();
             save((c) => {
                 c.appearance[key] = color.value;
             });
+        };
         row(title, color);
     }
     const [glow, glowOut] = range(
@@ -465,10 +547,12 @@ function renderAppearance(data: Snapshot) {
         0,
         1,
         0.05,
-        (v) =>
+        (v) => {
+            clearCollectibleForClassicAppearance();
             save((c) => {
                 c.appearance.glowIntensity = v;
-            }),
+            });
+        },
         (v) => `${Math.round(v * 100)}%`,
     );
     row('光晕强度', glow, glowOut);
@@ -485,10 +569,12 @@ function renderAppearance(data: Snapshot) {
     }
     style.value = config.appearance.surfaceStyle;
     style.disabled = config.themeCycle.isEnabled;
-    style.onchange = () =>
+    style.onchange = () => {
+        clearCollectibleForClassicAppearance();
         save((c) => {
             c.appearance.surfaceStyle = style.value as Configuration['appearance']['surfaceStyle'];
         });
+    };
     row('光效样式', style);
     content.append(element('h3', '主题轮换'));
     row(
@@ -499,6 +585,7 @@ function renderAppearance(data: Snapshot) {
                 render();
                 return;
             }
+            clearCollectibleForClassicAppearance();
             save((c) => {
                 c.themeCycle.isEnabled = value;
             });
@@ -517,6 +604,7 @@ function renderAppearance(data: Snapshot) {
                     render();
                     return;
                 }
+                clearCollectibleForClassicAppearance();
                 save((c) => {
                     c.themeCycle.themes = selected;
                 });
@@ -532,10 +620,12 @@ function renderAppearance(data: Snapshot) {
         interval.append(option);
     }
     interval.value = String(config.themeCycle.intervalSeconds);
-    interval.onchange = () =>
+    interval.onchange = () => {
+        clearCollectibleForClassicAppearance();
         save((c) => {
             c.themeCycle.intervalSeconds = Number(interval.value) as 10 | 20;
         });
+    };
     row('轮换间隔', interval);
 }
 function renderBehavior(data: Snapshot) {
@@ -647,7 +737,12 @@ function render(force = false) {
     if (!force && page === 'ai' && content.querySelector('.ai-settings-root')) return;
     if (!force && page === 'sync' && content.querySelector('.sync-settings-root')) return;
     renderPending = true;
-    if (!force && (contentPointerActive || shouldDeferSettingsRender(page, document.activeElement?.id ?? null, document.activeElement?.tagName)))
+    if (
+        !force &&
+        (contentPointerActive ||
+            Boolean(document.querySelector('.gacha-modal-backdrop')) ||
+            shouldDeferSettingsRender(page, document.activeElement?.id ?? null, document.activeElement?.tagName))
+    )
         return;
     renderPending = false;
     closeSlotMenu(false);
@@ -655,6 +750,8 @@ function render(force = false) {
     aiCleanup = null;
     syncCleanup?.();
     syncCleanup = null;
+    collectiblesCleanup?.();
+    collectiblesCleanup = null;
     content.replaceChildren();
     if (page === 'ai') {
         aiCleanup = renderAISettings(content, () => selectPage('groups'));
@@ -722,10 +819,15 @@ subscribe((data) => {
     } else preferences.update(data.state.configuration);
     for (const groupFace of FACES)
         nameDraft.observe(groupFace, data.state.configuration.groups[groupFace].name);
+    const nextPreview = currentPreviewThemeId(data.state);
+    const previewChanged = nextPreview !== lastPreviewThemeId;
+    lastPreviewThemeId = nextPreview;
     const key = JSON.stringify([data.state.configuration, data.icons, data.state.summonShortcut]);
     if (key !== renderedKey) {
         renderedKey = key;
         render();
+    } else if (previewChanged && page === 'appearance' && collectiblesSnapshot) {
+        collectiblesHandle?.update(collectiblesSnapshot, nextPreview);
     }
 });
 

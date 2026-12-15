@@ -18,6 +18,7 @@ import { ConfigurationStore } from '../core/store';
 import { applyWindowRoundedCorners, readInputState, readReducedMotion } from '../native/win32';
 import type { Face, Placement, Rect, SummonShortcutStatus } from '../shared/contracts';
 import { LauncherHost } from './application';
+import { CollectibleStore, WindowsRegistryEntitlementLedger } from './collectible-store';
 import { IconCache } from './icons';
 import { CHANNELS, registerIPC } from './ipc';
 import type { WindowRole } from './ipc';
@@ -103,6 +104,10 @@ export class DesktopApplication {
         this.widget = this.createWindow('widget', { title: 'T-Cube', width: 164, height: 164, frame: false,
             transparent: true, backgroundColor: '#00000000', resizable: false, hasShadow: false,
             focusable: process.platform !== 'win32', skipTaskbar: true, alwaysOnTop: true, thickFrame: false });
+        const collectiblesStore = new CollectibleStore(
+            path.join(app.getPath('userData'), 'collectibles.json'),
+            { ledger: new WindowsRegistryEntitlementLedger() },
+        );
         this.host = new LauncherHost(store, {
             platform: process.platform, cursor: () => screen.getCursorScreenPoint(), input: readInputState,
             screens: () => screen.getAllDisplays().map(display => display.workArea),
@@ -111,6 +116,12 @@ export class DesktopApplication {
                 return screen.getAllDisplays().sort((a,b) => Number(b.id === primary)-Number(a.id === primary)).map(display => ({id:String(display.id),workArea:display.workArea}));
             },
             displayPositions: new DisplayPositionStore(path.join(app.getPath('userData'),'display-positions.json')),
+            collectibles: collectiblesStore,
+            collectiblesChanged: snapshot => {
+                this.broadcast(CHANNELS.collectibles, snapshot);
+                this.updateTray();
+            },
+            revealCollectiblesFile: filePath => { shell.showItemInFolder(filePath); },
             setFrame: frame => this.widget.setBounds(this.roundFrame(frame), false),
             setVisible: visible => { if (visible) { if (process.platform === 'win32') this.widget.showInactive(); else this.widget.show(); } else this.widget.hide(); this.updateTray(); },
             summonShortcutStatus: () => this.summonShortcutStatus(),
@@ -147,6 +158,9 @@ export class DesktopApplication {
         });
         await this.host.initializeDisplayPositions().catch(error => {
             void dialog.showMessageBox({type:'warning',message:'显示器位置记忆暂不可用，原文件已保留。',detail:String(error),buttons:['继续']});
+        });
+        await this.host.initializeCollectibles().catch(error => {
+            this.host.reportError(error);
         });
         this.office = new OfficeServices({...this.officeOptions,host:this.host,directory:app.getPath('userData'),rendererPath:this.html('library'),
             whenLauncherOperationsIdle:()=>this.whenLauncherOperationsIdle(),historyChanged:()=>this.updateTray(),
@@ -291,9 +305,16 @@ export class DesktopApplication {
         const snapshot = this.host.snapshot;
         window.webContents.send(CHANNELS.state, { ...snapshot.state, summonShortcut: this.summonShortcutStatus() });
         window.webContents.send(CHANNELS.icons, snapshot.icons);
-        if (role === 'settings' && this.office) {
-            window.webContents.send(FEATURE_CHANNELS.aiStateChanged, this.office.ai.getState());
-            window.webContents.send(FEATURE_CHANNELS.clipboardSyncStateChanged, this.office.clipboardSync.getState());
+        if (role === 'settings') {
+            if (this.office) {
+                window.webContents.send(FEATURE_CHANNELS.aiStateChanged, this.office.ai.getState());
+                window.webContents.send(FEATURE_CHANNELS.clipboardSyncStateChanged, this.office.clipboardSync.getState());
+            }
+            void this.host.getCollectibles().then(collectibles => {
+                if (!window.isDestroyed() && window.isVisible()) {
+                    window.webContents.send(CHANNELS.collectibles, collectibles);
+                }
+            }).catch(() => {});
         }
     }
     private createWindow(role: WindowRole, options: BrowserWindowConstructorOptions): BrowserWindow {
@@ -475,7 +496,10 @@ export class DesktopApplication {
             window.once('closed', () => {
                 nativeTheme.removeListener('updated', updateMaterial);
                 this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer);
-                if (this.settings === window) this.settings = null;
+                if (this.settings === window) {
+                    this.settings = null;
+                    this.pendingSettingsPage = null;
+                }
                 this.applicationCatalog?.releaseCache();
             });
             void window.loadFile(this.html('settings')).then(() => {
@@ -625,9 +649,14 @@ export class DesktopApplication {
                 openPanel: () => { if (this.tray) this.displayInput?.show(this.tray); },
             })
             : [];
+        const drawTickets = this.host?.drawTickets ?? 0;
+        const gachaTrayItems: Electron.MenuItemConstructorOptions[] = drawTickets > 0
+            ? [{ label: `星穹抽卡（免费 ${drawTickets} 次）`, click: () => this.showSettings('appearance') }]
+            : [];
         this.tray?.setContextMenu(Menu.buildFromTemplate([
             ...displayInputItems,
             { label: `${this.host.snapshot.state.visible ? '隐藏立方体' : '显示立方体'}${summonHint}`, click: () => this.toggleWidget() },
+            ...gachaTrayItems,
             { label: '设置…', click: () => this.showSettings() },
             { label: '显示器亮度与校准…', click: () => { if (this.tray) this.displayInput?.show(this.tray); } },
             { label: '常用内容…    Ctrl+Shift+Space', click: run(() => this.office?.showLibrary()) },
@@ -640,5 +669,5 @@ export class DesktopApplication {
             { type: 'separator' }, { label: '退出 T-Cube', click: () => app.quit() }
         ]));
     }
-    dispose(): void { this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer); this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer); this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer); this.applicationCatalog?.releaseCache(); if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.handleSystemSuspend); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
+    dispose(): void { this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer); this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer); this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer); this.applicationCatalog?.releaseCache(); if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.handleSystemSuspend); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); this.host?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
 }
