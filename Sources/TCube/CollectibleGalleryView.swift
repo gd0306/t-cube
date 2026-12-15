@@ -440,12 +440,81 @@ private struct CollectibleTierCard: View {
     }
 }
 
+/// Cached loader for bundled 3D collectible theme preview PNGs.
+@MainActor
+private enum CollectiblePreviewImageCache {
+    private static var cache: [CollectibleThemeID: NSImage] = [:]
+
+    static func image(for themeID: CollectibleThemeID) -> NSImage? {
+        if let existing = cache[themeID] {
+            return existing
+        }
+        let filename = themeID.rawValue
+        let candidateURLs: [URL?] = [
+            Bundle.main.url(forResource: filename, withExtension: "png", subdirectory: "CollectiblePreviews"),
+            Bundle.main.resourceURL?
+                .appendingPathComponent("CollectiblePreviews", isDirectory: true)
+                .appendingPathComponent("\(filename).png"),
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appendingPathComponent("Resources/CollectiblePreviews/\(filename).png")
+        ]
+        for url in candidateURLs.compactMap({ $0 }) {
+            if let loaded = NSImage(contentsOf: url) {
+                cache[themeID] = loaded
+                return loaded
+            }
+        }
+        return nil
+    }
+}
+
+/// Renders a theme's real bundled 3D preview image with a soft rarity aura (falls back gracefully in bare unit tests).
+private struct CollectibleThemeArtworkView: View {
+    let spec: CollectibleThemeSpec
+    let size: CGFloat
+    var showAura: Bool = true
+
+    var body: some View {
+        ZStack {
+            if showAura {
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [spec.rarity.accentColor.opacity(0.38), spec.rarity.secondaryColor.opacity(0.12), Color.clear],
+                            center: .center,
+                            startRadius: size * 0.08,
+                            endRadius: size * 0.62
+                        )
+                    )
+                    .frame(width: size * 1.18, height: size * 1.18)
+            }
+            if let nsImage = CollectiblePreviewImageCache.image(for: spec.id) {
+                Image(nsImage: nsImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: size, height: size)
+            } else {
+                RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                    .fill(spec.rarity.badgeGradient.opacity(0.55))
+                    .frame(width: size * 0.68, height: size * 0.68)
+                    .overlay(
+                        Image(systemName: "cube.transparent")
+                            .font(.system(size: size * 0.30, weight: .light))
+                            .foregroundStyle(.white.opacity(0.92))
+                    )
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 /// Deep-space gacha reveal sheet embedded inside the Settings window.
 private struct AstralGachaCeremonySheet: View {
     private enum CeremonyPhase {
         case ready
-        case converging(count: Int)
-        case revealed(records: [CollectibleDrawRecord], selectedIndex: Int)
+        case converging(count: Int, startedAt: Date)
+        case revealed(records: [CollectibleDrawRecord], newThemeIDs: Set<CollectibleThemeID>, selectedIndex: Int)
     }
 
     @ObservedObject var collectibles: CollectibleModel
@@ -453,12 +522,9 @@ private struct AstralGachaCeremonySheet: View {
     @Environment(\.accessibilityReduceMotion) private var envReduceMotion
 
     @State private var phase: CeremonyPhase = .ready
-    @State private var convergenceProgress: CGFloat = 0
-    @State private var burstScale: CGFloat = 0.65
     @State private var flashOpacity: Double = 0
     @State private var errorMessage: String?
     @State private var animationTask: Task<Void, Never>?
-    @State private var didChooseAction = false
     @State private var showcaseIndex: Int = 4 // Start spotlight on SP Event Horizon, then cycle smoothly.
     @State private var showcaseTask: Task<Void, Never>?
 
@@ -482,6 +548,13 @@ private struct AstralGachaCeremonySheet: View {
         }
     }
 
+    private var isMultiReveal: Bool {
+        if case .revealed(let records, _, _) = phase, records.count > 1 {
+            return true
+        }
+        return false
+    }
+
     private var showcaseSpec: CollectibleThemeSpec {
         let all = CollectibleCatalog.all
         return all[(showcaseIndex % all.count + all.count) % all.count]
@@ -490,18 +563,18 @@ private struct AstralGachaCeremonySheet: View {
     var body: some View {
         ZStack {
             cosmicBackground
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
                 switch phase {
                 case .ready:
                     readyView
-                case .converging(let count):
-                    convergingView(count: count)
-                case .revealed(let records, let selectedIndex):
-                    revealedView(records: records, selectedIndex: selectedIndex)
+                case .converging(let count, let startedAt):
+                    AstralConvergenceStageView(count: count, startedAt: startedAt, reduceMotion: reduceMotion)
+                case .revealed(let records, let newThemeIDs, let selectedIndex):
+                    revealedView(records: records, newThemeIDs: newThemeIDs, selectedIndex: selectedIndex)
                 }
             }
-            .padding(.horizontal, 26)
-            .padding(.vertical, 22)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 20)
 
             if flashOpacity > 0.001 {
                 Color.white
@@ -531,7 +604,8 @@ private struct AstralGachaCeremonySheet: View {
                 .padding(14)
             }
         }
-        .frame(width: 530, height: 430)
+        .frame(width: isMultiReveal ? 660 : 540, height: isMultiReveal ? 510 : 470)
+        .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.86), value: isMultiReveal)
         .onAppear {
             startShowcaseLoopIfNeeded()
             collectibles.markGrantBadgeSeen()
@@ -542,14 +616,6 @@ private struct AstralGachaCeremonySheet: View {
         .onDisappear {
             showcaseTask?.cancel()
             animationTask?.cancel()
-            if !didChooseAction {
-                switch phase {
-                case .converging, .revealed:
-                    collectibles.previewTheme(nil)
-                case .ready:
-                    break
-                }
-            }
         }
     }
 
@@ -560,19 +626,19 @@ private struct AstralGachaCeremonySheet: View {
         case .converging:
             // Neutral cosmic starlight during suspense convergence — never spoil result rarity early!
             Color(red: 0.48, green: 0.58, blue: 1.0)
-        case .revealed(let records, let selectedIndex):
+        case .revealed(let records, _, let selectedIndex):
             records[min(max(0, selectedIndex), max(0, records.count - 1))].rarity.accentColor
         }
 
         return ZStack {
             Color(red: 0.05, green: 0.06, blue: 0.11)
             RadialGradient(
-                colors: [accent.opacity(0.30), Color.clear],
+                colors: [accent.opacity(0.32), Color.clear],
                 center: .center,
                 startRadius: 12,
-                endRadius: 260
+                endRadius: isMultiReveal ? 340 : 270
             )
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: accent)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.55), value: accent)
         }
         .ignoresSafeArea()
     }
@@ -595,7 +661,7 @@ private struct AstralGachaCeremonySheet: View {
                 }
             )
             .frame(maxWidth: .infinity)
-            .frame(height: 236)
+            .frame(height: 266)
 
             if let errorMessage {
                 Text(errorMessage)
@@ -663,74 +729,27 @@ private struct AstralGachaCeremonySheet: View {
         startShowcaseLoopIfNeeded()
     }
 
-    private func convergingView(count: Int) -> some View {
-        // Mystery starlight palette: completely independent of the drawn rarity until reveal!
-        let primary = Color(red: 0.56, green: 0.72, blue: 1.0)
-        let secondary = Color(red: 0.74, green: 0.52, blue: 1.0)
-        let shimmer = Color(red: 0.62, green: 0.94, blue: 1.0)
-
-        return VStack(spacing: 24) {
-            Spacer(minLength: 8)
-            ZStack {
-                Circle()
-                    .strokeBorder(
-                        AngularGradient(
-                            colors: [primary.opacity(0.15), shimmer.opacity(0.85), secondary.opacity(0.55), primary.opacity(0.15)],
-                            center: .center
-                        ),
-                        lineWidth: 2.5
-                    )
-                    .frame(width: 164 * (1.22 - 0.54 * convergenceProgress), height: 164 * (1.22 - 0.54 * convergenceProgress))
-                    .rotationEffect(.degrees(Double(convergenceProgress) * 320))
-
-                Circle()
-                    .strokeBorder(secondary.opacity(0.70), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-                    .frame(width: 118 * (1.16 - 0.42 * convergenceProgress), height: 118 * (1.16 - 0.42 * convergenceProgress))
-                    .rotationEffect(.degrees(-Double(convergenceProgress) * 420))
-
-                Circle()
-                    .strokeBorder(shimmer.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [3, 7]))
-                    .frame(width: 84 * (1.10 - 0.25 * convergenceProgress), height: 84 * (1.10 - 0.25 * convergenceProgress))
-                    .rotationEffect(.degrees(Double(convergenceProgress) * 520))
-
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [.white, shimmer.opacity(0.95), primary.opacity(0.45), secondary.opacity(0.05)],
-                            center: .center,
-                            startRadius: 3,
-                            endRadius: 56
-                        )
-                    )
-                    .frame(width: 74, height: 74)
-                    .scaleEffect(burstScale)
-                    .shadow(color: primary.opacity(0.85), radius: 20)
-            }
-            .frame(height: 176)
-
-            VStack(spacing: 6) {
-                Text(count > 1 ? "十连星穹能量汇聚中…" : "星穹能量汇聚中…")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text(count > 1 ? "十道星轨同时共鸣，即将揭晓" : "命运星轨共鸣，即将揭晓")
-                    .font(.callout)
-                    .foregroundStyle(Color.white.opacity(0.72))
-            }
-            Spacer(minLength: 8)
-        }
-    }
-
-    private func revealedView(records: [CollectibleDrawRecord], selectedIndex: Int) -> some View {
+    private func revealedView(
+        records: [CollectibleDrawRecord],
+        newThemeIDs: Set<CollectibleThemeID>,
+        selectedIndex: Int
+    ) -> some View {
         let safeIndex = min(max(0, selectedIndex), max(0, records.count - 1))
         let activeRecord = records[safeIndex]
         let activeSpec = CollectibleCatalog.spec(for: activeRecord.themeId)
         let isAlreadyEquipped = collectibles.state.effectiveEquippedThemeID == activeRecord.themeId
 
-        return VStack(spacing: 12) {
+        return VStack(spacing: 10) {
             if records.count == 1 {
-                singleRevealBody(spec: activeSpec)
+                singleRevealBody(spec: activeSpec, isNew: newThemeIDs.contains(activeSpec.id), isEquipped: isAlreadyEquipped)
             } else {
-                multiRevealBody(records: records, selectedIndex: safeIndex, activeSpec: activeSpec)
+                multiRevealBody(
+                    records: records,
+                    newThemeIDs: newThemeIDs,
+                    selectedIndex: safeIndex,
+                    activeSpec: activeSpec,
+                    isEquipped: isAlreadyEquipped
+                )
             }
 
             if let errorMessage {
@@ -745,13 +764,12 @@ private struct AstralGachaCeremonySheet: View {
             VStack(spacing: 10) {
                 if !isAlreadyEquipped {
                     Button("替换") {
-                        didChooseAction = true
                         collectibles.equip(activeRecord.themeId)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(activeSpec.rarity.accentColor)
                     .disabled(collectibles.isDrawing || collectibles.isReadOnlyProtected)
-                    .help("将当前外观替换为「\(activeSpec.displayName)」")
+                    .help("将当前桌面外观替换为「\(activeSpec.displayName)」")
                 }
 
                 HStack(spacing: 10) {
@@ -782,113 +800,183 @@ private struct AstralGachaCeremonySheet: View {
         }
     }
 
-    private func singleRevealBody(spec: CollectibleThemeSpec) -> some View {
-        VStack(spacing: 12) {
+    private func singleRevealBody(spec: CollectibleThemeSpec, isNew: Bool, isEquipped: Bool) -> some View {
+        VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Text(spec.rarity.rawValue)
-                    .font(.system(size: 14, weight: .heavy))
+                    .font(.system(size: 13, weight: .heavy))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 3)
                     .background(spec.rarity.badgeGradient, in: Capsule())
                 Text(spec.rarity.burstLabel)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(spec.rarity.accentColor)
+                if isNew {
+                    Text("NEW")
+                        .font(.system(size: 10, weight: .black))
+                        .foregroundStyle(Color(red: 0.16, green: 0.11, blue: 0.02))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color(red: 1.0, green: 0.84, blue: 0.34), in: Capsule())
+                }
             }
-            .padding(.top, 4)
+            .padding(.top, 2)
 
-            VStack(spacing: 5) {
+            VStack(spacing: 2) {
                 Text(spec.displayName)
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(.white)
                 Text(spec.englishName)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.68))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.62))
             }
 
+            // Static 3D theme artwork centerpiece filling the reveal showcase cleanly.
+            ZStack {
+                Circle()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [spec.rarity.accentColor.opacity(0.55), spec.rarity.secondaryColor.opacity(0.18), spec.rarity.accentColor.opacity(0.45)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.2
+                    )
+                    .frame(width: 152, height: 152)
+                CollectibleThemeArtworkView(spec: spec, size: 146)
+            }
+            .frame(height: 158)
+
             Text(spec.summary)
-                .font(.callout)
-                .foregroundStyle(.white.opacity(0.88))
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.84))
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 16)
+                .lineLimit(2)
+                .padding(.horizontal, 20)
 
             featureTags(for: spec)
 
-            Text(collectibles.state.effectiveEquippedThemeID == spec.id
-                 ? "已自动收入图鉴 · 当前已佩戴此主题"
-                 : "已自动收入图鉴 · 桌面立方体同步预览")
-                .font(InterfaceTypography.detail)
-                .foregroundStyle(.white.opacity(0.64))
+            Text(isEquipped ? "已自动收入图鉴 · 当前已佩戴此主题" : "已自动收入图鉴")
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.55))
         }
     }
 
     private func multiRevealBody(
         records: [CollectibleDrawRecord],
+        newThemeIDs: Set<CollectibleThemeID>,
         selectedIndex: Int,
-        activeSpec: CollectibleThemeSpec
+        activeSpec: CollectibleThemeSpec,
+        isEquipped: Bool
     ) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 5)
-        return VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Text("十连星穹祈愿结果")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(.white)
-                Text(activeSpec.rarity.rawValue)
-                    .font(.system(size: 11, weight: .heavy))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(activeSpec.rarity.badgeGradient, in: Capsule())
-                Text(activeSpec.displayName)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(activeSpec.rarity.accentColor)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 5)
+        var seenNewShown = Set<CollectibleThemeID>()
+        let cardIsNewFlags: [Bool] = records.map { rec in
+            if newThemeIDs.contains(rec.themeId) && !seenNewShown.contains(rec.themeId) {
+                seenNewShown.insert(rec.themeId)
+                return true
+            }
+            return false
+        }
+
+        return VStack(spacing: 12) {
+            VStack(spacing: 4) {
+                HStack(spacing: 8) {
+                    Text("十连星穹祈愿结果")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text(activeSpec.rarity.rawValue)
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(activeSpec.rarity.badgeGradient, in: Capsule())
+                    Text(activeSpec.displayName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(activeSpec.rarity.accentColor)
+                    if isEquipped {
+                        Text("当前已佩戴")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Color.white.opacity(0.14), in: Capsule())
+                    }
+                }
+                Text(activeSpec.summary)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.white.opacity(0.68))
+                    .lineLimit(1)
             }
             .padding(.top, 2)
 
-            LazyVGrid(columns: columns, spacing: 8) {
+            LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(Array(records.enumerated()), id: \.offset) { idx, record in
                     let spec = CollectibleCatalog.spec(for: record.themeId)
                     let isSelected = idx == selectedIndex
+                    let isHighTier = spec.rarity >= .ssr
                     Button {
-                        phase = .revealed(records: records, selectedIndex: idx)
-                        collectibles.previewTheme(record.themeId)
+                        phase = .revealed(records: records, newThemeIDs: newThemeIDs, selectedIndex: idx)
                     } label: {
-                        VStack(spacing: 5) {
-                            Text(spec.rarity.rawValue)
-                                .font(.system(size: 10, weight: .heavy))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(spec.rarity.badgeGradient, in: Capsule())
+                        VStack(spacing: 4) {
+                            HStack(spacing: 4) {
+                                Text(spec.rarity.rawValue)
+                                    .font(.system(size: 9.5, weight: .heavy))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(spec.rarity.badgeGradient, in: Capsule())
+                                Spacer(minLength: 0)
+                                if cardIsNewFlags[idx] {
+                                    Text("NEW")
+                                        .font(.system(size: 8.5, weight: .black))
+                                        .foregroundStyle(Color(red: 0.16, green: 0.11, blue: 0.02))
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(Color(red: 1.0, green: 0.84, blue: 0.34), in: Capsule())
+                                }
+                            }
+                            CollectibleThemeArtworkView(spec: spec, size: 70, showAura: isHighTier || isSelected)
                             Text(spec.displayName)
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(.white.opacity(0.95))
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 8)
                         .background(
-                            RoundedRectangle(cornerRadius: 10)
-                                .fill(spec.rarity.accentColor.opacity(isSelected ? 0.28 : 0.11))
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [
+                                            spec.rarity.accentColor.opacity(isSelected ? 0.26 : (isHighTier ? 0.16 : 0.09)),
+                                            Color(red: 0.07, green: 0.09, blue: 0.16).opacity(0.92)
+                                        ],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .strokeBorder(
-                                            isSelected ? spec.rarity.accentColor : spec.rarity.accentColor.opacity(0.32),
-                                            lineWidth: isSelected ? 1.8 : 1
+                                            isSelected
+                                                ? spec.rarity.accentColor
+                                                : spec.rarity.accentColor.opacity(isHighTier ? 0.55 : 0.26),
+                                            lineWidth: isSelected ? 2 : 1
                                         )
                                 )
                         )
+                        .shadow(color: isSelected ? spec.rarity.accentColor.opacity(0.42) : .clear, radius: 10)
                     }
                     .buttonStyle(.plain)
                 }
             }
 
-            Text(collectibles.state.effectiveEquippedThemeID == activeSpec.id
-                 ? "全部主题已自动收入图鉴 · 当前已佩戴「\(activeSpec.displayName)」"
-                 : "全部主题已自动收入图鉴 · 点击卡片可预览并替换")
-                .font(InterfaceTypography.detail)
-                .foregroundStyle(.white.opacity(0.64))
+            Text("全部主题已自动收入图鉴 · 选中卡片后可点击下方「替换」更换桌面外观")
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.56))
         }
     }
 
@@ -905,7 +993,7 @@ private struct AstralGachaCeremonySheet: View {
         HStack(spacing: 6) {
             ForEach(tags, id: \.self) { tag in
                 Text(tag)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(.white.opacity(0.9))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -924,51 +1012,217 @@ private struct AstralGachaCeremonySheet: View {
         guard !collectibles.isDrawing else { return }
         errorMessage = nil
         do {
-            // Clear any previous desktop preview before converging so nothing spoils or lingers.
-            collectibles.previewTheme(nil)
-            didChooseAction = false
-            // Persist ticket deduction & ownership before any reveal animation plays (anti-SL).
+            // Snapshot owned set before drawing so newly unlocked themes show a crisp NEW badge.
+            let previouslyOwned = Set(CollectibleThemeID.allCases.filter { collectibles.state.isOwned($0) })
+
+            // Never alter or preview the desktop cube automatically on draw — only when the user clicks「替换」.
             let records = try collectibles.performDraws(count: count, previewImmediately: false)
+            let newThemes = Set(records.map(\.themeId).filter { !previouslyOwned.contains($0) })
             let bestIndex = records.enumerated()
                 .max(by: { $0.element.rarity < $1.element.rarity })?.offset ?? 0
-            let spotlightTheme = records[bestIndex].themeId
 
             if reduceMotion {
-                collectibles.previewTheme(spotlightTheme)
-                phase = .revealed(records: records, selectedIndex: bestIndex)
+                phase = .revealed(records: records, newThemeIDs: newThemes, selectedIndex: bestIndex)
                 return
             }
 
-            phase = .converging(count: count)
-            convergenceProgress = 0
-            burstScale = 0.60
+            let startedAt = Date()
+            phase = .converging(count: count, startedAt: startedAt)
             flashOpacity = 0
-            withAnimation(.easeInOut(duration: 1.25)) {
-                convergenceProgress = 1.0
-            }
-            withAnimation(.easeOut(duration: 0.35).delay(1.25)) {
-                burstScale = 1.35
-                flashOpacity = 0.55
-            }
 
             animationTask?.cancel()
             animationTask = Task { @MainActor in
                 do {
-                    try await Task.sleep(for: .milliseconds(1600))
+                    try await Task.sleep(for: .milliseconds(1480))
                 } catch {
                     return
                 }
                 guard !Task.isCancelled else { return }
-                collectibles.previewTheme(spotlightTheme)
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
-                    phase = .revealed(records: records, selectedIndex: bestIndex)
+                withAnimation(.easeIn(duration: 0.24)) {
+                    flashOpacity = 0.72
                 }
-                withAnimation(.easeOut(duration: 0.35)) {
+                do {
+                    try await Task.sleep(for: .milliseconds(240))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
+                    phase = .revealed(records: records, newThemeIDs: newThemes, selectedIndex: bestIndex)
+                }
+                withAnimation(.easeOut(duration: 0.34)) {
                     flashOpacity = 0
                 }
             }
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// 60fps spoiler-free Star-Rift convergence animation: spiralling meteor trails, 3 astral compass rings,
+/// singularity core pulse, shockwaves, and starburst cross-flare right before reveal.
+private struct AstralConvergenceStageView: View {
+    let count: Int
+    let startedAt: Date
+    let reduceMotion: Bool
+
+    private let totalDuration: Double = 1.72
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Spacer(minLength: 4)
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { context in
+                let elapsed = max(0, context.date.timeIntervalSince(startedAt))
+                let p = min(1.0, elapsed / totalDuration)
+                let easeInOut = p * p * (3.0 - 2.0 * p)
+                let burstPhase = max(0.0, (p - 0.68) / 0.32)
+                let particleCount = count > 1 ? 34 : 22
+
+                Canvas { ctx, size in
+                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                    let maxR = min(size.width, size.height) * 0.48
+
+                    // 1. Ambient astral nebula pulse
+                    let auraR = maxR * (0.65 + 0.35 * sin(p * .pi))
+                    let auraRect = CGRect(x: center.x - auraR, y: center.y - auraR, width: auraR * 2, height: auraR * 2)
+                    ctx.fill(
+                        Path(ellipseIn: auraRect),
+                        with: .radialGradient(
+                            Gradient(colors: [
+                                Color(red: 0.56, green: 0.74, blue: 1.0).opacity(0.28 + 0.25 * burstPhase),
+                                Color(red: 0.66, green: 0.46, blue: 1.0).opacity(0.14),
+                                Color.clear
+                            ]),
+                            center: center,
+                            startRadius: 6,
+                            endRadius: auraR
+                        )
+                    )
+
+                    // 2. Spiralling meteor streaks pulled into the singularity
+                    for i in 0..<particleCount {
+                        let seed = Double(i)
+                        let baseAngle = (seed / Double(particleCount)) * .pi * 2.0
+                        let speed = 1.15 + (seed.truncatingRemainder(dividingBy: 5.0)) * 0.18
+                        let localT = (p * speed + (seed * 0.17).truncatingRemainder(dividingBy: 0.55)).truncatingRemainder(dividingBy: 1.0)
+                        let distFactor = pow(max(0.0, 1.0 - localT), 1.45)
+                        let spiralAngle = baseAngle + localT * (count > 1 ? 3.8 : 2.6) * (i % 2 == 0 ? 1.0 : -1.0)
+                        let headR = maxR * (0.12 + 0.96 * distFactor)
+                        let tailR = headR + 18.0 + 26.0 * (1.0 - distFactor)
+
+                        let head = CGPoint(x: center.x + cos(spiralAngle) * headR, y: center.y + sin(spiralAngle) * headR)
+                        let tailAngle = spiralAngle - 0.14 * (i % 2 == 0 ? 1.0 : -1.0)
+                        let tail = CGPoint(x: center.x + cos(tailAngle) * tailR, y: center.y + sin(tailAngle) * tailR)
+
+                        var streak = Path()
+                        streak.move(to: tail)
+                        streak.addLine(to: head)
+                        let streakColor = i % 3 == 0
+                            ? Color(red: 0.66, green: 0.94, blue: 1.0)
+                            : (i % 3 == 1 ? Color(red: 0.74, green: 0.56, blue: 1.0) : Color.white)
+                        let alpha = sin(localT * .pi) * (0.55 + 0.45 * (1.0 - burstPhase * 0.5))
+                        ctx.stroke(
+                            streak,
+                            with: .linearGradient(
+                                Gradient(colors: [streakColor.opacity(0.0), streakColor.opacity(alpha)]),
+                                startPoint: tail,
+                                endPoint: head
+                            ),
+                            style: StrokeStyle(lineWidth: i % 4 == 0 ? 2.4 : 1.5, lineCap: .round)
+                        )
+                    }
+
+                    // 3. Three counter-rotating collapsing astral rings
+                    let ringSpecs: [(base: Double, collapse: Double, spin: Double, dash: [CGFloat], width: CGFloat, color: Color)] = [
+                        (0.92, 0.55, 2.2, [], 2.0, Color(red: 0.56, green: 0.80, blue: 1.0).opacity(0.62)),
+                        (0.70, 0.48, -3.4, [10, 7], 1.8, Color(red: 0.76, green: 0.56, blue: 1.0).opacity(0.75)),
+                        (0.48, 0.35, 5.2, [4, 6], 1.5, Color(red: 0.68, green: 0.96, blue: 1.0).opacity(0.72))
+                    ]
+                    for spec in ringSpecs {
+                        let r = maxR * max(0.08, spec.base - spec.collapse * easeInOut)
+                        let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+                        var ringCtx = ctx
+                        ringCtx.translateBy(x: center.x, y: center.y)
+                        ringCtx.rotate(by: .radians(elapsed * spec.spin * (1.0 + easeInOut * 1.4)))
+                        ringCtx.translateBy(x: -center.x, y: -center.y)
+                        ringCtx.stroke(
+                            Path(ellipseIn: rect),
+                            with: .color(spec.color),
+                            style: StrokeStyle(lineWidth: spec.width, dash: spec.dash)
+                        )
+                    }
+
+                    // 4. Expanding shockwave rings during peak convergence
+                    if burstPhase > 0.01 {
+                        for waveIdx in 0..<2 {
+                            let wp = max(0.0, min(1.0, burstPhase * 1.35 - Double(waveIdx) * 0.25))
+                            if wp > 0 {
+                                let wr = maxR * (0.14 + 0.92 * wp)
+                                let wRect = CGRect(x: center.x - wr, y: center.y - wr, width: wr * 2, height: wr * 2)
+                                ctx.stroke(
+                                    Path(ellipseIn: wRect),
+                                    with: .color(Color.white.opacity((1.0 - wp) * 0.72)),
+                                    lineWidth: 2.5 * (1.0 - wp) + 0.5
+                                )
+                            }
+                        }
+
+                        // Starburst cross flare
+                        let flareLen = maxR * (0.35 + 0.95 * burstPhase)
+                        let flareThin = 2.0 + 4.0 * burstPhase
+                        let hRect = CGRect(x: center.x - flareLen, y: center.y - flareThin / 2, width: flareLen * 2, height: flareThin)
+                        let vRect = CGRect(x: center.x - flareThin / 2, y: center.y - flareLen * 0.72, width: flareThin, height: flareLen * 1.44)
+                        ctx.fill(
+                            Path(ellipseIn: hRect),
+                            with: .linearGradient(
+                                Gradient(colors: [.clear, .white.opacity(0.95 * burstPhase), .clear]),
+                                startPoint: CGPoint(x: hRect.minX, y: center.y),
+                                endPoint: CGPoint(x: hRect.maxX, y: center.y)
+                            )
+                        )
+                        ctx.fill(
+                            Path(ellipseIn: vRect),
+                            with: .linearGradient(
+                                Gradient(colors: [.clear, Color(red: 0.76, green: 0.92, blue: 1.0).opacity(0.85 * burstPhase), .clear]),
+                                startPoint: CGPoint(x: center.x, y: vRect.minY),
+                                endPoint: CGPoint(x: center.x, y: vRect.maxY)
+                            )
+                        )
+                    }
+
+                    // 5. Singularity core orb with high-frequency anticipation tremor near burst
+                    let jitter = burstPhase > 0.1 ? sin(elapsed * 58.0) * 2.2 * burstPhase : 0.0
+                    let coreCenter = CGPoint(x: center.x + jitter, y: center.y - jitter * 0.6)
+                    let coreR = 22.0 + 18.0 * easeInOut + 24.0 * burstPhase
+                    let coreRect = CGRect(x: coreCenter.x - coreR, y: coreCenter.y - coreR, width: coreR * 2, height: coreR * 2)
+                    ctx.fill(
+                        Path(ellipseIn: coreRect),
+                        with: .radialGradient(
+                            Gradient(colors: [
+                                .white,
+                                Color(red: 0.72, green: 0.95, blue: 1.0).opacity(0.95),
+                                Color(red: 0.56, green: 0.52, blue: 1.0).opacity(0.42),
+                                .clear
+                            ]),
+                            center: coreCenter,
+                            startRadius: 2,
+                            endRadius: coreR
+                        )
+                    )
+                }
+                .frame(width: 300, height: 240)
+            }
+
+            VStack(spacing: 6) {
+                Text(count > 1 ? "十连星穹裂隙开启中…" : "星穹裂隙开启中…")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(count > 1 ? "十道星轨同时坍缩共鸣，即将揭晓" : "命运星轨坍缩共鸣，即将揭晓")
+                    .font(.callout)
+                    .foregroundStyle(Color.white.opacity(0.70))
+            }
+            Spacer(minLength: 4)
         }
     }
 }
@@ -1081,124 +1335,32 @@ private struct GachaPoolOrbView: View {
         let spin = reduceMotion ? 0.0 : time
 
         ZStack {
-            // Soft outer aura
             Circle()
                 .fill(
                     RadialGradient(
                         colors: [primary.opacity(featured ? 0.42 : 0.22), Color.clear],
                         center: .center,
-                        startRadius: 8,
-                        endRadius: 68
+                        startRadius: 10,
+                        endRadius: 76
                     )
                 )
-                .frame(width: 132, height: 132)
+                .frame(width: 148, height: 148)
 
-            // Outer tilted orbital rings for SSR / UR / SP
-            if spec.hasOrbitalRings {
-                Ellipse()
-                    .strokeBorder(
-                        LinearGradient(colors: [primary, secondary.opacity(0.35), primary], startPoint: .leading, endPoint: .trailing),
-                        lineWidth: 1.8
-                    )
-                    .frame(width: 112, height: 36)
-                    .rotationEffect(.degrees(26 + spin * 18))
-            }
-            if spec.id == .astralPrism || spec.id == .eventHorizon {
-                Ellipse()
-                    .strokeBorder(
-                        LinearGradient(colors: [secondary, primary.opacity(0.30), secondary], startPoint: .top, endPoint: .bottom),
-                        lineWidth: 1.5
-                    )
-                    .frame(width: 108, height: 34)
-                    .rotationEffect(.degrees(-34 - spin * 14))
-            }
-
-            // Soft-glass rounded cube silhouette body
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(
-                    RadialGradient(
-                        colors: spec.id == .eventHorizon
-                            ? [Color(red: 0.06, green: 0.04, blue: 0.14).opacity(0.92), primary.opacity(0.28)]
-                            : [primary.opacity(0.36), secondary.opacity(0.22), Color(red: 0.08, green: 0.10, blue: 0.18).opacity(0.75)],
-                        center: .topLeading,
-                        startRadius: 6,
-                        endRadius: 56
-                    )
+            Circle()
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [primary.opacity(featured ? 0.65 : 0.28), secondary.opacity(0.20), primary.opacity(0.45)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: featured ? 1.5 : 1.0
                 )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [.white.opacity(0.72), primary.opacity(0.75), secondary.opacity(0.45)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1.6
-                        )
-                )
-                .frame(width: 74, height: 74)
-                .rotationEffect(.degrees(12 + sin(spin * 1.1) * 4))
-                .shadow(color: primary.opacity(featured ? 0.50 : 0.20), radius: 14)
+                .frame(width: 126, height: 126)
+                .rotationEffect(.degrees(spin * 16))
 
-            // Tier-specific inner core emblem
-            switch spec.id {
-            case .quantumFrost:
-                Image(systemName: "snowflake")
-                    .font(.system(size: 24, weight: .light))
-                    .foregroundStyle(Color.white.opacity(0.90))
-                    .rotationEffect(.degrees(spin * 15))
-            case .fusionCore:
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(
-                        LinearGradient(colors: [.yellow, .orange, Color(red: 0.9, green: 0.25, blue: 0.05)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    )
-                    .frame(width: 24, height: 24)
-                    .rotationEffect(.degrees(45 + spin * 28))
-                    .shadow(color: .orange.opacity(0.8), radius: 8)
-            case .arcOverdrive:
-                ZStack {
-                    Circle()
-                        .fill(RadialGradient(colors: [.white, secondary, primary.opacity(0.2)], center: .center, startRadius: 2, endRadius: 18))
-                        .frame(width: 30, height: 30)
-                    Circle()
-                        .strokeBorder(secondary.opacity(0.85), lineWidth: 1.5)
-                        .frame(width: 44, height: 22)
-                        .rotationEffect(.degrees(spin * 55))
-                }
-            case .astralPrism:
-                Image(systemName: "sparkle")
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(
-                        LinearGradient(colors: [.white, primary, secondary, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    )
-                    .rotationEffect(.degrees(spin * 24))
-                    .shadow(color: primary.opacity(0.75), radius: 8)
-            case .eventHorizon:
-                ZStack {
-                    Circle()
-                        .fill(Color.black)
-                        .frame(width: 28, height: 28)
-                        .overlay(Circle().strokeBorder(primary, lineWidth: 2))
-                        .shadow(color: primary.opacity(0.9), radius: 8)
-                    Ellipse()
-                        .strokeBorder(LinearGradient(colors: [primary, .white, secondary], startPoint: .leading, endPoint: .trailing), lineWidth: 1.6)
-                        .frame(width: 50, height: 14)
-                        .rotationEffect(.degrees(-16))
-                    // 4 miniature floating wings at corners
-                    ForEach(0..<4, id: \.self) { wing in
-                        let angle = Double(wing) * (.pi / 2) + .pi / 4
-                        Capsule()
-                            .fill(LinearGradient(colors: [.white, secondary], startPoint: .top, endPoint: .bottom))
-                            .frame(width: 5, height: 14)
-                            .rotationEffect(.radians(angle + .pi / 2))
-                            .offset(
-                                x: cos(angle) * 52,
-                                y: sin(angle) * 52 + sin(spin * 2.4 + Double(wing)) * 2.5
-                            )
-                    }
-                }
-            }
+            CollectibleThemeArtworkView(spec: spec, size: 122, showAura: false)
+                .shadow(color: primary.opacity(featured ? 0.48 : 0.18), radius: 12)
         }
-        .frame(width: 136, height: 136)
+        .frame(width: 148, height: 148)
     }
 }

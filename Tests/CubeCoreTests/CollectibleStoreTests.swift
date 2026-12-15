@@ -70,20 +70,20 @@ struct CollectibleStoreTests {
 
         let specs = CollectibleCatalog.all
         #expect(specs.count == 5)
-        #expect(specs.map(\.dropWeight) == [42, 30, 16, 9, 3])
-        #expect(specs.reduce(0) { $0 + $1.dropWeight } == 100)
+        #expect(specs.map(\.dropWeight) == [600, 250, 100, 40, 10])
+        #expect(specs.reduce(0) { $0 + $1.dropWeight } == 1000)
 
         let boundaries: [(UInt64, CollectibleThemeID, CollectibleRarity)] = [
             (0, .quantumFrost, .r),
-            (41, .quantumFrost, .r),
-            (42, .fusionCore, .sr),
-            (71, .fusionCore, .sr),
-            (72, .arcOverdrive, .ssr),
-            (87, .arcOverdrive, .ssr),
-            (88, .astralPrism, .ur),
-            (96, .astralPrism, .ur),
-            (97, .eventHorizon, .sp),
-            (99, .eventHorizon, .sp)
+            (599, .quantumFrost, .r),
+            (600, .fusionCore, .sr),
+            (849, .fusionCore, .sr),
+            (850, .arcOverdrive, .ssr),
+            (949, .arcOverdrive, .ssr),
+            (950, .astralPrism, .ur),
+            (989, .astralPrism, .ur),
+            (990, .eventHorizon, .sp),
+            (999, .eventHorizon, .sp)
         ]
 
         for roll in UInt64(0)..<UInt64(CollectibleCatalog.totalDropWeight) {
@@ -275,7 +275,7 @@ struct CollectibleStoreTests {
         let store = CollectibleStore(url: fileURL, ledger: ledger)
 
         _ = try store.loadOrBootstrap().get()
-        var rng = FixedRollRNG(roll: 98) // SP: eventHorizon
+        var rng = FixedRollRNG(roll: 998) // SP: eventHorizon
         let (updated, record) = try store.draw(using: &rng)
 
         #expect(record.themeId == .eventHorizon)

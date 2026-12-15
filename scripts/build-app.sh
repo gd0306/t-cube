@@ -23,6 +23,9 @@ mkdir -p "$TCUBE_APP/Contents/MacOS" "$TCUBE_APP/Contents/Resources" "$TCUBE_APP
 cp "$TCUBE_BIN/TCube" "$TCUBE_APP/Contents/MacOS/TCube"
 cp "$TCUBE_ROOT/Resources/Info.plist" "$TCUBE_APP/Contents/Info.plist"
 cp "$TCUBE_ROOT/Resources/ThirdPartyNotices.txt" "$TCUBE_APP/Contents/Resources/ThirdPartyNotices.txt"
+if [[ -d "$TCUBE_ROOT/Resources/CollectiblePreviews" ]]; then
+    ditto "$TCUBE_ROOT/Resources/CollectiblePreviews" "$TCUBE_APP/Contents/Resources/CollectiblePreviews"
+fi
 
 # SwiftPM links binary frameworks but this script creates the application bundle.
 # Preserve Sparkle's version symlinks, helpers, permissions, and resources.

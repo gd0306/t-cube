@@ -388,7 +388,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
             draw: 1,
             equip: ['eventHorizon'],
             preview: [],
-            replay: 1,
+            replay: 0,
         });
 
         // After ticket is exhausted, red dot disappears and modal shows 剩余机会：0 with disabled draw button
@@ -461,7 +461,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
             draw: 1,
             equip: [],
-            preview: [null],
+            preview: [],
         });
 
         // Test 3: Cancelling in ready phase does NOT clear preview, while Escape after draw DOES clear preview
@@ -526,7 +526,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
             draw: 1,
             equip: [],
-            preview: [null],
+            preview: [],
         });
     } finally {
         await browser.close();
