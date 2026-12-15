@@ -1706,6 +1706,70 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     box-shadow: 0 0 0 1.5px var(--bg, #1c1f26);
     pointer-events: none;
 }
+[data-rarity='mystery'] {
+    --rarity-accent: #7ea0ff;
+    --rarity-secondary: #b982ff;
+}
+.gacha-mystery-label {
+    color: #dbe4ffbf;
+}
+.gacha-reveal-actions-stack {
+    margin-top: auto;
+    padding-top: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+.gacha-reveal-actions-stack .gacha-modal-actions {
+    margin-top: 0;
+    padding-top: 0;
+}
+.gacha-btn-ten {
+    background: linear-gradient(135deg, #8b5cf6, #6366f1);
+}
+.gacha-multi-header {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+.gacha-multi-active-name {
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--rarity-accent);
+}
+.gacha-multi-grid {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+}
+.gacha-multi-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 9px 4px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--rarity-accent) 34%, transparent);
+    background: color-mix(in srgb, var(--rarity-accent) 12%, transparent);
+    color: #fff;
+    cursor: pointer;
+}
+.gacha-multi-card[data-selected='true'] {
+    border-color: var(--rarity-accent);
+    background: color-mix(in srgb, var(--rarity-accent) 28%, transparent);
+    box-shadow: 0 0 0 1px var(--rarity-accent);
+}
+.gacha-multi-card-name {
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+}
 
 .device-identity-card {
     margin-top: 20px;
@@ -1795,6 +1859,20 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
         background: Highlight;
         border: 1px solid Canvas;
         box-shadow: none;
+    }
+    .gacha-multi-card {
+        border: 1px solid ButtonText;
+        background: ButtonFace;
+        color: ButtonText;
+        box-shadow: none;
+    }
+    .gacha-multi-card[data-selected='true'] {
+        border-color: Highlight;
+        outline: 2px solid Highlight;
+    }
+    .gacha-mystery-label,
+    .gacha-multi-active-name {
+        color: CanvasText;
     }
     .device-identity-card,
     .device-identity-popover {

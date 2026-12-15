@@ -132,26 +132,32 @@ final class CollectibleModel: ObservableObject {
 
     @discardableResult
     func performDraw(previewImmediately: Bool = true) throws -> CollectibleDrawRecord {
+        let records = try performDraws(count: 1, previewImmediately: previewImmediately)
+        return records[0]
+    }
+
+    @discardableResult
+    func performDraws(count: Int, previewImmediately: Bool = false) throws -> [CollectibleDrawRecord] {
         guard !isDrawing else {
             throw CollectibleStoreError.noTicketsAvailable
         }
         guard !isReadOnlyProtected else {
             throw CollectibleStoreError.readOnlyProtected
         }
-        guard drawTickets >= 1 else {
+        guard count >= 1, drawTickets >= count else {
             throw CollectibleStoreError.noTicketsAvailable
         }
 
         isDrawing = true
         defer { isDrawing = false }
 
-        let (updatedState, record) = try store.draw()
+        let (updatedState, records) = try store.draw(count: count)
         state = updatedState
         loadErrorMessage = nil
-        if previewImmediately {
-            startPreviewPresentation(for: record.themeId, updateAwakeningEpoch: true)
+        if previewImmediately, let spotlight = records.max(by: { $0.rarity < $1.rarity }) ?? records.first {
+            startPreviewPresentation(for: spotlight.themeId, updateAwakeningEpoch: true)
         }
-        return record
+        return records
     }
 
     func equip(_ theme: CollectibleThemeID?) {

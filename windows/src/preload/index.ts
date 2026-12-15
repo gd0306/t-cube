@@ -101,6 +101,7 @@ const bridge: DesktopBridge = {
     closeExpanded: () => ipcRenderer.invoke(CHANNELS.closeExpanded),
     getCollectibles: () => ipcRenderer.invoke(CHANNELS.getCollectibles),
     drawCollectible: () => ipcRenderer.invoke(CHANNELS.drawCollectible),
+    drawCollectibleBatch: count => ipcRenderer.invoke(CHANNELS.drawCollectibleBatch, count),
     equipCollectible: themeId => ipcRenderer.invoke(CHANNELS.equipCollectible, themeId),
     previewCollectible: themeId => ipcRenderer.invoke(CHANNELS.previewCollectible, themeId),
     replayCollectibleAwakening: () => ipcRenderer.invoke(CHANNELS.replayCollectibleAwakening),

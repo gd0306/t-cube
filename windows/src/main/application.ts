@@ -6,7 +6,7 @@ import type { DisplayPositionPersistence } from './display-position-store';
 import { HoverGeometry } from '../core/hover';
 import type { ConfigurationStore } from '../core/store';
 import type { InputState } from '../native/win32';
-import type { CollectibleDrawResult, CollectiblePresentation, CollectibleSnapshot, CollectibleThemeId } from '../shared/collectibles';
+import type { CollectibleBatchDrawResult, CollectibleDrawResult, CollectiblePresentation, CollectibleSnapshot, CollectibleThemeId } from '../shared/collectibles';
 import type { RemoteGrantSyncResult } from '../shared/device-identity';
 import type { Configuration, Face, Hit, LauncherItem, Placement, Point, Rect, RotationDrag, Snapshot, TargetRequest, URLTargetRequest, ViewState } from '../shared/contracts';
 import type { CollectibleStore } from './collectible-store';
@@ -450,6 +450,20 @@ export class LauncherHost {
             snapshot: this.decorateCollectibleSnapshot(raw.snapshot),
         };
         this.startPreviewPresentation(result.record.themeId);
+        this.services.collectiblesChanged?.(result.snapshot);
+        return result;
+    }
+    async drawCollectibleBatch(count: number): Promise<CollectibleBatchDrawResult> {
+        const store = this.requireCollectibleStore();
+        if (!this.collectiblesInitialized) {
+            await this.initializeCollectibles();
+        }
+        // Does NOT start desktop preview early so the suspense convergence animation never spoils the result.
+        const raw = await this.trackPersistence(store.drawBatch(count));
+        const result: CollectibleBatchDrawResult = {
+            ...raw,
+            snapshot: this.decorateCollectibleSnapshot(raw.snapshot),
+        };
         this.services.collectiblesChanged?.(result.snapshot);
         return result;
     }

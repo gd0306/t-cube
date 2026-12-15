@@ -108,12 +108,11 @@ struct CollectibleGalleryView: View {
             .help("查看全部收藏主题并实时预览效果")
 
             Button("星穹祈愿") {
-                collectibles.markGrantBadgeSeen()
                 showsCeremonySheet = true
             }
             .buttonStyle(.borderedProminent)
             .overlay(alignment: .topTrailing) {
-                if collectibles.hasUnseenGrantBadge {
+                if !collectibles.isReadOnlyProtected && collectibles.drawTickets > 0 {
                     Circle()
                         .fill(Color(red: 1.0, green: 0.27, blue: 0.27))
                         .frame(width: 9, height: 9)
@@ -123,7 +122,7 @@ struct CollectibleGalleryView: View {
                         )
                         .offset(x: 3, y: -3)
                         .allowsHitTesting(false)
-                        .accessibilityLabel("有新下发的祈愿机会")
+                        .accessibilityLabel("还有 \(collectibles.drawTickets) 次星穹祈愿机会")
                 }
             }
             .help("开启星穹祈愿与查看剩余祈愿机会")
@@ -445,8 +444,8 @@ private struct CollectibleTierCard: View {
 private struct AstralGachaCeremonySheet: View {
     private enum CeremonyPhase {
         case ready
-        case converging(CollectibleDrawRecord)
-        case revealed(CollectibleDrawRecord)
+        case converging(count: Int)
+        case revealed(records: [CollectibleDrawRecord], selectedIndex: Int)
     }
 
     @ObservedObject var collectibles: CollectibleModel
@@ -456,6 +455,7 @@ private struct AstralGachaCeremonySheet: View {
     @State private var phase: CeremonyPhase = .ready
     @State private var convergenceProgress: CGFloat = 0
     @State private var burstScale: CGFloat = 0.65
+    @State private var flashOpacity: Double = 0
     @State private var errorMessage: String?
     @State private var animationTask: Task<Void, Never>?
     @State private var didChooseAction = false
@@ -490,18 +490,25 @@ private struct AstralGachaCeremonySheet: View {
     var body: some View {
         ZStack {
             cosmicBackground
-            VStack(spacing: 16) {
+            VStack(spacing: 14) {
                 switch phase {
                 case .ready:
                     readyView
-                case .converging(let record):
-                    convergingView(for: record)
-                case .revealed(let record):
-                    revealedView(for: record)
+                case .converging(let count):
+                    convergingView(count: count)
+                case .revealed(let records, let selectedIndex):
+                    revealedView(records: records, selectedIndex: selectedIndex)
                 }
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 24)
+            .padding(.horizontal, 26)
+            .padding(.vertical, 22)
+
+            if flashOpacity > 0.001 {
+                Color.white
+                    .opacity(flashOpacity)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
         }
         .overlay(alignment: .topTrailing) {
             if canDismiss {
@@ -524,7 +531,7 @@ private struct AstralGachaCeremonySheet: View {
                 .padding(14)
             }
         }
-        .frame(width: 500, height: 400)
+        .frame(width: 530, height: 430)
         .onAppear {
             startShowcaseLoopIfNeeded()
             collectibles.markGrantBadgeSeen()
@@ -550,8 +557,11 @@ private struct AstralGachaCeremonySheet: View {
         let accent: Color = switch phase {
         case .ready:
             showcaseSpec.rarity.accentColor
-        case .converging(let record), .revealed(let record):
-            record.rarity.accentColor
+        case .converging:
+            // Neutral cosmic starlight during suspense convergence — never spoil result rarity early!
+            Color(red: 0.48, green: 0.58, blue: 1.0)
+        case .revealed(let records, let selectedIndex):
+            records[min(max(0, selectedIndex), max(0, records.count - 1))].rarity.accentColor
         }
 
         return ZStack {
@@ -560,9 +570,9 @@ private struct AstralGachaCeremonySheet: View {
                 colors: [accent.opacity(0.30), Color.clear],
                 center: .center,
                 startRadius: 12,
-                endRadius: 250
+                endRadius: 260
             )
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.7), value: accent)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: accent)
         }
         .ignoresSafeArea()
     }
@@ -585,7 +595,7 @@ private struct AstralGachaCeremonySheet: View {
                 }
             )
             .frame(maxWidth: .infinity)
-            .frame(height: 222)
+            .frame(height: 236)
 
             if let errorMessage {
                 Text(errorMessage)
@@ -601,13 +611,22 @@ private struct AstralGachaCeremonySheet: View {
 
             Spacer(minLength: 2)
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Button(drawButtonTitle) {
-                    startDraw()
+                    startDraw(count: 1)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color(red: 0.42, green: 0.58, blue: 1.0))
-                .disabled(collectibles.isDrawing || collectibles.drawTickets == 0 || collectibles.isReadOnlyProtected)
+                .disabled(collectibles.isDrawing || collectibles.drawTickets < 1 || collectibles.isReadOnlyProtected)
+
+                if collectibles.drawTickets >= 10 {
+                    Button("十连祈愿") {
+                        startDraw(count: 10)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(red: 0.62, green: 0.44, blue: 1.0))
+                    .disabled(collectibles.isDrawing || collectibles.isReadOnlyProtected)
+                }
 
                 Text("剩余机会：\(collectibles.drawTickets)")
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
@@ -644,51 +663,127 @@ private struct AstralGachaCeremonySheet: View {
         startShowcaseLoopIfNeeded()
     }
 
-    private func convergingView(for record: CollectibleDrawRecord) -> some View {
-        let color = record.rarity.accentColor
-        let secondary = record.rarity.secondaryColor
+    private func convergingView(count: Int) -> some View {
+        // Mystery starlight palette: completely independent of the drawn rarity until reveal!
+        let primary = Color(red: 0.56, green: 0.72, blue: 1.0)
+        let secondary = Color(red: 0.74, green: 0.52, blue: 1.0)
+        let shimmer = Color(red: 0.62, green: 0.94, blue: 1.0)
+
         return VStack(spacing: 24) {
             Spacer(minLength: 8)
             ZStack {
                 Circle()
-                    .strokeBorder(color.opacity(0.45), lineWidth: 2)
-                    .frame(width: 150 * (1.2 - 0.5 * convergenceProgress), height: 150 * (1.2 - 0.5 * convergenceProgress))
-                    .rotationEffect(.degrees(Double(convergenceProgress) * 240))
+                    .strokeBorder(
+                        AngularGradient(
+                            colors: [primary.opacity(0.15), shimmer.opacity(0.85), secondary.opacity(0.55), primary.opacity(0.15)],
+                            center: .center
+                        ),
+                        lineWidth: 2.5
+                    )
+                    .frame(width: 164 * (1.22 - 0.54 * convergenceProgress), height: 164 * (1.22 - 0.54 * convergenceProgress))
+                    .rotationEffect(.degrees(Double(convergenceProgress) * 320))
 
                 Circle()
-                    .strokeBorder(secondary.opacity(0.65), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-                    .frame(width: 112 * (1.15 - 0.35 * convergenceProgress), height: 112 * (1.15 - 0.35 * convergenceProgress))
-                    .rotationEffect(.degrees(-Double(convergenceProgress) * 320))
+                    .strokeBorder(secondary.opacity(0.70), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                    .frame(width: 118 * (1.16 - 0.42 * convergenceProgress), height: 118 * (1.16 - 0.42 * convergenceProgress))
+                    .rotationEffect(.degrees(-Double(convergenceProgress) * 420))
+
+                Circle()
+                    .strokeBorder(shimmer.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [3, 7]))
+                    .frame(width: 84 * (1.10 - 0.25 * convergenceProgress), height: 84 * (1.10 - 0.25 * convergenceProgress))
+                    .rotationEffect(.degrees(Double(convergenceProgress) * 520))
 
                 Circle()
                     .fill(
                         RadialGradient(
-                            colors: [.white, color, secondary.opacity(0.1)],
+                            colors: [.white, shimmer.opacity(0.95), primary.opacity(0.45), secondary.opacity(0.05)],
                             center: .center,
-                            startRadius: 4,
+                            startRadius: 3,
                             endRadius: 56
                         )
                     )
-                    .frame(width: 78, height: 78)
+                    .frame(width: 74, height: 74)
                     .scaleEffect(burstScale)
+                    .shadow(color: primary.opacity(0.85), radius: 20)
             }
-            .frame(height: 168)
+            .frame(height: 176)
 
             VStack(spacing: 6) {
-                Text("星穹能量汇聚中…")
+                Text(count > 1 ? "十连星穹能量汇聚中…" : "星穹能量汇聚中…")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white)
-                Text(record.rarity.burstLabel)
+                Text(count > 1 ? "十道星轨同时共鸣，即将揭晓" : "命运星轨共鸣，即将揭晓")
                     .font(.callout)
-                    .foregroundStyle(color.opacity(0.9))
+                    .foregroundStyle(Color.white.opacity(0.72))
             }
             Spacer(minLength: 8)
         }
     }
 
-    private func revealedView(for record: CollectibleDrawRecord) -> some View {
-        let spec = CollectibleCatalog.spec(for: record.themeId)
-        return VStack(spacing: 16) {
+    private func revealedView(records: [CollectibleDrawRecord], selectedIndex: Int) -> some View {
+        let safeIndex = min(max(0, selectedIndex), max(0, records.count - 1))
+        let activeRecord = records[safeIndex]
+        let activeSpec = CollectibleCatalog.spec(for: activeRecord.themeId)
+        let isAlreadyEquipped = collectibles.state.effectiveEquippedThemeID == activeRecord.themeId
+
+        return VStack(spacing: 12) {
+            if records.count == 1 {
+                singleRevealBody(spec: activeSpec)
+            } else {
+                multiRevealBody(records: records, selectedIndex: safeIndex, activeSpec: activeSpec)
+            }
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(InterfaceTypography.detail)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+            }
+
+            Spacer(minLength: 2)
+
+            VStack(spacing: 10) {
+                if !isAlreadyEquipped {
+                    Button("替换") {
+                        didChooseAction = true
+                        collectibles.equip(activeRecord.themeId)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(activeSpec.rarity.accentColor)
+                    .disabled(collectibles.isDrawing || collectibles.isReadOnlyProtected)
+                    .help("将当前外观替换为「\(activeSpec.displayName)」")
+                }
+
+                HStack(spacing: 10) {
+                    Button("再抽 1 次") {
+                        startDraw(count: 1)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(red: 0.42, green: 0.58, blue: 1.0))
+                    .disabled(collectibles.isDrawing || collectibles.drawTickets < 1 || collectibles.isReadOnlyProtected)
+
+                    if collectibles.drawTickets >= 10 {
+                        Button("再抽 10 次") {
+                            startDraw(count: 10)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.62, green: 0.44, blue: 1.0))
+                        .disabled(collectibles.isDrawing || collectibles.isReadOnlyProtected)
+                    }
+
+                    Text("剩余机会：\(collectibles.drawTickets)")
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(collectibles.drawTickets > 0 ? Color.white.opacity(0.92) : Color.white.opacity(0.55))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.10), in: Capsule())
+                }
+            }
+        }
+    }
+
+    private func singleRevealBody(spec: CollectibleThemeSpec) -> some View {
+        VStack(spacing: 12) {
             HStack(spacing: 8) {
                 Text(spec.rarity.rawValue)
                     .font(.system(size: 14, weight: .heavy))
@@ -700,8 +795,9 @@ private struct AstralGachaCeremonySheet: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(spec.rarity.accentColor)
             }
+            .padding(.top, 4)
 
-            VStack(spacing: 6) {
+            VStack(spacing: 5) {
                 Text(spec.displayName)
                     .font(.system(size: 26, weight: .bold))
                     .foregroundStyle(.white)
@@ -718,29 +814,81 @@ private struct AstralGachaCeremonySheet: View {
 
             featureTags(for: spec)
 
-            Text("桌面立方体正在同步呈现觉醒特效")
+            Text(collectibles.state.effectiveEquippedThemeID == spec.id
+                 ? "已自动收入图鉴 · 当前已佩戴此主题"
+                 : "已自动收入图鉴 · 桌面立方体同步预览")
                 .font(InterfaceTypography.detail)
-                .foregroundStyle(.white.opacity(0.62))
+                .foregroundStyle(.white.opacity(0.64))
+        }
+    }
 
-            Spacer(minLength: 4)
-
-            HStack(spacing: 12) {
-                Button("放入图鉴") {
-                    didChooseAction = true
-                    collectibles.previewTheme(nil)
-                    dismiss()
-                }
-                .buttonStyle(.bordered)
-                .tint(.white.opacity(0.85))
-
-                Button("立即佩戴") {
-                    didChooseAction = true
-                    collectibles.equip(record.themeId)
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(spec.rarity.accentColor)
+    private func multiRevealBody(
+        records: [CollectibleDrawRecord],
+        selectedIndex: Int,
+        activeSpec: CollectibleThemeSpec
+    ) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 5)
+        return VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Text("十连星穹祈愿结果")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                Text(activeSpec.rarity.rawValue)
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(activeSpec.rarity.badgeGradient, in: Capsule())
+                Text(activeSpec.displayName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(activeSpec.rarity.accentColor)
             }
+            .padding(.top, 2)
+
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(Array(records.enumerated()), id: \.offset) { idx, record in
+                    let spec = CollectibleCatalog.spec(for: record.themeId)
+                    let isSelected = idx == selectedIndex
+                    Button {
+                        phase = .revealed(records: records, selectedIndex: idx)
+                        collectibles.previewTheme(record.themeId)
+                    } label: {
+                        VStack(spacing: 5) {
+                            Text(spec.rarity.rawValue)
+                                .font(.system(size: 10, weight: .heavy))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(spec.rarity.badgeGradient, in: Capsule())
+                            Text(spec.displayName)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.95))
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(spec.rarity.accentColor.opacity(isSelected ? 0.28 : 0.11))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .strokeBorder(
+                                            isSelected ? spec.rarity.accentColor : spec.rarity.accentColor.opacity(0.32),
+                                            lineWidth: isSelected ? 1.8 : 1
+                                        )
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Text(collectibles.state.effectiveEquippedThemeID == activeSpec.id
+                 ? "全部主题已自动收入图鉴 · 当前已佩戴「\(activeSpec.displayName)」"
+                 : "全部主题已自动收入图鉴 · 点击卡片可预览并替换")
+                .font(InterfaceTypography.detail)
+                .foregroundStyle(.white.opacity(0.64))
         }
     }
 
@@ -766,38 +914,57 @@ private struct AstralGachaCeremonySheet: View {
         }
     }
 
-    private func startDraw() {
-        guard case .ready = phase, !collectibles.isDrawing else { return }
+    private func startDraw(count: Int) {
+        switch phase {
+        case .ready, .revealed:
+            break
+        case .converging:
+            return
+        }
+        guard !collectibles.isDrawing else { return }
         errorMessage = nil
         do {
+            // Clear any previous desktop preview before converging so nothing spoils or lingers.
+            collectibles.previewTheme(nil)
+            didChooseAction = false
             // Persist ticket deduction & ownership before any reveal animation plays (anti-SL).
-            let record = try collectibles.performDraw(previewImmediately: reduceMotion)
+            let records = try collectibles.performDraws(count: count, previewImmediately: false)
+            let bestIndex = records.enumerated()
+                .max(by: { $0.element.rarity < $1.element.rarity })?.offset ?? 0
+            let spotlightTheme = records[bestIndex].themeId
+
             if reduceMotion {
-                phase = .revealed(record)
+                collectibles.previewTheme(spotlightTheme)
+                phase = .revealed(records: records, selectedIndex: bestIndex)
                 return
             }
 
-            phase = .converging(record)
+            phase = .converging(count: count)
             convergenceProgress = 0
-            burstScale = 0.65
-            withAnimation(.easeInOut(duration: 2.0)) {
+            burstScale = 0.60
+            flashOpacity = 0
+            withAnimation(.easeInOut(duration: 1.25)) {
                 convergenceProgress = 1.0
             }
-            withAnimation(.easeOut(duration: 0.6).delay(2.0)) {
-                burstScale = 1.15
+            withAnimation(.easeOut(duration: 0.35).delay(1.25)) {
+                burstScale = 1.35
+                flashOpacity = 0.55
             }
 
             animationTask?.cancel()
             animationTask = Task { @MainActor in
                 do {
-                    try await Task.sleep(for: .seconds(2.6))
+                    try await Task.sleep(for: .milliseconds(1600))
                 } catch {
                     return
                 }
                 guard !Task.isCancelled else { return }
-                collectibles.previewTheme(record.themeId)
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
-                    phase = .revealed(record)
+                collectibles.previewTheme(spotlightTheme)
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
+                    phase = .revealed(records: records, selectedIndex: bestIndex)
+                }
+                withAnimation(.easeOut(duration: 0.35)) {
+                    flashOpacity = 0
                 }
             }
         } catch {

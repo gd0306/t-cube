@@ -379,42 +379,61 @@ public final class CollectibleStore: @unchecked Sendable {
     }
 
     public func draw(using generator: inout some RandomNumberGenerator) throws -> (state: CollectibleState, record: CollectibleDrawRecord) {
+        let result = try draw(count: 1, using: &generator)
+        return (state: result.state, record: result.records[0])
+    }
+
+    public func draw(count: Int) throws -> (state: CollectibleState, records: [CollectibleDrawRecord]) {
+        var generator = SystemRandomNumberGenerator()
+        return try draw(count: count, using: &generator)
+    }
+
+    public func draw(
+        count: Int,
+        using generator: inout some RandomNumberGenerator
+    ) throws -> (state: CollectibleState, records: [CollectibleDrawRecord]) {
         lock.lock()
         defer { lock.unlock() }
 
         let current = try requireWritableStateLocked()
-        guard current.drawTickets >= 1 else {
+        guard count >= 1, current.drawTickets >= count else {
             throw CollectibleStoreError.noTicketsAvailable
         }
 
-        let spec = CollectibleCatalog.draw(using: &generator)
         let timestamp = currentTimestamp()
         var next = current
-        next.drawTickets -= 1
-        next.stats.totalDraws += 1
+        next.drawTickets -= count
+        next.stats.totalDraws += count
 
-        if var existing = next.owned[spec.id.rawValue] {
-            existing.count += 1
-            next.owned[spec.id.rawValue] = existing
-        } else {
-            next.owned[spec.id.rawValue] = CollectibleOwnership(
-                firstObtainedAt: timestamp,
-                count: 1
+        var records: [CollectibleDrawRecord] = []
+        records.reserveCapacity(count)
+
+        for _ in 0..<count {
+            let spec = CollectibleCatalog.draw(using: &generator)
+            if var existing = next.owned[spec.id.rawValue] {
+                existing.count += 1
+                next.owned[spec.id.rawValue] = existing
+            } else {
+                next.owned[spec.id.rawValue] = CollectibleOwnership(
+                    firstObtainedAt: timestamp,
+                    count: 1
+                )
+            }
+
+            let record = CollectibleDrawRecord(
+                id: UUID().uuidString.lowercased(),
+                themeId: spec.id,
+                rarity: spec.rarity,
+                source: CollectibleDrawRecord.starterSource,
+                drawnAt: timestamp
             )
+            next.history.append(record)
+            records.append(record)
         }
-
-        let record = CollectibleDrawRecord(
-            id: UUID().uuidString.lowercased(),
-            themeId: spec.id,
-            rarity: spec.rarity,
-            source: CollectibleDrawRecord.starterSource,
-            drawnAt: timestamp
-        )
-        next.history.append(record)
 
         try writeStateLocked(next)
         cachedState = next
-        return (state: next, record: record)
+        return (state: next, records: records)
     }
 
     public func equip(_ themeID: CollectibleThemeID?) throws -> CollectibleState {

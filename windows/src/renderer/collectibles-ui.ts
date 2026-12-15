@@ -20,7 +20,7 @@ export type CollectiblesUIBridge = Pick<
     | 'replayCollectibleAwakening'
     | 'reloadCollectibles'
     | 'revealCollectiblesFile'
-> & Partial<Pick<CollectibleBridge, 'getCollectibles' | 'onCollectibles' | 'syncCollectibleGrants' | 'markCollectibleGrantBadgeSeen'>>;
+> & Partial<Pick<CollectibleBridge, 'getCollectibles' | 'onCollectibles' | 'syncCollectibleGrants' | 'markCollectibleGrantBadgeSeen' | 'drawCollectibleBatch'>>;
 
 export interface CollectiblesSectionOptions {
     previewThemeId?: CollectibleThemeId | null;
@@ -48,13 +48,13 @@ const BURST_LABELS: Record<CollectibleRarity, string> = {
 };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const DEFAULT_CONVERGENCE_MS = 2600;
+const DEFAULT_CONVERGENCE_MS = 1600;
 const PREVIEW_DURATION_MS = 10_000;
 
 type ModalPhase =
     | { kind: 'ready' }
-    | { kind: 'converging'; record: CollectibleDrawRecord }
-    | { kind: 'revealed'; record: CollectibleDrawRecord };
+    | { kind: 'converging'; count: number }
+    | { kind: 'revealed'; records: CollectibleDrawRecord[]; selectedIndex: number };
 
 interface ModalSession {
     backdrop: HTMLDivElement;
@@ -527,24 +527,16 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
     const drawBtn = btn(
         '星穹祈愿',
         () => {
-            if (controller.snapshot.state.hasUnseenGrantBadge) {
-                controller.snapshot.state.hasUnseenGrantBadge = false;
-                controller.renderGallery();
-                if (controller.api.markCollectibleGrantBadgeSeen) {
-                    void controller.api.markCollectibleGrantBadgeSeen().then(next => {
-                        if (!controller.destroyed) applyNewSnapshot(controller, next);
-                    }).catch(() => undefined);
-                }
-            }
             openGachaModal(controller);
         },
         'collectible-draw-btn',
     );
+    const tickets = isReadOnly ? 0 : Math.max(0, snap.state.drawTickets);
     drawBtn.disabled = controller.modal !== null;
     drawBtn.title = '开启星穹祈愿与查看剩余祈愿机会';
-    if (!isReadOnly && snap.state.hasUnseenGrantBadge === true) {
+    if (!isReadOnly && tickets > 0) {
         const dot = el('span', undefined, 'collectible-draw-red-dot');
-        dot.setAttribute('aria-label', '有新下发的祈愿机会');
+        dot.setAttribute('aria-hidden', 'true');
         drawBtn.append(dot);
     }
 
@@ -915,8 +907,12 @@ function renderModalBody(
     if (phase.kind === 'ready') {
         const activeSpec = ORDERED_CATALOG[((session.showcaseIndex % ORDERED_CATALOG.length) + ORDERED_CATALOG.length) % ORDERED_CATALOG.length];
         session.backdrop.dataset.rarity = activeSpec.rarity;
+    } else if (phase.kind === 'converging') {
+        // Neutral mystery aura — never reveal rarity color during convergence animation!
+        session.backdrop.dataset.rarity = 'mystery';
     } else {
-        session.backdrop.dataset.rarity = phase.record.rarity;
+        const safeIdx = Math.min(Math.max(0, phase.selectedIndex), Math.max(0, phase.records.length - 1));
+        session.backdrop.dataset.rarity = phase.records[safeIdx].rarity;
     }
 
     const fragment = document.createDocumentFragment();
@@ -934,9 +930,10 @@ function renderModalBody(
         fragment.append(closeBtn);
     }
 
+    const isReadOnly = controller.snapshot.readOnlyError !== null;
+    const tickets = isReadOnly ? 0 : Math.max(0, controller.snapshot.state.drawTickets);
+
     if (phase.kind === 'ready') {
-        const isReadOnly = controller.snapshot.readOnlyError !== null;
-        const tickets = isReadOnly ? 0 : Math.max(0, controller.snapshot.state.drawTickets);
         const isStarterFreeDraw = !isReadOnly && tickets > 0 && controller.snapshot.state.stats.totalDraws === 0;
 
         const title = el('h2', '星穹祈愿 · 科幻收藏池', 'gacha-modal-title');
@@ -959,19 +956,32 @@ function renderModalBody(
         const drawBtn = btn(
             isStarterFreeDraw ? '免费开启首次星穹祈愿' : '开启星穹祈愿',
             () => {
-                void performGachaDraw(controller, session);
+                void performGachaDraw(controller, session, 1);
             },
             'gacha-btn-primary',
         );
-        drawBtn.disabled = session.drawing || isReadOnly || tickets === 0;
+        drawBtn.disabled = session.drawing || isReadOnly || tickets < 1;
         if (session.drawing) {
             drawBtn.setAttribute('aria-busy', 'true');
+        }
+        actions.append(drawBtn);
+
+        if (tickets >= 10) {
+            const tenBtn = btn(
+                '十连祈愿',
+                () => {
+                    void performGachaDraw(controller, session, 10);
+                },
+                'gacha-btn-primary gacha-btn-ten',
+            );
+            tenBtn.disabled = session.drawing || isReadOnly;
+            actions.append(tenBtn);
         }
 
         const ticketsBadge = el('span', `剩余机会：${tickets}`, 'gacha-tickets-badge');
         ticketsBadge.dataset.hasTickets = tickets > 0 ? 'true' : 'false';
+        actions.append(ticketsBadge);
 
-        actions.append(drawBtn, ticketsBadge);
         fragment.append(actions);
         body.replaceChildren(fragment);
         if (!drawBtn.disabled && document.activeElement !== drawBtn && !body.contains(document.activeElement)) {
@@ -981,54 +991,103 @@ function renderModalBody(
     }
 
     if (phase.kind === 'converging') {
-        const record = phase.record;
         const stage = el('div', undefined, 'gacha-converge-stage');
-        stage.dataset.rarity = record.rarity;
+        stage.dataset.rarity = 'mystery';
         const outerRing = el('div', undefined, 'gacha-orb-outer');
         const innerRing = el('div', undefined, 'gacha-orb-inner');
         const burstRing = el('div', undefined, 'gacha-burst-ring');
         const core = el('div', undefined, 'gacha-orb-core');
         stage.append(outerRing, innerRing, burstRing, core);
 
-        const title = el('h2', '星穹能量汇聚中…', 'gacha-modal-title');
+        const title = el('h2', phase.count > 1 ? '十连星穹能量汇聚中…' : '星穹能量汇聚中…', 'gacha-modal-title');
         title.id = 'gacha-modal-title';
-        const burstLabel = el('p', BURST_LABELS[record.rarity], 'gacha-burst-label');
-        burstLabel.dataset.rarity = record.rarity;
+        const mysteryLabel = el(
+            'p',
+            phase.count > 1 ? '十道星轨同时共鸣，即将揭晓' : '命运星轨共鸣，即将揭晓',
+            'gacha-burst-label gacha-mystery-label',
+        );
 
-        fragment.append(stage, title, burstLabel);
+        fragment.append(stage, title, mysteryLabel);
         body.replaceChildren(fragment);
         return;
     }
 
-    // Revealed phase
-    const record = phase.record;
-    const spec = collectibleSpec(record.themeId);
+    // Revealed phase (1-pull or 10-pull)
+    const safeIdx = Math.min(Math.max(0, phase.selectedIndex), Math.max(0, phase.records.length - 1));
+    const activeRecord = phase.records[safeIdx];
+    const spec = collectibleSpec(activeRecord.themeId);
+    const isAlreadyEquipped = !isReadOnly && controller.snapshot.effectiveEquippedThemeId === activeRecord.themeId;
+
     const panel = el('div', undefined, 'gacha-reveal-panel');
 
-    const badgeRow = el('div', undefined, 'gacha-reveal-badges');
-    const rarityBadge = el('span', spec.rarity, 'collectible-rarity-badge gacha-reveal-rarity');
-    rarityBadge.dataset.rarity = spec.rarity;
-    const burstText = el('span', BURST_LABELS[spec.rarity], 'gacha-burst-label');
-    burstText.dataset.rarity = spec.rarity;
-    badgeRow.append(rarityBadge, burstText);
+    if (phase.records.length === 1) {
+        const badgeRow = el('div', undefined, 'gacha-reveal-badges');
+        const rarityBadge = el('span', spec.rarity, 'collectible-rarity-badge gacha-reveal-rarity');
+        rarityBadge.dataset.rarity = spec.rarity;
+        const burstText = el('span', BURST_LABELS[spec.rarity], 'gacha-burst-label');
+        burstText.dataset.rarity = spec.rarity;
+        badgeRow.append(rarityBadge, burstText);
 
-    const nameBlock = el('div', undefined, 'gacha-reveal-names');
-    const title = el('h2', spec.displayName, 'gacha-reveal-title');
-    title.id = 'gacha-modal-title';
-    nameBlock.append(title, el('div', spec.englishName, 'gacha-reveal-english'));
+        const nameBlock = el('div', undefined, 'gacha-reveal-names');
+        const title = el('h2', spec.displayName, 'gacha-reveal-title');
+        title.id = 'gacha-modal-title';
+        nameBlock.append(title, el('div', spec.englishName, 'gacha-reveal-english'));
 
-    const summary = el('p', spec.summary, 'gacha-reveal-summary');
+        const summary = el('p', spec.summary, 'gacha-reveal-summary');
 
-    const tagsRow = el('div', undefined, 'gacha-feature-tags');
-    for (const tag of featureTagsFor(spec)) {
-        const chip = el('span', tag, 'gacha-feature-tag');
-        chip.dataset.rarity = spec.rarity;
-        tagsRow.append(chip);
+        const tagsRow = el('div', undefined, 'gacha-feature-tags');
+        for (const tag of featureTagsFor(spec)) {
+            const chip = el('span', tag, 'gacha-feature-tag');
+            chip.dataset.rarity = spec.rarity;
+            tagsRow.append(chip);
+        }
+
+        const previewHint = el(
+            'p',
+            isAlreadyEquipped ? '已自动收入图鉴 · 当前已佩戴此主题' : '已自动收入图鉴 · 桌面立方体同步预览',
+            'gacha-preview-hint',
+        );
+
+        panel.append(badgeRow, nameBlock, summary, tagsRow, previewHint);
+    } else {
+        const multiHeader = el('div', undefined, 'gacha-multi-header');
+        const title = el('h2', '十连星穹祈愿结果', 'gacha-modal-title');
+        title.id = 'gacha-modal-title';
+        const rarityBadge = el('span', spec.rarity, 'collectible-rarity-badge');
+        rarityBadge.dataset.rarity = spec.rarity;
+        const activeName = el('span', spec.displayName, 'gacha-multi-active-name');
+        activeName.dataset.rarity = spec.rarity;
+        multiHeader.append(title, rarityBadge, activeName);
+
+        const grid = el('div', undefined, 'gacha-multi-grid');
+        phase.records.forEach((rec, idx) => {
+            const recSpec = collectibleSpec(rec.themeId);
+            const cardBtn = btn('', () => {
+                if (controller.destroyed || session.drawing || session.confirming) return;
+                session.phase = { kind: 'revealed', records: phase.records, selectedIndex: idx };
+                setLocalPreview(controller, rec.themeId);
+                void controller.api.previewCollectible(rec.themeId).catch(() => {});
+                session.render();
+            }, 'gacha-multi-card');
+            cardBtn.dataset.rarity = recSpec.rarity;
+            cardBtn.dataset.selected = idx === safeIdx ? 'true' : 'false';
+            const cardRarity = el('span', recSpec.rarity, 'collectible-rarity-badge');
+            cardRarity.dataset.rarity = recSpec.rarity;
+            const cardName = el('span', recSpec.displayName, 'gacha-multi-card-name');
+            cardBtn.append(cardRarity, cardName);
+            grid.append(cardBtn);
+        });
+
+        const previewHint = el(
+            'p',
+            isAlreadyEquipped
+                ? `全部主题已自动收入图鉴 · 当前已佩戴「${spec.displayName}」`
+                : '全部主题已自动收入图鉴 · 点击卡片可预览并替换',
+            'gacha-preview-hint',
+        );
+
+        panel.append(multiHeader, grid, previewHint);
     }
-
-    const previewHint = el('p', '桌面立方体正在同步呈现觉醒特效', 'gacha-preview-hint');
-
-    panel.append(badgeRow, nameBlock, summary, tagsRow, previewHint);
 
     if (session.errorMessage) {
         const errorBox = el('div', session.errorMessage, 'gacha-modal-error');
@@ -1036,72 +1095,132 @@ function renderModalBody(
         panel.append(errorBox);
     }
 
-    const actions = el('div', undefined, 'gacha-modal-actions');
-    const keepBtn = btn(
-        '放入图鉴',
-        () => {
-            if (controller.destroyed || session.confirming) return;
-            session.confirming = true;
-            session.didChooseAction = true;
-            clearLocalPreviewTimer(controller);
-            controller.previewThemeId = null;
-            void controller.api.previewCollectible(null).catch(error => reportControllerError(controller, error));
-            session.close(false);
-        },
-        'gacha-btn-secondary',
-    );
-    keepBtn.disabled = session.confirming;
+    const actionsStack = el('div', undefined, 'gacha-reveal-actions-stack');
+    let focusTarget: HTMLButtonElement | null = null;
 
-    const equipBtn = btn(
-        '立即佩戴',
+    if (!isAlreadyEquipped) {
+        const replaceBtn = btn(
+            '替换',
+            () => {
+                void confirmEquipDrawnTheme(controller, session, activeRecord.themeId);
+            },
+            'gacha-btn-primary gacha-btn-replace',
+        );
+        replaceBtn.dataset.rarity = spec.rarity;
+        replaceBtn.title = `将当前外观替换为「${spec.displayName}」`;
+        replaceBtn.disabled = session.confirming || session.drawing || isReadOnly;
+        actionsStack.append(replaceBtn);
+        focusTarget = replaceBtn;
+    }
+
+    const redrawRow = el('div', undefined, 'gacha-modal-actions');
+    const redrawOneBtn = btn(
+        '再抽 1 次',
         () => {
-            void confirmEquipDrawnTheme(controller, session, record.themeId);
+            void performGachaDraw(controller, session, 1);
         },
         'gacha-btn-primary',
     );
-    equipBtn.dataset.rarity = spec.rarity;
-    equipBtn.disabled = session.confirming;
+    redrawOneBtn.disabled = session.drawing || session.confirming || isReadOnly || tickets < 1;
+    redrawRow.append(redrawOneBtn);
+    if (!focusTarget && !redrawOneBtn.disabled) {
+        focusTarget = redrawOneBtn;
+    }
 
-    actions.append(keepBtn, equipBtn);
-    panel.append(actions);
+    if (tickets >= 10) {
+        const redrawTenBtn = btn(
+            '再抽 10 次',
+            () => {
+                void performGachaDraw(controller, session, 10);
+            },
+            'gacha-btn-primary gacha-btn-ten',
+        );
+        redrawTenBtn.disabled = session.drawing || session.confirming || isReadOnly;
+        redrawRow.append(redrawTenBtn);
+    }
+
+    const ticketsBadge = el('span', `剩余机会：${tickets}`, 'gacha-tickets-badge');
+    ticketsBadge.dataset.hasTickets = tickets > 0 ? 'true' : 'false';
+    redrawRow.append(ticketsBadge);
+
+    actionsStack.append(redrawRow);
+    panel.append(actionsStack);
     fragment.append(panel);
     body.replaceChildren(fragment);
-    equipBtn.focus();
+    if (focusTarget && !focusTarget.disabled) {
+        focusTarget.focus();
+    }
 }
 
-async function performGachaDraw(controller: CollectiblesController, session: ModalSession): Promise<void> {
-    if (controller.destroyed || session.drawing || session.phase.kind !== 'ready') return;
+async function performGachaDraw(
+    controller: CollectiblesController,
+    session: ModalSession,
+    count: 1 | 10,
+): Promise<void> {
+    if (controller.destroyed || session.drawing || session.phase.kind === 'converging') return;
     session.drawing = true;
+    session.didChooseAction = false;
     session.errorMessage = null;
     session.render();
 
     try {
-        // Backend atomically deducts ticket and persists ownership before reveal animation starts.
-        const result = await controller.api.drawCollectible();
+        clearLocalPreviewTimer(controller);
+        controller.previewThemeId = null;
+
+        let nextSnapshot: CollectibleSnapshot;
+        let records: CollectibleDrawRecord[];
+
+        if (controller.api.drawCollectibleBatch) {
+            const batch = await controller.api.drawCollectibleBatch(count);
+            nextSnapshot = batch.snapshot;
+            records = batch.records;
+        } else if (count === 1) {
+            const single = await controller.api.drawCollectible();
+            nextSnapshot = single.snapshot;
+            records = [single.record];
+        } else {
+            throw new Error('当前版本暂不支持十连祈愿。');
+        }
+
         if (controller.destroyed || controller.modal !== session) return;
 
-        applyNewSnapshot(controller, result.snapshot);
+        applyNewSnapshot(controller, nextSnapshot);
         if (controller.destroyed || controller.modal !== session) return;
+
+        let bestIndex = 0;
+        for (let i = 1; i < records.length; i++) {
+            if (compareCollectibleRarity(records[i].rarity, records[bestIndex].rarity) > 0) {
+                bestIndex = i;
+            }
+        }
+        const spotlightTheme = records[bestIndex].themeId;
 
         const durationMs = controller.options.convergenceMs ?? DEFAULT_CONVERGENCE_MS;
         if (prefersReducedMotion() || durationMs <= 0) {
-            setLocalPreview(controller, result.record.themeId);
+            setLocalPreview(controller, spotlightTheme);
+            if (controller.api.drawCollectibleBatch) {
+                void controller.api.previewCollectible(spotlightTheme).catch(() => {});
+            }
             session.drawing = false;
-            session.phase = { kind: 'revealed', record: result.record };
+            session.phase = { kind: 'revealed', records, selectedIndex: bestIndex };
             session.render();
             return;
         }
 
         session.drawing = false;
-        session.phase = { kind: 'converging', record: result.record };
+        session.phase = { kind: 'converging', count };
         session.render();
 
         session.convergenceTimer = setTimeout(() => {
             session.convergenceTimer = null;
             if (controller.destroyed || controller.modal !== session) return;
-            setLocalPreview(controller, result.record.themeId);
-            void controller.api.replayCollectibleAwakening().catch(() => {});
-            session.phase = { kind: 'revealed', record: result.record };
+            setLocalPreview(controller, spotlightTheme);
+            if (controller.api.drawCollectibleBatch) {
+                void controller.api.previewCollectible(spotlightTheme).catch(() => {});
+            } else {
+                void controller.api.replayCollectibleAwakening().catch(() => {});
+            }
+            session.phase = { kind: 'revealed', records, selectedIndex: bestIndex };
             session.render();
         }, durationMs);
     } catch (error) {
@@ -1126,14 +1245,15 @@ async function confirmEquipDrawnTheme(
         const next = await controller.api.equipCollectible(themeId);
         if (controller.destroyed || controller.modal !== session) return;
         session.didChooseAction = true;
+        session.confirming = false;
         clearLocalPreviewTimer(controller);
         controller.previewThemeId = null;
         applyNewSnapshot(controller, next);
-        session.close(false);
+        session.render();
     } catch (error) {
         if (controller.destroyed || controller.modal !== session) return;
         session.confirming = false;
-        session.errorMessage = formatSettingsError(error) || '佩戴失败，请稍后重试。';
+        session.errorMessage = formatSettingsError(error) || '替换失败，请稍后重试。';
         session.render();
     }
 }

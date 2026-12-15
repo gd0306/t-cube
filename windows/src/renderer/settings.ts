@@ -20,7 +20,6 @@ import { NameDraft, PreferenceQueue, formatSettingsError, shouldDeferSettingsRen
 import { ApplicationPicker } from './application-picker';
 import {
     renderCollectiblesSection,
-    updateAppearanceNavBadge,
     type CollectiblesSectionHandle,
 } from './collectibles-ui';
 const applicationPicker = new ApplicationPicker();
@@ -44,7 +43,6 @@ function currentPreviewThemeId(viewState = snapshot?.state): CollectibleThemeId 
 }
 function applyCollectiblesSnapshot(next: CollectibleSnapshot) {
     collectiblesSnapshot = next;
-    updateAppearanceNavBadge(next.readOnlyError ? 0 : next.state.drawTickets);
     if (page === 'appearance') {
         collectiblesHandle?.update(next, currentPreviewThemeId());
     }

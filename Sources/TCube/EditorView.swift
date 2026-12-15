@@ -97,27 +97,6 @@ struct EditorView: View {
                                     .foregroundStyle(selection == item ? Color.accentColor : Color.secondary)
                                 Text(item.title).font(.system(size: 13, weight: selection == item ? .semibold : .medium))
                                 Spacer(minLength: 0)
-                                if item == .appearance && model.collectibles.drawTickets > 0 {
-                                    Text("\(model.collectibles.drawTickets)")
-                                        .font(.system(size: 11, weight: .bold).monospacedDigit())
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(
-                                            Capsule().fill(
-                                                LinearGradient(
-                                                    colors: [
-                                                        Color(red: 0.35, green: 0.65, blue: 1.0),
-                                                        Color(red: 0.68, green: 0.42, blue: 1.0)
-                                                    ],
-                                                    startPoint: .topLeading,
-                                                    endPoint: .bottomTrailing
-                                                )
-                                            )
-                                        )
-                                        .shadow(color: Color(red: 0.45, green: 0.58, blue: 1.0).opacity(0.65), radius: 5, y: 0)
-                                        .accessibilityLabel("免费星穹祈愿 \(model.collectibles.drawTickets) 次")
-                                }
                             }
                             .padding(.horizontal, 12).padding(.vertical, 13)
                             .background(selection == item ? Color.accentColor.opacity(0.14) : .clear,

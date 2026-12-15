@@ -460,4 +460,33 @@ struct CollectibleModelTests {
         #expect(model.hasUnseenGrantBadge == true)
         #expect(await mockClient.ackedGrantIDs.last == ["grt_beta"])
     }
+
+    @Test func tenDrawAtomicallyDeductsTenTicketsAndRejectsWhenInsufficient() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        try writeSeededState(to: fileURL, ownedThemes: [], equippedThemeId: nil, drawTickets: 9)
+        let store = CollectibleStore(url: fileURL, ledger: TestEntitlementLedger())
+        let model = CollectibleModel(store: store)
+
+        // 9 tickets must fail a 10-draw without mutating ticket count.
+        #expect(throws: CollectibleStoreError.noTicketsAvailable) {
+            _ = try model.performDraws(count: 10, previewImmediately: false)
+        }
+        #expect(model.drawTickets == 9)
+
+        // Grant +2 tickets -> 11 total -> 10-draw succeeds atomically leaving 1 ticket.
+        _ = try store.applyRemoteGrants([
+            RemoteCollectibleGrant(grantId: "grt_ten", type: "draw_tickets", amount: 2)
+        ])
+        model.reload()
+        #expect(model.drawTickets == 11)
+
+        let records = try model.performDraws(count: 10, previewImmediately: false)
+        #expect(records.count == 10)
+        #expect(model.drawTickets == 1)
+        #expect(model.state.stats.totalDraws == 10)
+        #expect(model.preview == nil)
+    }
 }

@@ -18,6 +18,7 @@ export const CHANNELS = {
     collectibles: 'tcube:collectibles',
     getCollectibles: 'tcube:collectibles-get',
     drawCollectible: 'tcube:collectibles-draw',
+    drawCollectibleBatch: 'tcube:collectibles-draw-batch',
     equipCollectible: 'tcube:collectibles-equip',
     previewCollectible: 'tcube:collectibles-preview',
     replayCollectibleAwakening: 'tcube:collectibles-replay',
@@ -157,6 +158,10 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
     handle(CHANNELS.closeExpanded, ['widget', 'expanded'], () => host.closeExpanded());
     handle(CHANNELS.getCollectibles, ['settings', 'widget'], value => { noPayload(value); return host.getCollectibles(); });
     handle(CHANNELS.drawCollectible, ['settings'], value => { noPayload(value); return host.drawCollectible(); });
+    handle(CHANNELS.drawCollectibleBatch, ['settings'], value => {
+        if (value !== 1 && value !== 10) invalid();
+        return host.drawCollectibleBatch(value as number);
+    });
     handle(CHANNELS.equipCollectible, ['settings'], value => host.equipCollectible(nullableCollectibleTheme(value)));
     handle(CHANNELS.previewCollectible, ['settings'], value => host.previewCollectible(nullableCollectibleTheme(value)));
     handle(CHANNELS.replayCollectibleAwakening, ['settings'], value => { noPayload(value); return host.replayCollectibleAwakening(); });

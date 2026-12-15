@@ -95,9 +95,15 @@ export interface CollectibleDrawResult {
     record: CollectibleDrawRecord;
 }
 
+export interface CollectibleBatchDrawResult {
+    snapshot: CollectibleSnapshot;
+    records: CollectibleDrawRecord[];
+}
+
 export interface CollectibleBridge {
     getCollectibles(): Promise<CollectibleSnapshot>;
     drawCollectible(): Promise<CollectibleDrawResult>;
+    drawCollectibleBatch?(count: number): Promise<CollectibleBatchDrawResult>;
     equipCollectible(themeId: CollectibleThemeId | null): Promise<CollectibleSnapshot>;
     previewCollectible(themeId: CollectibleThemeId | null): Promise<void>;
     replayCollectibleAwakening(): Promise<void>;

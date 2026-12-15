@@ -14,6 +14,7 @@ import {
     createEmptyCollectibleState,
     isCollectibleOwned,
     resolveEffectiveEquippedThemeId,
+    type CollectibleBatchDrawResult,
     type CollectibleDrawRecord,
     type CollectibleDrawResult,
     type CollectibleOwnership,
@@ -315,39 +316,50 @@ export class CollectibleStore {
     }
 
     draw(): Promise<CollectibleDrawResult> {
+        return this.drawBatch(1).then(result => ({
+            snapshot: result.snapshot,
+            record: result.records[0],
+        }));
+    }
+
+    drawBatch(count: number): Promise<CollectibleBatchDrawResult> {
         return this.serialize(async () => {
             const current = await this.requireWritableStateLocked();
-            if (current.drawTickets < 1) {
+            if (!Number.isSafeInteger(count) || count < 1 || count > 10 || current.drawTickets < count) {
                 throw new CollectibleStoreError('noTicketsAvailable', '当前没有可用的星穹祈愿次数。');
             }
 
-            const spec = drawCollectibleSpec(this.roll);
             const timestamp = this.currentTimestamp();
             const next = structuredClone(current);
-            next.drawTickets -= 1;
-            next.stats.totalDraws += 1;
+            next.drawTickets -= count;
+            next.stats.totalDraws += count;
 
-            const existing = next.owned[spec.id];
-            if (existing) {
-                existing.count += 1;
-            } else {
-                next.owned[spec.id] = { firstObtainedAt: timestamp, count: 1 };
+            const records: CollectibleDrawRecord[] = [];
+            for (let i = 0; i < count; i++) {
+                const spec = drawCollectibleSpec(this.roll);
+                const existing = next.owned[spec.id];
+                if (existing) {
+                    existing.count += 1;
+                } else {
+                    next.owned[spec.id] = { firstObtainedAt: timestamp, count: 1 };
+                }
+
+                const record: CollectibleDrawRecord = {
+                    id: this.generateId(),
+                    themeId: spec.id,
+                    rarity: spec.rarity,
+                    source: 'starter',
+                    drawnAt: timestamp,
+                };
+                next.history.push(record);
+                records.push(record);
             }
-
-            const record: CollectibleDrawRecord = {
-                id: this.generateId(),
-                themeId: spec.id,
-                rarity: spec.rarity,
-                source: 'starter',
-                drawnAt: timestamp,
-            };
-            next.history.push(record);
 
             await atomicWriteJSON(this.filePath, next);
             this.cachedState = next;
             this.lastLoadError = null;
             this.readOnlyProtected = false;
-            return { snapshot: this.snapshot, record };
+            return { snapshot: this.snapshot, records };
         });
     }
 

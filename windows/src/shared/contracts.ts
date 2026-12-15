@@ -6,6 +6,7 @@ import type { ProductivityBridge } from './productivity';
 import type { MaintenanceBridge, LifecycleBridge } from './maintenance';
 import type { AIAssistantBridge } from './ai-assistant';
 export type {
+    CollectibleBatchDrawResult,
     CollectibleBridge,
     CollectibleDrawRecord,
     CollectibleDrawResult,

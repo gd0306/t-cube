@@ -365,18 +365,24 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         assert.equal(await startBtn.isDisabled(), true);
         assert.equal(await page.evaluate(() => (window as any).__calls.draw), 1);
 
-        // Resolve backend draw -> enters converging phase -> transitions to revealed phase (syncing awakening)
+        // Resolve backend draw -> enters mystery converging phase (no rarity spoiler!) -> transitions to revealed phase
         await page.evaluate(() => (window as any).__resolveDraw());
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'converging');
-        assert.equal(await modal.getAttribute('data-rarity'), 'SP');
+        assert.equal(await modal.getAttribute('data-rarity'), 'mystery');
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed');
+        assert.equal(await modal.getAttribute('data-rarity'), 'SP');
 
         const modalText = await modal.innerText();
         assert.match(modalText, /视界奇点/);
         assert.match(modalText, /Event Horizon/);
         assert.match(modalText, /四枚浮游光翼/);
+        assert.doesNotMatch(modalText, /放入图鉴|立即佩戴/);
 
-        await page.getByRole('button', { name: '立即佩戴' }).click();
+        // 替换 sits directly above 再抽 1 次; clicking 替换 equips and hides 替换 without closing modal
+        await modal.getByRole('button', { name: '替换' }).click();
+        assert.equal(await modal.getByRole('button', { name: '替换' }).count(), 0);
+        assert.equal(await modal.getByRole('button', { name: '再抽 1 次' }).isDisabled(), true);
+        await modal.getByRole('button', { name: '关闭' }).click();
         await modal.waitFor({ state: 'detached' });
         assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
             draw: 1,
@@ -385,7 +391,8 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
             replay: 1,
         });
 
-        // After ticket is exhausted, user can still open Gacha modal to see 剩余机会：0 with disabled draw button & top-right close
+        // After ticket is exhausted, red dot disappears and modal shows 剩余机会：0 with disabled draw button
+        assert.equal(await page.locator('.collectible-draw-red-dot').count(), 0);
         await page.getByRole('button', { name: '星穹祈愿' }).click();
         await modal.waitFor();
         assert.match(await modal.innerText(), /剩余机会：0/);
@@ -394,7 +401,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         await modal.getByRole('button', { name: '关闭' }).click();
         await modal.waitFor({ state: 'detached' });
 
-        // Test 2: Reduced motion reveals instantly AND 放入图鉴 clears preview
+        // Test 2: Reduced motion reveals instantly AND closing without 替换 clears preview (auto-saved in codex)
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.evaluate(snap => {
             const calls: any = { draw: 0, equip: [], preview: [] };
@@ -448,7 +455,8 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         // Should be immediately revealed without waiting 2.6s!
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed', undefined, { timeout: 500 });
         assert.match(await modal.innerText(), /星穹棱镜/);
-        await page.getByRole('button', { name: '放入图鉴' }).click();
+        assert.equal(await modal.getByRole('button', { name: '放入图鉴' }).count(), 0);
+        await modal.getByRole('button', { name: '关闭' }).click();
         await modal.waitFor({ state: 'detached' });
         assert.deepEqual(await page.evaluate(() => (window as any).__calls), {
             draw: 1,
@@ -754,14 +762,15 @@ test('settings page integrates collectibles gallery, nav badge, and clears equip
         }, { config: baseConfig, collectibles: equippedSnap });
 
         await page.goto('https://settings.invalid/renderer/settings.html');
+        // Sidebar no longer displays ticket count badge next to 外观与主题; red dot lives on 星穹祈愿 button instead.
         const badge = page.locator('nav button[data-page="appearance"] .nav-badge');
-        await badge.waitFor({ state: 'visible' });
-        assert.equal(await badge.textContent(), '1');
+        assert.equal(await badge.isVisible(), false);
 
         // Host-requested route navigates directly to appearance without extra windows
         await page.evaluate(() => (window as any).__triggerSelectPage('appearance'));
         assert.equal(await page.locator('nav button[data-page="appearance"]').getAttribute('aria-current'), 'page');
         await page.getByText('当前佩戴：聚变熔核').waitFor();
+        await page.locator('.collectible-draw-red-dot').waitFor({ state: 'visible' });
 
         // No horizontal overflow even at 800px minimum Settings width
         assert.equal(
