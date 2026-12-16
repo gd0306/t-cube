@@ -1,5 +1,27 @@
 import { drawWebsiteGlobe, subscribe } from './util';
 import { isBatchLaunchableItem } from '../shared/shortcut-targets';
+import type { CollectibleRarity, CollectibleThemeId } from '../shared/collectibles';
+
+const THEME_RARITY: Record<CollectibleThemeId, CollectibleRarity> = {
+    quantumFrost: 'R',
+    emeraldVine: 'R',
+    sakuraMist: 'R',
+    abyssalTide: 'R',
+    amberHoney: 'R',
+    cloudMochi: 'R',
+    fusionCore: 'SR',
+    floraHeart: 'SR',
+    coralPearl: 'SR',
+    starlightPlush: 'SR',
+    arcOverdrive: 'SSR',
+    sylvanBloom: 'SSR',
+    leviathanSurge: 'SSR',
+    astralPrism: 'UR',
+    celestialSakura: 'UR',
+    eventHorizon: 'SP',
+};
+
+const panelEl = document.querySelector<HTMLElement>('.panel');
 const container = document.querySelector<HTMLElement>('#icons')!;
 const faceNameEl = document.querySelector<HTMLElement>('#face-name');
 const launchAllBtn = document.querySelector<HTMLButtonElement>('#launch-all');
@@ -38,9 +60,20 @@ subscribe(({ state, icons }) => {
     const face = state.expandedFace;
     const group = face ? state.configuration.groups[face] : null;
     const slotIcons = group ? group.slots.map(item => (item ? icons[item.id] ?? '' : '')) : [];
-    const nextKey = JSON.stringify([face, group, slotIcons]);
+    const activeTheme = state.collectible?.theme ?? null;
+    const nextKey = JSON.stringify([face, group, slotIcons, activeTheme]);
     if (nextKey === renderedKey) return;
     renderedKey = nextKey;
+
+    if (panelEl) {
+        if (activeTheme) {
+            panelEl.dataset.collectibleTheme = activeTheme;
+            panelEl.dataset.collectibleRarity = THEME_RARITY[activeTheme];
+        } else {
+            delete panelEl.dataset.collectibleTheme;
+            delete panelEl.dataset.collectibleRarity;
+        }
+    }
 
     if (faceNameEl) faceNameEl.textContent = group?.name ?? '';
     const batchCount = group

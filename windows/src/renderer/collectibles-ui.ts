@@ -40,11 +40,11 @@ const ORDERED_CATALOG: readonly CollectibleThemeSpec[] = [...COLLECTIBLE_CATALOG
 );
 
 const BURST_LABELS: Record<CollectibleRarity, string> = {
-    R: '晶韵流光共鸣',
-    SR: '核心能场觉醒',
-    SSR: '高阶领域展开',
-    UR: '天穹棱光折射',
-    SP: '视界奇点坍缩爆发',
+    R: '苍蓝星辉共鸣',
+    SR: '紫耀能场觉醒',
+    SSR: '绯红临界爆发',
+    UR: '鎏金天穹降临',
+    SP: '神话星虹视界坍缩',
 };
 
 type OwnedGridDensity = 'comfortable' | 'balanced' | 'compact' | 'dense';
@@ -57,7 +57,6 @@ function ownedGridDensityFor(count: number): OwnedGridDensity {
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const DEFAULT_CONVERGENCE_MS = 3350;
 
 type CeremonyLightTier = 'blue' | 'purple' | 'red' | 'gold' | 'rainbow';
 
@@ -67,6 +66,39 @@ function ceremonyLightTierFor(highestRarity: CollectibleRarity): CeremonyLightTi
     if (highestRarity === 'SSR') return 'red';
     if (highestRarity === 'SR') return 'purple';
     return 'blue';
+}
+
+function ceremonyDurationMs(tier: CeremonyLightTier): number {
+    if (tier === 'rainbow') return 7600;
+    if (tier === 'gold') return 6600;
+    if (tier === 'red') return 5600;
+    if (tier === 'purple') return 4600;
+    return 3600;
+}
+
+function ceremonyEscalationMarks(tier: CeremonyLightTier): readonly number[] {
+    if (tier === 'rainbow') return [0.10, 0.24, 0.38, 0.52, 0.68];
+    if (tier === 'gold') return [0.12, 0.30, 0.47, 0.65];
+    if (tier === 'red') return [0.14, 0.36, 0.58];
+    if (tier === 'purple') return [0.16, 0.46];
+    return [0.20];
+}
+
+function ceremonyOpenStart(tier: CeremonyLightTier): number {
+    if (tier === 'rainbow') return 0.86;
+    if (tier === 'gold') return 0.84;
+    if (tier === 'red') return 0.82;
+    if (tier === 'purple') return 0.80;
+    return 0.78;
+}
+
+function ceremonyStageTempo(stage: 0 | 1 | 2 | 3 | 4 | 5): number {
+    if (stage === 0) return 0.75;
+    if (stage === 1) return 1.00;
+    if (stage === 2) return 1.32;
+    if (stage === 3) return 1.68;
+    if (stage === 4) return 2.08;
+    return 2.55;
 }
 
 type ModalPhase =
@@ -803,22 +835,12 @@ function hslCss(hueUnit: number, alpha = 1): string {
 }
 
 function ceremonyActiveStage(tier: CeremonyLightTier, p: number): 0 | 1 | 2 | 3 | 4 | 5 {
-    if (p < 0.30) return 0;
-    if (tier === 'blue') return 1;
-    if (tier === 'purple') return p >= 0.42 ? 2 : 1;
-    if (tier === 'red') {
-        if (p >= 0.48) return 3;
-        if (p >= 0.38) return 2;
-        return 1;
+    const marks = ceremonyEscalationMarks(tier);
+    let stage = 0;
+    for (let i = 0; i < marks.length; i++) {
+        if (p >= marks[i]) stage = i + 1;
     }
-    if (tier === 'gold') {
-        if (p >= 0.50) return 4;
-        if (p >= 0.39) return 2;
-        return 1;
-    }
-    if (p >= 0.54) return 5;
-    if (p >= 0.41) return 4;
-    return 1;
+    return stage as 0 | 1 | 2 | 3 | 4 | 5;
 }
 
 function startConvergenceCanvasAnimation(
@@ -836,6 +858,9 @@ function startConvergenceCanvasAnimation(
 
     const totalSec = Math.max(0.25, durationMs / 1000);
     const sparkCount = count > 1 ? 48 : 34;
+    const marks = ceremonyEscalationMarks(tier);
+    const blueStart = marks[0] ?? 0.20;
+    const openStart = ceremonyOpenStart(tier);
 
     const drawFrame = (now: number) => {
         if (session.phase.kind !== 'converging' || !canvas.isConnected) {
@@ -846,8 +871,13 @@ function startConvergenceCanvasAnimation(
         const p = Math.min(1, elapsed / totalSec);
         const stage = ceremonyActiveStage(tier, p);
         const isRainbow = stage === 5;
-        const crackP = Math.max(0, Math.min(1, (p - 0.30) / 0.44));
-        const openP = Math.max(0, Math.min(1, (p - 0.74) / 0.26));
+        const tempo = ceremonyStageTempo(stage);
+        const crackP = Math.max(0, Math.min(1, (p - blueStart) / Math.max(0.01, openStart - blueStart)));
+        const openP = Math.max(0, Math.min(1, (p - openStart) / Math.max(0.01, 1 - openStart)));
+
+        const flickerFreq = 2.2 * tempo;
+        const flickerWave = 0.5 + 0.5 * Math.sin(elapsed * flickerFreq * Math.PI * 2);
+        const flickerBoost = stage === 0 ? 1.0 : (0.76 + 0.34 * flickerWave);
 
         const stageKey = stage === 0 ? 'sealed'
             : stage === 1 ? 'blue'
@@ -865,7 +895,7 @@ function startConvergenceCanvasAnimation(
                 subtitleEl.textContent = count > 1 ? '十道星辉汇聚秘匣裂隙' : '晶辉正从秘匣裂隙涌出';
             } else if (stage === 2) {
                 titleEl.textContent = '紫耀秘光涌现！';
-                subtitleEl.textContent = '秘匣核心共振，紫韵流光破茧升腾';
+                subtitleEl.textContent = '能量脉动加速，紫韵流光破茧升腾';
             } else if (stage === 3) {
                 titleEl.textContent = '绯红炽光爆发！';
                 subtitleEl.textContent = '高能临界突破，赤红光柱震彻苍穹';
@@ -887,15 +917,14 @@ function startConvergenceCanvasAnimation(
         ctx.clearRect(0, 0, w, h);
 
         let shakeAmp = 0;
-        if (p < 0.28) {
-            shakeAmp = 0.8 * (p / 0.28);
-        } else if (p < 0.76) {
-            const base = 2.0 + 4.8 * crackP;
-            const mult = stage === 5 ? 1.48 : stage === 4 ? 1.30 : stage === 3 ? 1.20 : stage === 2 ? 1.08 : 1.0;
-            shakeAmp = base * mult;
+        if (p < blueStart) {
+            shakeAmp = 0.8 * (p / Math.max(0.01, blueStart));
+        } else if (p < openStart + 0.02) {
+            const base = 1.8 + 4.4 * crackP;
+            shakeAmp = base * (0.85 + 0.32 * tempo);
         }
-        const jitterX = Math.sin(elapsed * 64) * shakeAmp;
-        const jitterY = Math.cos(elapsed * 52) * shakeAmp * 0.65;
+        const jitterX = Math.sin(elapsed * (46 + 18 * tempo)) * shakeAmp;
+        const jitterY = Math.cos(elapsed * (38 + 15 * tempo)) * shakeAmp * 0.65;
 
         const primaryOf = (alpha: number) =>
             stage === 0 ? `rgba(138, 158, 255, ${alpha.toFixed(3)})`
@@ -903,26 +932,26 @@ function startConvergenceCanvasAnimation(
                     : stage === 2 ? `rgba(178, 92, 255, ${alpha.toFixed(3)})`
                         : stage === 3 ? `rgba(255, 56, 76, ${alpha.toFixed(3)})`
                             : stage === 4 ? `rgba(255, 199, 41, ${alpha.toFixed(3)})`
-                                : hslCss(elapsed * 0.55, alpha);
+                                : hslCss(elapsed * 0.65, alpha);
         const secondaryOf = (alpha: number) =>
             stage === 0 ? `rgba(189, 163, 255, ${alpha.toFixed(3)})`
                 : stage === 1 ? `rgba(158, 240, 255, ${alpha.toFixed(3)})`
                     : stage === 2 ? `rgba(230, 184, 255, ${alpha.toFixed(3)})`
                         : stage === 3 ? `rgba(255, 158, 118, ${alpha.toFixed(3)})`
                             : stage === 4 ? `rgba(255, 240, 143, ${alpha.toFixed(3)})`
-                                : hslCss(elapsed * 0.55 + 0.36, alpha);
+                                : hslCss(elapsed * 0.65 + 0.36, alpha);
 
-        // 1. Expanding deep-space radial aura
-        const auraR = maxR * (0.72 + 0.55 * crackP + 0.65 * openP);
+        // 1. Expanding pulsing deep-space radial aura
+        const auraR = maxR * (0.72 + 0.52 * crackP + 0.65 * openP) * (0.94 + 0.10 * flickerWave);
         const auraGrad = ctx.createRadialGradient(cx, cy, 6, cx, cy, auraR);
         if (isRainbow) {
-            auraGrad.addColorStop(0, hslCss(elapsed * 0.45, 0.58 + 0.32 * openP));
-            auraGrad.addColorStop(0.45, hslCss(elapsed * 0.45 + 0.28, 0.32));
-            auraGrad.addColorStop(0.78, hslCss(elapsed * 0.45 + 0.58, 0.14));
+            auraGrad.addColorStop(0, hslCss(elapsed * 0.55, Math.min(0.95, (0.56 + 0.32 * openP) * flickerBoost)));
+            auraGrad.addColorStop(0.45, hslCss(elapsed * 0.55 + 0.28, 0.34 * flickerBoost));
+            auraGrad.addColorStop(0.78, hslCss(elapsed * 0.55 + 0.58, 0.16));
             auraGrad.addColorStop(1, 'rgba(0,0,0,0)');
         } else {
-            auraGrad.addColorStop(0, primaryOf(0.24 + 0.38 * crackP + 0.30 * openP));
-            auraGrad.addColorStop(0.55, secondaryOf(0.14 + 0.20 * crackP));
+            auraGrad.addColorStop(0, primaryOf(Math.min(0.92, (0.24 + 0.38 * crackP + 0.30 * openP) * flickerBoost)));
+            auraGrad.addColorStop(0.55, secondaryOf(Math.min(0.65, (0.14 + 0.22 * crackP) * flickerBoost)));
             auraGrad.addColorStop(1, 'rgba(0,0,0,0)');
         }
         ctx.fillStyle = auraGrad;
@@ -930,20 +959,21 @@ function startConvergenceCanvasAnimation(
         ctx.arc(cx, cy, auraR, 0, Math.PI * 2);
         ctx.fill();
 
-        // 2. Rotating volumetric god-rays
-        if (p >= 0.30) {
+        // 2. Rotating volumetric god-rays accelerating per rung
+        if (p >= blueStart) {
             const rayCount = isRainbow ? 16 : stage === 4 ? 14 : stage === 3 ? 12 : stage === 2 ? 10 : 8;
-            const rayBase = isRainbow ? 0.38 : stage === 4 ? 0.34 : stage === 3 ? 0.30 : stage === 2 ? 0.24 : 0.18;
-            const rayAlpha = rayBase * (0.35 + 0.65 * crackP + 0.45 * openP);
+            const rayBase = isRainbow ? 0.38 : stage === 4 ? 0.34 : stage === 3 ? 0.30 : stage === 2 ? 0.24 : 0.19;
+            const rayAlpha = Math.min(0.85, rayBase * (0.40 + 0.60 * crackP + 0.45 * openP) * flickerBoost);
             const rayLen = maxR * (1.25 + 0.75 * openP);
+            const spinSpeed = 0.28 * tempo;
             for (let i = 0; i < rayCount; i++) {
-                const angle = (i * Math.PI * 2) / rayCount + elapsed * (isRainbow ? 0.68 : 0.36) * (i % 2 === 0 ? 1 : -0.6);
+                const angle = (i * Math.PI * 2) / rayCount + elapsed * spinSpeed * (i % 2 === 0 ? 1 : -0.65);
                 const spread = isRainbow ? 0.11 : stage >= 3 ? 0.095 : 0.08;
                 const rayGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, rayLen);
                 rayGrad.addColorStop(
                     0,
                     isRainbow
-                        ? hslCss(i / rayCount + elapsed * 0.42, rayAlpha)
+                        ? hslCss(i / rayCount + elapsed * 0.52, rayAlpha)
                         : (i % 2 === 0 ? primaryOf(rayAlpha) : secondaryOf(rayAlpha * 0.85)),
                 );
                 rayGrad.addColorStop(1, 'rgba(0,0,0,0)');
@@ -957,19 +987,19 @@ function startConvergenceCanvasAnimation(
             }
         }
 
-        // 3. Towering Abyssal Sky Pillar
-        if (p >= 0.31) {
-            const pillarGrow = Math.min(1, (p - 0.31) / 0.18);
-            const tierWidth = isRainbow ? 54 : stage === 4 ? 46 : stage === 3 ? 40 : stage === 2 ? 34 : 28;
-            const baseHalfW = tierWidth * pillarGrow + 74 * openP;
+        // 3. Towering Abyssal Sky Pillar pulsing faster with every tier upgrade
+        if (p >= blueStart + 0.01) {
+            const pillarGrow = Math.min(1, (p - blueStart) / 0.12);
+            const tierWidth = isRainbow ? 56 : stage === 4 ? 48 : stage === 3 ? 41 : stage === 2 ? 35 : 28;
+            const baseHalfW = tierWidth * pillarGrow * (0.90 + 0.16 * flickerWave) + 76 * openP;
 
             const outerGrad = ctx.createLinearGradient(cx - baseHalfW * 1.9, cy, cx + baseHalfW * 1.9, cy);
             outerGrad.addColorStop(0, 'rgba(0,0,0,0)');
             if (isRainbow) {
-                outerGrad.addColorStop(0.35, hslCss(elapsed * 0.55, 0.34));
-                outerGrad.addColorStop(0.65, hslCss(elapsed * 0.55 + 0.45, 0.34));
+                outerGrad.addColorStop(0.35, hslCss(elapsed * 0.65, 0.36 * flickerBoost));
+                outerGrad.addColorStop(0.65, hslCss(elapsed * 0.65 + 0.45, 0.36 * flickerBoost));
             } else {
-                outerGrad.addColorStop(0.5, primaryOf(0.34 * pillarGrow + 0.22 * openP));
+                outerGrad.addColorStop(0.5, primaryOf(Math.min(0.85, (0.34 * pillarGrow + 0.22 * openP) * flickerBoost)));
             }
             outerGrad.addColorStop(1, 'rgba(0,0,0,0)');
             ctx.fillStyle = outerGrad;
@@ -978,16 +1008,16 @@ function startConvergenceCanvasAnimation(
             if (isRainbow) {
                 const midGrad = ctx.createLinearGradient(cx, 0, cx, h);
                 for (let s = 0; s <= 6; s++) {
-                    midGrad.addColorStop(s / 6, hslCss(s / 6 - elapsed * 0.85, 0.62 * pillarGrow + 0.25 * openP));
+                    midGrad.addColorStop(s / 6, hslCss(s / 6 - elapsed * 1.05, Math.min(0.95, (0.62 * pillarGrow + 0.25 * openP) * flickerBoost)));
                 }
                 ctx.fillStyle = midGrad;
                 ctx.fillRect(cx - baseHalfW, 0, baseHalfW * 2, h);
             } else {
                 const midGrad = ctx.createLinearGradient(cx - baseHalfW, cy, cx + baseHalfW, cy);
                 midGrad.addColorStop(0, 'rgba(0,0,0,0)');
-                midGrad.addColorStop(0.28, primaryOf(0.78 * pillarGrow));
-                midGrad.addColorStop(0.5, secondaryOf(0.90 * pillarGrow));
-                midGrad.addColorStop(0.72, primaryOf(0.78 * pillarGrow));
+                midGrad.addColorStop(0.28, primaryOf(Math.min(0.95, 0.76 * pillarGrow * flickerBoost)));
+                midGrad.addColorStop(0.5, secondaryOf(Math.min(0.98, 0.90 * pillarGrow * flickerBoost)));
+                midGrad.addColorStop(0.72, primaryOf(Math.min(0.95, 0.76 * pillarGrow * flickerBoost)));
                 midGrad.addColorStop(1, 'rgba(0,0,0,0)');
                 ctx.fillStyle = midGrad;
                 ctx.fillRect(cx - baseHalfW, 0, baseHalfW * 2, h);
@@ -995,13 +1025,13 @@ function startConvergenceCanvasAnimation(
 
             const coreGrad = ctx.createLinearGradient(cx - baseHalfW * 0.36, cy, cx + baseHalfW * 0.36, cy);
             coreGrad.addColorStop(0, 'rgba(255,255,255,0)');
-            coreGrad.addColorStop(0.5, `rgba(255,255,255,${(0.90 * pillarGrow).toFixed(3)})`);
+            coreGrad.addColorStop(0.5, `rgba(255,255,255,${Math.min(0.96, 0.88 * pillarGrow * flickerBoost).toFixed(3)})`);
             coreGrad.addColorStop(1, 'rgba(255,255,255,0)');
             ctx.fillStyle = coreGrad;
             ctx.fillRect(cx - baseHalfW * 0.36, 0, baseHalfW * 0.72, h);
         }
 
-        // 4. Orbiting arcane sealing rings
+        // 4. Orbiting arcane sealing rings accelerating per rung
         const ringFade = Math.max(0, 1 - openP * 1.4);
         if (ringFade > 0.01) {
             for (let rIdx = 0; rIdx < 2; rIdx++) {
@@ -1009,13 +1039,13 @@ function startConvergenceCanvasAnimation(
                 const ry = rx * (rIdx === 0 ? 0.36 : 0.44);
                 ctx.save();
                 ctx.translate(cx, cy + 8);
-                ctx.rotate((rIdx === 0 ? 0.26 : -0.34) + Math.sin(elapsed * 1.4 + rIdx) * 0.06);
+                ctx.rotate((rIdx === 0 ? 0.26 : -0.34) + Math.sin(elapsed * 1.4 * tempo + rIdx) * 0.07);
                 ctx.strokeStyle = isRainbow
-                    ? hslCss(elapsed * 0.6 + rIdx * 0.45, 0.78 * ringFade)
-                    : (rIdx === 0 ? primaryOf(0.72 * ringFade) : secondaryOf(0.68 * ringFade));
+                    ? hslCss(elapsed * 0.75 + rIdx * 0.45, 0.82 * ringFade)
+                    : (rIdx === 0 ? primaryOf(0.76 * ringFade) : secondaryOf(0.72 * ringFade));
                 ctx.lineWidth = rIdx === 0 ? 2.2 : 1.6;
                 ctx.setLineDash(rIdx === 0 ? [12, 8] : [5, 7]);
-                ctx.lineDashOffset = elapsed * (rIdx === 0 ? 55 : -72);
+                ctx.lineDashOffset = elapsed * tempo * (rIdx === 0 ? 58 : -76);
                 ctx.beginPath();
                 ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
                 ctx.stroke();
@@ -1026,7 +1056,7 @@ function startConvergenceCanvasAnimation(
         // 5. Crackling lightning arcs for SSR (Red), UR (Gold), and SP (Rainbow)
         if (stage >= 3 && openP < 0.85) {
             const boltCount = isRainbow ? 6 : stage === 4 ? 5 : 4;
-            const stepBucket = Math.floor(elapsed * 18);
+            const stepBucket = Math.floor(elapsed * (12 * tempo));
             ctx.setLineDash([]);
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
@@ -1042,10 +1072,10 @@ function startConvergenceCanvasAnimation(
                     ctx.lineTo(cx + Math.cos(baseAngle) * dist + Math.cos(perp) * zig, cy + Math.sin(baseAngle) * dist + Math.sin(perp) * zig);
                 }
                 ctx.strokeStyle = isRainbow
-                    ? hslCss(b / boltCount + elapsed * 0.9, 0.90)
+                    ? hslCss(b / boltCount + elapsed * 1.1, 0.92)
                     : stage === 4
-                        ? 'rgba(255, 237, 140, 0.90)'
-                        : 'rgba(255, 158, 143, 0.88)';
+                        ? 'rgba(255, 237, 140, 0.92)'
+                        : 'rgba(255, 158, 143, 0.90)';
                 ctx.lineWidth = 2.0;
                 ctx.stroke();
             }
@@ -1054,7 +1084,7 @@ function startConvergenceCanvasAnimation(
         // 6. 3D Isometric Faceted Astral Reliquary Chest
         const chestAlpha = Math.max(0, 1 - openP * 1.55);
         if (chestAlpha > 0.01) {
-            const bob = p < 0.30 ? Math.sin(elapsed * 3.2) * 4 : 0;
+            const bob = p < blueStart ? Math.sin(elapsed * 3.2) * 4 : 0;
             const bx = cx + jitterX;
             const by = cy + 12 + bob + jitterY;
             const cw = 52 * (1 + 0.08 * crackP + 0.16 * openP);
@@ -1149,18 +1179,18 @@ function startConvergenceCanvasAnimation(
             ctx.stroke();
         }
 
-        // 7. Rising luminous energy shards
+        // 7. Rising luminous energy shards accelerating with tier escalation
         for (let i = 0; i < sparkCount; i++) {
-            const speed = 0.55 + (i % 5) * 0.18;
+            const speed = (0.50 + (i % 5) * 0.16) * (0.72 + 0.38 * tempo);
             const localT = (elapsed * speed + ((i * 0.23) % 1)) % 1;
-            const spreadX = Math.sin(i * 2.91) * (p < 0.30 ? 96 : isRainbow ? 168 : 132);
-            const sx = cx + spreadX * (0.45 + 0.55 * localT) + Math.sin(elapsed * 3 + i) * 10;
+            const spreadX = Math.sin(i * 2.91) * (p < blueStart ? 96 : isRainbow ? 168 : 134);
+            const sx = cx + spreadX * (0.45 + 0.55 * localT) + Math.sin(elapsed * 3 * tempo + i) * 10;
             const sy = cy + 68 - localT * (h * 0.88);
             const sparkR = (i % 4 === 0 ? 3.4 : 2.1) * Math.sin(localT * Math.PI);
             if (sparkR > 0.25) {
                 const alpha = Math.sin(localT * Math.PI) * 0.94;
                 ctx.fillStyle = isRainbow
-                    ? hslCss(i * 0.13 + elapsed * 0.5, alpha)
+                    ? hslCss(i * 0.13 + elapsed * 0.6, alpha)
                     : (i % 3 === 0 ? `rgba(255,255,255,${alpha.toFixed(3)})` : primaryOf(alpha));
                 ctx.beginPath();
                 ctx.moveTo(sx, sy - sparkR * 1.5);
@@ -1172,22 +1202,24 @@ function startConvergenceCanvasAnimation(
             }
         }
 
-        // 8. Tier-escalation snap shockwaves
-        const escalationMarks = tier === 'rainbow' ? [0.30, 0.41, 0.54]
-            : tier === 'gold' ? [0.30, 0.39, 0.50]
-                : tier === 'red' ? [0.30, 0.38, 0.48]
-                    : tier === 'purple' ? [0.30, 0.42]
-                        : [0.30];
+        // 8. Sequential rung-escalation snap shockwaves + upgrade flash pulse
         ctx.setLineDash([]);
-        for (const tMark of escalationMarks) {
-            const wp = (p - tMark) / 0.14;
+        for (let mIdx = 0; mIdx < marks.length; mIdx++) {
+            const tMark = marks[mIdx];
+            const wp = (p - tMark) / 0.11;
             if (wp > 0 && wp < 1) {
-                const wr = maxR * (0.12 + 1.15 * wp);
-                ctx.strokeStyle = isRainbow ? hslCss(elapsed * 0.7 + tMark, (1 - wp) * 0.88) : primaryOf((1 - wp) * 0.85);
-                ctx.lineWidth = 3.2 * (1 - wp) + 0.8;
+                const wr = maxR * (0.12 + 1.20 * wp);
+                ctx.strokeStyle = isRainbow ? hslCss(elapsed * 0.7 + tMark, (1 - wp) * 0.92) : primaryOf((1 - wp) * 0.88);
+                ctx.lineWidth = 3.4 * (1 - wp) + 0.8;
                 ctx.beginPath();
                 ctx.arc(cx, cy, wr, 0, Math.PI * 2);
                 ctx.stroke();
+
+                if (mIdx > 0 && wp < 0.45) {
+                    const pulseAlpha = (1 - wp / 0.45) * 0.22;
+                    ctx.fillStyle = primaryOf(pulseAlpha);
+                    ctx.fillRect(0, 0, w, h);
+                }
             }
         }
 
@@ -1351,12 +1383,16 @@ function renderModalBody(
     if (phase.kind === 'ready') {
         const activeSpec = ORDERED_CATALOG[((session.showcaseIndex % ORDERED_CATALOG.length) + ORDERED_CATALOG.length) % ORDERED_CATALOG.length];
         session.backdrop.dataset.rarity = activeSpec.rarity;
+        session.backdrop.dataset.animatedBg = 'false';
     } else if (phase.kind === 'converging') {
         // Neutral mystery aura — never reveal rarity color during convergence animation!
         session.backdrop.dataset.rarity = 'mystery';
+        session.backdrop.dataset.animatedBg = 'false';
     } else {
         const safeIdx = Math.min(Math.max(0, phase.selectedIndex), Math.max(0, phase.records.length - 1));
-        session.backdrop.dataset.rarity = phase.records[safeIdx].rarity;
+        const activeRarity = phase.records[safeIdx].rarity;
+        session.backdrop.dataset.rarity = activeRarity;
+        session.backdrop.dataset.animatedBg = compareCollectibleRarity(activeRarity, 'SSR') >= 0 ? 'true' : 'false';
     }
 
     const fragment = document.createDocumentFragment();
@@ -1477,7 +1513,7 @@ function renderModalBody(
 
         fragment.append(stage, title, mysteryLabel, skipBtn);
         body.replaceChildren(fragment);
-        const durationMs = controller.options.convergenceMs ?? DEFAULT_CONVERGENCE_MS;
+        const durationMs = controller.options.convergenceMs ?? ceremonyDurationMs(phase.tier);
         startConvergenceCanvasAnimation(canvas, title, mysteryLabel, session, phase.count, phase.tier, phase.startedAt, durationMs);
         return;
     }
@@ -1491,15 +1527,13 @@ function renderModalBody(
     const panel = el('div', undefined, 'gacha-reveal-panel');
 
     if (phase.records.length === 1) {
+        const isNewSingle = phase.newThemeIds.has(spec.id);
         const badgeRow = el('div', undefined, 'gacha-reveal-badges');
         const rarityBadge = el('span', spec.rarity, 'collectible-rarity-badge gacha-reveal-rarity');
         rarityBadge.dataset.rarity = spec.rarity;
         const burstText = el('span', BURST_LABELS[spec.rarity], 'gacha-burst-label');
         burstText.dataset.rarity = spec.rarity;
         badgeRow.append(rarityBadge, burstText);
-        if (phase.newThemeIds.has(spec.id)) {
-            badgeRow.append(el('span', 'NEW', 'gacha-new-badge'));
-        }
 
         const nameBlock = el('div', undefined, 'gacha-reveal-names');
         const title = el('h2', spec.displayName, 'gacha-reveal-title');
@@ -1509,6 +1543,11 @@ function renderModalBody(
         const artStage = el('div', undefined, 'gacha-reveal-art-stage');
         artStage.dataset.rarity = spec.rarity;
         artStage.append(createThemeArtwork(spec, 'gacha-reveal-art'));
+        const cornerBadge = isNewSingle
+            ? el('span', 'NEW', 'gacha-new-badge gacha-art-corner-badge')
+            : el('span', '已拥有', 'gacha-owned-badge gacha-art-corner-badge');
+        cornerBadge.dataset.badge = isNewSingle ? 'new' : 'owned';
+        artStage.append(cornerBadge);
 
         const summary = el('p', spec.summary, 'gacha-reveal-summary');
 
@@ -1567,13 +1606,17 @@ function renderModalBody(
             const cardRarity = el('span', recSpec.rarity, 'collectible-rarity-badge');
             cardRarity.dataset.rarity = recSpec.rarity;
             topRow.append(cardRarity);
-            if (showNew) {
-                topRow.append(el('span', 'NEW', 'gacha-new-badge'));
-            }
 
-            const art = createThemeArtwork(recSpec, 'gacha-multi-card-art');
+            const artWrap = el('div', undefined, 'gacha-multi-card-art-wrap');
+            artWrap.append(createThemeArtwork(recSpec, 'gacha-multi-card-art'));
+            const cardBadge = showNew
+                ? el('span', 'NEW', 'gacha-new-badge gacha-multi-art-badge')
+                : el('span', '已拥有', 'gacha-owned-badge gacha-multi-art-badge');
+            cardBadge.dataset.badge = showNew ? 'new' : 'owned';
+            artWrap.append(cardBadge);
+
             const cardName = el('span', recSpec.displayName, 'gacha-multi-card-name');
-            cardBtn.append(topRow, art, cardName);
+            cardBtn.append(topRow, artWrap, cardName);
             grid.append(cardBtn);
         });
 
@@ -1697,7 +1740,7 @@ async function performGachaDraw(
         }
 
         const tier = ceremonyLightTierFor(records[bestIndex].rarity);
-        const durationMs = controller.options.convergenceMs ?? DEFAULT_CONVERGENCE_MS;
+        const durationMs = controller.options.convergenceMs ?? ceremonyDurationMs(tier);
         if (prefersReducedMotion() || durationMs <= 0) {
             session.drawing = false;
             session.phase = { kind: 'revealed', records, newThemeIds, selectedIndex: bestIndex };

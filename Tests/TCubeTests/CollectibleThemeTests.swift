@@ -604,6 +604,68 @@ struct CollectibleThemeTests {
         #expect(view.cube.findEntity(named: "cube-aura")?.isEnabled == true)
     }
 
+    @Test func nonPowerSavingCollectibleRevealsLiveSurfaceAndAnimatesWithoutHover() throws {
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ConfigurationStore(url: folder.appendingPathComponent("configuration.json"))
+        var config = CubeConfiguration()
+        config.autoRotatesWhenIdle = false
+        try store.save(config)
+
+        let model = AppModel(store: store)
+        let view = CubeView(model: model)
+        var capturedCallbacks: [(NSImage?) -> Void] = []
+        let surface = CubeSurfaceView(cubeView: view, frameCapture: { capturedCallbacks.append($0) })
+        let window = NSPanel(
+            contentRect: NSRect(x: 120, y: 120, width: 164, height: 164),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = surface
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil); window.contentView = nil; model.stopThemeCycle() }
+
+        surface.enableRenderingManagement()
+        // Establish visible desktop surface in headless test (where NSPanel occlusionState starts empty),
+        // then simulate idle power-saving frozen frame with mouse away.
+        _ = surface.resumeRendering(forInput: true)
+        view.idlePowerSavingEnabled = true
+        view.setHovered(false)
+        let dummyFrozen = NSImage(size: NSSize(width: 16, height: 16))
+        surface.retainDockingFrame(dummyFrozen)
+        #expect(surface.hasFrozenFrame)
+
+        // Equip a collectible and turn OFF power saving while still NOT hovering.
+        model.setActiveCollectiblePresentation(ActiveCollectiblePresentation(theme: .astralPrism, awakeningStart: 0))
+        view.refreshAppearance()
+        view.idlePowerSavingEnabled = false
+
+        #expect(view.requiresContinuousRendering)
+        #expect(!surface.hasFrozenFrame)
+        #expect(!surface.rendererDetached)
+        #expect(view.alphaValue == 1)
+        #expect(view.animationUpdatesRunning)
+
+        let beforeTime = view.collectibleTime
+        for _ in 0..<6 {
+            view.advanceAnimations(deltaTime: 1.0 / 30.0, reducedMotion: false)
+        }
+        #expect(view.collectibleTime > beforeTime)
+    }
+
+    @Test func expandedFaceThemeStyleCoversAllSixteenThemesAndAnimatedTiers() {
+        for spec in CollectibleCatalog.all {
+            let style = ExpandedFaceThemeStyle.style(for: spec.id)
+            #expect(style.theme == spec.id)
+            #expect(style.rarity == spec.rarity)
+            #expect(style.isAnimated == (spec.rarity >= .ssr))
+            #expect(style.isRainbow == (spec.rarity == .sp))
+        }
+    }
+
     private func descendantCount(of entity: Entity) -> Int {
         entity.children.reduce(0) { $0 + 1 + descendantCount(of: $1) }
     }

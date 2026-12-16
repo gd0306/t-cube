@@ -147,6 +147,9 @@ export class DesktopApplication {
             stateChanged: state => {
                 this.controlHold.setDurationSeconds(state.configuration.controlHoldDuration ?? 1);
                 this.syncSummonShortcut(state.configuration.summonShortcutEnabled ?? true);
+                if (this.widget && !this.widget.isDestroyed()) {
+                    this.widget.webContents.setBackgroundThrottling(state.idlePowerSaving === true);
+                }
                 this.broadcast(CHANNELS.state, { ...state, summonShortcut: this.summonShortcutStatus() });
             },
             iconsChanged: icons => this.broadcast(CHANNELS.icons, icons), error: message => this.broadcastError(message),
@@ -326,7 +329,8 @@ export class DesktopApplication {
     private createWindow(role: WindowRole, options: BrowserWindowConstructorOptions): BrowserWindow {
         const window = new BrowserWindow({ paintWhenInitiallyHidden: false, ...options, show: false, icon: path.join(this.directory, 'assets', 'icon.png'),
             webPreferences: { preload: path.join(this.directory, 'preload.cjs'), sandbox: true, contextIsolation: true,
-                nodeIntegration: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false } });
+                nodeIntegration: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false,
+                backgroundThrottling: role !== 'widget' } });
         this.roles.set(window.webContents.id, role);
         window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
         window.webContents.on('will-prevent-unload', event => {

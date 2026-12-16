@@ -5,26 +5,38 @@ import SwiftUI
 private extension CollectibleRarity {
     var accentColor: Color {
         switch self {
-        case .r: Color(red: 0.40, green: 0.84, blue: 1.0)
-        case .sr: Color(red: 1.0, green: 0.56, blue: 0.18)
-        case .ssr: Color(red: 0.68, green: 0.44, blue: 1.0)
-        case .ur: Color(red: 1.0, green: 0.82, blue: 0.30)
-        case .sp: Color(red: 1.0, green: 0.66, blue: 0.24)
+        case .r: Color(red: 0.24, green: 0.76, blue: 1.0)     // 苍蓝
+        case .sr: Color(red: 0.70, green: 0.36, blue: 1.0)    // 幻紫
+        case .ssr: Color(red: 1.0, green: 0.22, blue: 0.30)   // 绯红
+        case .ur: Color(red: 1.0, green: 0.78, blue: 0.16)    // 鎏金
+        case .sp: Color(red: 1.0, green: 0.56, blue: 0.86)    // 虹彩主辉
         }
     }
 
     var secondaryColor: Color {
         switch self {
-        case .r: Color(red: 0.84, green: 0.96, blue: 1.0)
-        case .sr: Color(red: 1.0, green: 0.28, blue: 0.14)
-        case .ssr: Color(red: 0.36, green: 0.92, blue: 1.0)
-        case .ur: Color(red: 0.92, green: 0.54, blue: 1.0)
-        case .sp: Color(red: 0.56, green: 0.36, blue: 1.0)
+        case .r: Color(red: 0.62, green: 0.94, blue: 1.0)
+        case .sr: Color(red: 0.90, green: 0.72, blue: 1.0)
+        case .ssr: Color(red: 1.0, green: 0.60, blue: 0.44)
+        case .ur: Color(red: 1.0, green: 0.94, blue: 0.56)
+        case .sp: Color(red: 0.38, green: 0.88, blue: 1.0)
         }
     }
 
     var badgeGradient: LinearGradient {
-        LinearGradient(
+        if self == .sp {
+            return LinearGradient(
+                colors: [
+                    Color(red: 1.0, green: 0.30, blue: 0.48),
+                    Color(red: 1.0, green: 0.78, blue: 0.22),
+                    Color(red: 0.22, green: 0.90, blue: 0.76),
+                    Color(red: 0.58, green: 0.40, blue: 1.0)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+        return LinearGradient(
             colors: [accentColor, secondaryColor],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
@@ -33,11 +45,11 @@ private extension CollectibleRarity {
 
     var burstLabel: String {
         switch self {
-        case .r: "晶韵流光共鸣"
-        case .sr: "核心能场觉醒"
-        case .ssr: "高阶领域展开"
-        case .ur: "天穹棱光折射"
-        case .sp: "视界奇点坍缩爆发"
+        case .r: "苍蓝星辉共鸣"
+        case .sr: "紫耀能场觉醒"
+        case .ssr: "绯红临界爆发"
+        case .ur: "鎏金天穹降临"
+        case .sp: "神话星虹视界坍缩"
         }
     }
 }
@@ -629,6 +641,42 @@ private enum GachaCeremonyLightTier: Equatable {
             self = .rainbow
         }
     }
+
+    /// Total opening animation duration scales up per tier so every single rung gets satisfying anticipation.
+    var totalDuration: Double {
+        switch self {
+        case .blue: return 3.60
+        case .purple: return 4.60
+        case .red: return 5.60
+        case .gold: return 6.60
+        case .rainbow: return 7.60
+        }
+    }
+
+    var climaxFlashDelayMs: Int {
+        Int(((totalDuration - 0.34) * 1000.0).rounded())
+    }
+
+    /// Normalized progress marks `[sealed->blue, blue->purple, ...]` for sequential ladder escalation.
+    var escalationMarks: [Double] {
+        switch self {
+        case .blue: return [0.20]
+        case .purple: return [0.16, 0.46]
+        case .red: return [0.14, 0.36, 0.58]
+        case .gold: return [0.12, 0.30, 0.47, 0.65]
+        case .rainbow: return [0.10, 0.24, 0.38, 0.52, 0.68]
+        }
+    }
+
+    var openStartProgress: Double {
+        switch self {
+        case .blue: return 0.78
+        case .purple: return 0.80
+        case .red: return 0.82
+        case .gold: return 0.84
+        case .rainbow: return 0.86
+        }
+    }
 }
 
 /// Deep-space gacha reveal sheet embedded inside the Settings window.
@@ -838,27 +886,42 @@ private struct AstralGachaCeremonySheet: View {
         }
     }
 
+    @ViewBuilder
     private var cosmicBackground: some View {
-        let accent: Color = switch phase {
+        switch phase {
         case .ready:
-            showcaseSpec.rarity.accentColor
+            let accent = showcaseSpec.rarity.accentColor
+            ZStack {
+                Color(red: 0.04, green: 0.05, blue: 0.10)
+                RadialGradient(
+                    colors: [accent.opacity(0.32), Color.clear],
+                    center: .center,
+                    startRadius: 12,
+                    endRadius: 270
+                )
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.55), value: accent)
+            }
+            .ignoresSafeArea()
         case .converging:
-            Color(red: 0.10, green: 0.13, blue: 0.24)
+            ZStack {
+                Color(red: 0.03, green: 0.04, blue: 0.09)
+                RadialGradient(
+                    colors: [Color(red: 0.10, green: 0.13, blue: 0.24).opacity(0.35), Color.clear],
+                    center: .center,
+                    startRadius: 12,
+                    endRadius: 290
+                )
+            }
+            .ignoresSafeArea()
         case .revealed(let records, _, let selectedIndex):
-            records[min(max(0, selectedIndex), max(0, records.count - 1))].rarity.accentColor
-        }
-
-        return ZStack {
-            Color(red: 0.04, green: 0.05, blue: 0.10)
-            RadialGradient(
-                colors: [accent.opacity(0.32), Color.clear],
-                center: .center,
-                startRadius: 12,
-                endRadius: isMultiReveal ? 340 : 270
+            let rarity = records[min(max(0, selectedIndex), max(0, records.count - 1))].rarity
+            GachaRevealBackdropView(
+                rarity: rarity,
+                isMulti: records.count > 1,
+                reduceMotion: reduceMotion
             )
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.55), value: accent)
+            .ignoresSafeArea()
         }
-        .ignoresSafeArea()
     }
 
     private var readyView: some View {
@@ -1030,14 +1093,6 @@ private struct AstralGachaCeremonySheet: View {
                 Text(spec.rarity.burstLabel)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(spec.rarity.accentColor)
-                if isNew {
-                    Text("NEW")
-                        .font(.system(size: 10, weight: .black))
-                        .foregroundStyle(Color(red: 0.16, green: 0.11, blue: 0.02))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color(red: 1.0, green: 0.84, blue: 0.34), in: Capsule())
-                }
             }
             .padding(.top, 2)
 
@@ -1050,25 +1105,50 @@ private struct AstralGachaCeremonySheet: View {
                     .foregroundStyle(.white.opacity(0.62))
             }
 
-            // Static 3D theme artwork centerpiece filling the reveal showcase cleanly.
+            // Static 3D theme artwork centerpiece with top-right NEW / 已拥有 badge.
             ZStack {
                 Circle()
                     .strokeBorder(
                         LinearGradient(
-                            colors: [spec.rarity.accentColor.opacity(0.55), spec.rarity.secondaryColor.opacity(0.18), spec.rarity.accentColor.opacity(0.45)],
+                            colors: [spec.rarity.accentColor.opacity(0.62), spec.rarity.secondaryColor.opacity(0.24), spec.rarity.accentColor.opacity(0.48)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: 1.2
+                        lineWidth: 1.4
                     )
                     .frame(width: 152, height: 152)
                 CollectibleThemeArtworkView(spec: spec, size: 146)
+            }
+            .overlay(alignment: .topTrailing) {
+                if isNew {
+                    Text("NEW")
+                        .font(.system(size: 10, weight: .black))
+                        .foregroundStyle(Color(red: 0.16, green: 0.11, blue: 0.02))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(Color(red: 1.0, green: 0.84, blue: 0.34), in: Capsule())
+                        .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
+                        .offset(x: 6, y: -2)
+                } else {
+                    Text("已拥有")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.94))
+                        .padding(.horizontal, 7.5)
+                        .padding(.vertical, 2.5)
+                        .background(Color(red: 0.08, green: 0.10, blue: 0.18).opacity(0.84), in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(0.34), lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(0.40), radius: 4, y: 1)
+                        .offset(x: 10, y: -2)
+                }
             }
             .frame(height: 158)
 
             Text(spec.summary)
                 .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.84))
+                .foregroundStyle(.white.opacity(0.86))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .padding(.horizontal, 20)
@@ -1077,7 +1157,7 @@ private struct AstralGachaCeremonySheet: View {
 
             Text(isEquipped ? "已自动收入图鉴 · 当前已佩戴此主题" : "已自动收入图鉴")
                 .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(.white.opacity(0.60))
         }
     }
 
@@ -1146,16 +1226,34 @@ private struct AstralGachaCeremonySheet: View {
                                     .padding(.vertical, 1.5)
                                     .background(spec.rarity.badgeGradient, in: Capsule())
                                 Spacer(minLength: 0)
-                                if cardIsNewFlags[idx] {
-                                    Text("NEW")
-                                        .font(.system(size: 8.5, weight: .black))
-                                        .foregroundStyle(Color(red: 0.16, green: 0.11, blue: 0.02))
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(Color(red: 1.0, green: 0.84, blue: 0.34), in: Capsule())
-                                }
                             }
                             CollectibleThemeArtworkView(spec: spec, size: 70, showAura: isHighTier || isSelected)
+                                .frame(maxWidth: .infinity)
+                                .overlay(alignment: .topTrailing) {
+                                    if cardIsNewFlags[idx] {
+                                        Text("NEW")
+                                            .font(.system(size: 8.5, weight: .black))
+                                            .foregroundStyle(Color(red: 0.16, green: 0.11, blue: 0.02))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1.5)
+                                            .background(Color(red: 1.0, green: 0.84, blue: 0.34), in: Capsule())
+                                            .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                                            .offset(x: 2, y: -3)
+                                    } else {
+                                        Text("已拥有")
+                                            .font(.system(size: 8.5, weight: .semibold))
+                                            .foregroundStyle(Color.white.opacity(0.94))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1.5)
+                                            .background(Color(red: 0.07, green: 0.09, blue: 0.16).opacity(0.86), in: Capsule())
+                                            .overlay(
+                                                Capsule()
+                                                    .strokeBorder(Color.white.opacity(0.32), lineWidth: 0.8)
+                                            )
+                                            .shadow(color: .black.opacity(0.38), radius: 2, y: 1)
+                                            .offset(x: 2, y: -3)
+                                    }
+                                }
                             Text(spec.displayName)
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(.white.opacity(0.95))
@@ -1261,7 +1359,7 @@ private struct AstralGachaCeremonySheet: View {
             animationTask?.cancel()
             animationTask = Task { @MainActor in
                 do {
-                    try await Task.sleep(for: .milliseconds(3020))
+                    try await Task.sleep(for: .milliseconds(ceremonyTier.climaxFlashDelayMs))
                 } catch {
                     return
                 }
@@ -1273,11 +1371,11 @@ private struct AstralGachaCeremonySheet: View {
                 case .gold: 0.92
                 case .rainbow: 0.96
                 }
-                withAnimation(.easeIn(duration: 0.33)) {
+                withAnimation(.easeIn(duration: 0.34)) {
                     flashOpacity = targetFlash
                 }
                 do {
-                    try await Task.sleep(for: .milliseconds(330))
+                    try await Task.sleep(for: .milliseconds(340))
                 } catch {
                     return
                 }
@@ -1295,15 +1393,186 @@ private struct AstralGachaCeremonySheet: View {
     }
 }
 
-/// 60fps 3.35s Abyssal Reliquary Chest opening ceremony with distinct 5-rarity color escalation:
-/// R -> Blue, SR -> Purple, SSR -> Crimson Red, UR -> Sovereign Gold, SP -> Mythic Rainbow.
+/// Reveal backdrop matched to ceremony light color:
+/// R -> calm blue, SR -> calm purple, SSR -> animated crimson ember cosmos,
+/// UR -> animated sovereign gold temple rays, SP -> animated full-spectrum mythic rainbow nebula.
+private struct GachaRevealBackdropView: View {
+    let rarity: CollectibleRarity
+    let isMulti: Bool
+    let reduceMotion: Bool
+
+    private func rainbowColor(hue: Double, alpha: Double = 1.0) -> Color {
+        let wrapped = hue.truncatingRemainder(dividingBy: 1.0)
+        return Color(hue: wrapped < 0 ? wrapped + 1.0 : wrapped, saturation: 0.86, brightness: 1.0, opacity: alpha)
+    }
+
+    var body: some View {
+        let isAnimated = rarity >= .ssr && !reduceMotion
+        if isAnimated {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                animatedBackdrop(time: context.date.timeIntervalSinceReferenceDate)
+            }
+        } else {
+            staticBackdrop
+        }
+    }
+
+    private var staticBackdrop: some View {
+        ZStack {
+            switch rarity {
+            case .r:
+                Color(red: 0.03, green: 0.07, blue: 0.14)
+                RadialGradient(
+                    colors: [Color(red: 0.16, green: 0.66, blue: 1.0).opacity(0.46), Color(red: 0.06, green: 0.24, blue: 0.52).opacity(0.24), .clear],
+                    center: .center,
+                    startRadius: 16,
+                    endRadius: isMulti ? 380 : 300
+                )
+            case .sr:
+                Color(red: 0.07, green: 0.03, blue: 0.14)
+                RadialGradient(
+                    colors: [Color(red: 0.68, green: 0.30, blue: 1.0).opacity(0.46), Color(red: 0.30, green: 0.12, blue: 0.54).opacity(0.24), .clear],
+                    center: .center,
+                    startRadius: 16,
+                    endRadius: isMulti ? 380 : 300
+                )
+            case .ssr:
+                Color(red: 0.13, green: 0.03, blue: 0.05)
+                RadialGradient(
+                    colors: [Color(red: 1.0, green: 0.20, blue: 0.28).opacity(0.48), Color(red: 0.54, green: 0.08, blue: 0.12).opacity(0.26), .clear],
+                    center: .center,
+                    startRadius: 16,
+                    endRadius: isMulti ? 390 : 310
+                )
+            case .ur:
+                Color(red: 0.12, green: 0.08, blue: 0.02)
+                RadialGradient(
+                    colors: [Color(red: 1.0, green: 0.78, blue: 0.16).opacity(0.48), Color(red: 0.56, green: 0.34, blue: 0.04).opacity(0.26), .clear],
+                    center: .center,
+                    startRadius: 16,
+                    endRadius: isMulti ? 390 : 310
+                )
+            case .sp:
+                Color(red: 0.05, green: 0.04, blue: 0.11)
+                AngularGradient(
+                    colors: [
+                        Color(red: 1.0, green: 0.28, blue: 0.44).opacity(0.30),
+                        Color(red: 1.0, green: 0.80, blue: 0.22).opacity(0.30),
+                        Color(red: 0.22, green: 0.92, blue: 0.68).opacity(0.30),
+                        Color(red: 0.26, green: 0.74, blue: 1.0).opacity(0.30),
+                        Color(red: 0.68, green: 0.38, blue: 1.0).opacity(0.30),
+                        Color(red: 1.0, green: 0.28, blue: 0.44).opacity(0.30)
+                    ],
+                    center: .center
+                )
+            }
+        }
+    }
+
+    private func animatedBackdrop(time t: Double) -> some View {
+        Canvas { ctx, size in
+            let cx = size.width * 0.5
+            let cy = size.height * 0.44
+            let maxR = max(size.width, size.height) * 0.78
+            let breathe = 0.5 + 0.5 * sin(t * (rarity == .sp ? 2.1 : (rarity == .ur ? 1.7 : 1.5)))
+
+            // Deep base color matched to ceremony tier
+            let baseColor: Color = switch rarity {
+            case .ssr: Color(red: 0.11, green: 0.025, blue: 0.045)
+            case .ur: Color(red: 0.10, green: 0.07, blue: 0.02)
+            default: Color(red: 0.05, green: 0.04, blue: 0.11)
+            }
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(baseColor))
+
+            // 1. Breathing radial aura
+            let auraR = maxR * (0.76 + 0.12 * breathe)
+            let auraRect = CGRect(x: cx - auraR, y: cy - auraR, width: auraR * 2, height: auraR * 2)
+            let auraColors: [Color] = switch rarity {
+            case .ssr:
+                [
+                    Color(red: 1.0, green: 0.20, blue: 0.28).opacity(0.46 + 0.14 * breathe),
+                    Color(red: 0.86, green: 0.14, blue: 0.18).opacity(0.22),
+                    .clear
+                ]
+            case .ur:
+                [
+                    Color(red: 1.0, green: 0.78, blue: 0.16).opacity(0.48 + 0.14 * breathe),
+                    Color(red: 0.96, green: 0.52, blue: 0.08).opacity(0.22),
+                    .clear
+                ]
+            default:
+                [
+                    rainbowColor(hue: t * 0.14, alpha: 0.44 + 0.14 * breathe),
+                    rainbowColor(hue: t * 0.14 + 0.30, alpha: 0.26),
+                    rainbowColor(hue: t * 0.14 + 0.62, alpha: 0.14),
+                    .clear
+                ]
+            }
+            ctx.fill(
+                Path(ellipseIn: auraRect),
+                with: .radialGradient(Gradient(colors: auraColors), center: CGPoint(x: cx, y: cy), startRadius: 12, endRadius: auraR)
+            )
+
+            // 2. Rotating atmospheric light beams
+            let rayCount = rarity == .sp ? 14 : (rarity == .ur ? 12 : 10)
+            let raySpeed = rarity == .sp ? 0.28 : (rarity == .ur ? 0.20 : 0.16)
+            for i in 0..<rayCount {
+                let angle = Double(i) * (.pi * 2.0 / Double(rayCount)) + t * raySpeed * (i % 2 == 0 ? 1 : -0.65)
+                let spread = rarity == .sp ? 0.13 : 0.11
+                var ray = Path()
+                ray.move(to: CGPoint(x: cx, y: cy))
+                ray.addLine(to: CGPoint(x: cx + cos(angle - spread) * maxR, y: cy + sin(angle - spread) * maxR))
+                ray.addLine(to: CGPoint(x: cx + cos(angle + spread) * maxR, y: cy + sin(angle + spread) * maxR))
+                ray.closeSubpath()
+                let rayColor: Color = switch rarity {
+                case .ssr:
+                    (i % 2 == 0 ? Color(red: 1.0, green: 0.26, blue: 0.32) : Color(red: 1.0, green: 0.56, blue: 0.36)).opacity(0.14 + 0.05 * breathe)
+                case .ur:
+                    (i % 2 == 0 ? Color(red: 1.0, green: 0.82, blue: 0.24) : Color(red: 1.0, green: 0.94, blue: 0.56)).opacity(0.15 + 0.05 * breathe)
+                default:
+                    rainbowColor(hue: Double(i) / Double(rayCount) + t * 0.18, alpha: 0.18 + 0.05 * breathe)
+                }
+                ctx.fill(
+                    ray,
+                    with: .radialGradient(Gradient(colors: [rayColor, .clear]), center: CGPoint(x: cx, y: cy), startRadius: 18, endRadius: maxR)
+                )
+            }
+
+            // 3. Drifting luminous embers / golden motes / rainbow stardust
+            let moteCount = rarity == .sp ? 36 : (rarity == .ur ? 28 : 24)
+            for i in 0..<moteCount {
+                let seed = Double(i)
+                let speed = 0.11 + (seed.truncatingRemainder(dividingBy: 5.0)) * 0.032
+                let localT = (t * speed + (seed * 0.19).truncatingRemainder(dividingBy: 1.0)).truncatingRemainder(dividingBy: 1.0)
+                let xBase = ((seed * 0.37 + 0.07).truncatingRemainder(dividingBy: 1.0)) * size.width
+                let mx = xBase + sin(t * 1.4 + seed * 1.9) * 18.0
+                let my = size.height * (1.06 - localT * 1.12)
+                let fade = sin(localT * .pi)
+                let r = (i % 3 == 0 ? 2.6 : 1.7) * (0.65 + 0.35 * fade)
+                let moteColor: Color = switch rarity {
+                case .ssr:
+                    (i % 3 == 0 ? Color(red: 1.0, green: 0.82, blue: 0.64) : Color(red: 1.0, green: 0.34, blue: 0.38)).opacity(fade * 0.72)
+                case .ur:
+                    (i % 3 == 0 ? Color.white : Color(red: 1.0, green: 0.84, blue: 0.30)).opacity(fade * 0.76)
+                default:
+                    rainbowColor(hue: seed * 0.11 + t * 0.25, alpha: fade * 0.82)
+                }
+                ctx.fill(Path(ellipseIn: CGRect(x: mx - r, y: my - r, width: r * 2, height: r * 2)), with: .color(moteColor))
+            }
+        }
+    }
+}
+
+/// 60fps Abyssal Reliquary Chest opening ceremony with sequential ladder escalation:
+/// Always starts at Blue (R), then climbs step-by-step (Blue -> Purple -> Red -> Gold -> Rainbow)
+/// with accelerating pulse/flicker tempo at each rung.
 private struct AstralReliquaryOpeningStageView: View {
     let count: Int
     let tier: GachaCeremonyLightTier
     let startedAt: Date
     let reduceMotion: Bool
 
-    private let totalDuration: Double = 3.35
+    private var totalDuration: Double { tier.totalDuration }
 
     private func rainbowColor(hue: Double, alpha: Double = 1.0) -> Color {
         let wrapped = hue.truncatingRemainder(dividingBy: 1.0)
@@ -1311,25 +1580,25 @@ private struct AstralReliquaryOpeningStageView: View {
     }
 
     /// Stage code: 0 = sealed, 1 = blue (R), 2 = purple (SR), 3 = red (SSR), 4 = gold (UR), 5 = rainbow (SP).
+    /// Walks strictly rung-by-rung from blue up to the drawn tier.
     private func activeStage(at p: Double) -> Int {
-        if p < 0.30 { return 0 }
-        switch tier {
-        case .blue:
-            return 1
-        case .purple:
-            return p >= 0.42 ? 2 : 1
-        case .red:
-            if p >= 0.48 { return 3 }
-            if p >= 0.38 { return 2 }
-            return 1
-        case .gold:
-            if p >= 0.50 { return 4 }
-            if p >= 0.39 { return 2 }
-            return 1
-        case .rainbow:
-            if p >= 0.54 { return 5 }
-            if p >= 0.41 { return 4 }
-            return 1
+        let marks = tier.escalationMarks
+        var stage = 0
+        for (idx, mark) in marks.enumerated() where p >= mark {
+            stage = idx + 1
+        }
+        return stage
+    }
+
+    /// Moderately accelerating tempo factor as light climbs from blue -> purple -> red -> gold -> rainbow.
+    private func stageTempo(for stage: Int) -> Double {
+        switch stage {
+        case 0: return 0.75
+        case 1: return 1.00
+        case 2: return 1.32
+        case 3: return 1.68
+        case 4: return 2.08
+        default: return 2.55
         }
     }
 
@@ -1350,7 +1619,7 @@ private struct AstralReliquaryOpeningStageView: View {
         case 2:
             return (
                 "紫耀秘光涌现！",
-                "秘匣核心共振，紫韵流光破茧升腾",
+                "能量脉动加速，紫韵流光破茧升腾",
                 Color(red: 0.82, green: 0.58, blue: 1.0)
             )
         case 3:
@@ -1381,6 +1650,10 @@ private struct AstralReliquaryOpeningStageView: View {
             let stage = activeStage(at: p)
             let isRainbow = stage == 5
             let caption = stageCaption(at: p)
+            let tempo = stageTempo(for: stage)
+            let marks = tier.escalationMarks
+            let blueStart = marks.first ?? 0.20
+            let openStart = tier.openStartProgress
 
             VStack(spacing: 10) {
                 Canvas { ctx, size in
@@ -1388,24 +1661,24 @@ private struct AstralReliquaryOpeningStageView: View {
                     let cy = size.height * 0.54
                     let maxR = min(size.width, size.height) * 0.50
 
-                    let crackP = max(0.0, min(1.0, (p - 0.30) / 0.44))
-                    let openP = max(0.0, min(1.0, (p - 0.74) / 0.26))
+                    let crackP = max(0.0, min(1.0, (p - blueStart) / max(0.01, openStart - blueStart)))
+                    let openP = max(0.0, min(1.0, (p - openStart) / max(0.01, 1.0 - openStart)))
+
+                    // Moderately accelerating heartbeat/flicker wave per tier rung
+                    let flickerFreq = 2.2 * tempo
+                    let flickerWave = 0.5 + 0.5 * sin(elapsed * flickerFreq * .pi * 2.0)
+                    let flickerBoost = stage == 0 ? 1.0 : (0.76 + 0.34 * flickerWave)
+
                     let shakeAmp: Double = {
-                        if p < 0.28 { return 0.8 * (p / 0.28) }
-                        if p < 0.76 {
-                            let base = 2.0 + 4.8 * crackP
-                            switch stage {
-                            case 5: return base * 1.48
-                            case 4: return base * 1.30
-                            case 3: return base * 1.20
-                            case 2: return base * 1.08
-                            default: return base
-                            }
+                        if p < blueStart { return 0.8 * (p / max(0.01, blueStart)) }
+                        if p < openStart + 0.02 {
+                            let base = 1.8 + 4.4 * crackP
+                            return base * (0.85 + 0.32 * tempo)
                         }
                         return 0
                     }()
-                    let jitterX = sin(elapsed * 64.0) * shakeAmp
-                    let jitterY = cos(elapsed * 52.0) * shakeAmp * 0.65
+                    let jitterX = sin(elapsed * (46.0 + 18.0 * tempo)) * shakeAmp
+                    let jitterY = cos(elapsed * (38.0 + 15.0 * tempo)) * shakeAmp * 0.65
 
                     let primaryColor: Color = switch stage {
                     case 0: Color(red: 0.54, green: 0.62, blue: 1.0)
@@ -1413,7 +1686,7 @@ private struct AstralReliquaryOpeningStageView: View {
                     case 2: Color(red: 0.70, green: 0.36, blue: 1.0)
                     case 3: Color(red: 1.0, green: 0.22, blue: 0.30)
                     case 4: Color(red: 1.0, green: 0.78, blue: 0.16)
-                    default: rainbowColor(hue: elapsed * 0.55)
+                    default: rainbowColor(hue: elapsed * 0.65)
                     }
                     let secondaryColor: Color = switch stage {
                     case 0: Color(red: 0.74, green: 0.64, blue: 1.0)
@@ -1421,22 +1694,22 @@ private struct AstralReliquaryOpeningStageView: View {
                     case 2: Color(red: 0.90, green: 0.72, blue: 1.0)
                     case 3: Color(red: 1.0, green: 0.62, blue: 0.46)
                     case 4: Color(red: 1.0, green: 0.94, blue: 0.56)
-                    default: rainbowColor(hue: elapsed * 0.55 + 0.36)
+                    default: rainbowColor(hue: elapsed * 0.65 + 0.36)
                     }
 
-                    // 1. Expanding deep-space radial aura behind chest
-                    let auraR = maxR * (0.72 + 0.55 * crackP + 0.65 * openP)
+                    // 1. Expanding pulsing deep-space radial aura behind chest
+                    let auraR = maxR * (0.72 + 0.52 * crackP + 0.65 * openP) * (0.94 + 0.10 * flickerWave)
                     let auraRect = CGRect(x: cx - auraR, y: cy - auraR, width: auraR * 2, height: auraR * 2)
                     let auraColors: [Color] = isRainbow
                         ? [
-                            rainbowColor(hue: elapsed * 0.45, alpha: 0.58 + 0.32 * openP),
-                            rainbowColor(hue: elapsed * 0.45 + 0.28, alpha: 0.32),
-                            rainbowColor(hue: elapsed * 0.45 + 0.58, alpha: 0.14),
+                            rainbowColor(hue: elapsed * 0.55, alpha: min(0.95, (0.56 + 0.32 * openP) * flickerBoost)),
+                            rainbowColor(hue: elapsed * 0.55 + 0.28, alpha: 0.34 * flickerBoost),
+                            rainbowColor(hue: elapsed * 0.55 + 0.58, alpha: 0.16),
                             .clear
                         ]
                         : [
-                            primaryColor.opacity(0.24 + 0.38 * crackP + 0.30 * openP),
-                            secondaryColor.opacity(0.14 + 0.20 * crackP),
+                            primaryColor.opacity(min(0.92, (0.24 + 0.38 * crackP + 0.30 * openP) * flickerBoost)),
+                            secondaryColor.opacity(min(0.65, (0.14 + 0.22 * crackP) * flickerBoost)),
                             .clear
                         ]
                     ctx.fill(
@@ -1444,14 +1717,15 @@ private struct AstralReliquaryOpeningStageView: View {
                         with: .radialGradient(Gradient(colors: auraColors), center: CGPoint(x: cx, y: cy), startRadius: 6, endRadius: auraR)
                     )
 
-                    // 2. Rotating volumetric god-rays scaled by tier majesty
-                    if p >= 0.30 {
+                    // 2. Rotating volumetric god-rays accelerating smoothly per rung
+                    if p >= blueStart {
                         let rayCount = isRainbow ? 16 : (stage == 4 ? 14 : (stage == 3 ? 12 : (stage == 2 ? 10 : 8)))
-                        let rayBaseAlpha = isRainbow ? 0.38 : (stage == 4 ? 0.34 : (stage == 3 ? 0.30 : (stage == 2 ? 0.24 : 0.18)))
-                        let rayAlpha = rayBaseAlpha * (0.35 + 0.65 * crackP + 0.45 * openP)
+                        let rayBaseAlpha = isRainbow ? 0.38 : (stage == 4 ? 0.34 : (stage == 3 ? 0.30 : (stage == 2 ? 0.24 : 0.19)))
+                        let rayAlpha = min(0.85, rayBaseAlpha * (0.40 + 0.60 * crackP + 0.45 * openP) * flickerBoost)
                         let rayLen = maxR * (1.25 + 0.75 * openP)
+                        let spinSpeed = 0.28 * tempo
                         for i in 0..<rayCount {
-                            let angle = Double(i) * (.pi * 2.0 / Double(rayCount)) + elapsed * (isRainbow ? 0.68 : 0.36) * (i % 2 == 0 ? 1 : -0.6)
+                            let angle = Double(i) * (.pi * 2.0 / Double(rayCount)) + elapsed * spinSpeed * (i % 2 == 0 ? 1 : -0.65)
                             let spread = isRainbow ? 0.11 : (stage >= 3 ? 0.095 : 0.08)
                             var ray = Path()
                             ray.move(to: CGPoint(x: cx, y: cy))
@@ -1459,7 +1733,7 @@ private struct AstralReliquaryOpeningStageView: View {
                             ray.addLine(to: CGPoint(x: cx + cos(angle + spread) * rayLen, y: cy + sin(angle + spread) * rayLen))
                             ray.closeSubpath()
                             let rayColor = isRainbow
-                                ? rainbowColor(hue: Double(i) / Double(rayCount) + elapsed * 0.42, alpha: rayAlpha)
+                                ? rainbowColor(hue: Double(i) / Double(rayCount) + elapsed * 0.52, alpha: rayAlpha)
                                 : (i % 2 == 0 ? primaryColor.opacity(rayAlpha) : secondaryColor.opacity(rayAlpha * 0.85))
                             ctx.fill(
                                 ray,
@@ -1473,29 +1747,29 @@ private struct AstralReliquaryOpeningStageView: View {
                         }
                     }
 
-                    // 3. Towering Abyssal Sky Pillar (DNF 深渊光柱 / 第五人格冲天光柱)
-                    if p >= 0.31 {
-                        let pillarGrow = min(1.0, (p - 0.31) / 0.18)
+                    // 3. Towering Abyssal Sky Pillar pulsing faster with every tier upgrade
+                    if p >= blueStart + 0.01 {
+                        let pillarGrow = min(1.0, (p - blueStart) / 0.12)
                         let tierWidth: Double = switch stage {
-                        case 5: 54.0
-                        case 4: 46.0
-                        case 3: 40.0
-                        case 2: 34.0
+                        case 5: 56.0
+                        case 4: 48.0
+                        case 3: 41.0
+                        case 2: 35.0
                         default: 28.0
                         }
-                        let baseHalfW = tierWidth * pillarGrow + 74.0 * openP
+                        let baseHalfW = tierWidth * pillarGrow * (0.90 + 0.16 * flickerWave) + 76.0 * openP
                         let outerRect = CGRect(x: cx - baseHalfW * 1.9, y: 0, width: baseHalfW * 3.8, height: size.height)
                         let midRect = CGRect(x: cx - baseHalfW, y: 0, width: baseHalfW * 2.0, height: size.height)
                         let coreRect = CGRect(x: cx - baseHalfW * 0.36, y: 0, width: baseHalfW * 0.72, height: size.height)
 
                         if isRainbow {
                             let spectrum = (0...6).map { idx in
-                                rainbowColor(hue: Double(idx) / 6.0 - elapsed * 0.85, alpha: 0.62 * pillarGrow + 0.25 * openP)
+                                rainbowColor(hue: Double(idx) / 6.0 - elapsed * 1.05, alpha: min(0.95, (0.62 * pillarGrow + 0.25 * openP) * flickerBoost))
                             }
                             ctx.fill(
                                 Path(outerRect),
                                 with: .linearGradient(
-                                    Gradient(colors: [.clear, rainbowColor(hue: elapsed * 0.55, alpha: 0.34), rainbowColor(hue: elapsed * 0.55 + 0.45, alpha: 0.34), .clear]),
+                                    Gradient(colors: [.clear, rainbowColor(hue: elapsed * 0.65, alpha: 0.36 * flickerBoost), rainbowColor(hue: elapsed * 0.65 + 0.45, alpha: 0.36 * flickerBoost), .clear]),
                                     startPoint: CGPoint(x: outerRect.minX, y: cy),
                                     endPoint: CGPoint(x: outerRect.maxX, y: cy)
                                 )
@@ -1511,7 +1785,7 @@ private struct AstralReliquaryOpeningStageView: View {
                             ctx.fill(
                                 Path(coreRect),
                                 with: .linearGradient(
-                                    Gradient(colors: [.clear, .white.opacity(0.92), .clear]),
+                                    Gradient(colors: [.clear, .white.opacity(0.94), .clear]),
                                     startPoint: CGPoint(x: coreRect.minX, y: cy),
                                     endPoint: CGPoint(x: coreRect.maxX, y: cy)
                                 )
@@ -1520,7 +1794,7 @@ private struct AstralReliquaryOpeningStageView: View {
                             ctx.fill(
                                 Path(outerRect),
                                 with: .linearGradient(
-                                    Gradient(colors: [.clear, primaryColor.opacity(0.34 * pillarGrow + 0.22 * openP), .clear]),
+                                    Gradient(colors: [.clear, primaryColor.opacity(min(0.85, (0.34 * pillarGrow + 0.22 * openP) * flickerBoost)), .clear]),
                                     startPoint: CGPoint(x: outerRect.minX, y: cy),
                                     endPoint: CGPoint(x: outerRect.maxX, y: cy)
                                 )
@@ -1528,7 +1802,7 @@ private struct AstralReliquaryOpeningStageView: View {
                             ctx.fill(
                                 Path(midRect),
                                 with: .linearGradient(
-                                    Gradient(colors: [.clear, primaryColor.opacity(0.78 * pillarGrow), secondaryColor.opacity(0.90 * pillarGrow), primaryColor.opacity(0.78 * pillarGrow), .clear]),
+                                    Gradient(colors: [.clear, primaryColor.opacity(min(0.95, 0.76 * pillarGrow * flickerBoost)), secondaryColor.opacity(min(0.98, 0.90 * pillarGrow * flickerBoost)), primaryColor.opacity(min(0.95, 0.76 * pillarGrow * flickerBoost)), .clear]),
                                     startPoint: CGPoint(x: midRect.minX, y: cy),
                                     endPoint: CGPoint(x: midRect.maxX, y: cy)
                                 )
@@ -1536,7 +1810,7 @@ private struct AstralReliquaryOpeningStageView: View {
                             ctx.fill(
                                 Path(coreRect),
                                 with: .linearGradient(
-                                    Gradient(colors: [.clear, .white.opacity(0.88 * pillarGrow), .clear]),
+                                    Gradient(colors: [.clear, .white.opacity(min(0.96, 0.88 * pillarGrow * flickerBoost)), .clear]),
                                     startPoint: CGPoint(x: coreRect.minX, y: cy),
                                     endPoint: CGPoint(x: coreRect.maxX, y: cy)
                                 )
@@ -1544,7 +1818,7 @@ private struct AstralReliquaryOpeningStageView: View {
                         }
                     }
 
-                    // 4. Orbiting arcane sealing rings around chest
+                    // 4. Orbiting arcane sealing rings accelerating per rung
                     let ringFade = max(0.0, 1.0 - openP * 1.4)
                     if ringFade > 0.01 {
                         for rIdx in 0..<2 {
@@ -1553,16 +1827,16 @@ private struct AstralReliquaryOpeningStageView: View {
                             let tilt = rIdx == 0 ? 0.26 : -0.34
                             let dash: [CGFloat] = rIdx == 0 ? [12, 8] : [5, 7]
                             let ringColor = isRainbow
-                                ? rainbowColor(hue: elapsed * 0.6 + Double(rIdx) * 0.45, alpha: 0.78 * ringFade)
-                                : (rIdx == 0 ? primaryColor.opacity(0.72 * ringFade) : secondaryColor.opacity(0.68 * ringFade))
+                                ? rainbowColor(hue: elapsed * 0.75 + Double(rIdx) * 0.45, alpha: 0.82 * ringFade)
+                                : (rIdx == 0 ? primaryColor.opacity(0.76 * ringFade) : secondaryColor.opacity(0.72 * ringFade))
                             var ringCtx = ctx
                             ringCtx.translateBy(x: cx, y: cy + 8)
-                            ringCtx.rotate(by: .radians(tilt + sin(elapsed * 1.4 + Double(rIdx)) * 0.06))
+                            ringCtx.rotate(by: .radians(tilt + sin(elapsed * 1.4 * tempo + Double(rIdx)) * 0.07))
                             let ellipse = Path(ellipseIn: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2))
                             ringCtx.stroke(
                                 ellipse,
                                 with: .color(ringColor),
-                                style: StrokeStyle(lineWidth: rIdx == 0 ? 2.2 : 1.6, dash: dash, dashPhase: CGFloat(elapsed * (rIdx == 0 ? 55 : -72)))
+                                style: StrokeStyle(lineWidth: rIdx == 0 ? 2.2 : 1.6, dash: dash, dashPhase: CGFloat(elapsed * tempo * (rIdx == 0 ? 58 : -76)))
                             )
                         }
                     }
@@ -1570,7 +1844,7 @@ private struct AstralReliquaryOpeningStageView: View {
                     // 5. Crackling lightning arcs for SSR (Red), UR (Gold), and SP (Mythic Rainbow)
                     if stage >= 3 && openP < 0.85 {
                         let boltCount = isRainbow ? 6 : (stage == 4 ? 5 : 4)
-                        let stepBucket = Int(elapsed * 18.0)
+                        let stepBucket = Int(elapsed * (12.0 * tempo))
                         for b in 0..<boltCount {
                             let seed = Double((b + 1) * 37 + stepBucket * 13)
                             let baseAngle = (Double(b) / Double(boltCount)) * .pi * 2.0 + sin(seed) * 0.45
@@ -1586,10 +1860,10 @@ private struct AstralReliquaryOpeningStageView: View {
                                 ))
                             }
                             let boltColor: Color = isRainbow
-                                ? rainbowColor(hue: Double(b) / Double(boltCount) + elapsed * 0.9, alpha: 0.90)
+                                ? rainbowColor(hue: Double(b) / Double(boltCount) + elapsed * 1.1, alpha: 0.92)
                                 : (stage == 4
-                                    ? Color(red: 1.0, green: 0.93, blue: 0.55).opacity(0.90)
-                                    : Color(red: 1.0, green: 0.62, blue: 0.56).opacity(0.88))
+                                    ? Color(red: 1.0, green: 0.93, blue: 0.55).opacity(0.92)
+                                    : Color(red: 1.0, green: 0.62, blue: 0.56).opacity(0.90))
                             ctx.stroke(bolt, with: .color(boltColor), style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round))
                         }
                     }
@@ -1597,7 +1871,7 @@ private struct AstralReliquaryOpeningStageView: View {
                     // 6. 3D Isometric Faceted Astral Reliquary Chest (星穹秘匣)
                     let chestAlpha = max(0.0, 1.0 - openP * 1.55)
                     if chestAlpha > 0.01 {
-                        let bob = p < 0.30 ? sin(elapsed * 3.2) * 4.0 : 0.0
+                        let bob = p < blueStart ? sin(elapsed * 3.2) * 4.0 : 0.0
                         let bx = cx + jitterX
                         let by = cy + 12.0 + bob + jitterY
                         let w = 52.0 * (1.0 + 0.08 * crackP + 0.16 * openP)
@@ -1692,19 +1966,19 @@ private struct AstralReliquaryOpeningStageView: View {
                         ctx.stroke(crest, with: .color(Color.white.opacity(0.95 * chestAlpha)), lineWidth: 1.4)
                     }
 
-                    // 7. Rising luminous energy shards & embers streaming skyward
+                    // 7. Rising luminous energy shards accelerating with tier escalation
                     let sparkCount = count > 1 ? 48 : 34
                     for i in 0..<sparkCount {
                         let seed = Double(i)
-                        let speed = 0.55 + (seed.truncatingRemainder(dividingBy: 5.0)) * 0.18
+                        let speed = (0.50 + (seed.truncatingRemainder(dividingBy: 5.0)) * 0.16) * (0.72 + 0.38 * tempo)
                         let localT = (elapsed * speed + (seed * 0.23).truncatingRemainder(dividingBy: 1.0)).truncatingRemainder(dividingBy: 1.0)
-                        let spreadX = sin(seed * 2.91) * (p < 0.30 ? 96.0 : (isRainbow ? 168.0 : 132.0))
-                        let sx = cx + spreadX * (0.45 + 0.55 * localT) + sin(elapsed * 3.0 + seed) * 10.0
+                        let spreadX = sin(seed * 2.91) * (p < blueStart ? 96.0 : (isRainbow ? 168.0 : 134.0))
+                        let sx = cx + spreadX * (0.45 + 0.55 * localT) + sin(elapsed * 3.0 * tempo + seed) * 10.0
                         let sy = cy + 68.0 - localT * (size.height * 0.88)
                         let sparkR = (i % 4 == 0 ? 3.4 : 2.1) * sin(localT * .pi)
                         if sparkR > 0.25 {
                             let sparkColor: Color = isRainbow
-                                ? rainbowColor(hue: seed * 0.13 + elapsed * 0.5, alpha: sin(localT * .pi) * 0.95)
+                                ? rainbowColor(hue: seed * 0.13 + elapsed * 0.6, alpha: sin(localT * .pi) * 0.95)
                                 : (i % 3 == 0 ? Color.white.opacity(sin(localT * .pi) * 0.92) : primaryColor.opacity(sin(localT * .pi) * 0.90))
                             var diamond = Path()
                             diamond.move(to: CGPoint(x: sx, y: sy - sparkR * 1.5))
@@ -1716,23 +1990,22 @@ private struct AstralReliquaryOpeningStageView: View {
                         }
                     }
 
-                    // 8. Tier-escalation snap shockwaves
-                    let escalationTimes: [Double] = switch tier {
-                    case .blue: [0.30]
-                    case .purple: [0.30, 0.42]
-                    case .red: [0.30, 0.38, 0.48]
-                    case .gold: [0.30, 0.39, 0.50]
-                    case .rainbow: [0.30, 0.41, 0.54]
-                    }
-                    for tMark in escalationTimes {
-                        let wp = (p - tMark) / 0.14
+                    // 8. Sequential rung-escalation snap shockwaves + brief color flare pulse
+                    for (mIdx, tMark) in marks.enumerated() {
+                        let wp = (p - tMark) / 0.11
                         if wp > 0 && wp < 1 {
-                            let wr = maxR * (0.12 + 1.15 * wp)
+                            let wr = maxR * (0.12 + 1.20 * wp)
                             let wRect = CGRect(x: cx - wr, y: cy - wr, width: wr * 2, height: wr * 2)
                             let ringColor = isRainbow
-                                ? rainbowColor(hue: elapsed * 0.7 + tMark, alpha: (1.0 - wp) * 0.88)
-                                : primaryColor.opacity((1.0 - wp) * 0.85)
-                            ctx.stroke(Path(ellipseIn: wRect), with: .color(ringColor), lineWidth: 3.2 * (1.0 - wp) + 0.8)
+                                ? rainbowColor(hue: elapsed * 0.7 + tMark, alpha: (1.0 - wp) * 0.92)
+                                : primaryColor.opacity((1.0 - wp) * 0.88)
+                            ctx.stroke(Path(ellipseIn: wRect), with: .color(ringColor), lineWidth: 3.4 * (1.0 - wp) + 0.8)
+
+                            // Subtle upgrade flash pulse on each higher-rung jump (purple, red, gold, rainbow)
+                            if mIdx > 0 && wp < 0.45 {
+                                let pulseAlpha = (1.0 - wp / 0.45) * 0.22
+                                ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(primaryColor.opacity(pulseAlpha)))
+                            }
                         }
                     }
 

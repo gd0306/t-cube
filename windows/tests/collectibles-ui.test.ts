@@ -1170,6 +1170,7 @@ test('desktop.ts wires CollectibleStore, starter-draw tray entry, and preserves 
     assert.match(desktopSrc, /CHANNELS\.collectibles/);
     assert.match(desktopSrc, /revealCollectiblesFile/);
     assert.doesNotMatch(desktopSrc, /星穹祈愿（免费/);
+    assert.match(desktopSrc, /setBackgroundThrottling\(state\.idlePowerSaving === true\)/);
     assert.match(desktopSrc, /this\.host\?\.dispose\(\)|this\.host\.dispose\(\)/);
 
     // v0.27.2 memory optimization invariants remain intact: closing Settings still destroys its renderer process
@@ -1177,4 +1178,160 @@ test('desktop.ts wires CollectibleStore, starter-draw tray entry, and preserves 
     assert.match(desktopSrc, /paintWhenInitiallyHidden:\s*false/);
     assert.match(desktopSrc, /scheduleSettingsDispose\(\)/);
     assert.match(desktopSrc, /window\s*&&\s*!window\.isDestroyed\(\)\s*&&\s*window\.isVisible\(\)/);
+});
+
+test('gacha reveal displays 已拥有 badge on duplicate artwork and animated backdrop starting from SSR with zero inline styles', { skip: !chrome }, async () => {
+    const built = await build({
+        stdin: {
+            contents: `
+                import { renderCollectiblesSection } from './src/renderer/collectibles-ui';
+                (window as any).__renderCollectibles = renderCollectiblesSection;
+            `,
+            resolveDir: process.cwd(),
+            loader: 'ts',
+        },
+        bundle: true,
+        write: false,
+        platform: 'browser',
+        format: 'iife',
+    });
+
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    try {
+        const page = await browser.newPage({ viewport: { width: 960, height: 760 } });
+        page.setDefaultTimeout(4000);
+        await page.setContent('<main id="content"></main>');
+        await page.addStyleTag({ path: resolve('src/renderer/controls.css') });
+        await page.addStyleTag({ path: resolve('src/renderer/settings.css') });
+        await page.addScriptTag({ content: 'window.__name = (value) => value;' });
+        await page.addScriptTag({ content: built.outputFiles[0].text });
+
+        const initial = makeSnapshot({
+            state: {
+                ...createEmptyCollectibleState(),
+                drawTickets: 12,
+                owned: {
+                    quantumFrost: { firstObtainedAt: '2026-12-15T00:00:00Z', count: 1 },
+                },
+                equippedThemeId: null,
+                stats: { totalDraws: 1, pityCounter: 1 },
+            },
+        });
+
+        await page.evaluate(snap => {
+            let current = structuredClone(snap);
+            const api: any = {
+                getCollectibles: async () => structuredClone(current),
+                drawCollectible: async () => {
+                    const record = {
+                        id: 'dup-1',
+                        themeId: 'quantumFrost' as const,
+                        rarity: 'R' as const,
+                        source: 'grant',
+                        drawnAt: '2026-12-16T00:10:00Z',
+                    };
+                    current = {
+                        ...current,
+                        state: {
+                            ...current.state,
+                            drawTickets: current.state.drawTickets - 1,
+                            owned: {
+                                ...current.state.owned,
+                                quantumFrost: { firstObtainedAt: '2026-12-15T00:00:00Z', count: 2 },
+                            },
+                            stats: { totalDraws: 2, pityCounter: 2 },
+                        },
+                    };
+                    return { snapshot: structuredClone(current), record };
+                },
+                drawCollectibleBatch: async (count: number) => {
+                    if (count === 1) {
+                        const res = await api.drawCollectible();
+                        return { snapshot: res.snapshot, records: [res.record] };
+                    }
+                    const records = [
+                        { id: 'm1', themeId: 'quantumFrost' as const, rarity: 'R' as const, source: 'grant', drawnAt: '2026-12-16T00:11:00Z' },
+                        { id: 'm2', themeId: 'arcOverdrive' as const, rarity: 'SSR' as const, source: 'grant', drawnAt: '2026-12-16T00:11:00Z' },
+                        { id: 'm3', themeId: 'arcOverdrive' as const, rarity: 'SSR' as const, source: 'grant', drawnAt: '2026-12-16T00:11:00Z' },
+                        { id: 'm4', themeId: 'fusionCore' as const, rarity: 'SR' as const, source: 'grant', drawnAt: '2026-12-16T00:11:00Z' },
+                        { id: 'm5', themeId: 'emeraldVine' as const, rarity: 'R' as const, source: 'grant', drawnAt: '2026-12-16T00:11:00Z' },
+                        { id: 'm6', themeId: 'sakuraMist' as const, rarity: 'R' as const, source: 'grant', drawnAt: '2026-12-16T00:11:00Z' },
+                        { id: 'm7', themeId: 'abyssalTide' as const, rarity: 'R' as const, source: 'grant', drawnAt: '2026-12-16T00:11:00Z' },
+                        { id: 'm8', themeId: 'amberHoney' as const, rarity: 'R' as const, source: 'grant', drawnAt: '2026-12-16T00:11:00Z' },
+                        { id: 'm9', themeId: 'cloudMochi' as const, rarity: 'R' as const, source: 'grant', drawnAt: '2026-12-16T00:11:00Z' },
+                        { id: 'm10', themeId: 'quantumFrost' as const, rarity: 'R' as const, source: 'grant', drawnAt: '2026-12-16T00:11:00Z' },
+                    ];
+                    current = {
+                        ...current,
+                        state: {
+                            ...current.state,
+                            drawTickets: current.state.drawTickets - 10,
+                            owned: {
+                                ...current.state.owned,
+                                quantumFrost: { firstObtainedAt: '2026-12-15T00:00:00Z', count: 4 },
+                                arcOverdrive: { firstObtainedAt: '2026-12-16T00:11:00Z', count: 2 },
+                                fusionCore: { firstObtainedAt: '2026-12-16T00:11:00Z', count: 1 },
+                                emeraldVine: { firstObtainedAt: '2026-12-16T00:11:00Z', count: 1 },
+                                sakuraMist: { firstObtainedAt: '2026-12-16T00:11:00Z', count: 1 },
+                                abyssalTide: { firstObtainedAt: '2026-12-16T00:11:00Z', count: 1 },
+                                amberHoney: { firstObtainedAt: '2026-12-16T00:11:00Z', count: 1 },
+                                cloudMochi: { firstObtainedAt: '2026-12-16T00:11:00Z', count: 1 },
+                            },
+                            stats: { totalDraws: 12, pityCounter: 0 },
+                        },
+                    };
+                    return { snapshot: structuredClone(current), records };
+                },
+                equipCollectible: async (id: CollectibleThemeId | null) => {
+                    current = { ...current, state: { ...current.state, equippedThemeId: id }, effectiveEquippedThemeId: id };
+                    return structuredClone(current);
+                },
+                previewCollectible: async () => {},
+                replayCollectibleAwakening: async () => {},
+                reloadCollectibles: async () => structuredClone(current),
+                revealCollectiblesFile: async () => {},
+                onCollectibles: () => () => {},
+            };
+            (window as any).__renderCollectibles(
+                document.querySelector('#content'),
+                structuredClone(current),
+                api,
+                { convergenceMs: 0 },
+            );
+        }, initial);
+
+        // Single duplicate pull (R): artwork corner badge says 已拥有, animated-bg is false
+        await page.getByRole('button', { name: '星穹祈愿' }).click();
+        const modal = page.locator('.gacha-modal-backdrop');
+        await modal.waitFor();
+        await modal.getByRole('button', { name: '开启星穹祈愿' }).click();
+        await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed');
+        assert.equal(await modal.getAttribute('data-rarity'), 'R');
+        assert.equal(await modal.getAttribute('data-animated-bg'), 'false');
+        const singleBadge = modal.locator('.gacha-reveal-art-stage .gacha-art-corner-badge');
+        assert.equal(await singleBadge.textContent(), '已拥有');
+        assert.equal(await singleBadge.getAttribute('data-badge'), 'owned');
+
+        // 10-pull with SSR + duplicate SSR + already-owned R:
+        await modal.getByRole('button', { name: '再抽 10 次' }).click();
+        await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-multi') === 'true');
+        assert.equal(await modal.getAttribute('data-rarity'), 'SSR');
+        assert.equal(await modal.getAttribute('data-animated-bg'), 'true');
+        const cards = modal.locator('.gacha-multi-card');
+        assert.equal(await cards.count(), 10);
+        // Card 0: previously owned quantumFrost -> 已拥有
+        assert.equal(await cards.nth(0).locator('.gacha-multi-art-badge').textContent(), '已拥有');
+        // Card 1: first arcOverdrive -> NEW
+        assert.equal(await cards.nth(1).locator('.gacha-multi-art-badge').textContent(), 'NEW');
+        // Card 2: second arcOverdrive in same 10-pull -> 已拥有
+        assert.equal(await cards.nth(2).locator('.gacha-multi-art-badge').textContent(), '已拥有');
+        // Selecting SR card switches animated-bg back to false
+        await cards.nth(3).click();
+        assert.equal(await modal.getAttribute('data-rarity'), 'SR');
+        assert.equal(await modal.getAttribute('data-animated-bg'), 'false');
+        // Zero inline style attributes
+        assert.equal(await page.locator('[style]').count(), 0);
+    } finally {
+        await browser.close();
+    }
 });

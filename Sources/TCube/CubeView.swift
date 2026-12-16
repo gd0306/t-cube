@@ -18,12 +18,18 @@ final class CubeView: ARView {
     private var lightElapsed: TimeInterval = 0
     private var keepRenderingUntil: TimeInterval = 0
     var idlePowerSavingEnabled = false {
-        didSet { if idlePowerSavingEnabled != oldValue { requestRendering() } }
+        didSet {
+            if idlePowerSavingEnabled != oldValue {
+                requestRendering()
+                updateContinuousAnimationActivity()
+            }
+        }
     }
     var renderingRequested: (() -> Bool)?
     var staticFrameRequested: (() -> Void)?
     var appearanceTransitionRequested: ((@escaping () -> Void) -> Void)?
     var presentationTransitionActive = false
+    nonisolated(unsafe) private var continuousAnimationActivity: NSObjectProtocol?
     private var preparedFrames = 0
     private var framePrepared: (() -> Void)?
     private(set) var appliedAppearance: CubeAppearance?
@@ -67,16 +73,33 @@ final class CubeView: ARView {
     }
     private(set) var animationUpdatesRunning = false
 
+    private func updateContinuousAnimationActivity() {
+        let shouldHoldActivity = animationUpdatesRunning && requiresContinuousRendering
+        if shouldHoldActivity {
+            if continuousAnimationActivity == nil {
+                continuousAnimationActivity = ProcessInfo.processInfo.beginActivity(
+                    options: .userInitiatedAllowingIdleSystemSleep,
+                    reason: "T-Cube continuous desktop cube animation"
+                )
+            }
+        } else if let activity = continuousAnimationActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            continuousAnimationActivity = nil
+        }
+    }
+
     func resumeAnimationUpdates() {
         keepRenderingUntil = ProcessInfo.processInfo.systemUptime + 0.65
-        guard lightUpdates == nil else { return }
-        lightElapsed = 0
-        animationUpdatesRunning = true
-        lightUpdates = scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
-            MainActor.assumeIsolated {
-                self?.advanceAnimations(deltaTime: event.deltaTime, reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        if lightUpdates == nil {
+            lightElapsed = 0
+            animationUpdatesRunning = true
+            lightUpdates = scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
+                MainActor.assumeIsolated {
+                    self?.advanceAnimations(deltaTime: event.deltaTime, reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                }
             }
         }
+        updateContinuousAnimationActivity()
     }
 
     func suspendAnimationUpdates() {
@@ -86,6 +109,13 @@ final class CubeView: ARView {
         framePrepared = nil
         lightElapsed = 0
         animationUpdatesRunning = false
+        updateContinuousAnimationActivity()
+    }
+
+    deinit {
+        if let activity = continuousAnimationActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+        }
     }
 
     private func requestRendering() {
@@ -275,7 +305,6 @@ final class CubeView: ARView {
     private func applyAppearance(_ appearance: CubeAppearance, presentation: ActiveCollectiblePresentation?) {
         let update = appearanceUpdateState(for: appearance, presentation: presentation)
         guard update.needsUpdate else { return }
-        requestRendering()
         if update.appearanceChanged {
             appliedAppearance = appearance
             let enabled = appearance.material == .slime
@@ -293,6 +322,8 @@ final class CubeView: ARView {
         } else {
             disposeCollectible(clearingFailure: presentation == nil)
         }
+        requestRendering()
+        updateContinuousAnimationActivity()
     }
 
     private func materializeCollectible(_ presentation: ActiveCollectiblePresentation) {
@@ -415,6 +446,7 @@ final class CubeView: ARView {
             staticFrameRequested()
             return
         }
+        updateContinuousAnimationActivity()
         let interval = mode == .suspended ? 1.0 / 30 : mode.animationInterval
         guard lightElapsed >= interval else { return }
         let paused = presentationTransitionActive || isHovered || leftTracker.origin != nil || rightTracker.origin != nil ||

@@ -67,7 +67,7 @@ final class CubeSurfaceView: NSView {
                 cubeView.materializeCollectibleIfNeeded()
             }
         }
-        let retainFrame = hasFrozenFrame && !forInput
+        let retainFrame = hasFrozenFrame && !forInput && !cubeView.requiresContinuousRendering
         cubeView.alphaValue = retainFrame ? 0 : 1
         if cubeView.superview !== self {
             cubeView.frame = bounds
@@ -77,7 +77,7 @@ final class CubeSurfaceView: NSView {
         if !retainFrame { frozenImage.image = nil }
         rendererDetached = false
         cubeView.resumeAnimationUpdates()
-        if !forInput && !applyingAppearance {
+        if !forInput && !applyingAppearance && !cubeView.requiresContinuousRendering {
             let generation = snapshotGeneration
             cubeView.afterPreparedFrames { [weak self] in
                 guard let self, self.snapshotGeneration == generation, !self.preparingTheme else { return }
@@ -229,14 +229,17 @@ final class CubeSurfaceView: NSView {
         guard snapshotGeneration == generation else { return }
         cubeView.presentationTransitionActive = false
         if resumeLive, window?.isVisible == true {
-            // Warm the live surface behind the final image before revealing it.
             applyingAppearance = true
             _ = resumeRendering()
             applyingAppearance = false
-            cubeView.presentationTransitionActive = true
-            cubeView.afterPreparedFrames { [weak self] in
-                guard let self, self.snapshotGeneration == generation else { return }
-                self.revealLiveFrame()
+            if cubeView.requiresContinuousRendering {
+                revealLiveFrame()
+            } else {
+                cubeView.presentationTransitionActive = true
+                cubeView.afterPreparedFrames { [weak self] in
+                    guard let self, self.snapshotGeneration == generation else { return }
+                    self.revealLiveFrame()
+                }
             }
         }
     }
