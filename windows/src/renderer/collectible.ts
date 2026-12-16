@@ -1,5 +1,4 @@
 import {
-    BackSide,
     BufferGeometry,
     CircleGeometry,
     Color,
@@ -26,13 +25,16 @@ import type { CollectiblePresentation, CollectibleThemeId } from '../shared/coll
 import {
     createCoreFacetMaterial,
     createDiamondWingMaterial,
+    createEnergyShellBackMaterial,
     createEnergyShellMaterial,
+    createEnergyShellUniforms,
     createFlareBladeMaterial,
     createFlowRingMaterial,
     createInnerGlowMaterial,
     createOuterHaloMaterial,
     createParticlePointsMaterial,
     createSingularityMaterial,
+    energyShellBackPalette,
 } from './collectible-shader';
 
 export const COLLECTIBLE_MAX_ENVELOPE = 0.92;
@@ -369,6 +371,8 @@ export class CollectibleShell {
     private readonly energyShell: Group;
     private readonly energyShellBack: Mesh<BufferGeometry, ShaderMaterial>;
     private readonly energyShellFront: Mesh<BufferGeometry, ShaderMaterial>;
+    private readonly energyFrontUniforms = createEnergyShellUniforms(1.0);
+    private readonly energyFrontMaterials = new Map<CollectibleThemeId, ShaderMaterial>();
     private readonly orbitalRings: Group;
     private readonly floatingWings: Group;
     private readonly floatingParticles: Group;
@@ -524,7 +528,7 @@ export class CollectibleShell {
 
         this.energyShellBack = new Mesh(
             this.bodyGeometry,
-            this.ownMaterial(createEnergyShellMaterial(BackSide)),
+            this.ownMaterial(createEnergyShellBackMaterial()),
         );
         this.energyShellBack.name = 'energy-shell-back';
         this.energyShellBack.renderOrder = 1.5;
@@ -532,7 +536,7 @@ export class CollectibleShell {
 
         this.energyShellFront = new Mesh(
             this.bodyGeometry,
-            this.ownMaterial(createEnergyShellMaterial(FrontSide)),
+            this.getOrCreateEnergyFrontMaterial('quantumFrost'),
         );
         this.energyShellFront.name = 'energy-shell-front';
         this.energyShellFront.renderOrder = 3;
@@ -599,6 +603,15 @@ export class CollectibleShell {
 
     private ownMaterial<T extends Material>(material: T): T {
         this.ownedMaterials.push(material);
+        return material;
+    }
+
+    private getOrCreateEnergyFrontMaterial(theme: CollectibleThemeId): ShaderMaterial {
+        let material = this.energyFrontMaterials.get(theme);
+        if (!material) {
+            material = this.ownMaterial(createEnergyShellMaterial(FrontSide, theme, this.energyFrontUniforms));
+            this.energyFrontMaterials.set(theme, material);
+        }
         return material;
     }
 
@@ -1073,26 +1086,32 @@ export class CollectibleShell {
         const ordinal = THEME_ORDINAL[theme];
         const rarity = collectibleSpec(theme).rarity;
         const backBaseAlpha = rarity === 'SP' ? 0.14 : rarity === 'UR' ? 0.22 : 0.28;
-        const targets: ReadonlyArray<readonly [Mesh<BufferGeometry, ShaderMaterial>, number]> = [
-            [this.energyShellFront, 1.0],
-            [this.energyShellBack, backBaseAlpha * (hovered ? 0.40 : 1.0)],
-        ];
 
-        for (const [mesh, opacityScale] of targets) {
-            const { uniforms } = mesh.material;
-            uniforms.uTheme.value = ordinal;
-            uniforms.uPhase.value = phase;
-            uniforms.uTime.value = time;
-            uniforms.uHovered.value = hovered ? 1 : 0;
-            if (contact) {
-                uniforms.uContact.value.copy(contact);
-                uniforms.uContactActive.value = 1;
-            } else {
-                uniforms.uContact.value.set(0, 0, 0);
-                uniforms.uContactActive.value = 0;
-            }
-            uniforms.uOpacityScale.value = opacityScale;
+        const frontMaterial = this.getOrCreateEnergyFrontMaterial(theme);
+        if (this.energyShellFront.material !== frontMaterial) {
+            this.energyShellFront.material = frontMaterial;
         }
+
+        const frontUniforms = this.energyFrontUniforms;
+        frontUniforms.uTheme.value = ordinal;
+        frontUniforms.uPhase.value = phase;
+        frontUniforms.uTime.value = time;
+        frontUniforms.uHovered.value = hovered ? 1 : 0;
+        if (contact) {
+            frontUniforms.uContact.value.copy(contact);
+            frontUniforms.uContactActive.value = 1;
+        } else {
+            frontUniforms.uContact.value.set(0, 0, 0);
+            frontUniforms.uContactActive.value = 0;
+        }
+        frontUniforms.uOpacityScale.value = 1.0;
+
+        const backPalette = energyShellBackPalette(theme);
+        const backUniforms = this.energyShellBack.material.uniforms;
+        (backUniforms.uDeepColor.value as Color).setRGB(backPalette.deep[0], backPalette.deep[1], backPalette.deep[2]);
+        (backUniforms.uRimColor.value as Color).setRGB(backPalette.rim[0], backPalette.rim[1], backPalette.rim[2]);
+        backUniforms.uHovered.value = hovered ? 1 : 0;
+        backUniforms.uOpacityScale.value = backBaseAlpha * (hovered ? 0.40 : 1.0);
     }
 
     /**

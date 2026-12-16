@@ -10,7 +10,7 @@ import { observeControlInterference } from '../native/control-input';
 import { release } from 'node:os';
 import {OfficeServices,type OfficeOptions} from './office-services';
 import {DisplayPositionStore} from './display-position-store';
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, screen, shell, Tray } from 'electron';
 import type { BrowserWindowConstructorOptions } from 'electron';
 import { access } from 'node:fs/promises';
 import path from 'node:path';
@@ -127,6 +127,7 @@ export class DesktopApplication {
                 this.updateTray();
             },
             revealCollectiblesFile: filePath => { shell.showItemInFolder(filePath); },
+            copyText: text => { clipboard.writeText(text); },
             setFrame: frame => this.widget.setBounds(this.roundFrame(frame), false),
             setVisible: visible => { if (visible) { if (process.platform === 'win32') this.widget.showInactive(); else this.widget.show(); } else this.widget.hide(); this.updateTray(); },
             summonShortcutStatus: () => this.summonShortcutStatus(),

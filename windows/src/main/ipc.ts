@@ -24,6 +24,7 @@ export const CHANNELS = {
     replayCollectibleAwakening: 'tcube:collectibles-replay',
     reloadCollectibles: 'tcube:collectibles-reload',
     revealCollectiblesFile: 'tcube:collectibles-reveal',
+    copyDeviceId: 'tcube:copy-device-id',
     syncCollectibleGrants: 'tcube:collectibles-sync-grants',
     markCollectibleGrantBadgeSeen: 'tcube:collectibles-mark-grant-seen'
 } as const;
@@ -52,7 +53,7 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
     const pendingMutations = new Set<Promise<unknown>>();
     const untracked = new Set<string>([CHANNELS.getSnapshot, CHANNELS.listApplications, CHANNELS.applicationIcons,
         CHANNELS.launch, CHANNELS.launchFace, CHANNELS.showSettings, CHANNELS.quit, CHANNELS.closeExpanded,
-        CHANNELS.getCollectibles, CHANNELS.revealCollectiblesFile]);
+        CHANNELS.getCollectibles, CHANNELS.revealCollectiblesFile, CHANNELS.copyDeviceId]);
     const handle = (name: string, roles: WindowRole[], operation: (value: unknown) => unknown) => {
         ipc.handle(name, async (event, value) => {
             const role = roleForSender(event.sender);
@@ -167,6 +168,7 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
     handle(CHANNELS.replayCollectibleAwakening, ['settings'], value => { noPayload(value); return host.replayCollectibleAwakening(); });
     handle(CHANNELS.reloadCollectibles, ['settings'], value => { noPayload(value); return host.reloadCollectibles(); });
     handle(CHANNELS.revealCollectiblesFile, ['settings'], value => { noPayload(value); return host.revealCollectiblesFile(); });
+    handle(CHANNELS.copyDeviceId, ['settings'], value => { noPayload(value); return host.copyDeviceId(); });
     handle(CHANNELS.syncCollectibleGrants, ['settings'], value => { noPayload(value); return host.syncCollectibleGrants(); });
     handle(CHANNELS.markCollectibleGrantBadgeSeen, ['settings'], value => { noPayload(value); return host.markCollectibleGrantBadgeSeen(); });
     return async () => {

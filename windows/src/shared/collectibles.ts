@@ -125,6 +125,7 @@ export interface CollectibleBridge {
     replayCollectibleAwakening(): Promise<void>;
     reloadCollectibles(): Promise<CollectibleSnapshot>;
     revealCollectiblesFile(): Promise<void>;
+    copyDeviceId?(): Promise<string>;
     syncCollectibleGrants?(): Promise<RemoteGrantSyncResult>;
     markCollectibleGrantBadgeSeen?(): Promise<CollectibleSnapshot>;
     onCollectibles(callback: (snapshot: CollectibleSnapshot) => void): () => void;

@@ -34,6 +34,7 @@ let renderPending = false;
 let aiCleanup: (() => void) | null = null;
 let syncCleanup: (() => void) | null = null;
 let collectiblesCleanup: (() => void) | null = null;
+let lifecycleCleanup: (() => void) | null = null;
 let collectiblesHandle: CollectiblesSectionHandle | null = null;
 let collectiblesSnapshot: CollectibleSnapshot | null = null;
 let lastPreviewThemeId: CollectibleThemeId | null = null;
@@ -750,6 +751,8 @@ function render(force = false) {
     syncCleanup = null;
     collectiblesCleanup?.();
     collectiblesCleanup = null;
+    lifecycleCleanup?.();
+    lifecycleCleanup = null;
     content.replaceChildren();
     if (page === 'ai') {
         aiCleanup = renderAISettings(content, () => selectPage('groups'));
@@ -771,7 +774,7 @@ function render(force = false) {
     else if (page === 'appearance') renderAppearance(data);
     else if (page === 'behavior') renderBehavior(data);
     else if(page === 'maintenance') renderMaintenance(content);
-    else if(page === 'lifecycle') renderLifecycle(content);
+    else if(page === 'lifecycle') lifecycleCleanup = renderLifecycle(content);
     else renderPerformance();
     if (page === 'appearance' || page === 'behavior') {
         let group: HTMLElement | undefined;

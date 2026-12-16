@@ -41,6 +41,7 @@ export interface HostServices {
     nowMs?: () => number;
     collectiblesChanged?(snapshot: CollectibleSnapshot): void;
     revealCollectiblesFile?(filePath: string): Promise<void> | void;
+    copyText?(text: string): Promise<void> | void;
     deviceIdProvider?: () => Promise<string>;
     deviceGrantClient?: DeviceGrantClient;
     appVersion?: string;
@@ -528,6 +529,17 @@ export class LauncherHost {
             throw new Error('暂不支持打开收藏存档位置');
         }
         await this.services.revealCollectiblesFile(store.filePath);
+    }
+    async copyDeviceId(): Promise<string> {
+        const deviceId = await this.resolveDeviceId();
+        if (!deviceId) {
+            throw new Error('设备标识暂不可用');
+        }
+        if (!this.services.copyText) {
+            throw new Error('暂不支持写入剪贴板');
+        }
+        await this.services.copyText(deviceId);
+        return deviceId;
     }
     async syncCollectibleGrants(): Promise<RemoteGrantSyncResult> {
         if (this.activeGrantSync) {

@@ -107,6 +107,7 @@ const bridge: DesktopBridge = {
     replayCollectibleAwakening: () => ipcRenderer.invoke(CHANNELS.replayCollectibleAwakening),
     reloadCollectibles: () => ipcRenderer.invoke(CHANNELS.reloadCollectibles),
     revealCollectiblesFile: () => ipcRenderer.invoke(CHANNELS.revealCollectiblesFile),
+    copyDeviceId: () => ipcRenderer.invoke(CHANNELS.copyDeviceId),
     syncCollectibleGrants: () => ipcRenderer.invoke(CHANNELS.syncCollectibleGrants),
     markCollectibleGrantBadgeSeen: () => ipcRenderer.invoke(CHANNELS.markCollectibleGrantBadgeSeen),
     onCollectibles: callback => subscribe(CHANNELS.collectibles, callback),

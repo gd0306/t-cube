@@ -652,7 +652,7 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     overflow-y: auto;
     border-radius: 16px;
     border: 1px solid var(--line);
-    background: var(--surface, var(--panel, #171a24));
+    background: var(--surface);
     color: var(--ink);
     box-shadow: 0 24px 72px #00000073;
 }
@@ -1884,8 +1884,13 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     height: 9px;
     border-radius: 50%;
     background: #ff4545;
-    box-shadow: 0 0 0 1.5px var(--bg, #1c1f26);
+    box-shadow: 0 0 0 1.5px #ffffff;
     pointer-events: none;
+}
+@media (prefers-color-scheme: dark) {
+    .collectible-draw-red-dot {
+        box-shadow: 0 0 0 1.5px #1c2432;
+    }
 }
 [data-rarity='mystery'] {
     --rarity-accent: #7ea0ff;
@@ -2104,13 +2109,14 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     margin-top: 20px;
     padding: 14px 16px;
     border-radius: 12px;
-    border: 1px solid var(--border, #ffffff1f);
-    background: var(--surface, #ffffff0a);
+    border: 1px solid var(--line);
+    background: var(--surface);
 }
 .device-identity-title {
     margin: 0 0 10px;
     font-size: 14px;
     font-weight: 650;
+    color: var(--ink);
 }
 .device-identity-row {
     display: flex;
@@ -2123,11 +2129,13 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     display: inline-block;
     padding: 6px 10px;
     border-radius: 7px;
+    border: 1px solid var(--line);
     font-family: ui-monospace, SFMono-Regular, Consolas, 'Cascadia Mono', monospace;
     font-size: 13px;
     font-weight: 600;
     letter-spacing: 0.04em;
-    background: #8080801f;
+    background: var(--control);
+    color: var(--ink);
     user-select: text;
 }
 .device-identity-actions {
@@ -2135,6 +2143,33 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+}
+.device-identity-copy-btn.copied {
+    border-color: #1c8b4e66;
+    background: #1c8b4e1a;
+    color: #136b3a;
+}
+.device-identity-feedback {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+.device-identity-feedback[hidden] {
+    display: none;
+}
+.device-identity-feedback.ok {
+    border: 1px solid #1c8b4e52;
+    background: #1c8b4e18;
+    color: #136b3a;
+}
+.device-identity-feedback.error {
+    border: 1px solid #c93b3b52;
+    background: #c93b3b18;
+    color: #a62626;
 }
 .device-identity-help-wrap {
     position: relative;
@@ -2158,29 +2193,59 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     top: calc(100% + 8px);
     right: 0;
     z-index: 30;
-    width: 276px;
+    width: 288px;
     padding: 12px 14px;
     border-radius: 10px;
-    border: 1px solid var(--border, #ffffff28);
-    background: var(--bg, #1f2430);
-    box-shadow: 0 10px 28px #00000044;
+    border: 1px solid #25426030;
+    background: #ffffff;
+    color: var(--ink);
+    box-shadow: 0 12px 30px #0f1d3028;
     text-align: left;
+}
+.device-identity-popover[data-placement='top'] {
+    top: auto;
+    bottom: calc(100% + 8px);
 }
 .device-identity-popover-title {
     display: block;
     margin-bottom: 6px;
     font-size: 13px;
     font-weight: 650;
+    color: var(--ink);
 }
 .device-identity-popover-list {
     margin: 0;
     padding-left: 16px;
     font-size: 12px;
     line-height: 1.55;
-    opacity: 0.85;
+    color: var(--muted);
+    opacity: 1;
 }
 .device-identity-popover-list li + li {
     margin-top: 3px;
+}
+@media (prefers-color-scheme: dark) {
+    .device-identity-copy-btn.copied {
+        border-color: #4bd28a66;
+        background: #2bb66e24;
+        color: #8df0b8;
+    }
+    .device-identity-feedback.ok {
+        border-color: #4bd28a52;
+        background: #2bb66e22;
+        color: #8df0b8;
+    }
+    .device-identity-feedback.error {
+        border-color: #ff7c7c52;
+        background: #ff5d5d22;
+        color: #ffb2b2;
+    }
+    .device-identity-popover {
+        border-color: #cedfff38;
+        background: #222c3a;
+        color: var(--ink);
+        box-shadow: 0 12px 32px #00000066;
+    }
 }
 
 @media (forced-colors: active) {
@@ -2232,7 +2297,8 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
         background: Canvas;
         box-shadow: none;
     }
-    .device-identity-code {
+    .device-identity-code,
+    .device-identity-feedback {
         border: 1px solid CanvasText;
         background: Canvas;
         color: CanvasText;

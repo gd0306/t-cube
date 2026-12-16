@@ -26,8 +26,15 @@ export function renderLifecycle(content: HTMLElement) {
     identityActions.className = 'device-identity-actions';
     const copyIdBtn = document.createElement('button');
     copyIdBtn.type = 'button';
+    copyIdBtn.className = 'device-identity-copy-btn';
     copyIdBtn.textContent = '复制标识码';
     copyIdBtn.disabled = true;
+
+    const copyFeedback = document.createElement('span');
+    copyFeedback.className = 'device-identity-feedback';
+    copyFeedback.setAttribute('role', 'status');
+    copyFeedback.setAttribute('aria-live', 'polite');
+    copyFeedback.hidden = true;
 
     const helpWrap = document.createElement('div');
     helpWrap.className = 'device-identity-help-wrap';
@@ -62,7 +69,7 @@ export function renderLifecycle(content: HTMLElement) {
     helpPopover.append(helpHeading, helpList);
     helpWrap.append(helpBtn, helpPopover);
 
-    identityActions.append(copyIdBtn, helpWrap);
+    identityActions.append(copyFeedback, copyIdBtn, helpWrap);
     identityRow.append(identityCode, identityActions);
     identitySection.append(identityTitle, identityRow);
     root.append(identitySection);
@@ -72,6 +79,12 @@ export function renderLifecycle(content: HTMLElement) {
     let currentDeviceId = '';
     let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
     function setHelpOpen(open: boolean) {
+        if (open) {
+            const btnRect = helpBtn.getBoundingClientRect();
+            const spaceBelow = window.innerHeight - btnRect.bottom;
+            const spaceAbove = btnRect.top;
+            helpPopover.dataset.placement = spaceBelow < 180 && spaceAbove > spaceBelow ? 'top' : 'bottom';
+        }
         helpPopover.hidden = !open;
         helpBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
@@ -92,16 +105,61 @@ export function renderLifecycle(content: HTMLElement) {
     document.addEventListener('click', onOutsideClick);
     document.addEventListener('keydown', onEscapeKey);
 
+    function showCopyFeedback(kind: 'ok' | 'error', message: string, durationMs: number) {
+        if (copyResetTimer !== null) clearTimeout(copyResetTimer);
+        copyIdBtn.classList.toggle('copied', kind === 'ok');
+        copyIdBtn.textContent = kind === 'ok' ? '✓ 已复制' : '复制标识码';
+        copyFeedback.className = `device-identity-feedback ${kind}`;
+        copyFeedback.textContent = message;
+        copyFeedback.hidden = false;
+        copyResetTimer = setTimeout(() => {
+            copyIdBtn.classList.remove('copied');
+            copyIdBtn.textContent = '复制标识码';
+            copyFeedback.hidden = true;
+            copyFeedback.textContent = '';
+            copyFeedback.className = 'device-identity-feedback';
+            copyResetTimer = null;
+        }, durationMs);
+    }
+
+    async function copyDeviceIdText(text: string): Promise<void> {
+        if (bridge.copyDeviceId) {
+            await bridge.copyDeviceId();
+            return;
+        }
+        if (navigator.clipboard?.writeText) {
+            try {
+                await navigator.clipboard.writeText(text);
+                return;
+            } catch {
+                // Fall through to legacy selection copy when clipboard API is denied.
+            }
+        }
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        textarea.style.pointerEvents = 'none';
+        document.body.append(textarea);
+        try {
+            textarea.select();
+            const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+            if (!ok) throw new Error('复制失败');
+        } finally {
+            textarea.remove();
+        }
+    }
+
     copyIdBtn.onclick = () => {
         if (!currentDeviceId) return;
-        void navigator.clipboard?.writeText(currentDeviceId).then(() => {
-            copyIdBtn.textContent = '已复制';
-            if (copyResetTimer !== null) clearTimeout(copyResetTimer);
-            copyResetTimer = setTimeout(() => {
-                copyIdBtn.textContent = '复制标识码';
-                copyResetTimer = null;
-            }, 2000);
-        }).catch(() => undefined);
+        void copyDeviceIdText(currentDeviceId)
+            .then(() => {
+                showCopyFeedback('ok', '已复制到剪贴板', 2400);
+            })
+            .catch(() => {
+                showCopyFeedback('error', '复制失败，请手动选中复制', 3500);
+            });
     };
     if (bridge.getCollectibles) {
         void bridge.getCollectibles().then(snap => {
@@ -135,4 +193,13 @@ export function renderLifecycle(content: HTMLElement) {
     login.onchange = () => run(() => bridge.setLoginEnabled(login.checked)); automatic.onchange = () => run(() => bridge.setAutomaticUpdates(automatic.checked));
     check.onclick = () => run(() => bridge.checkForUpdates()); install.onclick = () => run(() => bridge.installUpdate()); release.onclick = () => { void bridge.openReleasePage().catch(error => { status.textContent = String(error); }); };
     run(() => bridge.getLifecycleState());
+
+    return () => {
+        document.removeEventListener('click', onOutsideClick);
+        document.removeEventListener('keydown', onEscapeKey);
+        if (copyResetTimer !== null) {
+            clearTimeout(copyResetTimer);
+            copyResetTimer = null;
+        }
+    };
 }

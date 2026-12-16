@@ -140,6 +140,7 @@ test('collectible IPC enforces sender gates and strictly validates theme IDs and
         replayCollectibleAwakening: async () => { calls.push('replay'); },
         reloadCollectibles: async () => { calls.push('reload'); return { state: { version: 1 } }; },
         revealCollectiblesFile: async () => { calls.push('reveal'); },
+        copyDeviceId: async () => { calls.push('copyDeviceId'); return 'TC-W-TEST-0001-0002-0'; },
         reportError: () => {},
     };
     const mainFrame = {};
@@ -167,6 +168,7 @@ test('collectible IPC enforces sender gates and strictly validates theme IDs and
         [CHANNELS.replayCollectibleAwakening, undefined],
         [CHANNELS.reloadCollectibles, undefined],
         [CHANNELS.revealCollectiblesFile, undefined],
+        [CHANNELS.copyDeviceId, undefined],
     ] as const;
 
     for (const [channel, validPayload] of mutationChannels) {
@@ -186,6 +188,7 @@ test('collectible IPC enforces sender gates and strictly validates theme IDs and
         CHANNELS.replayCollectibleAwakening,
         CHANNELS.reloadCollectibles,
         CHANNELS.revealCollectiblesFile,
+        CHANNELS.copyDeviceId,
     ]) {
         await assert.rejects(handlers.get(noArgChannel)!(event(2), { extra: 1 }), /Invalid/);
     }
@@ -200,6 +203,7 @@ test('collectible IPC enforces sender gates and strictly validates theme IDs and
     await handlers.get(CHANNELS.replayCollectibleAwakening)!(event(2));
     await handlers.get(CHANNELS.reloadCollectibles)!(event(2));
     await handlers.get(CHANNELS.revealCollectiblesFile)!(event(2));
+    assert.equal(await handlers.get(CHANNELS.copyDeviceId)!(event(2)), 'TC-W-TEST-0001-0002-0');
     assert.deepEqual(calls, [
         'draw',
         'equip:astralPrism',
@@ -209,5 +213,6 @@ test('collectible IPC enforces sender gates and strictly validates theme IDs and
         'replay',
         'reload',
         'reveal',
+        'copyDeviceId',
     ]);
 });

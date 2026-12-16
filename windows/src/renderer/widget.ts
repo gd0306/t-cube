@@ -96,6 +96,9 @@ let collectible: CollectibleShell | undefined;
 let collectibleActiveTime = 0;
 let lastCollectibleTheme: CollectibleThemeId | null = null;
 let lastCollectibleStartedAt = -1;
+let failedCollectibleKey: string | null = null;
+let verifiedCollectibleKey: string | null = null;
+let webglContextLost = false;
 let snapshot: Snapshot | undefined,
     appearanceKey = '',
     iconKey = '',
@@ -327,6 +330,49 @@ function disposeCollectible() {
     lastCollectibleStartedAt = -1;
     glass.visible = pearl.visible = chroma.visible = true;
 }
+function collectibleStateKey(presentation: NonNullable<Snapshot['state']['collectible']>): string {
+    return `${presentation.theme}:${presentation.startedAt}`;
+}
+function hasFailedShaderProgram(): boolean {
+    const programs = renderer.info.programs as Array<{ diagnostics?: { runnable?: boolean } }> | null;
+    return programs?.some(program => program.diagnostics?.runnable === false) ?? false;
+}
+function renderClassicCube(
+    state: Snapshot['state'],
+    dt: number,
+    themeProgress: number,
+    palette: ReturnType<ThemeTransition['sample']>,
+) {
+    disposeCollectible();
+    if (physicalMaterial === 'slime') {
+        // Use the same native DIP cursor/frame sample that drives hover zoom.
+        // DOM enter/move events can be absent on an inactive transparent window.
+        const pointer = state.pointer;
+        if (pointer && state.hovered && !state.interactionActive && !state.reducedMotion
+            && pointer.x >= 0 && pointer.y >= 0 && pointer.x <= 1 && pointer.y <= 1) {
+            contactRay.setFromCamera(new THREE.Vector2(pointer.x * 2 - 1, 1 - pointer.y * 2), camera);
+            slime.setContact(pickSurfacePoint(contactRay.ray, cube.quaternion));
+        } else slime.setContact(null);
+        const wasActive = slime.isActive;
+        slime.step(dt || 1 / 30, state.reducedMotion);
+        if (wasActive || slime.isActive || state.reducedMotion) slimeShell!.update(slime.deformation);
+    }
+    for (const { blend } of opticalLayers) blend.update(themeProgress);
+    updateGlassMaterial(glass.material, state.displayedAppearance, motion.engagement, palette);
+    pearl.material.map!.offset.x = -motion.phase;
+    chroma.material.map!.offset.x = motion.phase;
+    energy.material.map!.offset.x = motion.phase;
+    const opacity = physicalMaterial === 'slime' ? 0.55 : 0.25;
+    pearl.material.opacity = opacity * (0.55 + 0.2 * motion.engagement);
+    chroma.material.opacity =
+        opacity * 1.15 *
+        (0.55 + 0.25 * motion.engagement) *
+        (0.94 + 0.06 * Math.sin(motion.phase * 2 * Math.PI));
+    energy.material.opacity =
+        opacity *
+        (1 - 0.86 * motion.engagement);
+    energy.visible = palette.energy > 0;
+}
 function normalizedCollectiblePointer(state: Snapshot['state']): { x: number; y: number } | null {
     const candidate = state.pointer ?? state.hoverPointer;
     if (candidate && candidate.x >= 0 && candidate.y >= 0 && candidate.x <= 1 && candidate.y <= 1) {
@@ -341,7 +387,7 @@ function normalizedCollectiblePointer(state: Snapshot['state']): { x: number; y:
 }
 function render() {
     timer = 0;
-    if (!snapshot?.state.visible || document.hidden) {
+    if (!snapshot?.state.visible || document.hidden || webglContextLost) {
         disposeCollectible();
         timer = 0;
         last = 0;
@@ -364,83 +410,75 @@ function render() {
     if (state.reducedMotion) themeTransition.finish();
     const themeProgress = themeTransition.progress(now), palette = themeTransition.sample(now);
     let collectibleAwakening = false;
-    if (state.collectible) {
-        glass.visible = pearl.visible = chroma.visible = energy.visible = false;
-        motion.engagement = state.hovered ? 1 : 0;
-        if (!collectible) {
-            collectible = new CollectibleShell(body);
-            cube.add(collectible.root);
-        }
-        if (state.collectible.theme !== lastCollectibleTheme || state.collectible.startedAt !== lastCollectibleStartedAt) {
-            lastCollectibleTheme = state.collectible.theme;
-            lastCollectibleStartedAt = state.collectible.startedAt;
-            collectibleActiveTime = 0;
-        }
-        const wantsAnimation = !state.reducedMotion && (
-            state.hovered
-            || state.interactionActive
-            || state.idlePowerSaving !== true
-        );
-        const candidateTime = state.reducedMotion ? 0 : (wantsAnimation ? collectibleActiveTime + dt : collectibleActiveTime);
-        let contact: THREE.Vector3 | null = null;
-        if (state.collectible.theme === 'arcOverdrive' && state.hovered && !state.interactionActive && !state.reducedMotion) {
-            const p = normalizedCollectiblePointer(state);
-            if (p) {
-                contactRay.setFromCamera(new THREE.Vector2(p.x * 2 - 1, 1 - p.y * 2), camera);
-                contact = pickSurfacePoint(contactRay.ray, cube.quaternion);
+    let renderedCollectible = false;
+    const presentation = state.collectible;
+    const presentationKey = presentation ? collectibleStateKey(presentation) : null;
+    if (presentation && presentationKey !== failedCollectibleKey) {
+        try {
+            glass.visible = pearl.visible = chroma.visible = energy.visible = false;
+            motion.engagement = state.hovered ? 1 : 0;
+            if (!collectible) {
+                collectible = new CollectibleShell(body);
+                cube.add(collectible.root);
             }
-        }
-        collectibleAwakening = collectible.update(
-            state.collectible,
-            state.hovered,
-            state.reducedMotion,
-            candidateTime,
-            contact,
-            camera.quaternion,
-        );
-        if (collectibleAwakening) {
-            collectibleActiveTime = state.reducedMotion ? 0 : (wantsAnimation ? candidateTime : collectibleActiveTime + dt);
-        } else if (wantsAnimation) {
-            collectibleActiveTime = candidateTime;
-        } else if (contact !== null) {
-            collectible.update(state.collectible, state.hovered, state.reducedMotion, collectibleActiveTime, null, camera.quaternion);
+            if (presentation.theme !== lastCollectibleTheme || presentation.startedAt !== lastCollectibleStartedAt) {
+                lastCollectibleTheme = presentation.theme;
+                lastCollectibleStartedAt = presentation.startedAt;
+                collectibleActiveTime = 0;
+            }
+            const wantsAnimation = !state.reducedMotion && (
+                state.hovered
+                || state.interactionActive
+                || state.idlePowerSaving !== true
+            );
+            const candidateTime = state.reducedMotion ? 0 : (wantsAnimation ? collectibleActiveTime + dt : collectibleActiveTime);
+            let contact: THREE.Vector3 | null = null;
+            if (presentation.theme === 'arcOverdrive' && state.hovered && !state.interactionActive && !state.reducedMotion) {
+                const p = normalizedCollectiblePointer(state);
+                if (p) {
+                    contactRay.setFromCamera(new THREE.Vector2(p.x * 2 - 1, 1 - p.y * 2), camera);
+                    contact = pickSurfacePoint(contactRay.ray, cube.quaternion);
+                }
+            }
+            collectibleAwakening = collectible.update(
+                presentation,
+                state.hovered,
+                state.reducedMotion,
+                candidateTime,
+                contact,
+                camera.quaternion,
+            );
+            if (collectibleAwakening) {
+                collectibleActiveTime = state.reducedMotion ? 0 : (wantsAnimation ? candidateTime : collectibleActiveTime + dt);
+            } else if (wantsAnimation) {
+                collectibleActiveTime = candidateTime;
+            } else if (contact !== null) {
+                collectible.update(presentation, state.hovered, state.reducedMotion, collectibleActiveTime, null, camera.quaternion);
+            }
+            renderer.render(scene, camera);
+            if (presentationKey !== verifiedCollectibleKey) {
+                if (hasFailedShaderProgram()) {
+                    throw new Error(`Collectible WebGL program failed for theme ${presentation.theme}`);
+                }
+                verifiedCollectibleKey = presentationKey;
+            }
+            renderedCollectible = true;
+        } catch (error) {
+            console.error('[widget] Collectible render failed, falling back to classic glass:', error);
+            failedCollectibleKey = presentationKey;
+            verifiedCollectibleKey = null;
+            collectibleAwakening = false;
+            renderClassicCube(state, dt, themeProgress, palette);
+            renderer.render(scene, camera);
         }
     } else {
-        disposeCollectible();
-        if (physicalMaterial === 'slime') {
-            // Use the same native DIP cursor/frame sample that drives hover zoom.
-            // DOM enter/move events can be absent on an inactive transparent window.
-            const pointer = state.pointer;
-            if (pointer && state.hovered && !state.interactionActive && !state.reducedMotion
-                && pointer.x >= 0 && pointer.y >= 0 && pointer.x <= 1 && pointer.y <= 1) {
-                contactRay.setFromCamera(new THREE.Vector2(pointer.x * 2 - 1, 1 - pointer.y * 2), camera);
-                slime.setContact(pickSurfacePoint(contactRay.ray, cube.quaternion));
-            } else slime.setContact(null);
-            const wasActive = slime.isActive;
-            slime.step(dt || 1 / 30, state.reducedMotion);
-            if (wasActive || slime.isActive || state.reducedMotion) slimeShell!.update(slime.deformation);
-        }
-        for (const { blend } of opticalLayers) blend.update(themeProgress);
-        updateGlassMaterial(glass.material, state.displayedAppearance, motion.engagement, palette);
-        pearl.material.map!.offset.x = -motion.phase;
-        chroma.material.map!.offset.x = motion.phase;
-        energy.material.map!.offset.x = motion.phase;
-        const opacity = physicalMaterial === 'slime' ? 0.55 : 0.25;
-        pearl.material.opacity = opacity * (0.55 + 0.2 * motion.engagement);
-        chroma.material.opacity =
-            opacity * 1.15 *
-            (0.55 + 0.25 * motion.engagement) *
-            (0.94 + 0.06 * Math.sin(motion.phase * 2 * Math.PI));
-        energy.material.opacity =
-            opacity *
-            (1 - 0.86 * motion.engagement);
-        energy.visible = palette.energy > 0;
+        renderClassicCube(state, dt, themeProgress, palette);
+        renderer.render(scene, camera);
     }
-    renderer.render(scene, camera);
     updateWebsiteTooltip();
     metrics.frames++;
     dirty = false;
-    const isCollectible = Boolean(state.collectible);
+    const isCollectible = renderedCollectible;
     const cadence = animationCadence({visible: state.visible, documentVisible: !document.hidden,
         hovered: state.hovered, interacting: state.interactionActive, reducedMotion: state.reducedMotion,
         autoRotates: state.configuration.autoRotatesWhenIdle, idlePowerSaving: state.idlePowerSaving === true,
@@ -486,12 +524,31 @@ document.addEventListener('visibilitychange', () => {
     if (document.hidden) disposeCollectible();
     requestUpdate();
 });
+renderer.domElement.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    webglContextLost = true;
+    window.clearTimeout(timer);
+    timer = 0;
+    last = 0;
+    disposeCollectible();
+});
+renderer.domElement.addEventListener('webglcontextrestored', () => {
+    webglContextLost = false;
+    failedCollectibleKey = null;
+    verifiedCollectibleKey = null;
+    last = 0;
+    requestUpdate();
+});
 resize();
 subscribe((data) => {
     idle.orientation.copy(dragRotation.apply(data.state.rotationDrag, idle.orientation));
     cube.quaternion.copy(idle.orientation);
     snapshot = data;
     document.body.dataset.hovered = String(data.state.hovered);
+    if (!data.state.collectible) {
+        failedCollectibleKey = null;
+        verifiedCollectibleKey = null;
+    }
     if (!data.state.collectible || !data.state.visible || document.hidden) disposeCollectible();
     updateAppearance(data.state.displayedAppearance);
     void updateIcons(data);

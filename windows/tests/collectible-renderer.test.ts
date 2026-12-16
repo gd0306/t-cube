@@ -369,13 +369,52 @@ test('80 theme switches reuse pooled children with zero unbounded growth and dis
     origBodyDispose();
 });
 
-test('widget.ts integrates CollectibleShell with renderOrder 10 launcher icons, lazy creation, and 0 Hz idle freeze', async () => {
+test('per-theme energy shell shaders eliminate the 16-branch uber-shader and use a noise-free back shell', async () => {
+    const { createEnergyShellBackMaterial, createEnergyShellMaterial } = await import('../src/renderer/collectible-shader');
+    const backMat = createEnergyShellBackMaterial();
+    try {
+        assert.doesNotMatch(backMat.fragmentShader, /\bfbm3\s*\(/);
+        assert.doesNotMatch(backMat.fragmentShader, /\bridgedFbm3\s*\(/);
+        assert.doesNotMatch(backMat.fragmentShader, /\buTheme\b/);
+    } finally {
+        backMat.dispose();
+    }
+
+    for (const theme of COLLECTIBLE_THEME_IDS) {
+        const frontMat = createEnergyShellMaterial(THREE.FrontSide, theme);
+        try {
+            assert.doesNotMatch(
+                frontMat.fragmentShader,
+                /\buTheme\b/,
+                `${theme} front shader must compile as a single-theme shader without uTheme branching`,
+            );
+            const fbmCalls = (frontMat.fragmentShader.match(/\bfbm3\s*\(/g) ?? []).length;
+            const ridgedCalls = (frontMat.fragmentShader.match(/\bridgedFbm3\s*\(/g) ?? []).length;
+            // Subtract function declarations (each appears at most once as `float fbm3(` / `float ridgedFbm3(`).
+            const fbmDecl = /\bfloat\s+fbm3\s*\(/.test(frontMat.fragmentShader) ? 1 : 0;
+            const ridgedDecl = /\bfloat\s+ridgedFbm3\s*\(/.test(frontMat.fragmentShader) ? 1 : 0;
+            const totalNoiseInvocations = (fbmCalls - fbmDecl) + (ridgedCalls - ridgedDecl);
+            assert.ok(
+                totalNoiseInvocations >= 1 && totalNoiseInvocations <= 2,
+                `${theme} expected 1-2 3D noise calls per theme shader, got ${totalNoiseInvocations}`,
+            );
+        } finally {
+            frontMat.dispose();
+        }
+    }
+});
+
+test('widget.ts integrates CollectibleShell with renderOrder 10 launcher icons, lazy creation, fallback, and 0 Hz idle freeze', async () => {
     const widgetSrc = await readFile(path.join(windowsRoot, 'src/renderer/widget.ts'), 'utf8');
     assert.match(widgetSrc, /mesh\.renderOrder\s*=\s*10/);
     assert.match(widgetSrc, /new CollectibleShell\(body\)/);
     assert.match(widgetSrc, /collectible\.dispose\(\)/);
     assert.match(widgetSrc, /arcOverdrive/);
     assert.match(widgetSrc, /collectibleAwakening/);
+    assert.match(widgetSrc, /hasFailedShaderProgram/);
+    assert.match(widgetSrc, /webglcontextlost/);
+    assert.match(widgetSrc, /webglcontextrestored/);
+    assert.match(widgetSrc, /falling back to classic glass/);
 });
 
 test('CollectibleShell shaders compile cleanly in headless Chromium WebGL2 with zero leaks', async t => {
