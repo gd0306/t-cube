@@ -94,11 +94,11 @@ test('16-theme 5-tier rarity order, drop weights, and deterministic roll boundar
     assert.deepEqual(
         COLLECTIBLE_CATALOG.map(spec => spec.dropWeight),
         [
-            1200, 1200, 1200, 1200, 1200, 1200,
-            500, 500, 500, 500,
-            200, 200, 200,
-            80, 80,
-            40,
+            1270, 1270, 1270, 1270, 1270, 1270,
+            475, 475, 475, 475,
+            135, 135, 135,
+            30, 30,
+            15,
         ],
     );
     assert.equal(TOTAL_DROP_WEIGHT, 10000);
@@ -108,36 +108,36 @@ test('16-theme 5-tier rarity order, drop weights, and deterministic roll boundar
 
     const boundaries: Array<[number, CollectibleThemeId, CollectibleRarity]> = [
         [0, 'quantumFrost', 'R'],
-        [1199, 'quantumFrost', 'R'],
-        [1200, 'emeraldVine', 'R'],
-        [2399, 'emeraldVine', 'R'],
-        [2400, 'sakuraMist', 'R'],
-        [3599, 'sakuraMist', 'R'],
-        [3600, 'abyssalTide', 'R'],
-        [4799, 'abyssalTide', 'R'],
-        [4800, 'amberHoney', 'R'],
-        [5999, 'amberHoney', 'R'],
-        [6000, 'cloudMochi', 'R'],
-        [7199, 'cloudMochi', 'R'],
-        [7200, 'fusionCore', 'SR'],
-        [7699, 'fusionCore', 'SR'],
-        [7700, 'floraHeart', 'SR'],
-        [8199, 'floraHeart', 'SR'],
-        [8200, 'coralPearl', 'SR'],
-        [8699, 'coralPearl', 'SR'],
-        [8700, 'starlightPlush', 'SR'],
-        [9199, 'starlightPlush', 'SR'],
-        [9200, 'arcOverdrive', 'SSR'],
-        [9399, 'arcOverdrive', 'SSR'],
-        [9400, 'sylvanBloom', 'SSR'],
-        [9599, 'sylvanBloom', 'SSR'],
-        [9600, 'leviathanSurge', 'SSR'],
-        [9799, 'leviathanSurge', 'SSR'],
-        [9800, 'astralPrism', 'UR'],
-        [9879, 'astralPrism', 'UR'],
-        [9880, 'celestialSakura', 'UR'],
-        [9959, 'celestialSakura', 'UR'],
-        [9960, 'eventHorizon', 'SP'],
+        [1269, 'quantumFrost', 'R'],
+        [1270, 'emeraldVine', 'R'],
+        [2539, 'emeraldVine', 'R'],
+        [2540, 'sakuraMist', 'R'],
+        [3809, 'sakuraMist', 'R'],
+        [3810, 'abyssalTide', 'R'],
+        [5079, 'abyssalTide', 'R'],
+        [5080, 'amberHoney', 'R'],
+        [6349, 'amberHoney', 'R'],
+        [6350, 'cloudMochi', 'R'],
+        [7619, 'cloudMochi', 'R'],
+        [7620, 'fusionCore', 'SR'],
+        [8094, 'fusionCore', 'SR'],
+        [8095, 'floraHeart', 'SR'],
+        [8569, 'floraHeart', 'SR'],
+        [8570, 'coralPearl', 'SR'],
+        [9044, 'coralPearl', 'SR'],
+        [9045, 'starlightPlush', 'SR'],
+        [9519, 'starlightPlush', 'SR'],
+        [9520, 'arcOverdrive', 'SSR'],
+        [9654, 'arcOverdrive', 'SSR'],
+        [9655, 'sylvanBloom', 'SSR'],
+        [9789, 'sylvanBloom', 'SSR'],
+        [9790, 'leviathanSurge', 'SSR'],
+        [9924, 'leviathanSurge', 'SSR'],
+        [9925, 'astralPrism', 'UR'],
+        [9954, 'astralPrism', 'UR'],
+        [9955, 'celestialSakura', 'UR'],
+        [9984, 'celestialSakura', 'UR'],
+        [9985, 'eventHorizon', 'SP'],
         [9999, 'eventHorizon', 'SP'],
     ];
     for (const [roll, expectedId, expectedRarity] of boundaries) {
@@ -588,7 +588,7 @@ test('ConfigurationArchiveStore backup and restore leave collectibles.json isola
         const collectiblesPath = path.join(dir, 'collectibles.json');
         const store = new CollectibleStore(collectiblesPath, {
             ledger: new InMemoryEntitlementLedger(),
-            roll: () => 9820, // astralPrism (UR)
+            roll: () => 9930, // astralPrism (UR)
         });
         await store.loadOrBootstrap();
         await store.draw();
