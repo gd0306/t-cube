@@ -299,13 +299,21 @@ final class CollectibleModel: ObservableObject {
                 )
                 guard let self else { return 0 }
 
+                let previousEquipped = self.state.effectiveEquippedThemeID
                 let applyResult = try targetStore.applyRemoteGrants(grants)
                 var latestState = applyResult.state
                 if markSeenImmediately && latestState.hasUnseenGrantBadge {
                     latestState = (try? targetStore.clearUnseenGrantBadge()) ?? latestState
                 }
+                if applyResult.didResetCollection {
+                    self.cancelPreviewTimer()
+                    self.preview = nil
+                }
                 self.state = latestState
                 self.loadErrorMessage = nil
+                if applyResult.didResetCollection || previousEquipped != latestState.effectiveEquippedThemeID {
+                    self.notifyPresentationChange()
+                }
 
                 // Only acknowledge after durable local write succeeded.
                 // Also acknowledge grants returned by server that were already applied locally.
@@ -317,7 +325,13 @@ final class CollectibleModel: ObservableObject {
                     try? await client.ack(deviceID: currentDeviceID, grantIDs: ackIDs)
                 }
 
-                if applyResult.addedTickets > 0 {
+                if applyResult.didResetCollection && applyResult.addedTickets > 0 {
+                    self.grantSyncIsError = false
+                    self.grantSyncStatus = "已重置图鉴并到账 +\(applyResult.addedTickets) 次星穹祈愿机会"
+                } else if applyResult.didResetCollection {
+                    self.grantSyncIsError = false
+                    self.grantSyncStatus = "已按管理指令重置星穹收藏图鉴"
+                } else if applyResult.addedTickets > 0 {
                     self.grantSyncIsError = false
                     self.grantSyncStatus = "已到账 +\(applyResult.addedTickets) 次星穹祈愿机会"
                 } else if !silent {

@@ -5,7 +5,8 @@ export type DeviceIdentityPlatform = 'M' | 'W';
 export interface RemoteCollectibleGrant {
     grantId: string;
     type: string;
-    amount: number;
+    amount?: number;
+    clearTickets?: boolean | null;
     reason?: string | null;
     createdAt?: string | null;
 }
@@ -14,6 +15,7 @@ export interface RemoteGrantSyncResult {
     snapshot: import('./collectibles').CollectibleSnapshot;
     addedTickets: number;
     newlyAppliedGrantIds: string[];
+    didResetCollection?: boolean;
     error?: string | null;
 }
 

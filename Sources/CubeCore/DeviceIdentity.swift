@@ -22,21 +22,43 @@ public struct RemoteCollectibleGrant: Codable, Equatable, Sendable {
     public let grantId: String
     public let type: String
     public let amount: Int
+    public let clearTickets: Bool?
     public let reason: String?
     public let createdAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case grantId
+        case type
+        case amount
+        case clearTickets
+        case reason
+        case createdAt
+    }
 
     public init(
         grantId: String,
         type: String,
-        amount: Int,
+        amount: Int = 0,
+        clearTickets: Bool? = nil,
         reason: String? = nil,
         createdAt: String? = nil
     ) {
         self.grantId = grantId
         self.type = type
         self.amount = amount
+        self.clearTickets = clearTickets
         self.reason = reason
         self.createdAt = createdAt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        grantId = try container.decode(String.self, forKey: .grantId)
+        type = try container.decode(String.self, forKey: .type)
+        amount = try container.decodeIfPresent(Int.self, forKey: .amount) ?? 0
+        clearTickets = try container.decodeIfPresent(Bool.self, forKey: .clearTickets)
+        reason = try container.decodeIfPresent(String.self, forKey: .reason)
+        createdAt = try container.decodeIfPresent(String.self, forKey: .createdAt)
     }
 }
 
@@ -45,11 +67,18 @@ public struct RemoteGrantApplyResult: Equatable, Sendable {
     public let state: CollectibleState
     public let newlyAppliedGrantIds: [String]
     public let addedTickets: Int
+    public let didResetCollection: Bool
 
-    public init(state: CollectibleState, newlyAppliedGrantIds: [String], addedTickets: Int) {
+    public init(
+        state: CollectibleState,
+        newlyAppliedGrantIds: [String],
+        addedTickets: Int,
+        didResetCollection: Bool = false
+    ) {
         self.state = state
         self.newlyAppliedGrantIds = newlyAppliedGrantIds
         self.addedTickets = addedTickets
+        self.didResetCollection = didResetCollection
     }
 }
 

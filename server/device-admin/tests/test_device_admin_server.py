@@ -184,6 +184,85 @@ class DeviceAdminServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(claim_after_revoke["grants"], [])
 
+    def test_reset_collection_grant_ordering_validation_and_idempotency(self) -> None:
+        device_id = derive_device_id("M", "HARDWARE-UUID-MAC-RESET-001")
+        admin_headers = {"Authorization": f"Bearer {self.admin_token}"}
+
+        # Invalid clearTickets type rejected
+        status, err = self.request(
+            "POST",
+            "/v1/admin/grants",
+            {"deviceId": device_id, "type": "reset_collection", "clearTickets": "yes"},
+            headers=admin_headers,
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "invalid_clear_tickets")
+
+        # Issue reset_collection(clearTickets=True) followed immediately by draw_tickets(50)
+        status, reset_res = self.request(
+            "POST",
+            "/v1/admin/grants",
+            {
+                "deviceId": device_id,
+                "type": "reset_collection",
+                "clearTickets": True,
+                "reason": "重新验证概率",
+                "idempotencyKey": "reset-001",
+            },
+            headers=admin_headers,
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(reset_res["grant"]["type"], "reset_collection")
+        self.assertEqual(reset_res["grant"]["clearTickets"], True)
+        reset_id = reset_res["grant"]["grantId"]
+
+        # Same idempotencyKey with different clearTickets conflicts (409)
+        status, conflict = self.request(
+            "POST",
+            "/v1/admin/grants",
+            {
+                "deviceId": device_id,
+                "type": "reset_collection",
+                "clearTickets": False,
+                "idempotencyKey": "reset-001",
+            },
+            headers=admin_headers,
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(conflict["error"], "idempotency_conflict")
+
+        status, ticket_res = self.request(
+            "POST",
+            "/v1/admin/grants",
+            {
+                "deviceId": device_id,
+                "type": "draw_tickets",
+                "amount": 50,
+                "reason": "重置后补发50抽",
+                "idempotencyKey": "tickets-after-reset-001",
+            },
+            headers=admin_headers,
+        )
+        self.assertEqual(status, 201)
+        ticket_id = ticket_res["grant"]["grantId"]
+
+        # Claim must preserve strict insertion order even within the same second
+        status, claimed = self.request("POST", "/v1/client/claim", {"deviceId": device_id, "appliedGrantIds": []})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(claimed["grants"]), 2)
+        self.assertEqual(claimed["grants"][0]["grantId"], reset_id)
+        self.assertEqual(claimed["grants"][0]["type"], "reset_collection")
+        self.assertEqual(claimed["grants"][0]["amount"], 0)
+        self.assertEqual(claimed["grants"][0]["clearTickets"], True)
+        self.assertEqual(claimed["grants"][1]["grantId"], ticket_id)
+        self.assertEqual(claimed["grants"][1]["type"], "draw_tickets")
+        self.assertEqual(claimed["grants"][1]["amount"], 50)
+
+        # Ack closes both
+        status, acked = self.request("POST", "/v1/client/ack", {"deviceId": device_id, "grantIds": [reset_id, ticket_id]})
+        self.assertEqual(status, 200)
+        self.assertEqual(acked["acked"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

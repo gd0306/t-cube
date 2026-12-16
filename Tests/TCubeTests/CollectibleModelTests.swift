@@ -483,4 +483,43 @@ struct CollectibleModelTests {
         #expect(model.state.stats.totalDraws == 10)
         #expect(model.preview == nil)
     }
+
+    @Test @MainActor func syncRemoteGrantsAppliesResetCollectionAndRestoresClassicPresentation() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        try writeSeededState(
+            to: fileURL,
+            ownedThemes: [.quantumFrost, .eventHorizon],
+            equippedThemeId: .eventHorizon,
+            drawTickets: 4
+        )
+        let store = CollectibleStore(url: fileURL, ledger: TestEntitlementLedger())
+        let mockClient = MockDeviceGrantClient()
+        await mockClient.setPending([
+            RemoteCollectibleGrant(grantId: "grt_remote_reset", type: "reset_collection", clearTickets: true),
+            RemoteCollectibleGrant(grantId: "grt_remote_topup", type: "draw_tickets", amount: 50)
+        ])
+
+        var presentationChanges = 0
+        let model = CollectibleModel(
+            store: store,
+            deviceID: "TC-M-AQD5-N770-KYT3-N",
+            grantClient: mockClient
+        )
+        model.onPresentationChange = { presentationChanges += 1 }
+        #expect(model.state.effectiveEquippedThemeID == .eventHorizon)
+        #expect(model.state.owned.count == 2)
+
+        let added = await model.syncRemoteGrants(silent: false)
+        #expect(added == 50)
+        #expect(model.state.owned.isEmpty)
+        #expect(model.state.effectiveEquippedThemeID == nil)
+        #expect(model.drawTickets == 50)
+        #expect(model.hasUnseenGrantBadge == true)
+        #expect(presentationChanges >= 1)
+        #expect(model.grantSyncStatus?.contains("已重置图鉴") == true)
+        #expect(await mockClient.ackedGrantIDs.last == ["grt_remote_reset", "grt_remote_topup"])
+    }
 }

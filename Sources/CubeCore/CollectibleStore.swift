@@ -465,26 +465,46 @@ public final class CollectibleStore: @unchecked Sendable {
         var next = current
         var newlyApplied: [String] = []
         var addedTickets = 0
+        var didResetCollection = false
 
         for grant in grants {
             let trimmedID = grant.grantId.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmedID.isEmpty,
-                  !seen.contains(trimmedID),
-                  grant.type == "draw_tickets",
-                  (1...1000).contains(grant.amount) else {
+            guard !trimmedID.isEmpty, !seen.contains(trimmedID) else {
                 continue
             }
-            seen.insert(trimmedID)
-            next.drawTickets += grant.amount
-            next.appliedGrantIds.append(trimmedID)
-            newlyApplied.append(trimmedID)
-            addedTickets += grant.amount
+
+            switch grant.type {
+            case "draw_tickets":
+                guard (1...1000).contains(grant.amount) else {
+                    continue
+                }
+                seen.insert(trimmedID)
+                next.drawTickets += grant.amount
+                next.hasUnseenGrantBadge = true
+                next.appliedGrantIds.append(trimmedID)
+                newlyApplied.append(trimmedID)
+                addedTickets += grant.amount
+
+            case "reset_collection":
+                seen.insert(trimmedID)
+                next.owned = [:]
+                next.history = []
+                next.stats = CollectibleStats(totalDraws: 0, pityCounter: 0)
+                next.equippedThemeId = nil
+                if grant.clearTickets == true {
+                    next.drawTickets = 0
+                    next.hasUnseenGrantBadge = false
+                }
+                next.appliedGrantIds.append(trimmedID)
+                newlyApplied.append(trimmedID)
+                didResetCollection = true
+
+            default:
+                continue
+            }
         }
 
         if !newlyApplied.isEmpty {
-            if addedTickets > 0 {
-                next.hasUnseenGrantBadge = true
-            }
             try writeStateLocked(next)
             cachedState = next
         }
@@ -492,7 +512,8 @@ public final class CollectibleStore: @unchecked Sendable {
         return RemoteGrantApplyResult(
             state: next,
             newlyAppliedGrantIds: newlyApplied,
-            addedTickets: addedTickets
+            addedTickets: addedTickets,
+            didResetCollection: didResetCollection
         )
     }
 

@@ -572,7 +572,13 @@ export class LauncherHost {
                 await client.ack(deviceId, ackIds).catch(() => undefined);
             }
 
-            if (applyResult.addedTickets > 0) {
+            if (applyResult.didResetCollection) {
+                this.cancelPreviewTimer();
+                this.collectiblePreview = null;
+                this.publish();
+            }
+
+            if (applyResult.newlyAppliedGrantIds.length > 0) {
                 this.services.collectiblesChanged?.(decorated);
             }
 
@@ -580,6 +586,7 @@ export class LauncherHost {
                 snapshot: decorated,
                 addedTickets: applyResult.addedTickets,
                 newlyAppliedGrantIds: applyResult.newlyAppliedGrantIds,
+                didResetCollection: applyResult.didResetCollection,
                 error: null,
             };
         })();

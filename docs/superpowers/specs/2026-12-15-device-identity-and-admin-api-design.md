@@ -22,7 +22,7 @@
 - **Admin Auth:** Constant-time `Authorization: Bearer <TCUBE_MANAGE_ADMIN_TOKEN>` loaded only from server environment (`/etc/t-cube-manage/env`, `chmod 600`); admin routes fail closed (`503`) if unconfigured.
 - **Endpoints (v1):**
   - `GET /v1/health`
-  - `POST /v1/admin/grants` — issue `draw_tickets` (`amount: 1..100`, optional `reason`, `idempotencyKey`) to a checksum-validated `deviceId`; extensible schema (`grant_type`, `payload_json`) for future rewards/limited-edition SP serials.
+  - `POST /v1/admin/grants` — issue `draw_tickets` (`amount: 1..100`) or `reset_collection` (optional `clearTickets: boolean`, default `false`), with optional `reason` and `idempotencyKey`, to a checksum-validated `deviceId`; extensible schema (`grant_type`, `payload_json`) for future rewards/limited-edition SP serials.
   - `GET /v1/admin/devices/{deviceId}` — inspect device metadata, pending/claimed totals, and grant records.
   - `GET /v1/admin/grants` — list grants with optional `deviceId`, `status`, `limit` filters.
   - `POST /v1/admin/grants/{grantId}/revoke` — revoke a `pending` grant before claim (`409` if already claimed).

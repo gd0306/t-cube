@@ -205,7 +205,7 @@ struct CollectibleGalleryView: View {
                     Text("星穹收藏主题")
                         .font(.system(size: 14, weight: .semibold))
                 }
-                Text("通过星穹祈愿解锁 3D 万象收藏主题，静置自动 0Hz 省电")
+                Text("通过星穹祈愿解锁 3D 万象收藏主题，开启省电模式下静置时自动 0Hz 省电")
                     .font(InterfaceTypography.detail)
                     .foregroundStyle(.secondary)
             }

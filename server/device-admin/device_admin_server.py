@@ -35,7 +35,7 @@ DEVICE_ID_PATTERN = re.compile(
     r"^TC-([MW])-([0-9A-HJKMNP-TV-Z]{4})-([0-9A-HJKMNP-TV-Z]{4})-([0-9A-HJKMNP-TV-Z]{4})-([0-9A-HJKMNP-TV-Z])$"
 )
 
-ALLOWED_GRANT_TYPES = {"draw_tickets"}
+ALLOWED_GRANT_TYPES = {"draw_tickets", "reset_collection"}
 MIN_TICKET_AMOUNT = 1
 MAX_TICKET_AMOUNT = 100
 MAX_REASON_LENGTH = 200
@@ -216,6 +216,8 @@ class DeviceAdminStore:
         }
         if row["grant_type"] == "draw_tickets":
             out["amount"] = int(payload.get("amount", 0))
+        elif row["grant_type"] == "reset_collection":
+            out["clearTickets"] = bool(payload.get("clearTickets", False))
         if row["idempotency_key"]:
             out["idempotencyKey"] = row["idempotency_key"]
         return out
@@ -252,12 +254,12 @@ class DeviceAdminStore:
         device_id: str,
         platform: str,
         grant_type: str,
-        amount: int,
+        payload: Dict[str, Any],
         reason: str,
         idempotency_key: Optional[str],
     ) -> Tuple[Dict[str, Any], Dict[str, int], bool]:
         now = utc_now_iso()
-        payload_json = json.dumps({"amount": amount}, separators=(",", ":"), sort_keys=True)
+        payload_json = json.dumps(payload, separators=(",", ":"), sort_keys=True)
         with self._lock:
             cur = self._conn.cursor()
             cur.execute("BEGIN IMMEDIATE")
@@ -287,9 +289,12 @@ class DeviceAdminStore:
                     """,
                     (grant_id, device_id, grant_type, payload_json, reason, idempotency_key, now),
                 )
+                audit_detail = {"type": grant_type, "payload": payload, "reason": reason}
+                if grant_type == "draw_tickets":
+                    audit_detail["amount"] = int(payload.get("amount", 0))
                 cur.execute(
                     "INSERT INTO audit_log (action, device_id, grant_id, detail_json, created_at) VALUES (?, ?, ?, ?, ?)",
-                    ("grant_created", device_id, grant_id, json.dumps({"type": grant_type, "amount": amount, "reason": reason}, ensure_ascii=False), now),
+                    ("grant_created", device_id, grant_id, json.dumps(audit_detail, ensure_ascii=False), now),
                 )
                 created = cur.execute("SELECT * FROM grants WHERE grant_id = ?", (grant_id,)).fetchone()
                 summary = self._device_summary(cur, device_id)
@@ -401,7 +406,7 @@ class DeviceAdminStore:
                         [now, device_id, *sorted(applied_set)],
                     )
                 rows = cur.execute(
-                    "SELECT * FROM grants WHERE device_id = ? AND status = 'pending' ORDER BY created_at ASC",
+                    "SELECT * FROM grants WHERE device_id = ? AND status = 'pending' ORDER BY created_at ASC, rowid ASC",
                     (device_id,),
                 ).fetchall()
                 cur.execute("COMMIT")
@@ -411,11 +416,14 @@ class DeviceAdminStore:
                     item: Dict[str, Any] = {
                         "grantId": r["grant_id"],
                         "type": r["grant_type"],
+                        "amount": 0,
                         "reason": r["reason"],
                         "createdAt": r["created_at"],
                     }
                     if r["grant_type"] == "draw_tickets":
                         item["amount"] = int(payload.get("amount", 0))
+                    elif r["grant_type"] == "reset_collection":
+                        item["clearTickets"] = bool(payload.get("clearTickets", False))
                     result.append(item)
                 return result
             except Exception:
@@ -605,13 +613,27 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
                 if not isinstance(grant_type, str) or grant_type not in ALLOWED_GRANT_TYPES:
                     raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "unsupported_grant_type", "Unsupported grant type.")
 
-                amount = body.get("amount")
-                if not isinstance(amount, int) or isinstance(amount, bool) or amount < MIN_TICKET_AMOUNT or amount > MAX_TICKET_AMOUNT:
-                    raise DeviceAdminError(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_amount",
-                        f"amount must be an integer between {MIN_TICKET_AMOUNT} and {MAX_TICKET_AMOUNT}.",
-                    )
+                grant_payload: Dict[str, Any]
+                if grant_type == "draw_tickets":
+                    amount = body.get("amount")
+                    if not isinstance(amount, int) or isinstance(amount, bool) or amount < MIN_TICKET_AMOUNT or amount > MAX_TICKET_AMOUNT:
+                        raise DeviceAdminError(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_amount",
+                            f"amount must be an integer between {MIN_TICKET_AMOUNT} and {MAX_TICKET_AMOUNT}.",
+                        )
+                    grant_payload = {"amount": amount}
+                elif grant_type == "reset_collection":
+                    raw_clear = body.get("clearTickets", False)
+                    if not isinstance(raw_clear, bool):
+                        raise DeviceAdminError(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_clear_tickets",
+                            "clearTickets must be a boolean.",
+                        )
+                    grant_payload = {"clearTickets": raw_clear}
+                else:
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "unsupported_grant_type", "Unsupported grant type.")
 
                 raw_reason = body.get("reason", "")
                 if not isinstance(raw_reason, str) or len(raw_reason) > MAX_REASON_LENGTH:
@@ -629,7 +651,7 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
                     device_id=device_id,
                     platform=platform,
                     grant_type=grant_type,
-                    amount=amount,
+                    payload=grant_payload,
                     reason=reason,
                     idempotency_key=idempotency_key,
                 )

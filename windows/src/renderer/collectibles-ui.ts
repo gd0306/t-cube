@@ -516,7 +516,7 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
     titleRow.append(createSparkleIcon(), el('strong', '星穹收藏主题', 'collectible-title'));
     headingWrap.append(
         titleRow,
-        el('p', '通过星穹祈愿解锁 3D 万象收藏主题，静置自动 0Hz 省电', 'collectible-subtitle'),
+        el('p', '通过星穹祈愿解锁 3D 万象收藏主题，开启省电模式下静置时自动 0Hz 省电', 'collectible-subtitle'),
     );
 
     const headerActions = el('div', undefined, 'collectible-header-actions');

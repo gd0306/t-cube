@@ -263,6 +263,38 @@ test('LauncherHost.syncCollectibleGrants claims, persists, acks, and self-heals 
         assert.equal(r3.snapshot.state.hasUnseenGrantBadge, true);
         assert.deepEqual(ackedBatches[ackedBatches.length - 1], ['grt_win_2']);
         assert.ok(snapshotsChanged.includes(9));
+
+        // Draw and equip a theme, then apply remote reset_collection(clearTickets: true) + draw_tickets(20).
+        const drawn = await host.drawCollectible();
+        await host.equipCollectible(drawn.record.themeId);
+        pending.push(
+            {
+                grantId: 'grt_win_reset',
+                type: 'reset_collection',
+                amount: 0,
+                clearTickets: true,
+                reason: 'Reset test',
+                createdAt: '2026-12-16T08:00:00Z',
+            } as typeof pending[number],
+            {
+                grantId: 'grt_win_topup',
+                type: 'draw_tickets',
+                amount: 20,
+                reason: 'Topup after reset',
+                createdAt: '2026-12-16T08:00:00Z',
+            },
+        );
+        const r4 = await host.syncCollectibleGrants();
+        assert.equal(r4.didResetCollection, true);
+        assert.equal(r4.addedTickets, 20);
+        assert.deepEqual(r4.snapshot.state.owned, {});
+        assert.equal(r4.snapshot.state.history.length, 0);
+        assert.equal(r4.snapshot.state.equippedThemeId, null);
+        assert.equal(r4.snapshot.effectiveEquippedThemeId, null);
+        assert.equal(r4.snapshot.state.drawTickets, 20);
+        assert.equal(r4.snapshot.state.hasUnseenGrantBadge, true);
+        assert.deepEqual(ackedBatches[ackedBatches.length - 1], ['grt_win_reset', 'grt_win_topup']);
+        assert.ok(snapshotsChanged.includes(20));
     } finally {
         server.close();
         await rm(dir, { recursive: true, force: true });

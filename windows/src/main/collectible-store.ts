@@ -394,7 +394,12 @@ export class CollectibleStore {
      */
     applyRemoteGrants(
         grants: readonly RemoteCollectibleGrant[],
-    ): Promise<{ snapshot: CollectibleSnapshot; newlyAppliedGrantIds: string[]; addedTickets: number }> {
+    ): Promise<{
+        snapshot: CollectibleSnapshot;
+        newlyAppliedGrantIds: string[];
+        addedTickets: number;
+        didResetCollection: boolean;
+    }> {
         return this.serialize(async () => {
             const current = await this.requireWritableStateLocked();
             const existingIds = current.appliedGrantIds ?? [];
@@ -404,32 +409,45 @@ export class CollectibleStore {
 
             const newlyAppliedGrantIds: string[] = [];
             let addedTickets = 0;
+            let didResetCollection = false;
 
             for (const grant of grants) {
                 if (!grant || typeof grant.grantId !== 'string') continue;
                 const trimmedId = grant.grantId.trim();
-                if (
-                    !trimmedId ||
-                    seen.has(trimmedId) ||
-                    grant.type !== 'draw_tickets' ||
-                    typeof grant.amount !== 'number' ||
-                    !Number.isSafeInteger(grant.amount) ||
-                    grant.amount < 1 ||
-                    grant.amount > 1000
-                ) {
-                    continue;
+                if (!trimmedId || seen.has(trimmedId)) continue;
+
+                if (grant.type === 'draw_tickets') {
+                    if (
+                        typeof grant.amount !== 'number' ||
+                        !Number.isSafeInteger(grant.amount) ||
+                        grant.amount < 1 ||
+                        grant.amount > 1000
+                    ) {
+                        continue;
+                    }
+                    seen.add(trimmedId);
+                    next.drawTickets += grant.amount;
+                    next.hasUnseenGrantBadge = true;
+                    next.appliedGrantIds.push(trimmedId);
+                    newlyAppliedGrantIds.push(trimmedId);
+                    addedTickets += grant.amount;
+                } else if (grant.type === 'reset_collection') {
+                    seen.add(trimmedId);
+                    next.owned = {};
+                    next.history = [];
+                    next.stats = { totalDraws: 0, pityCounter: 0 };
+                    next.equippedThemeId = null;
+                    if (grant.clearTickets === true) {
+                        next.drawTickets = 0;
+                        next.hasUnseenGrantBadge = false;
+                    }
+                    next.appliedGrantIds.push(trimmedId);
+                    newlyAppliedGrantIds.push(trimmedId);
+                    didResetCollection = true;
                 }
-                seen.add(trimmedId);
-                next.drawTickets += grant.amount;
-                next.appliedGrantIds.push(trimmedId);
-                newlyAppliedGrantIds.push(trimmedId);
-                addedTickets += grant.amount;
             }
 
             if (newlyAppliedGrantIds.length > 0) {
-                if (addedTickets > 0) {
-                    next.hasUnseenGrantBadge = true;
-                }
                 await atomicWriteJSON(this.filePath, next);
                 this.cachedState = next;
                 this.lastLoadError = null;
@@ -440,6 +458,7 @@ export class CollectibleStore {
                 snapshot: this.snapshot,
                 newlyAppliedGrantIds,
                 addedTickets,
+                didResetCollection,
             };
         });
     }

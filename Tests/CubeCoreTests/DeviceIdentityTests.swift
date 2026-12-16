@@ -124,4 +124,59 @@ struct DeviceIdentityTests {
         #expect(reloaded.drawTickets == 5)
         #expect(reloaded.appliedGrantIds == ["grt_001", "grt_002"])
     }
+
+    @Test func applyRemoteGrantsSupportsResetCollectionAndOrdering() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tcube-device-reset-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let url = dir.appendingPathComponent("collectibles.json")
+        let store = CollectibleStore(url: url, ledger: MockLedger())
+        _ = try store.loadOrBootstrap().get()
+        let drawRes = try store.draw()
+        _ = try store.equip(drawRes.record.themeId)
+
+        let before = try store.reload().get()
+        #expect(before.owned.count == 1)
+        #expect(before.equippedThemeId == drawRes.record.themeId)
+        #expect(before.drawTickets == 2)
+
+        // Reset with clearTickets: false preserves remaining tickets while clearing collection.
+        let resetOnly = try store.applyRemoteGrants([
+            RemoteCollectibleGrant(grantId: "grt_reset_1", type: "reset_collection", clearTickets: false)
+        ])
+        #expect(resetOnly.didResetCollection == true)
+        #expect(resetOnly.addedTickets == 0)
+        #expect(resetOnly.newlyAppliedGrantIds == ["grt_reset_1"])
+        #expect(resetOnly.state.owned.isEmpty)
+        #expect(resetOnly.state.history.isEmpty)
+        #expect(resetOnly.state.stats == CollectibleStats(totalDraws: 0, pityCounter: 0))
+        #expect(resetOnly.state.equippedThemeId == nil)
+        #expect(resetOnly.state.drawTickets == 2)
+        #expect(resetOnly.state.starterGrant.issued == true)
+
+        // Draw again, then apply reset(clearTickets: true) followed by draw_tickets(10) in one batch.
+        _ = try store.draw()
+        let batch = try store.applyRemoteGrants([
+            RemoteCollectibleGrant(grantId: "grt_reset_2", type: "reset_collection", clearTickets: true),
+            RemoteCollectibleGrant(grantId: "grt_tickets_2", type: "draw_tickets", amount: 10)
+        ])
+        #expect(batch.didResetCollection == true)
+        #expect(batch.addedTickets == 10)
+        #expect(batch.newlyAppliedGrantIds == ["grt_reset_2", "grt_tickets_2"])
+        #expect(batch.state.owned.isEmpty)
+        #expect(batch.state.drawTickets == 10)
+        #expect(batch.state.hasUnseenGrantBadge == true)
+
+        // Re-applying the same reset grant ID is a strict no-op after subsequent draws.
+        _ = try store.draw()
+        let replay = try store.applyRemoteGrants([
+            RemoteCollectibleGrant(grantId: "grt_reset_2", type: "reset_collection", clearTickets: true)
+        ])
+        #expect(replay.didResetCollection == false)
+        #expect(replay.newlyAppliedGrantIds.isEmpty)
+        #expect(replay.state.owned.count == 1)
+        #expect(replay.state.drawTickets == 9)
+    }
 }
