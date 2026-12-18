@@ -118,7 +118,9 @@ export async function createLifecycleService(loginAdapter?: LoginItemAdapter): P
             return { registered: state.openAtLogin, enabled: state.executableWillLaunchAtLogin,
                 blocked: (state.openAtLogin && !state.executableWillLaunchAtLogin) || state.launchItems.some(item => item.path.toLowerCase() === process.execPath.toLowerCase() && !item.enabled) };
         },
-        set: enabled => app.setLoginItemSettings({ openAtLogin: enabled, enabled, path: process.execPath }),
+        set: enabled => app.setLoginItemSettings({
+            name: 'electron.app.T-Cube', openAtLogin: enabled, enabled, path: process.execPath,
+        }),
     };
     const login = new LoginStartupController(loginAdapter, loginStore);
     if (process.platform === 'win32' && app.isPackaged) await login.start();

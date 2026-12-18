@@ -652,7 +652,10 @@ export class CollectibleShell {
         if (this.disposed) return false;
 
         const theme = presentation.theme;
-        this.currentTheme = theme;
+        if (this.currentTheme !== theme) {
+            this.applyLayerVisibility(theme);
+            this.currentTheme = theme;
+        }
 
         let phase = 1;
         if (!reduced && presentation.startedAt > 0) {
@@ -663,7 +666,6 @@ export class CollectibleShell {
         const effectiveTime = reduced ? 0 : Math.max(0, activeTime);
         const effectiveContact = theme === 'arcOverdrive' && contact ? contact : null;
 
-        this.applyLayerVisibility(theme);
         this.applyLayerTransformsAndStyle(theme, phase, effectiveTime, hovered, cameraQuaternion);
         this.updateEnergyShellUniforms(theme, phase, effectiveTime, hovered, effectiveContact);
 

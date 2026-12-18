@@ -177,6 +177,54 @@ struct DeviceIdentityTests {
         #expect(replay.didResetCollection == false)
         #expect(replay.newlyAppliedGrantIds.isEmpty)
         #expect(replay.state.owned.count == 1)
-        #expect(replay.state.drawTickets == 9)
+        #expect(replay.state.drawTickets == 10)
+    }
+
+    @Test func firstDrawAfterResetPreservesGrantedTicketsOnce() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = CollectibleStore(url: dir.appendingPathComponent("collectibles.json"), ledger: MockLedger())
+        _ = try store.loadOrBootstrap().get()
+        _ = try store.draw()
+        let grants = [
+            RemoteCollectibleGrant(grantId: "reset", type: "reset_collection", clearTickets: true)
+        ] + (1...3).map { RemoteCollectibleGrant(grantId: "grant-\($0)", type: "draw_tickets", amount: 100) }
+        _ = try store.applyRemoteGrants(grants)
+        #expect(try store.reload().get().drawTickets == 300)
+        #expect(try store.draw().state.drawTickets == 300)
+        _ = try store.reload().get()
+        _ = try store.applyRemoteGrants(grants)
+        #expect(try store.draw().state.drawTickets == 299)
+        #expect(try store.reload().get().stats.totalDraws == 2)
+
+        _ = try store.applyRemoteGrants([
+            RemoteCollectibleGrant(grantId: "reset-ten", type: "reset_collection", clearTickets: true),
+            RemoteCollectibleGrant(grantId: "nine", type: "draw_tickets", amount: 9)
+        ])
+        _ = try store.reload().get()
+        let ten = try store.draw(count: 10)
+        #expect(ten.records.count == 10)
+        #expect(ten.state.drawTickets == 0)
+        #expect(throws: CollectibleStoreError.noTicketsAvailable) { _ = try store.draw() }
+        _ = try store.applyRemoteGrants([
+            RemoteCollectibleGrant(grantId: "more", type: "draw_tickets", amount: 1)
+        ])
+        #expect(try store.draw().state.drawTickets == 0)
+    }
+
+    @Test func independentFreeDrawWorksWithNoTickets() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = CollectibleStore(url: dir.appendingPathComponent("collectibles.json"), ledger: MockLedger())
+        _ = try store.loadOrBootstrap().get()
+        _ = try store.applyRemoteGrants([
+            RemoteCollectibleGrant(grantId: "reset", type: "reset_collection", clearTickets: true)
+        ])
+        #expect(try store.reload().get().hasResetFreeDraw)
+        #expect(throws: CollectibleStoreError.noTicketsAvailable) { _ = try store.draw(count: 10) }
+        #expect(try store.draw().state.drawTickets == 0)
+        #expect(throws: CollectibleStoreError.noTicketsAvailable) { _ = try store.draw() }
     }
 }

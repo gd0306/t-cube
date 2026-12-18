@@ -69,6 +69,7 @@ function hasClassicAppearanceChange(previous: Configuration, next: Configuration
 interface Gesture {
     id: number; button: 0 | 2; origin: Point; frame: Rect; movedFrame: Rect;
     dragged: boolean; moveOnly: boolean; released: boolean; releasedAt: number;
+    nativeDownSeen: boolean;
     hit: Hit | null | undefined;
 }
 
@@ -143,17 +144,25 @@ export class LauncherHost {
     }
     get activeCollectiblePresentation(): CollectiblePresentation | undefined {
         if (this.collectiblePreview) return { ...this.collectiblePreview };
-        if (!this.collectibles) return undefined;
-        const snap = this.collectibles.snapshot;
-        if (this.collectibles.isReadOnly || snap.readOnlyError !== null) return undefined;
-        const equipped = snap.effectiveEquippedThemeId;
+        const equipped = this.collectibles?.effectiveEquippedThemeId;
         if (!equipped) return undefined;
         return { theme: equipped, startedAt: this.collectibleAwakeningStartedAt, isPreview: false };
     }
+    get presentationState() {
+        return {
+            visible: this.visible && !this.presentationHidden, hovered: this.geometry.hovered,
+            interactionActive: Boolean(this.gesture && !this.gesture.released), expandedFace: this.expandedFace,
+            edgeCollapseEnabled: this.configuration.edgeCollapseEnabled, hideWhenFullscreen: this.configuration.hideWhenFullscreen,
+        };
+    }
     get snapshot(): Snapshot {
+        return { state: structuredClone(this.viewState()), icons: { ...this.icons } };
+    }
+    // Internal comparison only. Clone at the boundary before exposing mutable state.
+    private viewState(): ViewState {
         const resolved = resolveAppearance(this.configuration, this.elapsed - this.cycleEpoch);
         const collectible = this.activeCollectiblePresentation;
-        const interactionActive = Boolean(this.gesture && !this.gesture.released);
+        const { visible, hovered, interactionActive, expandedFace } = this.presentationState;
         let pointer: Point | null = null;
         if (resolved.appearance.material === 'slime' && this.visible && this.geometry.hovered && !interactionActive && this.pointer) {
             const frame = this.geometry.displayFrame;
@@ -167,10 +176,10 @@ export class LauncherHost {
             const x = (this.pointer.x - frame.x) / frame.width, y = (this.pointer.y - frame.y) / frame.height;
             if (x >= 0 && x < 1 && y >= 0 && y < 1) hoverPointer = { x, y };
         }
-        return { state: { idlePowerSaving: this.idlePowerSaving, summonShortcut: this.services.summonShortcutStatus?.(), configuration: structuredClone(this.configuration), displayedAppearance: resolved.appearance,
-            activeTheme: resolved.theme, ...(collectible ? { collectible } : {}), hovered: this.geometry.hovered, pointer, hoverPointer, controlHeld: this.controlHeld,
+        return { idlePowerSaving: this.idlePowerSaving, summonShortcut: this.services.summonShortcutStatus?.(), configuration: this.configuration, displayedAppearance: resolved.appearance,
+            activeTheme: resolved.theme, ...(collectible ? { collectible } : {}), hovered, pointer, hoverPointer, controlHeld: this.controlHeld,
             interactionActive, rotationDrag: this.rotationDrag, reducedMotion: this.reducedMotion,
-            visible: this.visible && !this.presentationHidden, expandedFace: this.expandedFace, platform: this.services.platform }, icons: { ...this.icons } };
+            visible, expandedFace, platform: this.services.platform };
     }
     reportError(error: unknown): void { this.services.error(error instanceof Error ? error.message : String(error)); }
     async refreshIcons(): Promise<void> {
@@ -184,8 +193,11 @@ export class LauncherHost {
         const frame = gesture && !gesture.released && gesture.dragged ? gesture.movedFrame : this.geometry.displayFrame;
         const frameKey = JSON.stringify(frame);
         if (frameKey !== this.lastFrame) { this.lastFrame = frameKey; this.services.setFrame(frame); }
-        const state = this.snapshot.state, key = JSON.stringify(state);
-        if (key !== this.lastState) { this.lastState = key; this.services.stateChanged(state); }
+        this.publishState();
+    }
+    private publishState(): void {
+        const state = this.viewState(), key = JSON.stringify(state);
+        if (key !== this.lastState) { this.lastState = key; this.services.stateChanged(structuredClone(state)); }
     }
     private async update(edit: (config: Configuration) => Configuration | void, { publish = true }: { publish?: boolean } = {}): Promise<void> {
         const pending = this.store.update(edit);
@@ -248,17 +260,19 @@ export class LauncherHost {
                 gesture.movedFrame = { ...gesture.frame, x: gesture.frame.x + dx, y: gesture.frame.y + dy };
                 this.services.setFrame(gesture.movedFrame); this.lastFrame = JSON.stringify(gesture.movedFrame);
             }
-            if (input.available && !(gesture.button === 0 ? input.primaryDown : input.secondaryDown)) this.release(gesture);
+            // After popup deactivation Win32 can report both buttons up throughout
+            // a captured drag. Only a matching down-to-up transition proves release.
+            if (input.available) {
+                if (gesture.button === 0 ? input.primaryDown : input.secondaryDown) gesture.nativeDownSeen = true;
+                else if (gesture.nativeDownSeen) this.release(gesture);
+            }
         }
         if (this.gesture?.released && this.gesture.button === 2 && this.gesture.hit === undefined
             && Date.now() - this.gesture.releasedAt >= 150) this.dispatchClick(this.gesture);
         if (this.gesture?.released && Date.now() - this.gesture.releasedAt > 1500) this.gesture = null;
         // During a drag the platform frame follows the pointer; hover remains frozen until release.
         if (!this.gesture || this.gesture.released || !this.gesture.dragged) this.publish();
-        else {
-            const state = this.snapshot.state, key = JSON.stringify(state);
-            if (key !== this.lastState) { this.lastState = key; this.services.stateChanged(state); }
-        }
+        else this.publishState();
         if (this.position) this.detach(this.savePosition(), true);
     }
     setFallbackControl(held: boolean): void { this.controlHeld = held; this.geometry.setControlHeld(held); this.publish(); }
@@ -273,6 +287,7 @@ export class LauncherHost {
         const frame = this.geometry.displayFrame;
         this.geometry.setInteractionActive(true);
         this.gesture = { id: ++this.sequence, button, origin, frame, movedFrame: frame, dragged: false,
+            nativeDownSeen: input.available && (button === 0 ? input.primaryDown : input.secondaryDown),
             moveOnly: this.controlHeld, released: false, releasedAt: 0, hit: undefined };
         this.rotationDrag = button === 2 ? { id: this.sequence, x: 0, y: 0 } : null;
         this.publish(); return this.gesture.id;
@@ -283,7 +298,7 @@ export class LauncherHost {
         if (gesture.released && Date.now() - gesture.releasedAt > 1500) { this.gesture = null; return; }
         gesture.moveOnly ||= request.cancelled === true;
         gesture.hit = request.hit;
-        if (!this.services.input().available && !gesture.released) {
+        if (!gesture.released && (!gesture.nativeDownSeen || !this.services.input().available)) {
             this.poll(); // Sample final displacement before the fallback mouseup.
             this.release(gesture);
         } else if (gesture.released) this.dispatchClick(gesture);

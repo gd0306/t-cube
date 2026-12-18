@@ -1,3 +1,4 @@
+import { refreshWidgetInput, showInactiveWithInputRefresh } from './widget-input-refresh';
 import { DisplayInputPanel } from './display-input-panel';
 import { DisplayInputService } from './display-input-service';
 import { DisplayInputStore } from './display-input-store';
@@ -41,9 +42,11 @@ export function userDataDirectory(platform: string, appData: string, override = 
 export class DesktopApplication {
     host!: LauncherHost;
     widget!: BrowserWindow;
+    private widgetFrame!: Rect;
     settings: BrowserWindow | null = null;
     expanded: BrowserWindow | null = null;
     private tray: Tray | null = null;
+    private trayScale: number | undefined;
     private displayInputService: DisplayInputService | null = null;
     private displayInput: DisplayInputPanel | null = null;
     private displayInputUnsubscribe: (() => void) | null = null;
@@ -106,6 +109,7 @@ export class DesktopApplication {
         this.widget = this.createWindow('widget', { title: 'T-Cube', width: 164, height: 164, frame: false,
             transparent: true, backgroundColor: '#00000000', resizable: false, hasShadow: false,
             focusable: process.platform !== 'win32', skipTaskbar: true, alwaysOnTop: true, thickFrame: false });
+        this.widgetFrame = this.widget.getBounds();
         const collectiblesStore = new CollectibleStore(
             path.join(app.getPath('userData'), 'collectibles.json'),
             { ledger: new WindowsRegistryEntitlementLedger() },
@@ -128,8 +132,18 @@ export class DesktopApplication {
             },
             revealCollectiblesFile: filePath => { shell.showItemInFolder(filePath); },
             copyText: text => { clipboard.writeText(text); },
-            setFrame: frame => this.widget.setBounds(this.roundFrame(frame), false),
-            setVisible: visible => { if (visible) { if (process.platform === 'win32') this.widget.showInactive(); else this.widget.show(); } else this.widget.hide(); this.updateTray(); },
+            setFrame: frame => {
+                this.widgetFrame = this.roundFrame(frame);
+                this.widget.setBounds(this.widgetFrame, false);
+            },
+            setVisible: visible => {
+                if (!visible) this.widget.hide();
+                else if (process.platform === 'win32') {
+                    showInactiveWithInputRefresh(this.widget, () => this.widgetFrame,
+                        () => !this.quitting && !this.host.presentationState.interactionActive);
+                } else this.widget.show();
+                this.updateTray();
+            },
             summonShortcutStatus: () => this.summonShortcutStatus(),
             openPath: target => shell.openPath(target),
             openExternal: url => shell.openExternal(url),
@@ -146,6 +160,7 @@ export class DesktopApplication {
             showSettings: () => this.showSettings(), showExpanded: face => this.showExpanded(face),
             closeExpanded: () => { this.expanded?.hide(); this.scheduleExpandedDispose(); },
             stateChanged: state => {
+                if (this.tray && state.configuration.scale !== this.trayScale) this.updateTray();
                 this.controlHold.setDurationSeconds(state.configuration.controlHoldDuration ?? 1);
                 this.syncSummonShortcut(state.configuration.summonShortcutEnabled ?? true);
                 if (this.widget && !this.widget.isDestroyed()) {
@@ -291,7 +306,7 @@ export class DesktopApplication {
         this.expandedIdleTimer.unref();
     }
     private scheduleEdgeDispose(): void {
-        this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer);
+        if (this.edgeIdleTimer) return;
         const window = this.edgeWindow;
         if (!window || window.isDestroyed() || window.isVisible() || this.wasCollapsed || this.quitting) return;
         this.edgeIdleTimer = setTimeout(() => {
@@ -307,7 +322,7 @@ export class DesktopApplication {
         this.edgeIdleTimer.unref();
     }
     private hideEdgeWindow(): void {
-        if (this.edgeWindow && !this.edgeWindow.isDestroyed()) this.edgeWindow.hide();
+        if (this.edgeWindow && !this.edgeWindow.isDestroyed() && this.edgeWindow.isVisible()) this.edgeWindow.hide();
         this.scheduleEdgeDispose();
     }
     private syncWindowSnapshot(window: BrowserWindow, role: WindowRole): void {
@@ -416,28 +431,28 @@ export class DesktopApplication {
         finally {
             this.pollActive = false;
             if (!this.quitting) {
-                const state = this.host.snapshot.state;
+                const state = this.host.presentationState;
                 const interval = controlHeld || state.interactionActive || state.hovered || this.expanded?.isVisible() ? 16 : state.visible ? 80 : this.wasCollapsed ? 80 : 250;
                 this.timer = setTimeout(() => this.tick(), interval);
             }
         }
     }
     private updatePresentation(now: number): void {
-        const state = this.host.snapshot.state, config = state.configuration;
-        if (!config.edgeCollapseEnabled && !config.hideWhenFullscreen) {
+        const state = this.host.presentationState;
+        if (!state.edgeCollapseEnabled && !state.hideWhenFullscreen) {
             this.presentation.reset(); this.wasCollapsed = false; this.host.setPresentationHidden(false);
-            if (this.edgeWindow) { this.edgeWindow.destroy(); this.edgeWindow = null; this.handleFrame = ''; this.edgeReady = false; this.edgeShape = null; }
+            if (this.edgeWindow) { this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer); this.edgeWindow.destroy(); this.edgeWindow = null; this.handleFrame = ''; this.edgeReady = false; this.edgeShape = null; }
             this.fullscreenFrame = null; this.fullscreenSample = 0; return;
         }
         const frame = this.host.geometry.restingFrame;
         const display = screen.getDisplayMatching(frame), displayKey = JSON.stringify([display.id, display.bounds, display.scaleFactor]);
         if (displayKey !== this.fullscreenDisplay) { this.fullscreenDisplay = displayKey; this.fullscreenSample = 0; this.fullscreenFrame = null; }
-        if (config.hideWhenFullscreen && this.host.manualVisible && now - this.fullscreenSample >= 1000) {
+        if (state.hideWhenFullscreen && this.host.manualVisible && now - this.fullscreenSample >= 1000) {
             const physical = fullscreenFrameOnDisplay(screen.dipToScreenRect(null,display.bounds));
             this.fullscreenFrame = physical ? screen.screenToDipRect(null, physical) : null; this.fullscreenSample = now;
-        } else if (!config.hideWhenFullscreen) { this.fullscreenFrame = null; this.fullscreenSample = 0; }
+        } else if (!state.hideWhenFullscreen) { this.fullscreenFrame = null; this.fullscreenSample = 0; }
         const result = this.presentation.update({frame,displays:screen.getAllDisplays().map(display=>display.workArea),physicalDisplays:screen.getAllDisplays().map(display=>display.bounds),cursor:screen.getCursorScreenPoint(),
-            enabled:config.edgeCollapseEnabled,fullscreen:config.hideWhenFullscreen && isFullscreenOnDisplay(this.fullscreenFrame,display.bounds),
+            enabled:state.edgeCollapseEnabled,fullscreen:state.hideWhenFullscreen && isFullscreenOnDisplay(this.fullscreenFrame,display.bounds),
             manualVisible:this.host.manualVisible,...presentationProtection(state,Boolean(this.settings?.isVisible())||Boolean(this.office?.isCubeAIVisible)),now});
         this.wasCollapsed = result.collapsed;
         if (result.handle) {
@@ -546,7 +561,16 @@ export class DesktopApplication {
             this.expanded = window;
             window.on('blur', () => this.host.closeExpanded());
             window.on('show', () => { this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer); });
-            window.on('hide', () => this.scheduleExpandedDispose());
+            window.on('hide', () => {
+                this.scheduleExpandedDispose();
+                if (process.platform !== 'win32') return;
+                // Let Windows finish processing popup deactivation first.
+                setImmediate(() => {
+                    if (this.quitting || this.expanded !== window || window.isDestroyed() || window.isVisible()
+                        || this.host.presentationState.interactionActive) return;
+                    refreshWidgetInput(this.widget, () => this.widgetFrame);
+                });
+            });
             window.once('closed', () => {
                 this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer);
                 if (this.expanded === window) this.expanded = null;
@@ -651,8 +675,10 @@ export class DesktopApplication {
     private updateTray(): void {
         const run = (operation: () => unknown) => () => { Promise.resolve().then(operation).catch(error => this.host.reportError(error)); };
         const placements: [string, Placement][] = [['左上角', 'topLeft'], ['右上角', 'topRight'], ['左下角', 'bottomLeft'], ['右下角', 'bottomRight'], ['正中央', 'center']];
+        if (!this.tray || !this.host) return;
+        const state = this.host.snapshot.state;
+        this.trayScale = state.configuration.scale;
         const historyEnabled = Boolean(this.office?.clipboardHistory.state.isEnabled);
-        const summonHint = this.registeredSummonShortcut ? `    ${this.registeredSummonShortcut.replace('Control', 'Ctrl')}` : '';
         const displayInputItems = this.displayInputService
             ? buildDisplayInputTrayItems(this.displayInputService.getSnapshot(), {
                 switchCode: (identity, targetCode, portLabel) => { void this.switchDisplayInputFromTray(identity, targetCode, portLabel); },
@@ -660,19 +686,31 @@ export class DesktopApplication {
                 openPanel: () => { if (this.tray) this.displayInput?.show(this.tray); },
             })
             : [];
-        this.tray?.setContextMenu(Menu.buildFromTemplate([
-            ...displayInputItems,
-            { label: `${this.host.snapshot.state.visible ? '隐藏立方体' : '显示立方体'}${summonHint}`, click: () => this.toggleWidget() },
-            { label: '设置…', click: () => this.showSettings() },
-            { label: '显示器亮度与校准…', click: () => { if (this.tray) this.displayInput?.show(this.tray); } },
-            { label: '常用内容…    Ctrl+Shift+Space', click: run(() => this.office?.showLibrary()) },
-            { label: `剪贴板历史…（${historyEnabled ? '正在记录' : '已暂停'}）`, click: run(() => this.office?.showClipboardHistory()) },
-            { label: '每周汇总…', click: run(() => this.office?.showWeeklyDigest()) },
-            { label: historyEnabled ? '暂停剪贴板记录' : '恢复剪贴板记录', click: run(() => this.office?.clipboardHistory.setEnabled(!historyEnabled)) },
+        // Display input builders terminate their section with a separator.
+        // Keep calibration with its ports even when no monitor was detected.
+        if (displayInputItems.at(-1)?.type === 'separator') displayInputItems.pop();
+        this.tray.setContextMenu(Menu.buildFromTemplate([
+            { label: state.visible ? '隐藏立方体' : '显示立方体', accelerator: this.registeredSummonShortcut ?? undefined,
+                registerAccelerator: false, click: () => this.toggleWidget() },
             { label: '快捷位置', submenu: placements.map(([label, placement]) => ({ label, click: run(() => this.host.place(placement)) })) },
-            { label: '立方体尺寸', submenu: [0.65, 0.85, 1, 1.25, 1.6].map(scale => ({ label: `${Math.round(scale * 100)}%`,
-                click: run(() => this.host.applyConfiguration({ ...this.host.snapshot.state.configuration, scale })) })) },
-            { type: 'separator' }, { label: '退出 T-Cube', click: () => app.quit() }
+            { label: '立方体尺寸', submenu: [0.65, 0.85, 1, 1.25, 1.6].map(scale => ({
+                label: `${Math.round(scale * 100)}%`, type: 'checkbox', checked: state.configuration.scale === scale,
+                click: run(async () => {
+                    try { await this.host.applyConfiguration({ ...this.host.snapshot.state.configuration, scale }); }
+                    finally { if (this.trayScale === state.configuration.scale) this.updateTray(); }
+                }),
+            })) },
+            { type: 'separator' },
+            { label: '常用内容…', accelerator: 'Ctrl+Shift+Space', registerAccelerator: false, click: run(() => this.office?.showLibrary()) },
+            { label: historyEnabled ? '剪贴板历史…' : '剪贴板历史…（已暂停）', click: run(() => this.office?.showClipboardHistory()) },
+            { label: historyEnabled ? '暂停剪贴板记录' : '恢复剪贴板记录', click: run(() => this.office?.clipboardHistory.setEnabled(!historyEnabled)) },
+            { label: '每周汇总…', click: run(() => this.office?.showWeeklyDigest()) },
+            { type: 'separator' },
+            ...displayInputItems,
+            { label: '显示器亮度与校准…', click: () => { if (this.tray) this.displayInput?.show(this.tray); } },
+            { type: 'separator' },
+            { label: '设置…', click: () => this.showSettings() },
+            { label: '退出 T-Cube', click: () => app.quit() },
         ]));
     }
     dispose(): void { this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer); this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer); this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer); this.applicationCatalog?.releaseCache(); if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.handleSystemSuspend); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); this.host?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }

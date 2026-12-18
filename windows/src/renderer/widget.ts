@@ -33,6 +33,11 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setClearColor(0, 0);
+const gl = renderer.getContext() as WebGL2RenderingContext;
+const FRAME_FENCE_TIMEOUT_MS = 2000;
+let pendingFrame: WebGLSync | null = null;
+let frameSubmittedAt = 0;
+let resizePending = true;
 document.body.prepend(renderer.domElement);
 renderer.domElement.setAttribute('role', 'img');
 renderer.domElement.setAttribute('aria-label', 'T-Cube');
@@ -103,8 +108,7 @@ let snapshot: Snapshot | undefined,
     appearanceKey = '',
     iconKey = '',
     last = 0,
-    timer = 0,
-    dirty = true;
+    timer = 0;
 function optical(layer: 'pearl' | 'chroma' | 'energy', appearance: Appearance): THREE.DataTexture {
     const w = 512,
         h = 256,
@@ -179,7 +183,7 @@ function optical(layer: 'pearl' | 'chroma' | 'energy', appearance: Appearance): 
     texture.needsUpdate = true;
     return texture;
 }
-function updateAppearance(appearance: Appearance) {
+function updateAppearance(appearance: Appearance, immediate = false) {
     const key = JSON.stringify(appearance);
     if (key === appearanceKey) return;
     appearanceKey = key;
@@ -194,17 +198,17 @@ function updateAppearance(appearance: Appearance) {
     // Generate only the new endpoint maps. Animation frames change uniforms alone.
     const maps = opticalLayers.map(({ layer }) => optical(layer, appearance));
     const now = performance.now(), previousProgress = themeTransition.progress(now);
-    themeTransition.retarget(appearance, now, snapshot!.state.reducedMotion);
+    themeTransition.retarget(appearance, now, immediate || snapshot!.state.reducedMotion);
     const targetEnergy = appearance.glowIntensity * (appearance.surfaceStyle === 'clear' ? 0 : appearance.surfaceStyle === 'moonstone' ? 0.1 : 0.2);
     for (const [index, { blend, layer }] of opticalLayers.entries())
         blend.retarget(maps[index], previousProgress, themeTransition.active(now),
             layer === 'pearl' ? 1 : layer === 'chroma' ? appearance.glowIntensity : targetEnergy);
-    dirty = true;
 }
 let textureVersion = 0;
-async function updateIcons(data: Snapshot) {
-    const key = JSON.stringify([data.state.configuration.groups, data.icons]);
-    if (key === iconKey) return;
+async function updateIcons(data: Snapshot, previousIcons?: Snapshot['icons']) {
+    // subscribe retains the same icon payload until the next icons event.
+    const key = JSON.stringify(data.state.configuration.groups);
+    if (previousIcons === data.icons && key === iconKey) return;
     iconKey = key;
     const version = ++textureVersion;
 
@@ -386,12 +390,29 @@ function normalizedCollectiblePointer(state: Snapshot['state']): { x: number; y:
     return x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y } : null;
 }
 function render() {
+    window.clearTimeout(timer);
     timer = 0;
     if (!snapshot?.state.visible || document.hidden || webglContextLost) {
         disposeCollectible();
-        timer = 0;
         last = 0;
         return;
+    }
+    // A timer can outrun the GPU. Resizing a backed-up canvas can then block
+    // the same thread that receives pointer events. Poll without waiting and
+    // coalesce changes into the latest snapshot and window size.
+    if (pendingFrame) {
+        // Retire stale fences too, so a missing driver signal cannot permanently stop rendering.
+        if (gl.clientWaitSync(pendingFrame, 0, 0) === gl.TIMEOUT_EXPIRED
+            && performance.now() - frameSubmittedAt < FRAME_FENCE_TIMEOUT_MS) {
+            timer = window.setTimeout(render, 16);
+            return;
+        }
+        gl.deleteSync(pendingFrame);
+        pendingFrame = null;
+    }
+    if (resizePending) {
+        renderer.setSize(window.innerWidth, window.innerHeight, false);
+        resizePending = false;
     }
     const now = performance.now(),
         dt = last ? Math.min((now - last) / 1000, 0.1) : 0;
@@ -407,8 +428,7 @@ function render() {
     motion.step(dt, state.hovered, state.reducedMotion);
     if (state.idlePowerSaving === true && !state.hovered) motion.phase = phase;
     for (const material of faceMaterials.values()) material.opacity = state.hovered ? 1 : 0;
-    if (state.reducedMotion) themeTransition.finish();
-    const themeProgress = themeTransition.progress(now), palette = themeTransition.sample(now);
+    let classicGlow = 0;
     let collectibleAwakening = false;
     let renderedCollectible = false;
     const presentation = state.collectible;
@@ -468,23 +488,28 @@ function render() {
             failedCollectibleKey = presentationKey;
             verifiedCollectibleKey = null;
             collectibleAwakening = false;
-            renderClassicCube(state, dt, themeProgress, palette);
-            renderer.render(scene, camera);
+            updateAppearance(state.displayedAppearance, true);
         }
-    } else {
-        renderClassicCube(state, dt, themeProgress, palette);
+    }
+    if (!renderedCollectible) {
+        if (state.reducedMotion) themeTransition.finish();
+        const palette = themeTransition.sample(now);
+        classicGlow = palette.glow;
+        renderClassicCube(state, dt, themeTransition.progress(now), palette);
         renderer.render(scene, camera);
     }
+    pendingFrame = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    frameSubmittedAt = performance.now();
     updateWebsiteTooltip();
     metrics.frames++;
-    dirty = false;
     const isCollectible = renderedCollectible;
     const cadence = animationCadence({visible: state.visible, documentVisible: !document.hidden,
         hovered: state.hovered, interacting: state.interactionActive, reducedMotion: state.reducedMotion,
         autoRotates: state.configuration.autoRotatesWhenIdle, idlePowerSaving: state.idlePowerSaving === true,
         slimeActive: !isCollectible && physicalMaterial === 'slime' && slime.isActive,
         settling: !isCollectible && Math.abs(motion.engagement - (state.hovered ? 1 : 0)) > 0.001,
-        glow: isCollectible ? 0 : palette.glow,
+        glow: classicGlow,
         themeTransition: !isCollectible && themeTransition.active(now),
         collectibleAwakening,
         collectibleContinuous: isCollectible && state.idlePowerSaving !== true});
@@ -493,28 +518,33 @@ function render() {
     timer = cadence ? window.setTimeout(render, 1000 / cadence) : 0;
 }
 function requestUpdate() {
-    dirty = true;
-    if (!timer && snapshot?.state.visible && !document.hidden)
+    if (!timer && snapshot?.state.visible && !document.hidden && !webglContextLost)
         timer = window.setTimeout(render, 1000 / 30);
 }
 export const controller = { metrics, scene, cube, camera, renderer, render, requestUpdate };
+function releaseWidgetGeometry() {
+    for (const mesh of faceMeshes.values()) mesh.geometry.dispose();
+    body.dispose();
+    slimeShell?.geometry.dispose();
+    energy.geometry.dispose();
+}
 window.addEventListener('pagehide', () => {
     window.clearTimeout(timer);
+    if (pendingFrame) gl.deleteSync(pendingFrame);
+    pendingFrame = null;
     disposeCollectible();
     for (const { blend } of opticalLayers) blend.dispose();
     for (const material of faceMaterials.values()) {
         material.map?.dispose();
         material.dispose();
     }
-    for (const mesh of faceMeshes.values()) mesh.geometry.dispose();
-    body.dispose();
-    slimeShell?.geometry.dispose();
+    releaseWidgetGeometry();
     renderer.dispose();
 });
 function resize() {
     const w = window.innerWidth,
         h = window.innerHeight;
-    renderer.setSize(w, h, false);
+    resizePending = true;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     requestUpdate();
@@ -527,10 +557,20 @@ document.addEventListener('visibilitychange', () => {
 renderer.domElement.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();
     webglContextLost = true;
+    pendingFrame = null;
     window.clearTimeout(timer);
     timer = 0;
     last = 0;
     disposeCollectible();
+    // Detach Three.js disposal listeners belonging to the lost context.
+    // Keep the CPU geometry and pixels for re-upload when rendering resumes.
+    releaseWidgetGeometry();
+    for (const material of faceMaterials.values()) material.map?.dispose();
+    for (const { mesh, blend } of opticalLayers) {
+        const previous = blend.uniforms.previousMap.value;
+        if (previous !== mesh.material.map) previous?.dispose();
+        mesh.material.map?.dispose();
+    }
 });
 renderer.domElement.addEventListener('webglcontextrestored', () => {
     webglContextLost = false;
@@ -540,7 +580,12 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
     requestUpdate();
 });
 resize();
+function restingCollectible(state: Snapshot['state']): boolean {
+    return !!state.collectible && collectibleStateKey(state.collectible) === verifiedCollectibleKey
+        && state.visible && state.idlePowerSaving === true && !state.hovered && !state.interactionActive && !state.rotationDrag;
+}
 subscribe((data) => {
+    const previous = snapshot;
     idle.orientation.copy(dragRotation.apply(data.state.rotationDrag, idle.orientation));
     cube.quaternion.copy(idle.orientation);
     snapshot = data;
@@ -550,8 +595,14 @@ subscribe((data) => {
         verifiedCollectibleKey = null;
     }
     if (!data.state.collectible || !data.state.visible || document.hidden) disposeCollectible();
-    updateAppearance(data.state.displayedAppearance);
-    void updateIcons(data);
+    // Classic themes keep cycling in the host. Build optical maps only when glass is visible,
+    // including the fallback after a shader failure, and resume on the latest palette.
+    if (!data.state.collectible || collectibleStateKey(data.state.collectible) === failedCollectibleKey) {
+        updateAppearance(data.state.displayedAppearance, !!previous?.state.collectible && !data.state.collectible);
+    }
+    void updateIcons(data, previous?.icons);
+    if (collectible && previous && restingCollectible(previous.state) && restingCollectible(data.state)
+        && previous.state.reducedMotion === data.state.reducedMotion) return;
     requestUpdate();
 });
 window.tcube.onError((message) => {

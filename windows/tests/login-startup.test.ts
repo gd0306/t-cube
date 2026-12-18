@@ -43,3 +43,36 @@ test('unreadable preferences never touch login items and corrupt bytes are prese
         await assert.rejects(controller.setEnabled(true)); assert.equal(await readFile(file, 'utf8'), '{broken');
     } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+test('interactive installer does not start or wait for Electron to render or save its options', async () => {
+    const script = await readFile('assets/installer.nsh', 'utf8');
+    const finish = script.slice(script.indexOf('!macro customFinishPage'));
+    assert.doesNotMatch(finish, /ExecWait|tcube-installer-login|nsExec::/i);
+    assert.match(finish, /MUI_FINISHPAGE_SHOWREADME_FUNCTION TCubeLaunchNow/);
+    assert.match(finish, /开机自启 T-Cube/);
+    assert.match(finish, /立即启动 T-Cube/);
+    assert.doesNotMatch(finish.split('Function TCubeLaunchNow')[0], /ExecShell|^\s*Exec\s/m);
+    assert.match(finish, /Function TCubeLaunchNow[\s\S]*ExecShellAsUser/);
+    assert.match(finish, /WriteRegStr HKCU/);
+    assert.match(finish, /DeleteRegValue HKCU/);
+    assert.doesNotMatch(finish, /(?:WriteReg\w+|DeleteRegValue).*TCUBE_APPROVED/);
+});
+
+test('installer first-run marker preserves both choices without another registration request', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'tcube-installer-'));
+    try {
+        const script = await readFile('assets/installer.nsh', 'utf8');
+        const template = /FileWrite \$7 '([^']+)'/.exec(script)?.[1];
+        assert.ok(template);
+        for (const enabled of [false, true]) {
+            const file = join(directory, 'login-startup.json');
+            await writeFile(file, template.replace('$5', String(enabled)), 'ascii');
+            const h = fixture();
+            const store = new LoginPreferenceStore(file);
+            const login = new LoginStartupController(h.adapter, store);
+            await login.start();
+            assert.equal(await store.read(), enabled);
+            assert.deepEqual(h.changes, []);
+        }
+    } finally { await rm(directory, { recursive: true, force: true }); }
+});

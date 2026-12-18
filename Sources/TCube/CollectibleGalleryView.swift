@@ -221,7 +221,7 @@ struct CollectibleGalleryView: View {
             }
             .buttonStyle(.borderedProminent)
             .overlay(alignment: .topTrailing) {
-                if !collectibles.isReadOnlyProtected && collectibles.drawTickets > 0 {
+                if !collectibles.isReadOnlyProtected && (collectibles.drawTickets > 0 || collectibles.state.hasResetFreeDraw) {
                     Circle()
                         .fill(Color(red: 1.0, green: 0.27, blue: 0.27))
                         .frame(width: 9, height: 9)
@@ -231,7 +231,7 @@ struct CollectibleGalleryView: View {
                         )
                         .offset(x: 3, y: -3)
                         .allowsHitTesting(false)
-                        .accessibilityLabel("还有 \(collectibles.drawTickets) 次星穹祈愿机会")
+                        .accessibilityLabel("还有 \(collectibles.drawTickets + (collectibles.state.hasResetFreeDraw ? 1 : 0)) 次星穹祈愿机会")
                 }
             }
             .help("开启星穹祈愿与查看剩余祈愿机会")
@@ -964,10 +964,10 @@ private struct AstralGachaCeremonySheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color(red: 0.42, green: 0.58, blue: 1.0))
-                .disabled(collectibles.isDrawing || collectibles.drawTickets < 1 || collectibles.isReadOnlyProtected)
+                .disabled(collectibles.isDrawing || collectibles.drawTickets < collectibles.state.ticketCost(for: 1) || collectibles.isReadOnlyProtected)
 
-                if collectibles.drawTickets >= 10 {
-                    Button("十连祈愿") {
+                if collectibles.drawTickets >= collectibles.state.ticketCost(for: 10) {
+                    Button(collectibles.state.hasResetFreeDraw ? "十连祈愿（含免费首抽）" : "十连祈愿") {
                         startDraw(count: 10)
                     }
                     .buttonStyle(.borderedProminent)
@@ -1059,9 +1059,9 @@ private struct AstralGachaCeremonySheet: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Color(red: 0.42, green: 0.58, blue: 1.0))
-                    .disabled(collectibles.isDrawing || collectibles.drawTickets < 1 || collectibles.isReadOnlyProtected)
+                    .disabled(collectibles.isDrawing || collectibles.drawTickets < collectibles.state.ticketCost(for: 1) || collectibles.isReadOnlyProtected)
 
-                    if collectibles.drawTickets >= 10 {
+                    if collectibles.drawTickets >= collectibles.state.ticketCost(for: 10) {
                         Button("再抽 10 次") {
                             startDraw(count: 10)
                         }

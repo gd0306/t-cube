@@ -217,6 +217,31 @@ struct ThemePresentationLifecycleTests {
         }
     }
 
+    @Test func awakeningReplacesDetachedPowerSavingFrameAfterWarmup() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let (folder, model, view, window) = try fixture()
+        defer { window.orderOut(nil); window.contentView = nil; model.stopThemeCycle(); try? FileManager.default.removeItem(at: folder) }
+        let panel = try #require(window as? ThemeVisibilityPanel)
+        panel.simulatedOcclusion = [.visible]
+        let image = frame(.red)
+        let surface = CubeSurfaceView(cubeView: view, frameCapture: { $0(image) })
+        panel.contentView = surface
+        surface.enableRenderingManagement()
+        panel.orderFrontRegardless()
+        #expect(surface.resumeRendering())
+        for _ in 0..<2 { view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false) }
+        try #require(surface.rendererDetached && surface.hasFrozenFrame)
+
+        model.setActiveCollectiblePresentation(.init(theme: .eventHorizon, awakeningStart: ProcessInfo.processInfo.systemUptime))
+        view.refreshAppearance()
+        #expect(view.requiresContinuousRendering)
+        #expect(surface.hasFrozenFrame)
+        for _ in 0..<2 { view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false) }
+        #expect(!surface.hasFrozenFrame)
+        #expect(view.alphaValue == 1)
+        #expect(view.collectibleTime > 0)
+    }
+
     @Test func postAwakeningFreezeDefersStaticCaptureUntilRestingFrameRenders() async throws {
         let (folder, model, view, window) = try fixture()
         defer { window.orderOut(nil); window.contentView = nil; model.stopThemeCycle(); try? FileManager.default.removeItem(at: folder) }

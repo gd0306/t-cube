@@ -12,6 +12,7 @@ import {
 import { serializeFileOperations } from '../core/configuration-archive';
 import {
     createEmptyCollectibleState,
+    ticketCost,
     isCollectibleOwned,
     resolveEffectiveEquippedThemeId,
     type CollectibleBatchDrawResult,
@@ -261,6 +262,12 @@ export class CollectibleStore {
         return this.lastLoadError;
     }
 
+    // Pointer polling only needs the validated ID. Keep the inventory and draw log private.
+    get effectiveEquippedThemeId(): CollectibleThemeId | null {
+        if (this.readOnlyProtected || this.lastLoadError || !this.cachedState) return null;
+        return resolveEffectiveEquippedThemeId(this.cachedState);
+    }
+
     get snapshot(): CollectibleSnapshot {
         if (this.readOnlyProtected || this.lastLoadError || !this.cachedState) {
             return {
@@ -274,7 +281,7 @@ export class CollectibleStore {
             state: structuredClone(this.cachedState),
             readOnlyError: null,
             storagePath: this.filePath,
-            effectiveEquippedThemeId: resolveEffectiveEquippedThemeId(this.cachedState),
+            effectiveEquippedThemeId: this.effectiveEquippedThemeId,
         };
     }
 
@@ -325,13 +332,14 @@ export class CollectibleStore {
     drawBatch(count: number): Promise<CollectibleBatchDrawResult> {
         return this.serialize(async () => {
             const current = await this.requireWritableStateLocked();
-            if (!Number.isSafeInteger(count) || count < 1 || count > 10 || current.drawTickets < count) {
+            if (!Number.isSafeInteger(count) || count < 1 || count > 10 || current.drawTickets < ticketCost(current, count)) {
                 throw new CollectibleStoreError('noTicketsAvailable', '当前没有可用的星穹祈愿次数。');
             }
 
             const timestamp = this.currentTimestamp();
             const next = structuredClone(current);
-            next.drawTickets -= count;
+            next.drawTickets -= ticketCost(current, count);
+            next.resetFreeDrawPending = false;
             next.stats.totalDraws += count;
 
             const records: CollectibleDrawRecord[] = [];
@@ -433,6 +441,7 @@ export class CollectibleStore {
                     addedTickets += grant.amount;
                 } else if (grant.type === 'reset_collection') {
                     seen.add(trimmedId);
+                    next.resetFreeDrawPending = true;
                     next.owned = {};
                     next.history = [];
                     next.stats = { totalDraws: 0, pityCounter: 0 };
@@ -553,6 +562,7 @@ export class CollectibleStore {
                     issuedAt: existingAnchor.issuedAt,
                 },
                 drawTickets: 0,
+                resetFreeDrawPending: false,
                 equippedThemeId: null,
                 owned: {},
                 stats: { totalDraws: 0, pityCounter: 0 },
@@ -584,6 +594,7 @@ export class CollectibleStore {
                 issuedAt: timestamp,
             },
             drawTickets: 3,
+            resetFreeDrawPending: false,
             equippedThemeId: null,
             owned: {},
             stats: { totalDraws: 0, pityCounter: 0 },
@@ -784,6 +795,9 @@ function decodeAndValidateState(bytes: Buffer): CollectibleState {
         }
     }
 
+    if (parsed.resetFreeDrawPending !== undefined && typeof parsed.resetFreeDrawPending !== 'boolean') {
+        throw new CollectibleStoreError('corruptFile', '收藏存档文件已损坏，已进入只读保护模式。');
+    }
     let hasUnseenGrantBadge = false;
     if (parsed.hasUnseenGrantBadge !== undefined) {
         if (typeof parsed.hasUnseenGrantBadge !== 'boolean') {
@@ -800,6 +814,9 @@ function decodeAndValidateState(bytes: Buffer): CollectibleState {
             issuedAt: rawIssuedAt,
         },
         drawTickets: parsed.drawTickets,
+        // Legacy saves lack grant types. Honor the free label on untouched remote balances.
+        resetFreeDrawPending: parsed.resetFreeDrawPending ??
+            (parsed.stats.totalDraws === 0 && parsed.drawTickets > 0 && appliedGrantIds.length > 0),
         equippedThemeId: rawEquipped,
         owned,
         stats: {

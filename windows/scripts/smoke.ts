@@ -287,14 +287,18 @@ try {
     const tray = await app.evaluate(({ nativeImage }, assets) => {
         const image = nativeImage.createFromPath(assets + '/tray.png');
         const bitmap = image.toBitmap();
-        let colored = 0;
+        let shadows = 0, highlights = 0, colored = 0;
         for (let i = 0; i < bitmap.length; i += 4) {
-            if (bitmap[i + 3] > 200 && Math.max(bitmap[i], bitmap[i + 1], bitmap[i + 2]) - Math.min(bitmap[i], bitmap[i + 1], bitmap[i + 2]) > 30) colored++;
+            if (bitmap[i + 3] < 220) continue;
+            if (bitmap[i] < 80) shadows++;
+            if (bitmap[i] > 200) highlights++;
+            if (Math.max(bitmap[i], bitmap[i + 1], bitmap[i + 2]) - Math.min(bitmap[i], bitmap[i + 1], bitmap[i + 2]) > 30) colored++;
         }
-        return { size: image.getSize(), colored };
+        return { size: image.getSize(), colored, shadows, highlights };
     }, installedAssets);
-    assert.equal(tray.size.width, 128); assert.ok(tray.colored > 1000);
-    results.push('Glass settings sidebar, immediate material saving, scoped appearance defaults and packaged multiresolution colored tray artwork passed.');
+    assert.equal(tray.size.width, 128); assert.equal(tray.colored, 0);
+    assert.ok(tray.shadows > 1000 && tray.highlights > 1000);
+    results.push('Glass settings sidebar, immediate material saving, scoped appearance defaults and packaged multiresolution monochrome tray artwork passed.');
     await settings.locator('nav [data-page="groups"]').click();
     const nameInput = settings.locator('#group-name');
     await nameInput.fill('Edited group');

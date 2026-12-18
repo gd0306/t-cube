@@ -96,6 +96,45 @@ struct CollectibleThemeTests {
         }
     }
 
+    @Test func classicCycleDoesNotWakeCollectibleAndFallbackUsesLatestAppearance() throws {
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ConfigurationStore(url: folder.appendingPathComponent("configuration.json"))
+        var config = CubeConfiguration()
+        config.themeCycle = CubeThemeCycle(isEnabled: true)
+        try store.save(config)
+        let model = AppModel(store: store)
+        model.stopThemeCycle()
+        let view = CubeView(model: model)
+        view.idlePowerSavingEnabled = true
+        view.setSurfaceVisibleForCollectible(true, materializeIfNeeded: false)
+        model.onAppearanceChange = { [weak view] in view?.refreshAppearance() }
+        let theme = ActiveCollectiblePresentation(theme: .eventHorizon, awakeningStart: 0)
+        model.setActiveCollectiblePresentation(theme)
+        let shell = try #require(view.collectible)
+        view.suspendAnimationUpdates()
+        let initial = view.appliedAppearance
+        model.advanceTheme()
+        #expect(initial != model.displayedAppearance)
+        #expect(view.appliedAppearance == initial)
+        #expect(!view.animationUpdatesRunning)
+        #expect(view.collectible === shell)
+
+        model.setActiveCollectiblePresentation(nil)
+        #expect(view.collectible == nil)
+        #expect(view.appliedAppearance == model.displayedAppearance)
+
+        model.setActiveCollectiblePresentation(theme)
+        model.advanceTheme()
+        view.setSurfaceVisibleForCollectible(false, materializeIfNeeded: false)
+        view.collectibleShellFactory = { _ in throw CollectibleShaderError.metalUnavailable }
+        view.errorReporter = { _ in }
+        view.setSurfaceVisibleForCollectible(true, materializeIfNeeded: true)
+        #expect(view.failedCollectiblePresentation == theme)
+        #expect(view.appliedAppearance == model.displayedAppearance)
+    }
+
     @Test func idleFreezeStopsMetalSubmissionsAfterAwakening() throws {
         let shell = try CollectibleShell()
         let pose = CubeRotation.snapped(to: .front)

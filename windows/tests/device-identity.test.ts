@@ -300,3 +300,51 @@ test('LauncherHost.syncCollectibleGrants claims, persists, acks, and self-heals 
         await rm(dir, { recursive: true, force: true });
     }
 });
+
+test('first draw after a reset preserves 300 granted tickets exactly once across restarts', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'tcube-first-draw-'));
+    try {
+        const store = new CollectibleStore(path.join(dir, 'collectibles.json'), { ledger: new MemoryLedger() });
+        await store.loadOrBootstrap();
+        await store.draw();
+        const grants = [
+            { grantId: 'reset', type: 'reset_collection', clearTickets: true, amount: 0 },
+            ...[1, 2, 3].map(n => ({ grantId: 'grant-' + n, type: 'draw_tickets', amount: 100 })),
+        ];
+        await store.applyRemoteGrants(grants);
+        assert.equal((await store.reload()).state.drawTickets, 300);
+        assert.equal((await store.draw()).snapshot.state.drawTickets, 300);
+        await store.reload();
+        await store.applyRemoteGrants(grants);
+        assert.equal((await store.draw()).snapshot.state.drawTickets, 299);
+        assert.equal((await store.reload()).state.stats.totalDraws, 2);
+        await store.applyRemoteGrants([
+            { grantId: 'reset-ten', type: 'reset_collection', clearTickets: true },
+            { grantId: 'nine', type: 'draw_tickets', amount: 9 },
+        ]);
+        await store.reload();
+        const ten = await store.drawBatch(10);
+        assert.equal(ten.records.length, 10);
+        assert.equal(ten.snapshot.state.drawTickets, 0);
+        await assert.rejects(store.draw());
+        await store.applyRemoteGrants([{ grantId: 'more', type: 'draw_tickets', amount: 1 }]);
+        assert.equal((await store.draw()).snapshot.state.drawTickets, 0);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('a reset gives exactly one independent draw even when the ticket balance is zero', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'tcube-reset-zero-'));
+    try {
+        const store = new CollectibleStore(path.join(dir, 'collectibles.json'), { ledger: new MemoryLedger() });
+        await store.loadOrBootstrap();
+        await store.applyRemoteGrants([{ grantId: 'reset', type: 'reset_collection', clearTickets: true }]);
+        await store.reload();
+        await assert.rejects(store.drawBatch(10));
+        assert.equal((await store.draw()).snapshot.state.drawTickets, 0);
+        await assert.rejects(store.draw());
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});

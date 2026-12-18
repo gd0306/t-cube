@@ -102,7 +102,7 @@ final class CollectibleModel: ObservableObject {
     }
 
     var isStarterFreeDrawAvailable: Bool {
-        !isReadOnlyProtected && drawTickets > 0 && state.stats.totalDraws == 0
+        !isReadOnlyProtected && (drawTickets > 0 || state.hasResetFreeDraw) && state.stats.totalDraws == 0
     }
 
     var hasUnseenGrantBadge: Bool {
@@ -144,7 +144,7 @@ final class CollectibleModel: ObservableObject {
         guard !isReadOnlyProtected else {
             throw CollectibleStoreError.readOnlyProtected
         }
-        guard count >= 1, drawTickets >= count else {
+        guard count >= 1, drawTickets >= state.ticketCost(for: count) else {
             throw CollectibleStoreError.noTicketsAvailable
         }
 

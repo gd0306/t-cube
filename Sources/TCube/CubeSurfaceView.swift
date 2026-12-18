@@ -77,7 +77,9 @@ final class CubeSurfaceView: NSView {
         if !retainFrame { frozenImage.image = nil }
         rendererDetached = false
         cubeView.resumeAnimationUpdates()
-        if !forInput && !applyingAppearance && !cubeView.requiresContinuousRendering {
+        // A detached view can become continuous once it has a window. In that case
+        // reveal the live animation after warmup instead of leaving it behind the snapshot.
+        if !forInput && !applyingAppearance && (retainFrame || !cubeView.requiresContinuousRendering) {
             let generation = snapshotGeneration
             cubeView.afterPreparedFrames { [weak self] in
                 guard let self, self.snapshotGeneration == generation, !self.preparingTheme else { return }

@@ -54,6 +54,80 @@ async function fixture(overrides: Partial<HostServices> = {}) {
         pointer: (x: number, y: number) => { pointer = { x, y }; }, dispose: async () => { await host.whenIdle(); await rm(directory, { recursive: true, force: true }); } };
 }
 
+test('first right drag after popup dismissal survives unconfirmed native button samples', async t => {
+    let time = 1000;
+    t.mock.method(Date, 'now', () => time);
+    const f = await fixture();
+    try {
+        f.input.primaryDown = false;
+        const gestureId = f.host.beginPointer(2);
+        time += 5;
+        f.host.poll();
+        time += 170;
+        f.host.poll();
+        assert.equal(f.settings, 0);
+        assert.equal(f.host.presentationState.interactionActive, true);
+        f.pointer(187, 242);
+        f.host.poll();
+        assert.deepEqual(f.host.snapshot.state.rotationDrag, { id: gestureId, x: 7, y: 62 });
+        time += 232;
+        await f.host.endPointer({ gestureId, button: 2, hit: null });
+        assert.equal(f.settings, 0);
+        assert.equal(f.host.presentationState.interactionActive, false);
+        assert.equal(f.store.snapshot.windowPosition, null);
+    } finally { await f.dispose(); }
+});
+
+test('repeated unconfirmed left drags move the widget while a stationary click still expands', async () => {
+    const f = await fixture();
+    try {
+        const config = f.store.snapshot;
+        config.expandsFacesOnClick = true;
+        await f.host.applyConfiguration(config);
+        f.input.primaryDown = false;
+        for (const distance of [0, 57, 79, 0]) {
+            const origin = f.host.geometry.restingFrame;
+            f.pointer(origin.x + 60, origin.y + 60);
+            const gestureId = f.host.beginPointer(0);
+            f.host.poll();
+            f.pointer(origin.x + 60, origin.y + 60 + distance);
+            f.host.poll();
+            assert.equal(f.frames.at(-1)?.y, origin.y + distance);
+            await f.host.endPointer({ gestureId, button: 0, hit: { face: 'front', slot: 0 } });
+            await f.host.whenIdle();
+            assert.equal(f.host.presentationState.interactionActive, false);
+            assert.equal(f.host.presentationState.expandedFace, distance ? null : 'front');
+            if (distance) assert.equal(f.store.snapshot.windowPosition?.y, origin.y + distance);
+            f.host.closeExpanded();
+        }
+    } finally { await f.dispose(); }
+});
+
+test('delayed native press enables outside release, while unconfirmed cancellation never clicks', async () => {
+    const f = await fixture();
+    try {
+        f.input.primaryDown = false;
+        f.host.beginPointer(0);
+        f.host.poll();
+        f.input.primaryDown = true;
+        f.host.poll();
+        f.pointer(400, 410);
+        f.input.primaryDown = false;
+        f.host.poll();
+        assert.equal(f.host.presentationState.interactionActive, false);
+        await f.host.whenIdle();
+        assert.deepEqual(f.store.snapshot.windowPosition, { x: 340, y: 350 });
+        for (const button of [0, 2] as const) {
+            const gestureId = f.host.beginPointer(button);
+            f.host.poll();
+            await f.host.endPointer({ gestureId, button, cancelled: true, hit: null });
+            assert.equal(f.host.presentationState.interactionActive, false);
+        }
+        assert.equal(f.settings, 0);
+        assert.deepEqual(f.launched, []);
+    } finally { await f.dispose(); }
+});
+
 test('native release consumes a late renderer hit once', async () => {
     const f = await fixture();
     try {
@@ -901,6 +975,31 @@ test('a pointer exit observed before Ctrl does not reserve a later outside hold'
         for (let now = 220; now < 1020; now += 200) assert.equal(sample(now), false);
         assert.equal(sample(1020), true, 'An ordinary completed exit must allow the following outside hold');
     } finally { await f.dispose(); }
+});
+
+test('polling does not copy the collectible inventory and history', async t => {
+    const { CollectibleStore } = await import('../src/main/collectible-store');
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-poll-'));
+    const store = new CollectibleStore(path.join(dir, 'collectibles.json'), {
+        ledger: { async readStarterGrant() { return null; }, async recordStarterGrant() {} },
+        roll: () => 0,
+    });
+    const f = await fixture({ collectibles: store });
+    try {
+        await f.host.initializeCollectibles();
+        const { record } = await store.draw();
+        await store.equip(record.themeId);
+        const snapshots = t.mock.getter(store, 'snapshot');
+        f.pointer(1800, 800);
+        f.host.poll(1);
+        f.pointer(180, 180);
+        f.host.poll(2);
+        assert.equal(f.host.snapshot.state.collectible?.theme, record.themeId);
+        assert.equal(snapshots.mock.callCount(), 0);
+    } finally {
+        await f.dispose();
+        await rm(dir, { recursive: true, force: true });
+    }
 });
 
 test('LauncherHost collectible preview auto-expires back to equipped theme and supports replay', async () => {

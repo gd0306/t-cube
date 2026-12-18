@@ -73,8 +73,8 @@ final class CubeView: ARView {
     }
     private(set) var animationUpdatesRunning = false
 
-    private func updateContinuousAnimationActivity() {
-        let shouldHoldActivity = animationUpdatesRunning && requiresContinuousRendering
+    private func updateContinuousAnimationActivity(continuous: Bool? = nil) {
+        let shouldHoldActivity = animationUpdatesRunning && (continuous ?? requiresContinuousRendering)
         if shouldHoldActivity {
             if continuousAnimationActivity == nil {
                 continuousAnimationActivity = ProcessInfo.processInfo.beginActivity(
@@ -276,7 +276,8 @@ final class CubeView: ARView {
         presentation: ActiveCollectiblePresentation?
     ) -> (effectivePresentation: ActiveCollectiblePresentation?, appearanceChanged: Bool, needsUpdate: Bool) {
         let effectivePresentation = (presentation != nil && presentation == failedCollectiblePresentation) ? nil : presentation
-        let appearanceChanged = appearance != appliedAppearance
+        // Keep cycling in the model, but leave hidden glass textures and the frozen frame alone.
+        let appearanceChanged = (effectivePresentation == nil || appliedAppearance == nil) && appearance != appliedAppearance
         let collectibleChanged = effectivePresentation != appliedCollectiblePresentation
         let needsMaterialize = effectivePresentation != nil && collectible == nil && canMaterializeCollectible
         let needsDispose = (presentation == nil && (collectible != nil || appliedCollectiblePresentation != nil || failedCollectiblePresentation != nil))
@@ -305,16 +306,7 @@ final class CubeView: ARView {
     private func applyAppearance(_ appearance: CubeAppearance, presentation: ActiveCollectiblePresentation?) {
         let update = appearanceUpdateState(for: appearance, presentation: presentation)
         guard update.needsUpdate else { return }
-        if update.appearanceChanged {
-            appliedAppearance = appearance
-            let enabled = appearance.material == .slime
-            if enabled != slimeEnabled {
-                slime = SlimeMotion()
-                slimeEnabled = enabled
-                slimePointerNeedsUpdate = true
-            }
-            aura.update(appearance: appearance)
-        }
+        if update.appearanceChanged { applyClassicAppearance(appearance) }
         if let effectivePresentation = update.effectivePresentation {
             if canMaterializeCollectible {
                 materializeCollectible(effectivePresentation)
@@ -324,6 +316,17 @@ final class CubeView: ARView {
         }
         requestRendering()
         updateContinuousAnimationActivity()
+    }
+
+    private func applyClassicAppearance(_ appearance: CubeAppearance) {
+        appliedAppearance = appearance
+        let enabled = appearance.material == .slime
+        if enabled != slimeEnabled {
+            slime = SlimeMotion()
+            slimeEnabled = enabled
+            slimePointerNeedsUpdate = true
+        }
+        aura.update(appearance: appearance)
     }
 
     private func materializeCollectible(_ presentation: ActiveCollectiblePresentation) {
@@ -369,6 +372,10 @@ final class CubeView: ARView {
             failedCollectiblePresentation = nil
         }
         if hadCollectible || restoreClassic {
+            // A failed Metal setup or draw can expose glass without an appearance callback.
+            if failedCollectiblePresentation != nil, appliedAppearance != model.displayedAppearance {
+                applyClassicAppearance(model.displayedAppearance)
+            }
             cube.findEntity(named: "cube-aura")?.isEnabled = true
             setPanelsCollectibleOrdering(enabled: false)
         }
@@ -446,7 +453,7 @@ final class CubeView: ARView {
             staticFrameRequested()
             return
         }
-        updateContinuousAnimationActivity()
+        updateContinuousAnimationActivity(continuous: mode != .suspended)
         let interval = mode == .suspended ? 1.0 / 30 : mode.animationInterval
         guard lightElapsed >= interval else { return }
         let paused = presentationTransitionActive || isHovered || leftTracker.origin != nil || rightTracker.origin != nil ||

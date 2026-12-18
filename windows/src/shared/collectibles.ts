@@ -90,6 +90,7 @@ export interface CollectibleState {
     version: 1;
     starterGrant: StarterGrantRecord;
     drawTickets: number;
+    resetFreeDrawPending?: boolean;
     equippedThemeId: CollectibleThemeId | null;
     owned: Partial<Record<CollectibleThemeId, CollectibleOwnership>>;
     stats: CollectibleStats;
@@ -143,6 +144,12 @@ export function createEmptyCollectibleState(): CollectibleState {
         appliedGrantIds: [],
         hasUnseenGrantBadge: false,
     };
+}
+
+// Starter tickets already include the first draw. After a reset it is separate.
+export function ticketCost(state: CollectibleState, count: number): number {
+    return count > 0 && state.resetFreeDrawPending && state.stats.totalDraws === 0
+        ? count - 1 : count;
 }
 
 export function isCollectibleOwned(state: CollectibleState, themeId: CollectibleThemeId): boolean {

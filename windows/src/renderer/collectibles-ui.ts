@@ -1,6 +1,7 @@
 import { COLLECTIBLE_CATALOG, collectibleSpec } from '../core/collectible-catalog';
 import {
     compareCollectibleRarity,
+    ticketCost,
     isCollectibleOwned,
     type CollectibleBridge,
     type CollectibleDrawRecord,
@@ -538,7 +539,7 @@ function renderGalleryInto(root: HTMLElement, controller: CollectiblesController
     const tickets = isReadOnly ? 0 : Math.max(0, snap.state.drawTickets);
     drawBtn.disabled = controller.modal !== null;
     drawBtn.title = '开启星穹祈愿与查看剩余祈愿机会';
-    if (!isReadOnly && tickets > 0) {
+    if (!isReadOnly && tickets >= ticketCost(snap.state, 1)) {
         const dot = el('span', undefined, 'collectible-draw-red-dot');
         dot.setAttribute('aria-hidden', 'true');
         drawBtn.append(dot);
@@ -1414,7 +1415,8 @@ function renderModalBody(
     const tickets = isReadOnly ? 0 : Math.max(0, controller.snapshot.state.drawTickets);
 
     if (phase.kind === 'ready') {
-        const isStarterFreeDraw = !isReadOnly && tickets > 0 && controller.snapshot.state.stats.totalDraws === 0;
+        const singleCost = ticketCost(controller.snapshot.state, 1);
+        const isStarterFreeDraw = !isReadOnly && tickets >= singleCost && controller.snapshot.state.stats.totalDraws === 0;
 
         const title = el('h2', '星穹祈愿 · 万象收藏池', 'gacha-modal-title');
         title.id = 'gacha-modal-title';
@@ -1440,15 +1442,16 @@ function renderModalBody(
             },
             'gacha-btn-primary',
         );
-        drawBtn.disabled = session.drawing || isReadOnly || tickets < 1;
+        drawBtn.disabled = session.drawing || isReadOnly || tickets < singleCost;
         if (session.drawing) {
             drawBtn.setAttribute('aria-busy', 'true');
         }
         actions.append(drawBtn);
 
-        if (tickets >= 10) {
+        const tenCost = ticketCost(controller.snapshot.state, 10);
+        if (tickets >= tenCost) {
             const tenBtn = btn(
-                '十连祈愿',
+                tenCost === 9 ? '十连祈愿（含免费首抽）' : '十连祈愿',
                 () => {
                     void performGachaDraw(controller, session, 10);
                 },

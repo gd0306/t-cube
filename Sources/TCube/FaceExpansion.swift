@@ -102,6 +102,8 @@ final class FaceExpansionController {
         localClicks = nil
         globalClicks = nil
         panel?.orderOut(nil)
+        // Reuse the window, but release the hosting view and its animated backdrop.
+        panel?.contentView = nil
     }
 }
 
@@ -421,17 +423,20 @@ struct ExpandedFaceThemeStyle: Sendable {
 
 private struct ExpandedFaceThemedBackdrop: View {
     let style: ExpandedFaceThemeStyle
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @State private var phase = Date.timeIntervalSinceReferenceDate
 
     var body: some View {
-        let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if style.isAnimated && !reducedMotion {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                backdropLayer(phase: t)
+        let animated = style.isAnimated && !reducedMotion
+        backdropLayer(phase: animated ? phase : 0)
+            .task(id: animated) {
+                // Bound updates to 30 Hz even when the hosting window has no display link.
+                guard animated else { return }
+                while !Task.isCancelled {
+                    phase = Date.timeIntervalSinceReferenceDate
+                    try? await Task.sleep(for: .seconds(1.0 / 30.0))
+                }
             }
-        } else {
-            backdropLayer(phase: 0)
-        }
     }
 
     private func backdropLayer(phase: Double) -> some View {

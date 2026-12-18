@@ -90,6 +90,16 @@ public struct CollectibleState: Codable, Equatable, Sendable {
     public var version: Int
     public var starterGrant: StarterGrantRecord
     public var drawTickets: Int
+    // The starter bundle includes its first draw. Reset balances contain tickets only.
+    public var resetFreeDrawPending = false
+
+    public var hasResetFreeDraw: Bool {
+        resetFreeDrawPending && stats.totalDraws == 0
+    }
+
+    public func ticketCost(for count: Int) -> Int {
+        count > 0 && hasResetFreeDraw ? count - 1 : count
+    }
     public var equippedThemeId: CollectibleThemeID?
     public var owned: [String: CollectibleOwnership]
     public var stats: CollectibleStats
@@ -123,6 +133,7 @@ public struct CollectibleState: Codable, Equatable, Sendable {
         case version
         case starterGrant
         case drawTickets
+        case resetFreeDrawPending
         case equippedThemeId
         case owned
         case stats
@@ -141,6 +152,9 @@ public struct CollectibleState: Codable, Equatable, Sendable {
         self.stats = try container.decode(CollectibleStats.self, forKey: .stats)
         self.history = try container.decode([CollectibleDrawRecord].self, forKey: .history)
         self.appliedGrantIds = try container.decodeIfPresent([String].self, forKey: .appliedGrantIds) ?? []
+        // Legacy saves lack grant types. Honor an advertised free draw on an untouched remote balance.
+        self.resetFreeDrawPending = try container.decodeIfPresent(Bool.self, forKey: .resetFreeDrawPending)
+            ?? (stats.totalDraws == 0 && drawTickets > 0 && !appliedGrantIds.isEmpty)
         self.hasUnseenGrantBadge = try container.decodeIfPresent(Bool.self, forKey: .hasUnseenGrantBadge) ?? false
     }
 
@@ -149,6 +163,7 @@ public struct CollectibleState: Codable, Equatable, Sendable {
         try container.encode(version, forKey: .version)
         try container.encode(starterGrant, forKey: .starterGrant)
         try container.encode(drawTickets, forKey: .drawTickets)
+        try container.encode(resetFreeDrawPending, forKey: .resetFreeDrawPending)
         // Always emit `"equippedThemeId": null` when unequipped to match the shared JSON schema.
         try container.encode(equippedThemeId, forKey: .equippedThemeId)
         try container.encode(owned, forKey: .owned)
@@ -396,13 +411,14 @@ public final class CollectibleStore: @unchecked Sendable {
         defer { lock.unlock() }
 
         let current = try requireWritableStateLocked()
-        guard count >= 1, current.drawTickets >= count else {
+        guard count >= 1, current.drawTickets >= current.ticketCost(for: count) else {
             throw CollectibleStoreError.noTicketsAvailable
         }
 
         let timestamp = currentTimestamp()
         var next = current
-        next.drawTickets -= count
+        next.drawTickets -= current.ticketCost(for: count)
+        next.resetFreeDrawPending = false
         next.stats.totalDraws += count
 
         var records: [CollectibleDrawRecord] = []
@@ -486,6 +502,7 @@ public final class CollectibleStore: @unchecked Sendable {
                 addedTickets += grant.amount
 
             case "reset_collection":
+                next.resetFreeDrawPending = true
                 seen.insert(trimmedID)
                 next.owned = [:]
                 next.history = []
