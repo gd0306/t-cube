@@ -1,6 +1,6 @@
 # T-Cube for Windows
 
-T-Cube **0.27.2** targets Windows 10 22H2 / Windows 11, x64. It reduces resident memory by destroying Settings and Content Library / Clipboard History renderer processes on close (while preserving unsaved-draft prompts and clearing the application-picker cache), reclaiming idle transient popups (`expanded`, `edge`, `cube-ai`, `clipboard-quick`, with `Ctrl`-hold prewarming), skipping high-frequency IPC broadcasts to hidden windows, and eliminating empty-face `1024×1024` cube textures and per-pixel `optical()` allocations with `low-power` WebGL. It includes opt-in **Cross-Device Encrypted Clipboard Sync (macOS ↔ Windows)** under Settings → **跨设备同步**, four AI work faces, and local LLM assistance. The client uses Electron and Three.js. See the [release verification record](../docs/verification/2026-12-14-0.27.2-release.md).
+T-Cube **0.28.0** targets Windows 10 22H2 / Windows 11, x64. It includes five tiers of collectible themes and fixes mouse input after dismissing expanded faces or revealing the cube from a screen edge. The installer lets you choose whether to launch at sign-in and whether to start immediately. See the [release verification record](../docs/verification/2026-12-19-0.28.0-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
@@ -10,14 +10,14 @@ Under **AI 助手**, switch between **模型配置**, **隐私与自动化** and
 
 This release adds four AI work faces and a more compact content library. Use **导入与导出** to manage the library and the archive status button to review retention details. [Screenshots and checks](../docs/verification/2026-12-12-0.27.0-work-faces.md).
 
-Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-14-0.27.2-release.md).
+Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-19-0.28.0-release.md).
 
 ## Installer
 
-Download [T-Cube 0.27.2 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.27.2/T-Cube-0.27.2-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.27.2). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
+Download [T-Cube 0.28.0 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.28.0/T-Cube-0.28.0-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.28.0). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before updating. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
 
 > [!NOTE]
-> Source builds on this branch also include the five-tier sci-fi collectible themes (`R` → `SP`) and Star-Dome Gacha (`星穹抽卡`); the published Windows installer remains at `0.27.2` until tagged.
+> The three starter draws are granted once per device. Reinstalling does not grant them again.
 
 ## Preview
 
@@ -118,7 +118,7 @@ Windows uses its own translucent cube and panel rendering. On macOS, Apple's Cle
 
 Under **外观与主题 → 星穹收藏主题**, T-Cube adds five 3D sci-fi collectible tiers drawn locally via Node `crypto.randomInt` (**R** `量子冰晶` / Quantum Frost, **SR** `聚变熔核` / Fusion Core, **SSR** `雷霆超载` / Arc Overdrive, **UR** `星穹棱镜` / Astral Prism, **SP** `视界奇点` / Event Horizon). Each tier is built from shared Three.js WebGL2 layers (`outer-halo`, suspended `inner-core`, pure-optical soft-glass Fresnel `energy-shell`, plus overflowing `orbital-rings`, four `floating-wings` on `SP`, and `22` / `42` / `72` `THREE.Points` particles on `SSR`/`UR`/`SP`) within envelope radius `≤ 0.92`—avoiding heavy full-screen post-processing Bloom and keeping transparent edges smooth and rounded. Hovering dims the cube center for icon legibility and directs `Arc Overdrive` arcs toward the pointer contact point.
 
-Each user receives a free starter draw on first launch/upgrade, surfaced via a glowing badge on the **外观与主题** tab and a tray menu shortcut (`星穹抽卡（免费 1 次）`). The settings card shows only owned themes alongside **主题图鉴** (full 5-tier codex with **预览** / **停止预览** on unowned tiers) and **开启星穹抽卡**. Clicking **开启星穹抽卡** opens an embedded modal inside Settings (no extra persistent renderer process) displaying **免费开启首次星穹抽卡** and remaining chances (`剩余机会：N`); triggering a draw deducts the ticket and persists ownership atomically before the `2.6`-second convergence ceremony and syncs the `3.4`-second desktop awakening burst at reveal (skipped when reduced motion is active). Use **佩戴**, **卸下收藏主题（恢复经典外观）**, or **重播桌面觉醒特效** on owned themes. Switching to classic presets, custom colors, theme cycling, or **恢复默认外观** clears only the active collectible equip state without removing owned items. After a collection reset, the first draw is free even with zero tickets. A single draw leaves the balance unchanged, and a first batch of ten costs nine tickets. Syncing the same reset again does not renew the free draw.
+Open **主题图鉴** in Appearance to preview all five tiers from `R` to `SP`. Your first three draws are included. **星穹祈愿** saves results before the animation. Equip an owned theme, replay its awakening or return to the classic look without losing your collection. An administrative collection reset grants one separate free draw, even at zero balance. A first batch of ten costs nine tickets. Syncing the same reset again does not renew the free draw.
 
 ### Edge collapse and fullscreen hiding
 
@@ -183,7 +183,7 @@ Settings use a persistent sidebar with eight pages:
 | UI label | Purpose |
 | :--- | :--- |
 | **立方体入口** | Six faces and their launcher slots |
-| **外观与主题** | Material, classic themes, optical effects, cycling, and **星穹收藏主题** (owned themes, **主题图鉴** codex & preview, and **开启星穹抽卡**) |
+| **外观与主题** | Material, classic themes, optical effects, cycling, and **星穹收藏主题** (owned themes, **主题图鉴** codex & preview, and **星穹祈愿**) |
 | **交互与位置** | Hover, size, rotation, face expansion and desktop placement |
 | **性能** | Idle power saving |
 | **AI 助手** | Local or remote models (DPAPI when available, restricted file otherwise), optional 7-day text archive, weekly digest schedule, and custom AI text actions |
@@ -197,7 +197,7 @@ Changes save immediately on appearance/launcher/interaction pages (while **跨�
 
 **配置与备份** offers validated import/export previews, automatic pre-import backups, manual restore and broken-launcher relinking. Configuration remains in `%APPDATA%\T-Cube\configuration.json`; session clipboard history is excluded. Display-input mappings have their own file and are excluded from launcher exports, as described below.
 
-Collectible inventory and gacha state live separately in `%APPDATA%\T-Cube\collectibles.json` and are excluded from configuration backups/imports. To prevent duplicate starter draws across reinstalls, upgrades, or `%APPDATA%\T-Cube` removal, Windows writes a secondary local anchor to `HKCU\Software\T-Cube\Collectibles` (`StarterGrantIssued`, `StarterGrantId`, `StarterGrantIssuedAt`) via `reg.exe` without shell interpolation (retained across uninstalls). Corrupt or unsupported-version `collectibles.json` files stay untouched in read-only protection mode (showing the file path, **在资源管理器中显示**, and **重新读取**, while keeping **主题图鉴** **预览** available).
+Collectible inventory and gacha state live separately in `%APPDATA%\T-Cube\collectibles.json` and are excluded from configuration backups/imports. To prevent duplicate starter draws across reinstalls, upgrades, or `%APPDATA%\T-Cube` removal, Windows writes a secondary local anchor to `HKCU\Software\T-Cube\Collectibles` (`StarterGrantIssued`, `StarterGrantId`, `StarterGrantIssuedAt`) via `reg.exe` without shell interpolation (retained across uninstalls). Corrupt or unsupported-version `collectibles.json` files stay untouched in read-only protection mode (showing the file path, **在资源管理器中显示**, and **重新读取**, while keeping **主题图鉴** **预览** available). At startup and during entitlement sync, the client sends a derived device code, app version and applied grant IDs to the management service. The service records platform and request time. These requests exclude the raw hardware ID, draw history and remaining balance.
 
 ### Login startup and updates
 

@@ -432,8 +432,8 @@
     "en": "Transparent 3D launcher with shortcut icons following the cube’s curved faces"
   },
   "announcement": {
-    "zh": "✦ T-Cube v0.27.2 已发布 · 适用于 macOS 与 Windows",
-    "en": "✦ T-Cube v0.27.2 is live · For macOS & Windows"
+    "zh": "✦ T-Cube v0.28.0 已发布 · 适用于 macOS 与 Windows",
+    "en": "✦ T-Cube v0.28.0 is live · For macOS & Windows"
   },
   "featuresBadge": {
     "zh": "核心特性",
@@ -746,5 +746,13 @@
   "aiCopyFailed": {
     "zh": "请选中文字手动复制。",
     "en": "Select the text and copy it manually."
+  },
+  "collectionDraws": {
+    "zh": "主题图鉴可预览 R 到 SP 五档收藏主题。首次赠送 3 次星穹祈愿，可佩戴已获得的主题或随时切回经典外观。",
+    "en": "Preview five collectible tiers from R to SP in the theme gallery. Start with three draws, equip a theme you own or return to the classic look at any time."
+  },
+  "collectionSync": {
+    "zh": "启动和同步收藏权益时，客户端发送设备标识码、应用版本和已应用的下发记录 ID。抽卡历史和剩余次数保存在本机。",
+    "en": "At launch and during reward sync, T-Cube sends a derived device code, app version and applied grant IDs. Draw history and remaining chances stay on your device."
   }
 }
