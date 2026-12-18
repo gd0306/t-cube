@@ -43,7 +43,7 @@
             labelDesc: "详细说明",
             labelVersion: "软件版本（选填）",
             labelContact: "联系方式（选填）",
-            contactPlaceholder: "邮箱 / 微信 / GitHub / QQ",
+            contactPlaceholder: "邮箱 / 微信 / QQ",
             privacyNote: "联系方式仅开发者后台可见，绝不会在下方列表公开展示。",
             submitBtn: "提交反馈",
             submittingBtn: "正在提交…",
@@ -106,7 +106,7 @@
                 bug: ["多显示器", "剪贴板", "贴边吸附", "亮度/输入切换", "启动/热键", "白边/渲染"],
                 feature: ["快捷键", "主题外观", "面板交互", "常用模板", "显示器控制", "一键启动"],
                 ux: ["动效流畅度", "文字提示", "界面排版", "性能/内存", "设置体验"],
-                other: ["文档说明", "安装升级", "开源协作"]
+                other: ["文档说明", "安装升级", "使用建议"]
             },
             errors: {
                 titleShort: "请至少输入 2 个字的标题概括。",
@@ -159,7 +159,7 @@
             labelDesc: "Details",
             labelVersion: "App Version (optional)",
             labelContact: "Contact (optional)",
-            contactPlaceholder: "Email / WeChat / GitHub / Discord",
+            contactPlaceholder: "Email / WeChat / Discord",
             privacyNote: "Your contact info is strictly private to the maintainer and never shown publicly.",
             submitBtn: "Submit Feedback",
             submittingBtn: "Submitting…",
@@ -192,7 +192,7 @@
                 feature: "e.g., Support custom global hotkeys per cube face",
                 bug: "e.g., Expanded face shifts slightly on 150% DPI secondary monitor",
                 ux: "e.g., Add larger font option for quick clipboard history",
-                other: "e.g., Document custom icon size tips in README"
+                other: "e.g., Explain custom icon sizes in the guide"
             },
             descPlaceholders: {
                 feature: "Describe your workflow, desired interaction, and what problem it solves…",
@@ -222,7 +222,7 @@
                 bug: ["Multi-monitor", "Clipboard", "Edge Dock", "Display DDC/CI", "Hotkeys", "Rendering"],
                 feature: ["Hotkeys", "Themes", "Expanded Face", "Templates", "Display Control", "Launch All"],
                 ux: ["Animation", "Tooltips", "Layout", "CPU / RAM", "Settings"],
-                other: ["Docs", "Installer", "Open Source"]
+                other: ["Docs", "Installer", "Suggestions"]
             },
             errors: {
                 titleShort: "Please enter a summary of at least 2 characters.",

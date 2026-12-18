@@ -136,8 +136,8 @@
     "en": "Installed apps enable login startup by default on first launch. Opt out and the choice is remembered; system approvals and disabled states are respected."
   },
   "t34": {
-    "zh": "核心功能本地运行，无遥测、无需账号。网页图标从已配置站点获取，版本检查访问 GitHub。跨设备同步默认关闭。AI 请求发给所选接口，启用自动分类或自动周报后也会在后台发送。",
-    "en": "Core features run locally without telemetry or an account. Website icons come from configured sites and version checks contact GitHub. Sync is off by default. AI requests go to your chosen endpoint, including background requests for opt-in classification or digests."
+    "zh": "核心功能在本地运行，无需账号。网页图标获取和版本检查需要联网。跨设备同步默认关闭。AI 请求发给所选接口，启用自动分类或自动周报后也会在后台发送。",
+    "en": "Core features run locally without an account. Website icons and update checks use the network. Cross-device sync is off by default. AI requests go to your chosen endpoint, including background requests for optional classification or digests."
   },
   "t35": {
     "zh": "悬停 / 移开",
@@ -236,8 +236,8 @@
     "en": "Download T-Cube"
   },
   "t62": {
-    "zh": "macOS / Windows · 免费开源",
-    "en": "macOS / Windows · Free and open source"
+    "zh": "macOS / Windows · 免费使用",
+    "en": "macOS / Windows · Free to use"
   },
   "t69": {
     "zh": "六个面，\n装下你的快捷入口。",
@@ -343,10 +343,6 @@
     "zh": "空闲节能，隐藏时停止渲染。",
     "en": "Idle power saving. Hidden surfaces stop rendering."
   },
-  "t108": {
-    "zh": "GitHub",
-    "en": "GitHub"
-  },
   "t109": {
     "zh": "默认纯内存，归档按需开启",
     "en": "Memory-first, opt-in 7-day archive"
@@ -366,10 +362,6 @@
   "t113": {
     "zh": "完整功能",
     "en": "All features"
-  },
-  "t117": {
-    "zh": "文档",
-    "en": "Documentation"
   },
   "t118": {
     "zh": "控制与手势",
@@ -407,17 +399,9 @@
     "zh": "Windows 10 22H2 / 11 · x64 · EXE",
     "en": "Windows 10 22H2 / 11 · x64 · EXE"
   },
-  "t132": {
-    "zh": "更新记录",
-    "en": "Release notes"
-  },
   "t133": {
     "zh": "SHA-256 校验和",
     "en": "SHA-256 checksums"
-  },
-  "t134": {
-    "zh": "GitHub",
-    "en": "GitHub"
   },
   "t135": {
     "zh": "常见问题",
@@ -674,10 +658,6 @@
   "syncSelfHostNote": {
     "zh": "默认内置官方盲中继（https://tcube.gd306.cn/api/clipboard-sync）；也可在「设置 → 跨设备同步 → 高级设置」填入自建单文件 Python 中继地址。",
     "en": "Uses the built-in official blind relay (https://tcube.gd306.cn/api/clipboard-sync) by default, or point Advanced Settings to your own self-hosted single-file Python relay."
-  },
-  "syncSelfHostLink": {
-    "zh": "查看自建部署文档",
-    "en": "Self-host relay guide"
   },
   "syncDetailSummary": {
     "zh": "跨设备加密剪贴板同步",
