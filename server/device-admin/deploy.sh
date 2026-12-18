@@ -8,13 +8,14 @@ DEPLOY_ID="$(date +%Y%m%d-%H%M%S)-$(openssl rand -hex 4)"
 STAGE="$ROOT/.build/device-admin/package-$DEPLOY_ID"
 
 mkdir -p "$STAGE"
+cp "$ADMIN_DIR/console.html" "$STAGE/console.html"
 cp "$ADMIN_DIR/device_admin_server.py" "$STAGE/device_admin_server.py"
 cp "$ADMIN_DIR/t-cube-manage.service" "$STAGE/t-cube-manage.service"
 cp "$ADMIN_DIR/nginx-device-admin.conf" "$STAGE/nginx-device-admin.conf"
 chmod 755 "$STAGE/device_admin_server.py"
 chmod 644 "$STAGE/t-cube-manage.service" "$STAGE/nginx-device-admin.conf"
 
-COPYFILE_DISABLE=1 tar -czf "$STAGE.tar.gz" -C "$STAGE" device_admin_server.py t-cube-manage.service nginx-device-admin.conf
+COPYFILE_DISABLE=1 tar -czf "$STAGE.tar.gz" -C "$STAGE" console.html device_admin_server.py t-cube-manage.service nginx-device-admin.conf
 ARCHIVE_SHA="$(shasum -a 256 "$STAGE.tar.gz" | cut -d ' ' -f 1)"
 
 SSH_ARGS=(-o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=20)
@@ -41,6 +42,7 @@ mkdir -p "$INCOMING" /opt/t-cube-manage /var/lib/t-cube-manage /etc/t-cube-manag
 chmod 700 /etc/t-cube-manage
 tar -xzf "$ARCHIVE" -C "$INCOMING"
 test -s "$INCOMING/device_admin_server.py"
+test -s "$INCOMING/console.html"
 test -s "$INCOMING/t-cube-manage.service"
 test -s "$INCOMING/nginx-device-admin.conf"
 
@@ -70,12 +72,31 @@ if ! grep -Fq 't-cube-device-admin' /etc/nginx/t-cube-site.conf; then
     sed -i '/t-cube-clipboard-sync/a\    include /etc/nginx/t-cube-device-admin*.conf;' /etc/nginx/t-cube-site.conf
 fi
 
+# Capture a consistent backup including committed WAL changes before migration.
+if test -s /etc/t-cube-manage/env; then
+    /usr/bin/python3 - "$BACKUP" <<'PYBACKUP'
+import os, sqlite3, subprocess, sys
+with open("/etc/t-cube-manage/env") as env:
+    db = next((line.split("=", 1)[1].strip() for line in env
+               if line.startswith("TCUBE_MANAGE_DB_PATH=")), "/var/lib/t-cube-manage/device-admin.db")
+if os.path.isfile(db):
+    os.umask(0o077)
+    target = sys.argv[1] + "/device-admin.db"
+    subprocess.run(["/usr/bin/sqlite3", db, ".backup " + target], check=True)
+    with sqlite3.connect(target) as dst:
+        if dst.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise RuntimeError("Database backup failed integrity check")
+    print("Verified SQLite backup")
+PYBACKUP
+fi
+
 SERVICE_NAME=t-cube-manage.service
+TARGET_PAGE=/opt/t-cube-manage/console.html
 TARGET_SCRIPT=/opt/t-cube-manage/device_admin_server.py
 TARGET_UNIT="/etc/systemd/system/$SERVICE_NAME"
 TARGET_NGINX=/etc/nginx/t-cube-device-admin.conf
 
-for path in "$TARGET_SCRIPT" "$TARGET_UNIT" "$TARGET_NGINX"; do
+for path in "$TARGET_SCRIPT" "$TARGET_PAGE" "$TARGET_UNIT" "$TARGET_NGINX"; do
     if test -e "$path"; then
         cp -a "$path" "$BACKUP/$(basename "$path")"
     fi
@@ -91,10 +112,10 @@ rollback() {
     test "$result" -ne 0 || return 0
     set +e
     printf 'Device admin deployment failed. Restoring previous service and nginx config.\n' >&2
-    rm -f "$TARGET_SCRIPT.next-$DEPLOY_ID" "$TARGET_UNIT.next-$DEPLOY_ID" "$TARGET_NGINX.next-$DEPLOY_ID"
+    rm -f "$TARGET_PAGE.next-$DEPLOY_ID" "$TARGET_SCRIPT.next-$DEPLOY_ID" "$TARGET_UNIT.next-$DEPLOY_ID" "$TARGET_NGINX.next-$DEPLOY_ID"
     systemctl stop "$SERVICE_NAME" 2>/dev/null
     if ! $was_enabled; then systemctl disable "$SERVICE_NAME" 2>/dev/null; fi
-    for path in "$TARGET_SCRIPT" "$TARGET_UNIT" "$TARGET_NGINX"; do
+    for path in "$TARGET_SCRIPT" "$TARGET_PAGE" "$TARGET_UNIT" "$TARGET_NGINX"; do
         prev="$BACKUP/$(basename "$path")"
         if test -e "$prev"; then
             cp -a "$prev" "$path"
@@ -114,6 +135,9 @@ trap rollback EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+install -m 644 "$INCOMING/console.html" "$TARGET_PAGE.next-$DEPLOY_ID"
+mv -Tf "$TARGET_PAGE.next-$DEPLOY_ID" "$TARGET_PAGE"
+
 install -m 755 "$INCOMING/device_admin_server.py" "$TARGET_SCRIPT.next-$DEPLOY_ID"
 mv -Tf "$TARGET_SCRIPT.next-$DEPLOY_ID" "$TARGET_SCRIPT"
 
@@ -132,6 +156,8 @@ ready=false
 for attempt in {1..15}; do
     if curl -fsS --max-time 5 http://127.0.0.1:8790/v1/health > "$BACKUP/local-health.json" 2>"$BACKUP/health.err" &&
         curl -fsS --max-time 5 --resolve 'tcube.gd306.cn:443:127.0.0.1' https://tcube.gd306.cn/api/manage/v1/health > "$BACKUP/https-health.json" 2>>"$BACKUP/health.err" &&
+        curl -fsS --max-time 5 --resolve 'tcube.gd306.cn:443:127.0.0.1' https://tcube.gd306.cn/manage/ > "$BACKUP/console-check.html" 2>>"$BACKUP/health.err" &&
+        grep -q 'id="login"' "$BACKUP/console-check.html" &&
         /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(not (d.get("ok") is True and d.get("version") == 1))' < "$BACKUP/https-health.json"; then
         ready=true
         break
@@ -150,7 +176,7 @@ systemctl is-active --quiet "$SERVICE_NAME"
 
 trap - EXIT INT TERM
 rm -f "$ARCHIVE"
-sha256sum "$TARGET_SCRIPT" "$TARGET_UNIT" "$TARGET_NGINX"
+sha256sum "$TARGET_SCRIPT" "$TARGET_PAGE" "$TARGET_UNIT" "$TARGET_NGINX"
 printf 'DEPLOYED_DEVICE_ADMIN %s\n' "$DEPLOY_ID"
 REMOTE
 

@@ -44,6 +44,7 @@ MAX_APP_VERSION_LENGTH = 48
 MAX_BODY_BYTES = 16 * 1024
 MAX_APPLIED_IDS_PER_CLAIM = 500
 MAX_ACK_IDS = 200
+SESSION_TTL = 12 * 3600
 
 
 def utc_now_iso() -> str:
@@ -180,6 +181,10 @@ class DeviceAdminStore:
                 );
                 """
             )
+            # Legacy last_seen_at also includes admin actions. Never backfill from it.
+            if not any(row[1] == "last_claim_at" for row in cur.execute("PRAGMA table_info(devices)")):
+                cur.execute("ALTER TABLE devices ADD COLUMN last_claim_at TEXT")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_device_activity ON devices(last_seen_at DESC, device_id)")
             cur.close()
 
     def _ensure_device(self, cur: sqlite3.Cursor, device_id: str, platform: str, now: str, app_version: Optional[str] = None) -> None:
@@ -306,13 +311,31 @@ class DeviceAdminStore:
             finally:
                 cur.close()
 
+    def list_devices(self, query: str, pending: bool, offset: int, limit: int) -> Dict[str, Any]:
+        where = "WHERE instr(d.device_id, ?) > 0" if query else ""
+        params = (query.upper(),) if query else ()
+        if pending:
+            where += (" AND " if where else "WHERE ") + """EXISTS (
+                SELECT 1 FROM grants g WHERE g.device_id=d.device_id AND g.status='pending')"""
+        with self._lock:
+            total = self._conn.execute("SELECT count(*) FROM devices d " + where, params).fetchone()[0]
+            rows = self._conn.execute(
+                """SELECT d.device_id AS deviceId, d.platform, d.app_version AS appVersion,
+                          d.last_claim_at AS lastClaimAt, d.last_seen_at AS lastSeenAt,
+                          (SELECT count(*) FROM grants g WHERE g.device_id=d.device_id
+                           AND g.status='pending') AS pendingCount
+                   FROM devices d """ + where + " ORDER BY d.last_seen_at DESC, d.device_id LIMIT ? OFFSET ?",
+                (*params, limit, offset),
+            )
+            return {"total": total, "devices": [dict(row) for row in rows]}
+
     def get_device(self, device_id: str) -> Dict[str, Any]:
         with self._lock:
             cur = self._conn.cursor()
             try:
                 dev = cur.execute("SELECT * FROM devices WHERE device_id = ?", (device_id,)).fetchone()
                 rows = cur.execute(
-                    "SELECT * FROM grants WHERE device_id = ? ORDER BY created_at DESC",
+                    "SELECT * FROM grants WHERE device_id = ? ORDER BY created_at DESC, rowid DESC",
                     (device_id,),
                 ).fetchall()
                 summary = self._device_summary(cur, device_id)
@@ -324,6 +347,7 @@ class DeviceAdminStore:
                         "platform": dev["platform"],
                         "firstSeenAt": dev["first_seen_at"],
                         "lastSeenAt": dev["last_seen_at"],
+                        "lastClaimAt": dev["last_claim_at"],
                         "appVersion": dev["app_version"],
                     },
                     "summary": summary,
@@ -398,6 +422,7 @@ class DeviceAdminStore:
             cur.execute("BEGIN IMMEDIATE")
             try:
                 self._ensure_device(cur, device_id, platform, now, app_version=app_version)
+                cur.execute("UPDATE devices SET last_claim_at = ? WHERE device_id = ?", (now, device_id))
                 if applied_set:
                     placeholders = ",".join("?" for _ in applied_set)
                     cur.execute(
@@ -476,6 +501,8 @@ class DeviceAdminServer(socketserver.ThreadingMixIn, HTTPServer):
     ) -> None:
         self.store = store
         self.admin_token = admin_token.strip()
+        self.sessions = {}  # type: Dict[str, float]
+        self.session_lock = threading.Lock()
         self.trust_proxy = trust_proxy
         self.client_limiter = client_limiter or RateLimiter(rate_per_sec=2.0, burst=15.0)
         super().__init__(server_address, DeviceAdminRequestHandler)
@@ -511,6 +538,7 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def _send_error(self, status: int, code: str, message: str) -> None:
+        self.close_connection = True  # An early rejection may leave an unread request body.
         self._send_json(status, {"ok": False, "error": code, "message": message})
 
     def _read_json_body(self) -> Dict[str, Any]:
@@ -532,7 +560,7 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
             raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_json", "JSON body must be an object.")
         return parsed
 
-    def _require_admin(self) -> None:
+    def _require_admin(self, master_only: bool = False) -> str:
         expected = self.server.admin_token
         if len(expected) < 24:
             raise DeviceAdminError(
@@ -544,17 +572,79 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
         if not auth.startswith("Bearer "):
             raise DeviceAdminError(HTTPStatus.UNAUTHORIZED, "unauthorized", "Missing Bearer token.")
         presented = auth[len("Bearer "):].strip()
-        if not presented or not hmac.compare_digest(presented.encode("utf-8"), expected.encode("utf-8")):
-            raise DeviceAdminError(HTTPStatus.FORBIDDEN, "forbidden", "Invalid admin token.")
+        if hmac.compare_digest(presented.encode("utf-8"), expected.encode("utf-8")):
+            return presented
+        if not master_only:
+            with self.server.session_lock:
+                if self.server.sessions.get(presented, 0) > time.monotonic():
+                    return presented
+        raise DeviceAdminError(HTTPStatus.FORBIDDEN, "forbidden", "Invalid admin token.")
+
+    def _console_session(self, revoke: bool) -> None:
+        credential = self._require_admin(master_only=not revoke)
+        if self.headers.get("Content-Length") is not None:
+            self._read_json_body()
+        result = {"ok": True}  # type: Dict[str, Any]
+        with self.server.session_lock:
+            sessions = self.server.sessions
+            if revoke:
+                sessions.pop(credential, None)
+            else:
+                now = time.monotonic()
+                for key in [k for k, expiry in sessions.items() if expiry <= now]:
+                    del sessions[key]
+                if len(sessions) >= 256:
+                    del sessions[min(sessions, key=sessions.get)]
+                session = secrets.token_urlsafe(32)
+                sessions[session] = now + SESSION_TTL
+                result["session"] = session
+        self._send_json(200, result)
 
     def _require_client_rate_limit(self) -> None:
         if not self.server.client_limiter.allow(self._client_ip()):
             raise DeviceAdminError(HTTPStatus.TOO_MANY_REQUESTS, "rate_limited", "Too many requests; please retry shortly.")
 
+    def _console(self) -> None:
+        nonce = secrets.token_hex(16)
+        with open(os.path.join(os.path.dirname(__file__), "console.html"), encoding="utf-8") as page:
+            raw = page.read().replace("__NONCE__", nonce).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", (
+            f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+            "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        ))
+        self.end_headers()
+        self.wfile.write(raw)
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path.rstrip("/") or "/"
         try:
+            if path == "/console":
+                self._console()
+                return
+
+            if path == "/v1/admin/devices":
+                self._require_admin()
+                qs = urllib.parse.parse_qs(parsed.query)
+                query = qs.get("q", [""])[0].strip()
+                pending = qs.get("pending", ["0"])[0]
+                try:
+                    offset = int(qs.get("offset", ["0"])[0])
+                    limit = int(qs.get("limit", ["25"])[0])
+                    if len(query) > 32 or pending not in ("0", "1") or not (0 <= offset <= 2**31 and 1 <= limit <= 100):
+                        raise ValueError
+                except ValueError:
+                    raise DeviceAdminError(400, "invalid_filter", "Invalid device list filter.")
+                result = self.server.store.list_devices(query, pending == "1", offset, limit)
+                self._send_json(200, {"ok": True, **result})
+                return
+
             if path == "/v1/health":
                 self._send_json(HTTPStatus.OK, {"ok": True, "version": API_VERSION, "service": SERVICE_NAME})
                 return
@@ -601,6 +691,10 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path.rstrip("/") or "/"
         try:
+            if path in ("/v1/admin/session", "/v1/admin/logout"):
+                self._console_session(revoke=path.endswith("/logout"))
+                return
+
             if path == "/v1/admin/grants":
                 self._require_admin()
                 body = self._read_json_body()
@@ -669,6 +763,9 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
 
             if path.startswith("/v1/admin/grants/") and path.endswith("/revoke"):
                 self._require_admin()
+                # Consume optional JSON before reusing the HTTP/1.1 connection.
+                if self.headers.get("Content-Length") is not None:
+                    self._read_json_body()
                 grant_id = urllib.parse.unquote(path[len("/v1/admin/grants/"):-len("/revoke")]).strip("/")
                 if not grant_id or len(grant_id) > 64:
                     raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_grant_id", "Invalid grantId.")

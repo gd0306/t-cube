@@ -1,3 +1,5 @@
+import http.client
+import sqlite3
 import json
 import os
 import sys
@@ -46,6 +48,85 @@ class DeviceAdminServerTests(unittest.TestCase):
                 return resp.status, json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
             return err.code, json.loads(err.read().decode("utf-8"))
+
+    def test_console_session_expiration_and_logout(self):
+        master = {"Authorization": "Bearer " + self.admin_token}
+        path = "/v1/admin/session"
+        self.assertEqual(self.request("POST", path, {})[0], 401)
+        for expire in [False, True]:
+            session = self.request("POST", path, {}, master)[1]["session"]
+            self.assertNotEqual(session, self.admin_token)
+            headers = {"Authorization": "Bearer " + session}
+            self.assertEqual(self.request("GET", "/v1/admin/devices", headers=headers)[0], 200)
+            self.assertEqual(self.request("POST", path, {}, headers)[0], 403)
+            if expire:
+                with self.server.session_lock:
+                    self.server.sessions[session] = 0
+            else:
+                self.assertEqual(self.request("POST", "/v1/admin/logout", {}, headers)[0], 200)
+            self.assertEqual(self.request("GET", "/v1/admin/devices", headers=headers)[0], 403)
+            self.assertEqual(self.request("GET", "/v1/admin/devices", headers=master)[0], 200)
+
+    def test_console_and_authenticated_device_list(self):
+        with urllib.request.urlopen(self.base_url + "/console") as page:
+            html = page.read().decode()
+            self.assertNotIn(self.admin_token, html)
+            self.assertNotIn("__NONCE__", html)
+            self.assertIn("frame-ancestors 'none'", page.headers["Content-Security-Policy"])
+        path = "/v1/admin/devices"
+        auth = {"Authorization": "Bearer " + self.admin_token}
+        self.assertEqual(self.request("GET", path)[0], 401)
+        self.assertEqual(self.request("GET", path + "?limit=101", headers=auth)[0], 400)
+        device = derive_device_id("W", "demo")
+        other = derive_device_id("M", "demo")
+        self.request("POST", "/v1/client/claim", {"deviceId": other, "appVersion": "1.0"})
+        self.request("POST", "/v1/admin/grants", {"deviceId": device, "type": "reset_collection"}, auth)
+        result = self.request("GET", path + "?pending=1", headers=auth)[1]
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["devices"][0]["pendingCount"], 1)
+        self.assertIsNone(result["devices"][0]["lastClaimAt"])
+        self.request("POST", "/v1/client/claim", {"deviceId": device, "appVersion": "2.0"})
+        result = self.request("GET", path + "?q=tc-w", headers=auth)[1]
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["devices"][0]["appVersion"], "2.0")
+        timestamp = result["devices"][0]["lastClaimAt"]
+        self.assertTrue(timestamp)
+        self.request("POST", "/v1/admin/grants", {"deviceId": device, "amount": 1}, auth)
+        detail = self.request("GET", path + "/" + device, headers=auth)[1]
+        self.assertEqual(detail["device"]["lastClaimAt"], timestamp)
+        result = self.request("GET", path + "?offset=1&limit=1", headers=auth)[1]
+        self.assertEqual((result["total"], len(result["devices"])), (2, 1))
+
+    def test_legacy_records_are_not_presented_as_client_syncs(self):
+        path = os.path.join(self.tmpdir.name, "legacy.db")
+        conn = sqlite3.connect(path)
+        conn.executescript("""
+            CREATE TABLE devices(device_id TEXT PRIMARY KEY, platform TEXT, first_seen_at TEXT,
+                                 last_seen_at TEXT, app_version TEXT, note TEXT);
+            INSERT INTO devices VALUES ('TC-M-AQD5-N770-KYT3-N','macos','old','old','1.0','');
+        """)
+        conn.close()
+        for _ in range(2):
+            store = DeviceAdminStore(path)
+            try:
+                device = store.list_devices("", False, 0, 10)["devices"][0]
+                self.assertIsNone(device["lastClaimAt"])
+                self.assertEqual(device["appVersion"], "1.0")
+            finally:
+                store.close()
+
+    def test_revoke_then_list_on_same_connection(self):
+        auth = {"Authorization": "Bearer " + self.admin_token}
+        body = {"deviceId": derive_device_id("M", "demo"), "amount": 5}
+        grant = self.request("POST", "/v1/admin/grants", body, auth)[1]["grant"]
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request("POST", "/v1/admin/grants/" + grant["grantId"] + "/revoke", "{}", auth)
+            self.assertEqual(json.loads(conn.getresponse().read())["grant"]["status"], "revoked")
+            conn.request("GET", "/v1/admin/devices?pending=1", headers=auth)
+            self.assertEqual(json.loads(conn.getresponse().read())["total"], 0)
+        finally:
+            conn.close()
 
     def test_device_id_derivation_and_checksum_validation(self) -> None:
         mac_id = derive_device_id("M", "8F1A2B3C-4D5E-6F70-8192-A3B4C5D6E7F8")

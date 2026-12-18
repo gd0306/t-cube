@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T-Cube · 设备与权益</title>
+<style nonce="__NONCE__">
+*{box-sizing:border-box}
+:root{font:14px/1.6 system-ui,"PingFang SC",sans-serif;color:#172f2e;background:#f3f5f4;--ink:#123f39;--line:#dce3df;--muted:#61726e}
+body,h1,h2,p{margin:0}
+header,nav,.row,.actions,footer{display:flex;align-items:center;gap:12px}
+header{background:#102f2c;color:white;padding:18px 5vw}
+header b{font-size:20px;letter-spacing:-.7px}
+header span{padding-left:16px;border-left:1px solid #ffffff45;color:#e0eeea}
+header button{margin-left:auto;background:transparent;border-color:#ffffff45;color:white}
+svg{width:28px;height:30px}
+h1{font-size:23px;letter-spacing:-.4px}
+h2{font-size:16px}
+main{max-width:1340px;margin:34px auto;padding:0 4vw;display:grid;grid-template-columns:326px minmax(0,1fr);gap:24px;align-items:start}
+section,aside,dialog,article{background:white;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+article,dialog{padding:30px;width:min(420px,92vw);color:inherit}
+article{margin:12vh auto;box-shadow:0 14px 40px #183f3310}
+article h1,dialog h2{margin-bottom:8px}
+dialog::backdrop{background:#051e1c80}
+button,input,select{color:inherit;font:inherit;border:1px solid #ccd6d1;border-radius:8px;background:white;padding:8px 13px}
+button{flex-shrink:0;font-weight:550;cursor:pointer}
+button:hover{filter:brightness(.94)}
+button:disabled{opacity:.45;cursor:default}
+input{width:100%;min-width:0}
+input:focus,button:focus-visible,select:focus{outline:2px solid #239580}
+label{display:block;margin:16px 0 6px;font-weight:550}
+label:has([type=checkbox]){font-weight:400;margin:12px 0 0}
+input[type=checkbox]{width:auto;accent-color:var(--ink)}
+.primary{background:var(--ink);color:white;border-color:var(--ink)}
+.danger{color:#ad3729;border-color:#e9c7bf}
+#login button{width:100%;margin-top:20px}
+nav,footer,.row{justify-content:space-between}
+nav,footer{padding:16px 20px}
+footer{border-top:1px solid var(--line)}
+small,p,time,footer{color:var(--muted);font-size:13px}
+small{display:block}
+#search{padding:0 20px 16px}
+#devices{max-height:60vh;overflow:auto}
+#devices button{display:block;text-align:left;width:100%;border:0;border-top:1px solid var(--line);border-radius:0;padding:16px 20px}
+#devices .selected{background:#e4f3ee;box-shadow:inset 4px 0 #147760}
+code{font:600 14px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
+h1 code{font-size:clamp(16px,2vw,24px)}
+#devices small{margin-top:4px}
+em{font:500 12px system-ui;color:#835519;background:#fff0ce;padding:4px 8px;border-radius:6px;white-space:nowrap}
+.claimed{color:#156148;background:#def2e9}
+.revoked{color:#596562;background:#ecefed}
+#detail{padding:26px}
+#detail h1{margin:5px 0 14px}
+.actions{flex-wrap:wrap;margin-top:20px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);margin:22px 0 8px;padding:16px 0;border-block:1px solid var(--line)}
+.stats b{display:block;font-size:25px;font-variant-numeric:tabular-nums}
+#history{border-top:1px solid var(--line)}
+.record{padding:18px 26px;border-top:1px solid #edf0ee;overflow-wrap:anywhere}
+.record small{margin-top:5px}
+.record button,footer button,nav button{font-size:13px;padding:5px 10px}
+.record .row{flex-wrap:wrap}
+.empty{padding:46px 18px;text-align:center}
+#notice{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);padding:12px 18px;background:#153e38;color:white;border-radius:8px;width:max-content;max-width:90vw}
+#error{color:#a23122;margin-top:8px}
+[hidden]{display:none!important}
+@media(max-width:850px){main{grid-template-columns:1fr;margin:16px auto;gap:14px}#devices{max-height:210px}#detail,.record{padding:16px}header{padding:12px 4vw}.stats small{font-size:12px}}
+</style>
+<header>
+<svg viewBox="0 0 32 34" aria-hidden="true"><path fill="#b6efcd" d="M16 1 31 9 16 17 1 9Z"/><path fill="#fff" d="M1 12 14.5 19.5V33L1 25Z"/><path fill="#71c1a4" d="M31 12 17.5 19.5V33L31 25Z"/></svg>
+<b>T-Cube</b><span>设备与权益</span><button id="logout" hidden>退出</button>
+</header>
+<article id="login">
+<h1>管理员登录</h1><p>管理设备的星穹祈愿次数与收藏图鉴。</p>
+<form id="auth" autocomplete="off">
+<label for="token">管理员 Token</label>
+<input id="token" type="password" required autocomplete="off" placeholder="输入管理服务的访问令牌">
+<button class="primary">进入管理台</button></form>
+<small>当前标签页刷新后保持登录，最长 12 小时。</small>
+</article>
+<main hidden id="workspace">
+<aside>
+<nav><h2>设备 <small id="total"></small></h2><button id="refresh">刷新</button></nav>
+<form id="search"><div class="row"><input id="query" type="search" aria-label="设备标识码" maxlength="32" placeholder="输入完整或部分设备码"><button class="primary">查询</button></div>
+<label><input type="checkbox" id="pending"> 仅看有待领取记录的设备</label></form>
+<div id="devices"></div>
+<footer><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></footer>
+</aside>
+<section>
+<div id="detail"></div>
+<div id="history" hidden>
+<nav><h2>下发记录</h2><select id="filter" aria-label="记录状态"><option value="">全部状态</option><option value="pending">待领取</option><option value="claimed">已领取</option><option value="revoked">已撤销</option></select></nav>
+<div id="records"></div></div>
+</section>
+</main>
+<dialog id="modal">
+<form id="operation">
+<h2 id="title"></h2><code id="target"></code>
+<p id="warning"></p>
+<div id="give"><label for="amount">增加次数（1–100）</label><input type="number" id="amount" min="1" max="100" required value="10"></div>
+<div id="reset">
+<label><input type="checkbox" id="clear"> 同时清零剩余抽卡次数</label>
+<label for="confirm">输入设备码最后 6 位确认</label><input id="confirm" maxlength="6" autocomplete="off">
+</div>
+<div id="memo"><label for="reason">原因（选填）</label><input id="reason" maxlength="200"></div>
+<p role="alert" id="error"></p>
+<div class="actions"><button type="button" id="cancel">取消</button><button id="submit"></button></div>
+</form></dialog>
+<div role="status" id="notice" hidden></div>
+<script nonce="__NONCE__">
+'use strict';
+const $ = id => document.getElementById(id);
+const api = location.pathname === '/manage/' ? '/api/manage/v1/admin/' : '/v1/admin/';
+const statuses = {pending:'待领取',claimed:'已领取',revoked:'已撤销'};
+const platform = id => id.startsWith('TC-M-') ? 'macOS' : 'Windows';
+const stamp = value => value ? new Date(value).toLocaleString('zh-CN',{hour12:false}) : '暂无记录';
+const node = (tag,text,cls='') => {
+    const el = document.createElement(tag);
+    el.className = cls;
+    el.textContent = text;
+    return el;
+};
+function action(text,fn,cls) {
+    const button = node('button',text,cls);
+    button.onclick = fn;
+    return button;
+}
+let token='',offset=0,revision=0,selected=null,timer,busy=false;
+function notify(message) {
+    clearTimeout(timer);
+    $('notice').textContent=message;
+    $('notice').hidden=false;
+    timer=setTimeout(()=>$('notice').hidden=true,5000);
+}
+const sessionKey='tcube.manage.session';
+function logout() {
+    try { sessionStorage.removeItem(sessionKey); } catch {}
+    token='';
+    selected=null;
+    revision++;
+    $('modal').close();
+    $('workspace').hidden=$('logout').hidden=true;
+    $('login').hidden=false;
+    for (const id of ['devices','detail','records']) $(id).replaceChildren();
+    $('search').reset();
+    $('auth').reset();
+    offset=0;
+}
+$('logout').onclick=()=>{
+    const session=token;
+    logout();
+    request('logout',{},session).catch(()=>notify('已退出当前页面，未确认服务端撤销'));
+};
+window.addEventListener('pageshow',event=>{ if(event.persisted) location.reload(); });
+async function request(path,body,credential=token) {
+    const headers={Authorization:'Bearer '+credential};
+    if(body) headers['Content-Type']='application/json';
+    const response=await fetch(api+path,{
+        method:body?'POST':'GET',headers,body:JSON.stringify(body),redirect:'error',
+        signal:AbortSignal.timeout(15000),cache:'no-store'
+    });
+    if ([401,403].includes(response.status)) {
+        if(credential===token) logout();
+        throw Error('令牌无效或登录已过期，请重新登录');
+    }
+    const data=await response.json();
+    if(!response.ok || !data.ok) {
+        const errors={invalid_device_id:'设备码格式或校验位错误',already_claimed:'设备已领取，无法撤销',
+            admin_not_configured:'服务器尚未配置管理员令牌',idempotency_conflict:'请求编号冲突，请先核对记录'};
+        throw Error(errors[data.error] || data.message || '请求失败');
+    }
+    return data;
+}
+function renderRecords() {
+    const records=$('records');
+    records.replaceChildren();
+    for(const g of selected.grants) {
+        if($('filter').value && g.status!==$('filter').value) continue;
+        const item=node('div','','record'), row=node('div','','row');
+        row.append(node('strong',g.type==='draw_tickets'?'抽卡次数 +'+g.amount:
+            '重置图鉴 · '+(g.clearTickets?'清零次数':'保留次数')),node('em',statuses[g.status],g.status));
+        if(g.status==='pending') row.append(action('撤销',()=>openOperation('revoke',g)));
+        item.append(row,node('small',stamp(g.createdAt)+' · '+g.grantId));
+        if(g.reason) item.append(node('p',g.reason));
+        if(g.claimedAt || g.revokedAt) item.append(node('small',statuses[g.status]+' · '+stamp(g.claimedAt || g.revokedAt)));
+        records.append(item);
+    }
+    if(!records.childElementCount) records.append(node('p','暂无符合条件的记录','empty'));
+}
+$('filter').onchange=renderRecords;
+function renderDetail(data) {
+    selected=data;
+    const {deviceId:id,device,summary,grants}=data;
+    const detail=$('detail'), title=node('h1',''), stats=node('div','','stats'), buttons=node('div','','actions');
+    title.append(node('code',id));
+    detail.replaceChildren(node('small',platform(id)+'  /  '+(device?.appVersion || '暂无版本信息')),title,
+        node('p',device?'最近同步请求 · '+stamp(device.lastClaimAt):'设备尚未登记，可提前下发。请核对标识码。'));
+    if(device) detail.append(node('small','首次记录 · '+stamp(device.firstSeenAt)+'　 最近记录 · '+stamp(device.lastSeenAt)));
+    for(const [name,value] of [['待领取记录',grants.filter(g=>g.status==='pending').length],['待领次数',summary.pendingTickets],['累计领取次数',summary.claimedTickets]]) {
+        const cell=node('div','');
+        cell.append(node('small',name),node('b',value));
+        stats.append(cell);
+    }
+    buttons.append(action('＋ 下发抽卡次数',()=>openOperation('draw_tickets'),'primary'),
+        action('重置图鉴',()=>openOperation('reset_collection'),'danger'));
+    detail.append(stats,node('small','次数仅统计服务端发放，设备剩余次数未知。管理员下发也会更新最近记录。'),buttons);
+    $('history').hidden=false;
+    $('filter').value='';
+    renderRecords();
+    for(const button of $('devices').querySelectorAll('button')) button.classList.toggle('selected',button.dataset.id===id);
+}
+async function choose(id) {
+    const version=++revision;
+    selected=null;
+    $('history').hidden=true;
+    $('detail').textContent='正在读取设备…';
+    try {
+        const data=await request('devices/'+encodeURIComponent(id));
+        if(version===revision) renderDetail(data);
+    } catch(e) {
+        if(version===revision) $('detail').textContent=e.message;
+        notify(e.message);
+    }
+}
+const limit=20;
+async function load(preferred, keepTarget=false) {
+    const version=++revision;
+    const q=$('query').value.trim().toUpperCase(), pending=$('pending').checked;
+    const params=new URLSearchParams({q,pending:pending?'1':'0',limit,offset});
+    $('devices').replaceChildren();
+    $('history').hidden=true;
+    $('detail').textContent='正在读取设备…';
+    try {
+        const {devices,total}=await request('devices?'+params);
+        if(version!==revision) return;
+        $('login').hidden=true;
+        $('workspace').hidden=$('logout').hidden=false;
+        $('token').value='';
+        if(!devices.length && offset) { offset=0; return load(preferred); }
+        $('total').textContent='共 '+total+' 台';
+        $('page').textContent=(1+offset/limit)+' / '+Math.max(1,Math.ceil(total/limit));
+        $('prev').disabled=!offset;
+        $('next').disabled=offset+limit>=total;
+        for(const d of devices) {
+            const button=action('',()=>choose(d.deviceId));
+            button.dataset.id=d.deviceId;
+            button.append(node('code',d.deviceId),node('small',platform(d.deviceId)+' · '+(d.appVersion || '版本未知')+
+                (d.pendingCount?'　'+d.pendingCount+' 条待领取':'')));
+            $('devices').append(button);
+        }
+        if(!total) $('devices').append(node('p','没有匹配的设备','empty'));
+        if(keepTarget) return choose(preferred);
+        const id=devices.find(d=>d.deviceId===preferred)?.deviceId || devices[0]?.deviceId;
+        if(id) return choose(id);
+        if(!pending && /^TC-[MW]-.{16}$/.test(q)) return choose(q);
+        $('detail').replaceChildren(node('p','输入完整设备码，可向未登记设备下发。','empty'));
+    } catch(e) {
+        if(version===revision) $('detail').textContent='读取失败，请刷新';
+        notify(e.message);
+    }
+}
+$('auth').onsubmit=async e=>{
+    e.preventDefault();
+    const button=$('auth').querySelector('button');
+    button.disabled=true;
+    const master=$('token').value.trim();
+    $('token').value='';
+    try {
+        const {session}=await request('session',{},master);
+        token=session;
+        try { sessionStorage.setItem(sessionKey,session); }
+        catch { notify('浏览器禁用了会话存储，刷新后需重新登录'); }
+        await load();
+    } catch(error) {
+        notify(error.message);
+    } finally {
+        button.disabled=false;
+    }
+};
+try { token=sessionStorage.getItem(sessionKey) || ''; } catch {}
+if(token) load();
+$('search').onsubmit=e=>{e.preventDefault();offset=0;load();};
+$('pending').onchange=()=>{offset=0;load();};
+$('prev').onclick=()=>{offset-=limit;load();};
+$('next').onclick=()=>{offset+=limit;load();};
+$('refresh').onclick=()=>load(selected?.deviceId);
+$('cancel').onclick=()=>$('modal').close();
+$('modal').oncancel=e=>{if(busy) e.preventDefault();};
+function openOperation(type,grant) {
+    const id=selected.deviceId, revoke=type==='revoke', reset=type==='reset_collection';
+    $('operation').reset();
+    $('title').textContent=revoke?'撤销待领取记录':reset?'重置收藏图鉴':'下发抽卡次数';
+    $('target').textContent=id;
+    $('warning').textContent=revoke?'撤销 '+grant.grantId+'。已被客户端拉取的指令仍可能生效。':
+        reset?'设备领取后将清空收藏、历史、保底和佩戴状态，无法撤回。不补发新手次数。':'设备下次同步时累加，领取后不能撤销。';
+    $('give').hidden=revoke || reset;
+    $('reset').hidden=!reset;
+    $('memo').hidden=revoke;
+    $('error').textContent='';
+    $('submit').textContent=revoke?'确认撤销':reset?'确认重置':'确认下发';
+    $('submit').className=reset || revoke?'danger':'primary';
+    const key=crypto.randomUUID();
+    let payload;
+    $('operation').onsubmit=async e=>{
+        e.preventDefault();
+        if(busy) return;
+        if(reset && $('confirm').value.trim().toUpperCase()!==id.slice(-6)) {
+            $('error').textContent='请按设备码输入最后 6 位，包含连字符';
+            return;
+        }
+        payload ??= revoke?{}:{deviceId:id,type,reason:$('reason').value.trim(),idempotencyKey:key,
+            ...(reset?{clearTickets:$('clear').checked}:{amount:Number($('amount').value)})};
+        busy=true;
+        for(const input of $('operation').querySelectorAll('input,button')) input.disabled=true;
+        $('error').textContent='提交中…';
+        try {
+            const data=await request(revoke?'grants/'+encodeURIComponent(grant.grantId)+'/revoke':'grants',payload);
+            $('modal').close();
+            notify(revoke?'已撤销':data.idempotentReplay?'已确认原记录，未重复下发':'已下发，等待设备领取');
+            offset=0;
+            await load(id,true);
+        } catch(e) {
+            $('error').textContent=e.message+'。如结果不明，请在此重试或核对记录。';
+            $('submit').textContent='重试原请求';
+            if($('modal').open) $('cancel').disabled=$('submit').disabled=false;
+            else notify(e.message);
+        } finally {
+            busy=false;
+        }
+    };
+    for(const el of $('operation').querySelectorAll('input,button')) el.disabled=false;
+    $('amount').disabled=revoke || reset;
+    $('modal').showModal();
+}
+</script>
+</html>
