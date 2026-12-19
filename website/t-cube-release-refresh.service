@@ -12,4 +12,4 @@ PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
 ReadWritePaths=/var/www/t-cube
-TimeoutStartSec=40
+TimeoutStartSec=600

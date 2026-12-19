@@ -33,7 +33,7 @@ test -s "$RELEASE/public/feedback-admin.html"
 test -s "$RELEASE/public/assets/social-preview.jpg"
 test -s "$RELEASE/public/assets/nunito-sans-latin.woff2"
 test -s "$RELEASE/public/assets/roboto-condensed-latin.woff2"
-/usr/local/bin/python3 "$RELEASE/ops/refresh-release.py" --root "$RELEASE/public"
+/usr/local/bin/python3 "$RELEASE/ops/refresh-release.py" --force --root "$RELEASE/public"
 ORIGIN=https://tcube.gd306.cn
 ACTIVE=/var/www/html/t-cube
 BACKUP="/var/backups/t-cube-site/$DEPLOY_ID"

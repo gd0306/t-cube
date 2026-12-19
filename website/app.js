@@ -577,23 +577,14 @@ function showReleaseStatus() {
     }
 }
 
-function validAsset(asset) {
-    try {
-        const url = new URL(asset.url);
-        return url.origin === "https://github.com" &&
-               url.pathname.startsWith("/gd0306/t-cube/releases/download/") &&
-               typeof asset.size === "number" &&
-               asset.size > 0;
-    } catch (_) {
-        return false;
-    }
-}
-
 function applyRelease(data) {
     if (!data || !/^\d+\.\d+\.\d+$/.test(data.version) || !Array.isArray(data.assets)) throw new Error("Invalid release data");
-    const mac = data.assets.find(a => a.name?.endsWith("-macos-arm64.dmg") && validAsset(a));
-    const windows = data.assets.find(a => a.name?.endsWith("-windows-x64-setup.exe") && validAsset(a));
-    const sums = data.assets.find(a => a.name === "SHA256SUMS.txt" && validAsset(a));
+    const findAsset = name => data.assets.find(asset =>
+        asset?.name === name && asset.url === `https://download.gd306.cn/t-cube/${data.version}/${name}` &&
+        Number.isSafeInteger(asset.size) && asset.size > 0);
+    const mac = findAsset(`T-Cube-${data.version}-macos-arm64.dmg`);
+    const windows = findAsset(`T-Cube-${data.version}-windows-x64-setup.exe`);
+    const sums = findAsset("SHA256SUMS.txt");
     if (!mac || !windows || !sums) throw new Error("Incomplete release");
 
     latestVersion = data.version;

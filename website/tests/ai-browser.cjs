@@ -89,7 +89,7 @@ async function run() {
         const html = await fs.readFile(path.join(root, "index.html"), "utf8");
         const links = page.locator("a[data-download], a[data-checksums]");
         for (const asset of release.assets) {
-            const url = `https://github.com/gd0306/t-cube/releases/download/v${release.version}/${asset.name}`;
+            const url = `https://download.gd306.cn/t-cube/${release.version}/${asset.name}`;
             assert.equal(asset.url, url);
             if (asset.name === "SOURCE_COMMIT.txt") continue;
             const count = asset.name === "SHA256SUMS.txt" ? 1 : 2;

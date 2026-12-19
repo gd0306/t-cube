@@ -60,3 +60,9 @@ When working on the maintainer's Mac, install each completed new version into `/
 ## Release Acceptance
 
 When delivering a maintainer-requested published version, a source push and local installation are intermediate steps. Do not report the release complete until both platform installers have been built from the same full commit SHA, the actual packaged apps have been verified, GitHub latest points to the new stable release, and both root READMEs plus `windows/README.md` link to the published files. Verify remote asset sizes and SHA-256 values, `SOURCE_COMMIT.txt`, the release tag, and unauthenticated public downloads. Preserve prior releases and report any incomplete platform or verification limit explicitly. Follow [docs/releasing.md](docs/releasing.md).
+
+## Official website downloads
+
+All agents must use Tencent Cloud COS for every download on the official T-Cube site. Use `https://download.gd306.cn/t-cube/<version>/<filename>` with no leading `v` in the version. Apply this to both languages, static HTML, JavaScript, checksums, source commit metadata and every asset in `release.json`. Never use GitHub download links as a fallback on the site.
+
+Keep publishing GitHub Releases and verifying the repository READMEs as described above. For each release, follow `docs/releasing.md` to upload the four original assets using `scripts/publish-cos.py`. Verify anonymous HTTPS downloads, sizes and SHA-256 against GitHub before updating the site. If verification fails, retain the last verified COS release. Check live links after deployment.
