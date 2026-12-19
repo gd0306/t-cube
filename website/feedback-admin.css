@@ -504,3 +504,20 @@ html[data-theme="light"] .adm-contact-label {
         grid-template-columns: 1fr;
     }
 }
+
+.dl-panel { padding: 20px; min-width: 0; }
+.dl-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dl-tools h2 { margin: 0 auto 0 0; font-size: 17px; }
+.dl-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 20px 0 12px; }
+.dl-grid, #dl-state, .dl-panel th { color: var(--text-secondary); font-size: 13px; }
+.dl-grid strong { display: block; font-size: 25px; margin-top: 4px; color: var(--text-primary); }
+.dl-panel summary { cursor: pointer; color: var(--accent-blue); font-size: 14px; }
+.dl-scroll { overflow-x: auto; }
+.dl-panel table { width: 100%; white-space: nowrap; font-size: 14px; border-collapse: collapse; }
+.dl-panel td, .dl-panel th { padding: 10px 8px; text-align: right; border-bottom: 1px solid var(--border-strong); }
+.dl-panel tr > :nth-child(-n+2) { text-align: left; }
+.dl-panel { font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+    .dl-tools h2 { width: 100%; }
+    .dl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

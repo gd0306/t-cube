@@ -118,13 +118,86 @@
         return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
     }
 
+    const dlKeys = ["recent", "hour", "today", "total"];
+    let dlData = [];
+    let dlTimer, dlRequest;
+
+    function renderDownloads() {
+        const rows = dlData.filter(row =>
+            (!$("#dl-platform").value || row.platform === $("#dl-platform").value) &&
+            (!$("#dl-version").value || row.app_version === $("#dl-version").value));
+        for (const key of dlKeys) {
+            $("#dl-" + key).textContent = rows.reduce((sum, row) => sum + row[key], 0).toLocaleString();
+        }
+        const body = $("#dl-rows");
+        body.replaceChildren();
+        for (const row of rows) {
+            const tr = body.insertRow();
+            tr.insertCell().textContent = "v" + row.app_version;
+            tr.insertCell().textContent = row.platform === "windows" ? "Windows" : "macOS";
+            for (const key of dlKeys) tr.insertCell().textContent = row[key].toLocaleString();
+        }
+        if (!rows.length) {
+            const cell = body.insertRow().insertCell();
+            cell.colSpan = 6;
+            cell.textContent = "暂无下载点击";
+        }
+    }
+
+    async function loadDownloads() {
+        if (document.hidden || $("#admin-app").hidden || dlRequest) return;
+        const request = new AbortController();
+        dlRequest = request;
+        const timeout = setTimeout(() => request.abort(), 10000);
+        try {
+            const res = await fetch(ADMIN_API + "/downloads", { signal: request.signal, cache: "no-store" });
+            if (dlRequest !== request) return;
+            if (res.status === 401) return setAuthenticatedView(false);
+            if (!res.ok) throw new Error();
+            const data = await res.json();
+            if (dlRequest !== request) return;
+            dlData = data.items;
+            const version = $("#dl-version");
+            const previous = version.value;
+            const versions = [...new Set(dlData.map(row => row.app_version))];
+            if (versions.join(",") !== Array.from(version.options).slice(1).map(o => o.value).join(",")) {
+                version.replaceChildren(new Option("全部版本", ""), ...versions.map(v => new Option("v" + v, v)));
+                if (versions.includes(previous)) version.value = previous;
+            }
+            renderDownloads();
+            const time = new Date(data.as_of * 1000).toLocaleTimeString("zh-CN", {timeZone: "Asia/Shanghai"});
+            $("#dl-state").textContent = `北京时间 ${time} 更新 · 每 15 秒刷新 · 仅统计官网按钮点击，不代表下载完成`;
+        } catch {
+            if (dlRequest === request) $("#dl-state").textContent = "刷新失败，当前数据可能已过期。请稍后重试。";
+        } finally {
+            clearTimeout(timeout);
+            if (dlRequest === request) dlRequest = null;
+        }
+    }
+
+    $("#dl-refresh").addEventListener("click", loadDownloads);
+    $("#dl-platform").addEventListener("change", renderDownloads);
+    $("#dl-version").addEventListener("change", renderDownloads);
+    document.addEventListener("visibilitychange", loadDownloads);
+
     function setAuthenticatedView(authed) {
+        clearInterval(dlTimer);
         $("#auth-gate").hidden = authed;
         $("#admin-app").hidden = !authed;
         if (authed) {
+            loadDownloads();
+            dlTimer = setInterval(loadDownloads, 15000);
             requestAnimationFrame(updateThemeIndicator);
             loadItems();
         } else {
+            dlRequest?.abort();
+            dlRequest = null;
+            dlData = [];
+            $("#dl-platform").value = "";
+            $("#dl-version").replaceChildren(new Option("全部版本", ""));
+            $("#dl-rows").replaceChildren();
+            $("#dl-state").textContent = "";
+            for (const key of dlKeys) $("#dl-" + key).textContent = "—";
             clearTimeout(state.searchTimer);
             state.listRequest++;
             state.listLoading = false;

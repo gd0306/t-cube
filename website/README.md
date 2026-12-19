@@ -82,8 +82,25 @@ Future content deployments detect an enabled TLS server, preserve HTTPS metadata
 ### Prepare or upgrade feedback
 
 1. Use Python 3.8+ with PyMySQL installed for `/usr/local/bin/python3` and MySQL with an InnoDB database. For a fresh installation, apply `feedback-schema.sql` to `tcube_feedback` with the local database administrator. Keep a verified database backup before upgrading an existing installation. The API upgrades old schemas on startup under a database lock, adding moderation and reply columns and the associated index without modifying existing feedback, votes, or admin settings.
-2. Create `/etc/t-cube-feedback/env` owned by root with mode `0600`. Set `TCUBE_DB_HOST`, `TCUBE_DB_PORT`, `TCUBE_DB_NAME`, `TCUBE_DB_USER`, `TCUBE_DB_PASSWORD`, and a persistent random `TCUBE_FEEDBACK_SALT` and `TCUBE_ADMIN_SECRET`. For a new console, set `TCUBE_ADMIN_INITIAL_PASSWORD` for first startup. Existing admin credentials and session version are preserved. Keep the feedback service on `127.0.0.1:8788` to match the proxy. Use a dedicated database account with `SELECT`, `INSERT`, `UPDATE`, and `DELETE` on the feedback schema. A legacy schema upgrade also requires `ALTER`, `CREATE`, and `INDEX` during migration; remove those privileges after verification.
+2. Create `/etc/t-cube-feedback/env` owned by root with mode `0600`. Set `TCUBE_DB_HOST`, `TCUBE_DB_PORT`, `TCUBE_DB_NAME`, `TCUBE_DB_USER`, `TCUBE_DB_PASSWORD`, and a persistent random `TCUBE_FEEDBACK_SALT` and `TCUBE_ADMIN_SECRET`. For a new console, set `TCUBE_ADMIN_INITIAL_PASSWORD` for first startup. Existing admin credentials and session version are preserved. Keep the feedback service on `127.0.0.1:8788` to match the proxy. Use a dedicated database account with `SELECT`, `INSERT`, `UPDATE`, and `DELETE` on the feedback schema. The first download statistics migration requires `CREATE`. A legacy schema upgrade also requires `ALTER`, `CREATE`, and `INDEX` during migration; remove those privileges after verification.
 3. Check the active TLS virtual host. For an existing older `/etc/nginx/t-cube-site.conf`, back it up and add the feedback page and `/api/feedback` location blocks from `nginx/t-cube-site-https.conf` inside the HTTPS server only. Preserve its certificate, root, and legacy redirects. Run `nginx -t` before `nginx -s reload`; restore the backup and reload if either check fails. For a fresh origin with no active page yet, stage the HTTPS virtual host with the matching certificate, web root, and legacy-location include before the first deployment. Start the regular deploy once the route is configured.
-4. Verify `/api/feedback/health` returns `{"ok":true,"schema":2}` and `/api/feedback?limit=1` returns a list with `has_more`. Open `/feedback` and sign in to `/feedback-admin` to confirm each view loads. If deploy stops before activation, check `journalctl -u t-cube-feedback.service` and the `feedback-check.err` in the deployment backup for connection, migration, permission, or proxy errors.
+4. Verify `/api/feedback/health` returns `{"ok":true,"schema":3}` and `/api/feedback?limit=1` returns a list with `has_more`. Open `/feedback` and sign in to `/feedback-admin` to confirm each view loads. If deploy stops before activation, check `journalctl -u t-cube-feedback.service` and the `feedback-check.err` in the deployment backup for connection, migration, permission, or proxy errors.
 
 Run the local browser regressions with `node website/tests/feedback-browser.cjs` after installing the Windows workspace's dev dependencies. The test runs a temporary local server, launches Chrome, and mocks feedback responses to check draft retention, search ordering, and pagination.
+
+## Download clicks
+
+The four installer anchors keep their direct COS URLs. Each primary or middle click sends a best-effort JSON POST to `/api/feedback/downloads` without delaying the download. Only the current release in `/var/www/html/t-cube/release.json` (override with `TCUBE_RELEASE_PATH`) and the two supported platforms are accepted. The process rate-limits reports per IP to 120 per minute. The `download_clicks` table stores a random ID per click for deduplication, server Unix seconds, platform and version. It stores no IP, user agent or stable device identifier. Standard server request logs are separate.
+
+Sign in at `/feedback-admin.html` to view and filter counts. The visible page polls the authenticated `GET /api/feedback/admin/downloads` every 15 seconds. Counts cover rolling 5-minute and 1-hour windows, today in Shanghai, and all events since launch. Repeated clicks count separately. Disabled JavaScript, direct COS requests, blocked reports and old tabs on a previous release may be missed. Clicks can be spoofed and do not confirm a transfer or installation. Use COS monitoring for billing alerts.
+
+Future alert queries can use the time index, for example:
+
+```sql
+SELECT platform, app_version, COUNT(*) AS clicks
+FROM download_clicks
+WHERE clicked_at > UNIX_TIMESTAMP() - 300
+GROUP BY platform, app_version;
+```
+
+For integration tests, initialize a fresh disposable MySQL instance bound only to a private socket, apply `feedback-schema.sql` there, then run `python3 website/tests/download-db.py /path/to/test.sock` with PyMySQL installed. The test inserts fixtures. Never point it at production.

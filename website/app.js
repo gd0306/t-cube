@@ -577,6 +577,24 @@ function showReleaseStatus() {
     }
 }
 
+// Keep the native COS navigation independent of analytics, including middle clicks.
+function reportDownload(event) {
+    if (!event.isTrusted || event.defaultPrevented || event.button !== (event.type === "click" ? 0 : 1)) return;
+    const link = event.target.closest("a[data-download]");
+    if (!link) return;
+    const match = link.href.match(/^https:\/\/download\.gd306\.cn\/t-cube\/(\d+\.\d+\.\d+)\//);
+    if (!match) return;
+    const eventId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        byte => byte.toString(16).padStart(2, "0")).join("");
+    fetch("/api/feedback/downloads", {
+        method: "POST", keepalive: true, credentials: "omit",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event_id: eventId, platform: link.dataset.download, version: match[1] })
+    }).catch(() => {});
+}
+document.addEventListener("click", reportDownload);
+document.addEventListener("auxclick", reportDownload);
+
 function applyRelease(data) {
     if (!data || !/^\d+\.\d+\.\d+$/.test(data.version) || !Array.isArray(data.assets)) throw new Error("Invalid release data");
     const findAsset = name => data.assets.find(asset =>

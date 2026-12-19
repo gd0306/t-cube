@@ -125,7 +125,7 @@ site_get() {
 ready=false
 for attempt in {1..15}; do
     if site_get /api/feedback/health > "$BACKUP/feedback-health.json" 2>"$BACKUP/feedback-check.err" &&
-        /usr/local/bin/python3 -c 'import json,sys; data=json.load(sys.stdin); sys.exit(not (data.get("ok") is True and data.get("schema") == 2))' < "$BACKUP/feedback-health.json"; then
+        /usr/local/bin/python3 -c 'import json,sys; data=json.load(sys.stdin); sys.exit(not (data.get("ok") is True and data.get("schema") == 3))' < "$BACKUP/feedback-health.json"; then
         ready=true
         break
     fi

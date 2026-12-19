@@ -97,6 +97,24 @@ async function run() {
             assert.equal(await links.evaluateAll((nodes, target) =>
                 nodes.filter(node => node.href === target).length, url), count);
         }
+        await page.setViewportSize({ width: 1366, height: 860 });
+        const clicks = [];
+        await page.route("**/api/feedback/downloads", route => {
+            clicks.push(route.request().postDataJSON());
+            return route.fulfill({ status: 503 });
+        });
+        await page.route("https://download.gd306.cn/**", route => route.fulfill({
+            headers: { "Content-Disposition": "attachment; filename=test.bin" }, body: "test"
+        }));
+        for (const link of await page.locator("a[data-download]").all()) {
+            const href = await link.getAttribute("href");
+            await Promise.all([page.waitForEvent("download", {timeout: 5000}), page.waitForRequest(href, {timeout: 5000}),
+                page.waitForResponse("**/api/feedback/downloads", {timeout: 5000}), link.click({noWaitAfter: true})]);
+            assert.equal(clicks.at(-1).platform, await link.getAttribute("data-download"));
+            assert.equal(clicks.at(-1).version, release.version);
+        }
+        assert.equal(clicks.length, 4);
+        assert.equal(new Set(clicks.map(c => c.event_id)).size, 4);
         assert.deepEqual(errors, []);
         console.log("AI section, sample, deep links, downloads and layout passed in 20 configurations.");
     } finally {

@@ -24,8 +24,8 @@
     </script>
     <link rel="stylesheet" href="style.css?v=20261201-fb1">
     <link rel="stylesheet" href="feedback.css?v=20261203-fb4">
-    <link rel="stylesheet" href="feedback-admin.css?v=20261201-adm2">
-    <script src="feedback-admin.js?v=20261203-adm2" defer></script>
+    <link rel="stylesheet" href="feedback-admin.css?v=20261220-dl">
+    <script src="feedback-admin.js?v=20261220-dl" defer></script>
 </head>
 <body class="admin-page">
     <!-- Auth Gate -->
@@ -105,6 +105,37 @@
         </header>
 
         <main class="section-wrap adm-main">
+            <section class="fb-glass-card dl-panel" aria-label="官网下载点击">
+                <div class="dl-tools">
+                    <h2>官网下载点击</h2>
+                    <select id="dl-platform" class="adm-inline-select" aria-label="下载平台">
+                        <option value="">全部平台</option>
+                        <option value="windows">Windows</option>
+                        <option value="macos">macOS</option>
+                    </select>
+                    <select id="dl-version" class="adm-inline-select" aria-label="下载版本">
+                        <option value="">全部版本</option>
+                    </select>
+                    <button type="button" class="adm-nav-btn" id="dl-refresh">刷新</button>
+                </div>
+                <div class="dl-grid">
+                    <div>近 5 分钟<strong id="dl-recent">—</strong></div>
+                    <div>近 1 小时<strong id="dl-hour">—</strong></div>
+                    <div>今日<strong id="dl-today">—</strong></div>
+                    <div>累计<strong id="dl-total">—</strong></div>
+                </div>
+                <p id="dl-state" role="status"></p>
+                <details>
+                    <summary>按版本和平台查看</summary>
+                    <div class="dl-scroll">
+                        <table>
+                            <thead><tr><th>版本</th><th>平台</th><th>近 5 分钟</th><th>近 1 小时</th><th>今日</th><th>累计</th></tr></thead>
+                            <tbody id="dl-rows"></tbody>
+                        </table>
+                    </div>
+                </details>
+            </section>
+
             <!-- KPI Row -->
             <section class="adm-kpi-grid" aria-label="反馈统计">
                 <button type="button" class="fb-glass-card adm-kpi-card is-active" data-kpi-status="all">

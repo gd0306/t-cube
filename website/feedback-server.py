@@ -40,7 +40,8 @@ PLATFORM_MAP = {
 VALID_PLATFORMS = ("ALL", "Win", "Mac")
 
 MAX_BODY_BYTES = 32 * 1024
-FEEDBACK_SCHEMA_VERSION = 2
+FEEDBACK_SCHEMA_VERSION = 3
+RELEASE_PATH = os.environ.get("TCUBE_RELEASE_PATH", "/var/www/html/t-cube/release.json")
 SUBMIT_WINDOW_SHORT = 600
 SUBMIT_LIMIT_SHORT = 5
 SUBMIT_WINDOW_LONG = 86400
@@ -125,6 +126,7 @@ class SlidingWindowLimiter:
         return True, 0
 
 
+DOWNLOAD_LIMITER = SlidingWindowLimiter()
 SUBMIT_LIMITER = SlidingWindowLimiter()
 UPVOTE_LIMITER = SlidingWindowLimiter()
 ADMIN_LOGIN_LIMITER = SlidingWindowLimiter()
@@ -193,6 +195,7 @@ def check_feedback_schema(cur: DictCursor) -> None:
         """)
     cur.execute("SELECT feedback_id, voter_hash FROM feedback_upvotes LIMIT 0")
     cur.execute("SELECT config_key, config_value FROM feedback_admin_config LIMIT 0")
+    cur.execute("SELECT event_id, clicked_at, platform, app_version FROM download_clicks LIMIT 0")
 
 
 def migrate_feedback_schema() -> None:
@@ -205,6 +208,19 @@ def migrate_feedback_schema() -> None:
             if cur.fetchone()["acquired"] != 1:
                 raise RuntimeError("Could not acquire feedback schema migration lock")
             cur.execute("SELECT id FROM feedback_items LIMIT 0")
+            cur.execute("SHOW TABLES LIKE 'download_clicks'")
+            if not cur.fetchone():
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS download_clicks (
+                        event_id BINARY(16) NOT NULL,
+                        clicked_at BIGINT UNSIGNED NOT NULL COMMENT 'Server Unix seconds',
+                        platform ENUM('windows','macos') NOT NULL,
+                        app_version VARCHAR(32) CHARACTER SET ascii NOT NULL,
+                        PRIMARY KEY (event_id),
+                        KEY idx_click_time (clicked_at, platform, app_version),
+                        KEY idx_click_release (app_version, platform, clicked_at)
+                    ) ENGINE=InnoDB
+                    """)
             cur.execute("SELECT feedback_id, voter_hash FROM feedback_upvotes LIMIT 0")
             cur.execute("""
                 SELECT COLUMN_NAME FROM information_schema.COLUMNS
@@ -514,6 +530,9 @@ class FeedbackHandler(BaseHTTPRequestHandler):
         if path == "/api/feedback":
             self.handle_list(parse_qs(parsed.query, keep_blank_values=False))
             return
+        if path == "/api/feedback/admin/downloads":
+            self.handle_download_stats()
+            return
         if path == "/api/feedback/admin/session":
             self.handle_admin_session()
             return
@@ -527,6 +546,9 @@ class FeedbackHandler(BaseHTTPRequestHandler):
         path = parsed.path.rstrip("/") or "/"
         if path == "/api/feedback":
             self.handle_create()
+            return
+        if path == "/api/feedback/downloads":
+            self.handle_download_click()
             return
         match = UPVOTE_PATH_RE.match(parsed.path)
         if match:
@@ -860,6 +882,65 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                 conn.close()
 
     # --- Admin endpoints ---
+
+    def handle_download_click(self) -> None:
+        if (self.headers.get("Content-Type", "").split(";")[0] != "application/json"
+                or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+                or self.headers.get("Origin", "https://tcube.gd306.cn") != "https://tcube.gd306.cn"):
+            return self.send_json(403, {"error": "invalid_origin"})
+        allowed, _ = DOWNLOAD_LIMITER.check_and_record(hash_identity(self.client_ip()), [(60, 120)])
+        if not allowed:
+            return self.send_json(429, {"error": "rate_limited"})
+        data, error = self.read_json_body()
+        if error:
+            return self.send_json(error[0], {"error": error[1]})
+        platform = data.get("platform")
+        version = data.get("version")
+        event = data.get("event_id")
+        if (platform not in ("macos", "windows") or not isinstance(version, str)
+                or not re.fullmatch(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}", version)
+                or not isinstance(event, str) or not re.fullmatch(r"[a-f0-9]{32}", event)):
+            return self.send_json(400, {"error": "invalid_click"})
+        try:
+            with open(RELEASE_PATH, encoding="utf-8") as release:
+                if json.load(release)["version"] != version:
+                    return self.send_json(400, {"error": "unknown_release"})
+            with get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        INSERT INTO download_clicks (event_id, clicked_at, platform, app_version)
+                        VALUES (UNHEX(%s), UNIX_TIMESTAMP(), %s, %s)
+                        ON DUPLICATE KEY UPDATE event_id = event_id
+                        """, (event, platform, version))
+                conn.commit()
+        except (OSError, ValueError, KeyError, pymysql.MySQLError):
+            LOGGER.exception("Download click unavailable")
+            return self.send_json(503, {"error": "unavailable"})
+        self.send_json(200, {"ok": True})
+
+    def handle_download_stats(self) -> None:
+        try:
+            with get_connection() as conn:
+                if not self.is_admin_authenticated(conn):
+                    return self.send_json(401, {"error": "unauthorized"})
+                with conn.cursor() as cur:
+                    cur.execute("SELECT UNIX_TIMESTAMP() AS as_of")
+                    now = int(cur.fetchone()["as_of"])
+                    midnight = (now + 28800) // 86400 * 86400 - 28800
+                    cur.execute("""
+                        SELECT platform, app_version, MAX(clicked_at) AS last_click,
+                            COUNT(*) AS total,
+                            COUNT(CASE WHEN clicked_at >= %s THEN 1 END) AS today,
+                            COUNT(CASE WHEN clicked_at > %s THEN 1 END) AS hour,
+                            COUNT(CASE WHEN clicked_at > %s THEN 1 END) AS recent
+                        FROM download_clicks
+                        GROUP BY platform, app_version ORDER BY last_click DESC
+                        """, (midnight, now - 3600, now - 300))
+                    rows = cur.fetchall()
+        except pymysql.MySQLError:
+            LOGGER.exception("Download statistics unavailable")
+            return self.send_json(503, {"error": "unavailable"})
+        self.send_json(200, {"as_of": now, "items": rows})
 
     def handle_admin_session(self) -> None:
         self.send_json(HTTPStatus.OK, {"authenticated": self.is_admin_authenticated()})

@@ -42,6 +42,10 @@ async function run() {
             const offset = Number(url.searchParams.get("offset") || 0);
             const query = url.searchParams.get("q");
             const json = async value => route.fulfill({ json: value });
+            if (url.pathname.endsWith("/admin/downloads")) return json({ as_of: 1700000000, items: [
+                { app_version: "1.0.0", platform: "windows", total: 9, today: 5, hour: 3, recent: 2 },
+                { app_version: "0.9.0", platform: "macos", total: 3, today: 2, hour: 1, recent: 0 }
+            ] });
             if (url.pathname.endsWith("/session")) return json({ authenticated: true });
             if (request.method() === "PATCH") {
                 if (request.postDataJSON().admin_reply !== undefined) {
@@ -101,6 +105,14 @@ async function run() {
         if (process.argv.includes("reply") || process.argv.length === 2) {
             const adminPage = await context.newPage();
             await adminPage.goto(base + "/feedback-admin.html");
+            await adminPage.locator("#dl-total").getByText("12", {exact: true}).waitFor({timeout: 5000});
+            await adminPage.locator("#dl-version").selectOption("1.0.0");
+            assert.equal(await adminPage.locator("#dl-today").textContent(), "5");
+            await adminPage.locator("#dl-platform").selectOption("macos");
+            assert.equal(await adminPage.locator("#dl-total").textContent(), "0");
+            await adminPage.locator("#dl-version").selectOption("");
+            assert.equal(await adminPage.locator("#dl-total").textContent(), "3");
+            console.log("下载统计和平台版本组合筛选通过");
             const replies = adminPage.locator(".adm-reply-textarea");
             await replies.first().fill("尚未保存的回复");
             const refreshed = adminPage.waitForResponse(response => response.url().includes("/admin/items?") && response.request().method() === "GET");
