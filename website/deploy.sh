@@ -5,9 +5,11 @@ TCUBE_SITE_HOST="${TCUBE_SITE_HOST:?Set TCUBE_SITE_HOST to the authorized SSH ta
 DEPLOY_ID="$(date +%Y%m%d-%H%M%S)-$(openssl rand -hex 4)"
 STAGE="$ROOT/.build/website/package-$DEPLOY_ID"
 mkdir -p "$STAGE/public" "$STAGE/ops"
-for file in index.html style.css app.js release.json feedback.html feedback.css feedback.js feedback-admin.html feedback-admin.css feedback-admin.js; do cp "$ROOT/website/$file" "$STAGE/public/$file"; done
+for file in index.html style.css app.js release.json feedback.html feedback.css feedback.js feedback-admin.html admin-devices.js feedback-admin.css feedback-admin.js; do cp "$ROOT/website/$file" "$STAGE/public/$file"; done
 cp -R "$ROOT/website/assets" "$STAGE/public/assets"
 cp "$ROOT/website/refresh-release.py" "$ROOT/website/t-cube-release-refresh.service" "$ROOT/website/t-cube-release-refresh.timer" "$ROOT/website/feedback-server.py" "$ROOT/website/t-cube-feedback.service" "$ROOT/website/feedback-schema.sql" "$STAGE/ops/"
+cp "$ROOT/website/nginx/t-cube-site-https.conf" "$STAGE/ops/t-cube-site.conf"
+cp "$ROOT/server/device-admin/nginx-device-admin.conf" "$STAGE/ops/t-cube-device-admin.conf"
 find "$STAGE/public" -type f -exec chmod 644 {} +
 find "$STAGE/public" -type d -exec chmod 755 {} +
 COPYFILE_DISABLE=1 tar -czf "$STAGE.tar.gz" -C "$STAGE" public ops
@@ -46,6 +48,8 @@ OPS_FILES=(
     /opt/t-cube-feedback/feedback-server.py
     /opt/t-cube-feedback/feedback-schema.sql
     /etc/systemd/system/t-cube-feedback.service
+    /etc/nginx/t-cube-site.conf
+    /etc/nginx/t-cube-device-admin.conf
 )
 
 if ! test -s /etc/t-cube-feedback/env; then
@@ -101,6 +105,7 @@ rollback() {
         previous="$BACKUP/ops/$(basename "$path")"
         if test -e "$previous"; then cp -a "$previous" "$path"; else rm -f "$path"; fi
     done
+    nginx -t && nginx -s reload
     systemctl daemon-reload
     if $feedback_was_active; then systemctl start "$FEEDBACK_SERVICE"; fi
     if $timer_was_active; then systemctl start "$REFRESH_TIMER"; fi
@@ -141,11 +146,29 @@ site_get '/api/feedback?limit=1' | /usr/local/bin/python3 -c 'import json,sys; d
 if test -d "$ACTIVE" && ! test -L "$ACTIVE"; then mv "$ACTIVE" "$BACKUP/previous-directory"; fi
 ln -s "$RELEASE/public" "$ACTIVE.next-$DEPLOY_ID"
 mv -Tf "$ACTIVE.next-$DEPLOY_ID" "$ACTIVE"
+# Only replace the original, known pre-consolidation routes. Preserve custom server edits.
+upgrade_routes() {
+    local name="$1" previous="$2" path="/etc/nginx/$1"
+    if cmp -s "$path" "$RELEASE/ops/$name"; then return; fi
+    if [[ "$(sha256sum "$path" | cut -d ' ' -f 1)" != "$previous" ]]; then
+        echo "Review local edits in $path before applying the admin routes" >&2
+        return 1
+    fi
+    install -m 644 "$RELEASE/ops/$name" "$path"
+}
+upgrade_routes t-cube-site.conf 9a82e0ef16f14ed2eec7e49818f455f7e196d50500444a4be29c2a9268e37f36
+upgrade_routes t-cube-device-admin.conf bdb5dc7384dcd19b4e0ddb4710bc08c4922e6fd61724bb35ccf4fcea753c2fb7
+nginx -t
+nginx -s reload
+for attempt in {1..10}; do
+    if site_get /admin/ > "$BACKUP/feedback-admin.html" && cmp -s "$BACKUP/feedback-admin.html" "$ACTIVE/feedback-admin.html"; then break; fi
+    sleep 1
+done
 site_get / > "$BACKUP/homepage.html"
 cmp "$BACKUP/homepage.html" "$ACTIVE/index.html"
 site_get /feedback.html > "$BACKUP/feedback.html"
 cmp "$BACKUP/feedback.html" "$ACTIVE/feedback.html"
-site_get /feedback-admin.html > "$BACKUP/feedback-admin.html"
+site_get /admin/ > "$BACKUP/feedback-admin.html"
 cmp "$BACKUP/feedback-admin.html" "$ACTIVE/feedback-admin.html"
 HOMEPAGE_AFTER="$(sha256sum /var/www/html/index.html | cut -d ' ' -f 1)"
 test "$HOMEPAGE_BEFORE" = "$HOMEPAGE_AFTER"

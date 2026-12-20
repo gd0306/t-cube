@@ -5,6 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+EnvironmentFile=-/etc/t-cube-manage/env
 EnvironmentFile=/etc/t-cube-feedback/env
 ExecStart=/usr/local/bin/python3 /opt/t-cube-feedback/feedback-server.py
 Restart=always

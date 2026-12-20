@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import hmac
 from http import HTTPStatus
+from http.client import HTTPConnection, HTTPException
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -17,7 +18,7 @@ import signal
 import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import pymysql
 from pymysql.cursors import DictCursor
@@ -524,6 +525,8 @@ class FeedbackHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
+        if parsed.path.startswith("/api/feedback/admin/manage/"):
+            return self.handle_management(parsed)
         if path == "/api/feedback/health":
             self.handle_health()
             return
@@ -544,6 +547,8 @@ class FeedbackHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
+        if parsed.path.startswith("/api/feedback/admin/manage/"):
+            return self.handle_management(parsed)
         if path == "/api/feedback":
             self.handle_create()
             return
@@ -918,6 +923,52 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             return self.send_json(503, {"error": "unavailable"})
         self.send_json(200, {"ok": True})
 
+    def handle_management(self, parsed) -> None:
+        """Expose selected device operations only to the existing website admin."""
+        if not self.is_admin_authenticated():
+            return self.send_json(401, {"error": "unauthorized"})
+        path = parsed.path[len("/api/feedback/admin/manage/"):]
+        payload = None
+        if self.command == "GET":
+            if not re.fullmatch(r"devices(?:/TC-[MW]-(?:[A-Z0-9]{4}-){3}[A-Z0-9])?|grants", path):
+                return self.send_json(404, {"error": "not_found"})
+            if parsed.query:
+                path += "?" + urlencode(parse_qs(parsed.query), doseq=True)
+        else:
+            if not re.fullmatch(r"grants(?:/grt_[a-f0-9]{24}/revoke)?", path):
+                return self.send_json(404, {"error": "not_found"})
+            if (self.headers.get("Origin") != "https://tcube.gd306.cn"
+                    or self.headers.get("X-TCube-Admin") != "1"
+                    or self.headers.get_content_type() != "application/json"):
+                return self.send_json(403, {"error": "invalid_origin"})
+            data, error = self.read_json_body()
+            if error:
+                return self.send_json(error[0], {"error": error[1]})
+            if path == "grants":
+                device = data.get("deviceId")
+                if (not isinstance(device, str) or not device or not data.get("idempotencyKey")
+                        or data.get("type") not in ("draw_tickets", "reset_collection")):
+                    return self.send_json(400, {"error": "invalid_grant"})
+                if data["type"] == "reset_collection" and data.pop("confirmation", None) != device[-6:]:
+                    return self.send_json(400, {"error": "confirmation_required"})
+            payload = json.dumps(data).encode()
+        token = os.environ.get("TCUBE_MANAGE_ADMIN_TOKEN", "").strip()
+        if not token:
+            return self.send_json(503, {"error": "admin_not_configured"})
+        upstream = HTTPConnection("127.0.0.1", int(os.environ.get("TCUBE_MANAGE_PORT", "8790")), timeout=8)
+        try:
+            upstream.request(self.command, "/v1/admin/" + path, payload, {
+                "Authorization": "Bearer " + token, "Content-Type": "application/json",
+            })
+            response = upstream.getresponse()
+            if response.status in (401, 403) or response.status >= 500:
+                return self.send_json(502, {"error": "device_service_unavailable"})
+            self.send_json(response.status, json.loads(response.read()))
+        except (OSError, HTTPException, ValueError):
+            self.send_json(502, {"error": "device_service_unavailable"})
+        finally:
+            upstream.close()
+
     def handle_download_stats(self) -> None:
         try:
             with get_connection() as conn:
@@ -937,10 +988,19 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                         GROUP BY platform, app_version ORDER BY last_click DESC
                         """, (midnight, now - 3600, now - 300))
                     rows = cur.fetchall()
+                    cur.execute("""
+                        SELECT platform, app_version, FLOOR((CAST(clicked_at AS SIGNED) - %s) / 86400) AS day_index,
+                               COUNT(*) AS clicks FROM download_clicks
+                        WHERE clicked_at >= %s AND clicked_at <= %s
+                        GROUP BY platform, app_version, day_index
+                        """, (midnight - 6 * 86400, midnight - 6 * 86400, now))
+                    trend = cur.fetchall()
+                    for point in trend:
+                        point["day_index"] = int(point["day_index"])
         except pymysql.MySQLError:
             LOGGER.exception("Download statistics unavailable")
             return self.send_json(503, {"error": "unavailable"})
-        self.send_json(200, {"as_of": now, "items": rows})
+        self.send_json(200, {"as_of": now, "items": rows, "trend": trend})
 
     def handle_admin_session(self) -> None:
         self.send_json(HTTPStatus.OK, {"authenticated": self.is_admin_authenticated()})

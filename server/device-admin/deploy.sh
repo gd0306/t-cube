@@ -156,8 +156,8 @@ ready=false
 for attempt in {1..15}; do
     if curl -fsS --max-time 5 http://127.0.0.1:8790/v1/health > "$BACKUP/local-health.json" 2>"$BACKUP/health.err" &&
         curl -fsS --max-time 5 --resolve 'tcube.gd306.cn:443:127.0.0.1' https://tcube.gd306.cn/api/manage/v1/health > "$BACKUP/https-health.json" 2>>"$BACKUP/health.err" &&
-        curl -fsS --max-time 5 --resolve 'tcube.gd306.cn:443:127.0.0.1' https://tcube.gd306.cn/manage/ > "$BACKUP/console-check.html" 2>>"$BACKUP/health.err" &&
-        grep -q 'id="login"' "$BACKUP/console-check.html" &&
+        curl -fsS --max-time 5 --resolve 'tcube.gd306.cn:443:127.0.0.1' -L https://tcube.gd306.cn/manage/ > "$BACKUP/console-check.html" 2>>"$BACKUP/health.err" &&
+        grep -q 'id="login-form"' "$BACKUP/console-check.html" &&
         /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(not (d.get("ok") is True and d.get("version") == 1))' < "$BACKUP/https-health.json"; then
         ready=true
         break

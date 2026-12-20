@@ -46,6 +46,7 @@ async function run() {
                 { app_version: "1.0.0", platform: "windows", total: 9, today: 5, hour: 3, recent: 2 },
                 { app_version: "0.9.0", platform: "macos", total: 3, today: 2, hour: 1, recent: 0 }
             ] });
+            if (url.pathname.endsWith("/manage/devices")) return json({ok: true, devices: [], total: 0});
             if (url.pathname.endsWith("/session")) return json({ authenticated: true });
             if (request.method() === "PATCH") {
                 if (request.postDataJSON().admin_reply !== undefined) {
@@ -113,6 +114,7 @@ async function run() {
             await adminPage.locator("#dl-version").selectOption("");
             assert.equal(await adminPage.locator("#dl-total").textContent(), "3");
             console.log("下载统计和平台版本组合筛选通过");
+            await adminPage.locator('.ops-rail a[href="#feedback"]').click();
             const replies = adminPage.locator(".adm-reply-textarea");
             await replies.first().fill("尚未保存的回复");
             const refreshed = adminPage.waitForResponse(response => response.url().includes("/admin/items?") && response.request().method() === "GET");

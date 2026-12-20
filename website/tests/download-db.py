@@ -62,6 +62,8 @@ try:
         db.commit()
     stats = request(200, Cookie=cookie)
     rows = stats["items"]
+    assert sum(p["clicks"] for p in stats["trend"]) == 4
+    assert all(0 <= p["day_index"] <= 6 for p in stats["trend"])
     assert len(rows) == 3
     assert sum(r["total"] for r in rows) == 4
     assert sum(r["hour"] for r in rows) == 3

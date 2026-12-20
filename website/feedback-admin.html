@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <meta name="robots" content="noindex, nofollow">
-    <title>反馈管理后台 — T-Cube</title>
-    <link rel="icon" href="assets/app-icon.png">
+    <title>运营管理后台 — T-Cube</title>
+    <link rel="icon" href="/assets/app-icon.png">
     <script>
         (() => {
             let mode = "system";
@@ -22,20 +22,21 @@
             root.style.colorScheme = resolved;
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=20261201-fb1">
-    <link rel="stylesheet" href="feedback.css?v=20261203-fb4">
-    <link rel="stylesheet" href="feedback-admin.css?v=20261220-dl">
-    <script src="feedback-admin.js?v=20261220-dl" defer></script>
+    <link rel="stylesheet" href="/style.css?v=20261201-fb1">
+    <link rel="stylesheet" href="/feedback.css?v=20261203-fb4">
+    <link rel="stylesheet" href="/feedback-admin.css?v=20261220-ops">
+    <script src="/admin-devices.js?v=20261220-ops" defer></script>
+    <script src="/feedback-admin.js?v=20261220-ops" defer></script>
 </head>
 <body class="admin-page">
     <!-- Auth Gate -->
     <section class="adm-gate-wrap" id="auth-gate">
         <div class="fb-glass-card adm-gate-card">
             <div class="adm-gate-brand">
-                <img src="assets/app-icon.png" alt="" width="44" height="44">
+                <img src="/assets/app-icon.png" alt="" width="44" height="44">
                 <div>
-                    <h1>T-Cube 反馈管理后台</h1>
-                    <p>仅限开发者验证访问 · 支持状态管理与官方回复</p>
+                    <h1>T-Cube 运营管理后台</h1>
+                    <p>设备、权益、下载与用户反馈</p>
                 </div>
             </div>
 
@@ -67,26 +68,31 @@
             </form>
 
             <div class="adm-gate-foot">
-                <a href="feedback.html" class="text-link">← 返回公开反馈页</a>
+                <a href="/feedback.html" class="text-link">← 返回公开反馈页</a>
             </div>
         </div>
     </section>
 
     <!-- Authenticated Console -->
     <div id="admin-app" hidden>
-        <header class="site-header">
-            <div class="nav-inner">
-                <div class="adm-header-left">
-                    <a class="brand" href="feedback-admin.html">
-                        <img src="assets/app-icon.png" alt="" width="28" height="28">
-                        <span>T-Cube</span>
-                    </a>
-                    <span class="adm-badge">Admin</span>
-                </div>
-
-                <div class="nav-actions">
-                    <a class="adm-nav-btn" href="feedback.html" target="_blank" rel="noopener">公开反馈页 ↗</a>
-                    <div class="theme-switcher" role="radiogroup" aria-label="外观主题" data-theme-group>
+        <aside class="ops-rail">
+            <a class="ops-brand" href="#overview"><img src="/assets/app-icon.png" alt="" width="36" height="36">T-Cube <small>运营台</small></a>
+            <nav aria-label="管理导航">
+                <a href="#overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>数据概览</a>
+                <a href="#downloads"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>下载统计</a>
+                <a href="#devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H3z M12 17v4m-5 0h10"/></svg>设备管理</a>
+                <a href="#grants"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z M15 7v2m0 2v2m0 2v2"/></svg>权益管理</a>
+                <a href="#feedback"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4z M8 9h8m-8 4h4"/></svg>用户反馈</a>
+                <a href="#settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h10m5 0h3M7 5h5v4H7z M13 15h5v4h-5z"/></svg>系统设置</a>
+            </nav>
+            <div class="ops-footer">
+                <a href="/" target="_blank" rel="noopener">访问官网 ↗</a>
+                <button type="button" id="btn-logout">退出登录</button>
+            </div>
+        </aside>
+        <main class="adm-main">
+            <div class="ops-heading"><h1 id="ops-heading">数据概览</h1>
+                <div class="theme-switcher" role="radiogroup" aria-label="外观主题" data-theme-group>
                         <span class="theme-indicator" aria-hidden="true"></span>
                         <button type="button" role="radio" aria-checked="true" data-theme-option="system" title="跟随系统" aria-label="跟随系统">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg>
@@ -98,14 +104,14 @@
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
                         </button>
                     </div>
-                    <button type="button" class="adm-nav-btn" id="btn-open-password">修改密码</button>
-                    <button type="button" class="adm-nav-btn adm-nav-danger" id="btn-logout">退出</button>
-                </div>
-            </div>
-        </header>
 
-        <main class="section-wrap adm-main">
-            <section class="fb-glass-card dl-panel" aria-label="官网下载点击">
+            </div>
+            <section class="ops-totals" data-panel="overview">
+                <a href="#devices">设备记录<strong id="ops-devices">—</strong></a>
+                <a href="#grants">待领取设备<strong id="ops-pending">—</strong></a>
+                <a href="#feedback">待处理反馈<strong id="ops-open">—</strong></a>
+            </section>
+            <section data-panel="overview downloads" class="fb-glass-card dl-panel" aria-label="官网下载点击">
                 <div class="dl-tools">
                     <h2>官网下载点击</h2>
                     <select id="dl-platform" class="adm-inline-select" aria-label="下载平台">
@@ -124,6 +130,10 @@
                     <div>今日<strong id="dl-today">—</strong></div>
                     <div>累计<strong id="dl-total">—</strong></div>
                 </div>
+                <div class="ops-trend">
+                    <h3>近七日点击量</h3>
+                    <div id="dl-chart"></div>
+                </div>
                 <p id="dl-state" role="status"></p>
                 <details>
                     <summary>按版本和平台查看</summary>
@@ -136,6 +146,41 @@
                 </details>
             </section>
 
+            <div class="ops-devices" data-panel="devices" hidden>
+                <aside>
+                <nav><h2>设备 <small id="total"></small></h2><button id="refresh">刷新</button></nav>
+                <form id="search"><div class="row"><input id="query" type="search" aria-label="设备标识码" maxlength="32" placeholder="搜索设备码或输入完整码预发"><button class="primary">查询</button></div>
+                <label><input type="checkbox" id="pending"> 仅看待领取设备</label></form>
+                <div id="devices"></div>
+                <footer><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></footer>
+                </aside>
+                <section>
+                <div id="detail"></div>
+                <div id="history" hidden>
+                <nav><h2>下发记录</h2><select id="filter" aria-label="记录状态"><option value="">全部状态</option><option value="pending">待领取</option><option value="claimed">已领取</option><option value="revoked">已撤销</option></select></nav>
+                <div id="records"></div></div>
+                </section>
+
+            </div>
+            <section class="ops-grants fb-glass-card" data-panel="grants" hidden>
+                <div class="dl-tools">
+                    <h2>最近 100 条下发记录</h2>
+                    <select id="ops-status" class="adm-inline-select" aria-label="权益状态">
+                        <option value="">全部状态</option><option value="pending">待领取</option>
+                        <option value="claimed">已领取</option><option value="revoked">已撤销</option>
+                    </select>
+                    <button id="ops-reload">刷新</button>
+                    <a class="primary" href="#devices">选择设备下发</a>
+                </div>
+                <div id="ops-records"></div>
+            </section>
+            <section data-panel="settings" class="ops-settings fb-glass-card" hidden>
+                <h2>管理员账户</h2>
+                <p>修改密码后，其他已登录的会话将失效。</p>
+                <button type="button" class="adm-nav-btn" id="btn-open-password">修改密码</button>
+                <a class="adm-nav-btn" href="/feedback.html" target="_blank" rel="noopener">公开反馈页 ↗</a>
+            </section>
+            <div class="ops-feedback" data-panel="feedback" hidden>
             <!-- KPI Row -->
             <section class="adm-kpi-grid" aria-label="反馈统计">
                 <button type="button" class="fb-glass-card adm-kpi-card is-active" data-kpi-status="all">
@@ -228,7 +273,24 @@
                 <span id="adm-page-number" role="status">第 1 页</span>
                 <button type="button" class="fb-filter-pill" id="adm-next-page">下一页</button>
             </div>
+            </div>
         </main>
+        <div class="ops-actions">
+            <dialog id="modal" aria-labelledby="title">
+            <form id="operation">
+            <h2 id="title"></h2><code id="target"></code>
+            <p id="warning"></p>
+            <div id="give"><label for="amount">增加次数（1–100）</label><input type="number" id="amount" min="1" max="100" required value="10"></div>
+            <div id="reset">
+            <label><input type="checkbox" id="clear"> 同时清零剩余抽卡次数</label>
+            <label for="confirm">输入设备码最后 6 位确认</label><input id="confirm" maxlength="6" autocomplete="off">
+            </div>
+            <div id="memo"><label for="reason">原因（选填）</label><input id="reason" maxlength="200"></div>
+            <p role="alert" id="error"></p>
+            <div class="actions"><button type="button" id="cancel">取消</button><button id="submit"></button></div>
+            </form></dialog>
+            <div role="status" id="notice" hidden></div>
+        </div>
     </div>
 
     <!-- Change Password Modal -->

@@ -118,14 +118,61 @@
         return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
     }
 
+    function navigate() {
+        if ($("#admin-app").hidden) return;
+        const links = $$(".ops-rail nav a");
+        const current = links.find(a => a.hash === location.hash) || links[0];
+        const view = current.hash.slice(1);
+        for (const link of links) {
+            if (link === current) link.setAttribute("aria-current", "page");
+            else link.removeAttribute("aria-current");
+        }
+        $("#ops-heading").textContent = current.textContent;
+        for (const panel of $$("[data-panel]")) {
+            panel.hidden = !panel.dataset.panel.split(" ").includes(view);
+        }
+        $(".dl-panel details").open = view === "downloads";
+        deviceConsole.show(view);
+        $("#notice").hidden = true;
+        if (view === "overview" || view === "downloads") loadDownloads();
+        if (view === "overview" || view === "feedback") loadItems(state.pageOffset);
+        window.scrollTo(0, 0);
+    }
+    window.addEventListener("hashchange", navigate);
+    document.addEventListener("admin-expired", () => setAuthenticatedView(false));
+    window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+    try { sessionStorage.removeItem("tcube.manage.session"); } catch {}
+
+    let dlTrend = [], dlTime = 0;
+    function drawTrend(matches) {
+        const chart = $("#dl-chart");
+        const counts = Array(7).fill(0);
+        for (const point of dlTrend.filter(matches)) counts[point.day_index] += point.clicks;
+        const max = Math.max(1, ...counts);
+        const date = new Intl.DateTimeFormat("zh-CN", {timeZone:"Asia/Shanghai", month:"numeric", day:"numeric"});
+        chart.replaceChildren();
+        counts.forEach((count, i) => {
+            const column = document.createElement("div");
+            const bar = document.createElement("i");
+            const label = document.createElement("small");
+            column.textContent = count.toLocaleString();
+            bar.style.height = (count * 100 / max + 2) + "px";
+            label.textContent = i === 6 ? "今天" : date.format((dlTime - (6-i)*86400)*1000);
+            column.append(bar, label);
+            chart.append(column);
+        });
+    }
+
     const dlKeys = ["recent", "hour", "today", "total"];
     let dlData = [];
     let dlTimer, dlRequest;
 
     function renderDownloads() {
-        const rows = dlData.filter(row =>
+        const matches = row =>
             (!$("#dl-platform").value || row.platform === $("#dl-platform").value) &&
-            (!$("#dl-version").value || row.app_version === $("#dl-version").value));
+            (!$("#dl-version").value || row.app_version === $("#dl-version").value);
+        const rows = dlData.filter(matches);
+        drawTrend(matches);
         for (const key of dlKeys) {
             $("#dl-" + key).textContent = rows.reduce((sum, row) => sum + row[key], 0).toLocaleString();
         }
@@ -145,7 +192,7 @@
     }
 
     async function loadDownloads() {
-        if (document.hidden || $("#admin-app").hidden || dlRequest) return;
+        if (document.hidden || $("#admin-app").hidden || $(".dl-panel").hidden || dlRequest) return;
         const request = new AbortController();
         dlRequest = request;
         const timeout = setTimeout(() => request.abort(), 10000);
@@ -157,6 +204,8 @@
             const data = await res.json();
             if (dlRequest !== request) return;
             dlData = data.items;
+            dlTime = data.as_of;
+            dlTrend = data.trend || [];
             const version = $("#dl-version");
             const previous = version.value;
             const versions = [...new Set(dlData.map(row => row.app_version))];
@@ -185,11 +234,15 @@
         $("#auth-gate").hidden = authed;
         $("#admin-app").hidden = !authed;
         if (authed) {
-            loadDownloads();
+            navigate();
             dlTimer = setInterval(loadDownloads, 15000);
             requestAnimationFrame(updateThemeIndicator);
-            loadItems();
         } else {
+            deviceConsole.clear();
+            $("#password-dialog").close();
+            $("#password-form").reset();
+            dlTrend = [];
+            $("#dl-chart").replaceChildren();
             dlRequest?.abort();
             dlRequest = null;
             dlData = [];
@@ -255,7 +308,6 @@
             }
             $("#login-password").value = "";
             setAuthenticatedView(true);
-            showToast("已登录反馈管理后台");
         } catch (_) {
             showAlert(alertEl, "error", "网络异常，请稍后再试。");
         } finally {
@@ -276,6 +328,7 @@
         const set = (id, v) => { const el = $(id); if (el) el.textContent = String(v ?? 0); };
         set("#kpi-total", stats.total);
         set("#kpi-open", stats.open);
+        set("#ops-open", stats.open);
         set("#kpi-planned", stats.planned);
         set("#kpi-progress", stats.in_progress);
         set("#kpi-done", stats.done);
