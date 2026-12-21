@@ -65,9 +65,29 @@ with DeviceAdminServer(("127.0.0.1", 0), store=store, admin_token=token) as devi
         call("grants", 400, reset)
         call("grants", 201, dict(reset, confirmation=target[-6:]))
         assert len(call("grants?status=pending")["grants"]) == 1
+        # Verify CSRF guard on non-bridge admin mutation endpoints as well.
+        admin_root = f"http://127.0.0.1:{web.server_port}/api/feedback/admin/"
+        for method, endpoint, hdrs, payload in [
+            ("POST", "logout", {"Cookie": cookie}, b""),
+            ("POST", "logout", {"Cookie": cookie, "Origin": "https://other.invalid", "X-TCube-Admin": "1"}, b""),
+            ("DELETE", "items/1", {"Cookie": cookie, "Origin": "https://tcube.gd306.cn"}, None),
+            ("POST", "password", {"Cookie": cookie, "Content-Type": "application/json", "Origin": "https://tcube.gd306.cn"}, b"{}"),
+        ]:
+            try:
+                urlopen(Request(admin_root + endpoint, data=payload, headers=hdrs, method=method))
+                raise AssertionError(f"Expected 403 for {method} {endpoint}")
+            except HTTPError as exc:
+                assert exc.code == 403, (method, endpoint, exc.code)
+        res = urlopen(Request(
+            admin_root + "logout",
+            data=b"",
+            headers={"Cookie": cookie, "Origin": "https://tcube.gd306.cn", "X-TCube-Admin": "1"},
+            method="POST",
+        ))
+        assert res.status == 200
         version = "session-two"
         call("devices", 401)
-        print("Admin bridge permissions, idempotency, grant, revoke, reset and session rotation passed")
+        print("Admin bridge permissions, idempotency, grant, revoke, reset, CSRF guard and session rotation passed")
     finally:
         web.shutdown()
         device.shutdown()

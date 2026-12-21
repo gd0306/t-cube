@@ -5,14 +5,19 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+User=tcube
+Group=tcube
 EnvironmentFile=-/etc/t-cube-manage/env
 ExecStart=/usr/bin/python3 /opt/t-cube-manage/device_admin_server.py
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=full
+ProtectSystem=strict
 ProtectHome=true
+ReadOnlyPaths=/opt/t-cube-manage
+ReadWritePaths=/var/lib/t-cube-manage
+MemoryMax=128M
 
 [Install]
 WantedBy=multi-user.target

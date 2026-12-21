@@ -135,7 +135,8 @@
         deviceConsole.show(view);
         $("#notice").hidden = true;
         if (view === "overview" || view === "downloads") loadDownloads();
-        if (view === "overview" || view === "feedback") loadItems(state.pageOffset);
+        if (view === "overview") loadOverviewFeedbackStats();
+        if (view === "feedback") loadItems(state.pageOffset);
         window.scrollTo(0, 0);
     }
     window.addEventListener("hashchange", navigate);
@@ -146,11 +147,12 @@
     let dlTrend = [], dlTime = 0;
     function drawTrend(matches) {
         const chart = $("#dl-chart");
+        chart.replaceChildren();
+        if (!dlTime) return;
         const counts = Array(7).fill(0);
         for (const point of dlTrend.filter(matches)) counts[point.day_index] += point.clicks;
         const max = Math.max(1, ...counts);
         const date = new Intl.DateTimeFormat("zh-CN", {timeZone:"Asia/Shanghai", month:"numeric", day:"numeric"});
-        chart.replaceChildren();
         counts.forEach((count, i) => {
             const column = document.createElement("div");
             const bar = document.createElement("i");
@@ -242,6 +244,7 @@
             $("#password-dialog").close();
             $("#password-form").reset();
             dlTrend = [];
+            dlTime = 0;
             $("#dl-chart").replaceChildren();
             dlRequest?.abort();
             dlRequest = null;
@@ -294,7 +297,7 @@
             const res = await fetch(`${ADMIN_API}/login`, {
                 method: "POST",
                 credentials: "same-origin",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", "X-TCube-Admin": "1" },
                 body: JSON.stringify({ password: pwd })
             });
             const data = await res.json().catch(() => ({}));
@@ -318,9 +321,30 @@
 
     async function handleLogout() {
         try {
-            await fetch(`${ADMIN_API}/logout`, { method: "POST", credentials: "same-origin" });
+            await fetch(`${ADMIN_API}/logout`, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "X-TCube-Admin": "1" }
+            });
         } catch (_) {}
         setAuthenticatedView(false);
+    }
+
+    async function loadOverviewFeedbackStats() {
+        if ($("#admin-app").hidden) return;
+        const request = ++state.listRequest;
+        try {
+            const res = await fetch(`${ADMIN_API}/items?limit=1&offset=0`, { credentials: "same-origin", cache: "no-store" });
+            if (request !== state.listRequest) return;
+            if (res.status === 401) {
+                setAuthenticatedView(false);
+                return;
+            }
+            if (!res.ok) return;
+            const data = await res.json();
+            if (request !== state.listRequest) return;
+            updateKpis(data.stats);
+        } catch (_) {}
     }
 
     function updateKpis(stats) {
@@ -401,7 +425,7 @@
             const res = await fetch(`${ADMIN_API}/items/${encodeURIComponent(itemId)}`, {
                 method: "PATCH",
                 credentials: "same-origin",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", "X-TCube-Admin": "1" },
                 body: JSON.stringify(patch)
             });
             if (res.status === 401) {
@@ -427,7 +451,8 @@
         try {
             const res = await fetch(`${ADMIN_API}/items/${encodeURIComponent(itemId)}`, {
                 method: "DELETE",
-                credentials: "same-origin"
+                credentials: "same-origin",
+                headers: { "X-TCube-Admin": "1" }
             });
             if (res.status === 401) {
                 setAuthenticatedView(false);
@@ -699,7 +724,7 @@
             const res = await fetch(`${ADMIN_API}/password`, {
                 method: "POST",
                 credentials: "same-origin",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", "X-TCube-Admin": "1" },
                 body: JSON.stringify({
                     current_password: currentPassword,
                     new_password: newPassword

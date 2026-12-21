@@ -114,6 +114,10 @@ rollback() {
 trap rollback EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+if ! id -u tcube >/dev/null 2>&1; then
+    NOLOGIN="$(command -v nologin || echo /sbin/nologin)"
+    useradd --system --no-create-home --shell "$NOLOGIN" tcube
+fi
 install -m 644 "$RELEASE/ops/refresh-release.py" /opt/t-cube-site/refresh-release.py
 install -m 644 "$RELEASE/ops/t-cube-release-refresh.service" /etc/systemd/system/t-cube-release-refresh.service
 install -m 644 "$RELEASE/ops/$REFRESH_TIMER" "/etc/systemd/system/$REFRESH_TIMER"
@@ -146,18 +150,31 @@ site_get '/api/feedback?limit=1' | /usr/local/bin/python3 -c 'import json,sys; d
 if test -d "$ACTIVE" && ! test -L "$ACTIVE"; then mv "$ACTIVE" "$BACKUP/previous-directory"; fi
 ln -s "$RELEASE/public" "$ACTIVE.next-$DEPLOY_ID"
 mv -Tf "$ACTIVE.next-$DEPLOY_ID" "$ACTIVE"
-# Only replace the original, known pre-consolidation routes. Preserve custom server edits.
+# Only replace known repository-managed Nginx route templates. Preserve custom server edits.
 upgrade_routes() {
-    local name="$1" previous="$2" path="/etc/nginx/$1"
+    local name="$1"; shift
+    local path="/etc/nginx/$name"
     if cmp -s "$path" "$RELEASE/ops/$name"; then return; fi
-    if [[ "$(sha256sum "$path" | cut -d ' ' -f 1)" != "$previous" ]]; then
+    local current matched=false
+    current="$(sha256sum "$path" | cut -d ' ' -f 1)"
+    for known in "$@"; do
+        if [[ "$current" == "$known" ]]; then
+            matched=true
+            break
+        fi
+    done
+    if ! $matched; then
         echo "Review local edits in $path before applying the admin routes" >&2
         return 1
     fi
     install -m 644 "$RELEASE/ops/$name" "$path"
 }
-upgrade_routes t-cube-site.conf 9a82e0ef16f14ed2eec7e49818f455f7e196d50500444a4be29c2a9268e37f36
-upgrade_routes t-cube-device-admin.conf bdb5dc7384dcd19b4e0ddb4710bc08c4922e6fd61724bb35ccf4fcea753c2fb7
+upgrade_routes t-cube-site.conf \
+    9a82e0ef16f14ed2eec7e49818f455f7e196d50500444a4be29c2a9268e37f36 \
+    760fa172ff9bbb6eb2fd2dff423e110de01b72535db72a338c595fafd54eac01
+upgrade_routes t-cube-device-admin.conf \
+    bdb5dc7384dcd19b4e0ddb4710bc08c4922e6fd61724bb35ccf4fcea753c2fb7 \
+    bf3185852884a13698233a467612a2e2ec2d90cdc61d731eefe885e5ad780c51
 nginx -t
 nginx -s reload
 for attempt in {1..10}; do

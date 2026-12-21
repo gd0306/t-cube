@@ -1,6 +1,8 @@
 import type { RemoteCollectibleGrant } from '../shared/device-identity';
 
 export const DEFAULT_MANAGE_BASE_URL = 'https://tcube.gd306.cn/api/manage';
+export const MAX_APPLIED_GRANT_IDS_PER_CLAIM = 500;
+export const MAX_ACK_GRANT_IDS_PER_REQUEST = 200;
 
 export interface DeviceGrantClient {
     claim(
@@ -46,13 +48,16 @@ export class HttpDeviceGrantClient implements DeviceGrantClient {
         appVersion: string | undefined,
         appliedGrantIds: readonly string[],
     ): Promise<RemoteCollectibleGrant[]> {
+        const boundedApplied = appliedGrantIds.length > MAX_APPLIED_GRANT_IDS_PER_CLAIM
+            ? appliedGrantIds.slice(-MAX_APPLIED_GRANT_IDS_PER_CLAIM)
+            : [...appliedGrantIds];
         const body = await this.postJson<{
             ok?: boolean;
             grants?: RemoteCollectibleGrant[];
         }>('/v1/client/claim', {
             deviceId,
             appVersion: appVersion ?? null,
-            appliedGrantIds: [...appliedGrantIds],
+            appliedGrantIds: boundedApplied,
         });
         if (!body || body.ok !== true || !Array.isArray(body.grants)) {
             throw new Error('权益服务返回了无法解析的数据。');
@@ -62,10 +67,13 @@ export class HttpDeviceGrantClient implements DeviceGrantClient {
 
     async ack(deviceId: string, grantIds: readonly string[]): Promise<void> {
         if (grantIds.length === 0) return;
-        await this.postJson('/v1/client/ack', {
-            deviceId,
-            grantIds: [...grantIds],
-        });
+        for (let i = 0; i < grantIds.length; i += MAX_ACK_GRANT_IDS_PER_REQUEST) {
+            const batch = grantIds.slice(i, i + MAX_ACK_GRANT_IDS_PER_REQUEST);
+            await this.postJson('/v1/client/ack', {
+                deviceId,
+                grantIds: batch,
+            });
+        }
     }
 
     private async postJson<T = unknown>(endpointPath: string, payload: unknown): Promise<T> {

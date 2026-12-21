@@ -522,4 +522,40 @@ struct CollectibleModelTests {
         #expect(model.grantSyncStatus?.contains("已重置图鉴") == true)
         #expect(await mockClient.ackedGrantIDs.last == ["grt_remote_reset", "grt_remote_topup"])
     }
+
+    @Test @MainActor func syncRemoteGrantsCapsClaimAppliedIDsTo500AndBatchesAckTo200() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let store = CollectibleStore(url: fileURL, ledger: TestEntitlementLedger())
+        let historical = (0..<520).map { index in
+            RemoteCollectibleGrant(grantId: String(format: "grt_old_%04d", index), type: "draw_tickets", amount: 1)
+        }
+        _ = try store.applyRemoteGrants(historical)
+
+        let incoming = (0..<205).map { index in
+            RemoteCollectibleGrant(grantId: String(format: "grt_new_%04d", index), type: "draw_tickets", amount: 1)
+        }
+        let mockClient = MockDeviceGrantClient()
+        await mockClient.setPending(incoming)
+
+        let model = CollectibleModel(
+            store: store,
+            deviceID: "TC-M-AQD5-N770-KYT3-N",
+            grantClient: mockClient
+        )
+        let added = await model.syncRemoteGrants(silent: true)
+        #expect(added == 205)
+        #expect(model.state.appliedGrantIds.count == 725)
+
+        let sentClaim = await mockClient.lastClaimAppliedIDs
+        #expect(sentClaim.count == 500)
+        #expect(sentClaim.first == "grt_old_0020")
+        #expect(sentClaim.last == "grt_old_0519")
+
+        let ackBatches = await mockClient.ackedGrantIDs
+        #expect(ackBatches.map(\.count) == [200, 5])
+        #expect(ackBatches.flatMap { $0 }.count == 205)
+    }
 }

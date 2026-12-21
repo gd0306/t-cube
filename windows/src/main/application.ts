@@ -585,7 +585,8 @@ export class LauncherHost {
             }
 
             const client = this.services.deviceGrantClient;
-            const appliedBefore = currentSnap.state.appliedGrantIds ?? [];
+            const rawApplied = currentSnap.state.appliedGrantIds ?? [];
+            const appliedBefore = rawApplied.length > 500 ? rawApplied.slice(-500) : rawApplied;
             const grants = await client.claim(deviceId, this.services.appVersion, appliedBefore);
             const applyResult = await this.trackPersistence(store.applyRemoteGrants(grants));
             const decorated = this.decorateCollectibleSnapshot(applyResult.snapshot);
@@ -595,8 +596,9 @@ export class LauncherHost {
                 ...applyResult.newlyAppliedGrantIds,
                 ...grants.map(g => g.grantId).filter(id => appliedSet.has(id)),
             ])];
-            if (ackIds.length > 0) {
-                await client.ack(deviceId, ackIds).catch(() => undefined);
+            for (let i = 0; i < ackIds.length; i += 200) {
+                const batch = ackIds.slice(i, i + 200);
+                await client.ack(deviceId, batch).catch(() => undefined);
             }
 
             if (applyResult.didResetCollection) {

@@ -48,18 +48,20 @@ try:
     request(401)
     assert request(200, Cookie=cookie)["items"] == []
     click = dict(event_id="a"*32, platform="windows", version=version)
+    request(403, click)
     request(403, click, Origin="https://example.org")
-    request(400, dict(click, platform="linux"))
-    request(400, dict(click, version="999.999.999"))
-    request(200, click)
-    request(200, click)
-    request(200, dict(click, event_id="b"*32, platform="macos"))
+    request(400, dict(click, platform="linux"), Origin="https://tcube.gd306.cn")
+    request(400, dict(click, version="999.999.999"), Origin="https://tcube.gd306.cn")
+    request(200, click, Origin="https://tcube.gd306.cn")
+    request(200, click, Origin="https://tcube.gd306.cn")
+    request(200, dict(click, event_id="b"*32, platform="macos"), Origin="https://tcube.gd306.cn")
     with api.get_connection() as db:
         with db.cursor() as cur:
             for id_char, age in [("c", 600), ("d", 90000)]:
                 cur.execute("INSERT INTO download_clicks VALUES (UNHEX(%s),UNIX_TIMESTAMP()-%s,'windows','0.0.1')",
                             (id_char*32, age))
         db.commit()
+    api.invalidate_download_stats_cache()
     stats = request(200, Cookie=cookie)
     rows = stats["items"]
     assert sum(p["clicks"] for p in stats["trend"]) == 4

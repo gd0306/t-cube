@@ -40,6 +40,10 @@ BACKUP="/var/backups/t-cube-manage/$DEPLOY_ID"
 INCOMING="$BACKUP/incoming"
 mkdir -p "$INCOMING" /opt/t-cube-manage /var/lib/t-cube-manage /etc/t-cube-manage
 chmod 700 /etc/t-cube-manage
+if ! id -u tcube >/dev/null 2>&1; then
+    NOLOGIN="$(command -v nologin || echo /sbin/nologin)"
+    useradd --system --no-create-home --shell "$NOLOGIN" tcube
+fi
 tar -xzf "$ARCHIVE" -C "$INCOMING"
 test -s "$INCOMING/device_admin_server.py"
 test -s "$INCOMING/console.html"
@@ -147,6 +151,8 @@ mv -Tf "$TARGET_UNIT.next-$DEPLOY_ID" "$TARGET_UNIT"
 install -m 644 "$INCOMING/nginx-device-admin.conf" "$TARGET_NGINX.next-$DEPLOY_ID"
 mv -Tf "$TARGET_NGINX.next-$DEPLOY_ID" "$TARGET_NGINX"
 
+chown -R tcube:tcube /var/lib/t-cube-manage
+chmod 750 /var/lib/t-cube-manage
 nginx -t
 systemctl daemon-reload
 systemctl restart "$SERVICE_NAME"
@@ -156,6 +162,7 @@ ready=false
 for attempt in {1..15}; do
     if curl -fsS --max-time 5 http://127.0.0.1:8790/v1/health > "$BACKUP/local-health.json" 2>"$BACKUP/health.err" &&
         curl -fsS --max-time 5 --resolve 'tcube.gd306.cn:443:127.0.0.1' https://tcube.gd306.cn/api/manage/v1/health > "$BACKUP/https-health.json" 2>>"$BACKUP/health.err" &&
+        test "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 --resolve 'tcube.gd306.cn:443:127.0.0.1' https://tcube.gd306.cn/api/manage/v1/admin/devices)" = "404" &&
         curl -fsS --max-time 5 --resolve 'tcube.gd306.cn:443:127.0.0.1' -L https://tcube.gd306.cn/manage/ > "$BACKUP/console-check.html" 2>>"$BACKUP/health.err" &&
         grep -q 'id="login-form"' "$BACKUP/console-check.html" &&
         /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(not (d.get("ok") is True and d.get("version") == 1))' < "$BACKUP/https-health.json"; then

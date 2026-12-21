@@ -49,6 +49,7 @@ async function run() {
             if (url.pathname.endsWith("/manage/devices")) return json({ok: true, devices: [], total: 0});
             if (url.pathname.endsWith("/session")) return json({ authenticated: true });
             if (request.method() === "PATCH") {
+                assert.equal(request.headers()["x-tcube-admin"], "1");
                 if (request.postDataJSON().admin_reply !== undefined) {
                     replyStarted.finish();
                     await replyComplete.ready;
@@ -62,7 +63,10 @@ async function run() {
                 return json({ item: item(3, "已发送") });
             }
             if (url.pathname.endsWith("/admin/items")) {
-                return json({ items: offset ? [item(101)] : [item(1), item(2)], has_more: offset === 0 });
+                const limit = Number(url.searchParams.get("limit") || 100);
+                const stats = { total: 2, open: 2, planned: 0, in_progress: 0, done: 0, replied: 0, with_contact: 0, hidden: 0 };
+                if (limit === 1) return json({ items: [item(1)], stats, has_more: true });
+                return json({ items: offset ? [item(101)] : [item(1), item(2)], stats, has_more: offset === 0 });
             }
             if (query === "旧搜索") {
                 previousSearch.finish();
@@ -107,6 +111,7 @@ async function run() {
             const adminPage = await context.newPage();
             await adminPage.goto(base + "/feedback-admin.html");
             await adminPage.locator("#dl-total").getByText("12", {exact: true}).waitFor({timeout: 5000});
+            await adminPage.locator("#ops-open").getByText("2", {exact: true}).waitFor({timeout: 5000});
             await adminPage.locator("#dl-version").selectOption("1.0.0");
             assert.equal(await adminPage.locator("#dl-today").textContent(), "5");
             await adminPage.locator("#dl-platform").selectOption("macos");

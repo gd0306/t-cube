@@ -36,6 +36,8 @@ enum DeviceGrantClientError: Error, LocalizedError, Equatable {
 /// HTTPS client targeting the T-Cube device-admin service (`/api/manage`).
 struct HTTPDeviceGrantClient: DeviceGrantClientProtocol {
     static let defaultBaseURLString = "https://tcube.gd306.cn/api/manage"
+    static let maxAppliedGrantIDsPerClaim = 500
+    static let maxAckGrantIDsPerRequest = 200
 
     private struct ClaimRequest: Encodable {
         let deviceId: String
@@ -90,10 +92,13 @@ struct HTTPDeviceGrantClient: DeviceGrantClientProtocol {
         appliedGrantIDs: [String]
     ) async throws -> [RemoteCollectibleGrant] {
         let endpoint = try endpointURL(path: "v1/client/claim")
+        let boundedApplied = appliedGrantIDs.count > Self.maxAppliedGrantIDsPerClaim
+            ? Array(appliedGrantIDs.suffix(Self.maxAppliedGrantIDsPerClaim))
+            : appliedGrantIDs
         let payload = ClaimRequest(
             deviceId: deviceID,
             appVersion: appVersion,
-            appliedGrantIds: appliedGrantIDs
+            appliedGrantIds: boundedApplied
         )
         let data = try await postJSON(url: endpoint, body: payload)
         guard let decoded = try? JSONDecoder().decode(ClaimResponse.self, from: data), decoded.ok else {
@@ -105,8 +110,14 @@ struct HTTPDeviceGrantClient: DeviceGrantClientProtocol {
     func ack(deviceID: String, grantIDs: [String]) async throws {
         guard !grantIDs.isEmpty else { return }
         let endpoint = try endpointURL(path: "v1/client/ack")
-        let payload = AckRequest(deviceId: deviceID, grantIds: grantIDs)
-        _ = try await postJSON(url: endpoint, body: payload)
+        var index = 0
+        while index < grantIDs.count {
+            let end = min(index + Self.maxAckGrantIDsPerRequest, grantIDs.count)
+            let batch = Array(grantIDs[index..<end])
+            let payload = AckRequest(deviceId: deviceID, grantIds: batch)
+            _ = try await postJSON(url: endpoint, body: payload)
+            index = end
+        }
     }
 
     private func endpointURL(path: String) throws -> URL {

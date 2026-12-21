@@ -5,6 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+User=tcube
+Group=tcube
 EnvironmentFile=-/etc/t-cube-manage/env
 EnvironmentFile=/etc/t-cube-feedback/env
 ExecStart=/usr/local/bin/python3 /opt/t-cube-feedback/feedback-server.py
@@ -13,7 +15,10 @@ RestartSec=3
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/t-cube-feedback
 ReadWritePaths=/tmp
+MemoryMax=256M
 
 [Install]
 WantedBy=multi-user.target

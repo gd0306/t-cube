@@ -580,6 +580,7 @@ function showReleaseStatus() {
 // Keep the native COS navigation independent of analytics, including middle clicks.
 function reportDownload(event) {
     if (!event.isTrusted || event.defaultPrevented || event.button !== (event.type === "click" ? 0 : 1)) return;
+    if (!(event.target instanceof Element)) return;
     const link = event.target.closest("a[data-download]");
     if (!link) return;
     const match = link.href.match(/^https:\/\/download\.gd306\.cn\/t-cube\/(\d+\.\d+\.\d+)\//);

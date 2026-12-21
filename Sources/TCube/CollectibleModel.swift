@@ -279,7 +279,10 @@ final class CollectibleModel: ObservableObject {
 
         let currentDeviceID = deviceID
         let currentAppVersion = appVersionProvider()
-        let currentAppliedIDs = state.appliedGrantIds
+        let rawAppliedIDs = state.appliedGrantIds
+        let currentAppliedIDs = rawAppliedIDs.count > HTTPDeviceGrantClient.maxAppliedGrantIDsPerClaim
+            ? Array(rawAppliedIDs.suffix(HTTPDeviceGrantClient.maxAppliedGrantIDsPerClaim))
+            : rawAppliedIDs
         let client = grantClient
         let targetStore = store
 
@@ -321,8 +324,12 @@ final class CollectibleModel: ObservableObject {
                     applyResult.newlyAppliedGrantIds +
                     grants.map(\.grantId).filter { applyResult.state.appliedGrantIds.contains($0) }
                 )).sorted()
-                if !ackIDs.isEmpty {
-                    try? await client.ack(deviceID: currentDeviceID, grantIDs: ackIDs)
+                var ackIndex = 0
+                while ackIndex < ackIDs.count {
+                    let ackEnd = min(ackIndex + HTTPDeviceGrantClient.maxAckGrantIDsPerRequest, ackIDs.count)
+                    let batch = Array(ackIDs[ackIndex..<ackEnd])
+                    try? await client.ack(deviceID: currentDeviceID, grantIDs: batch)
+                    ackIndex = ackEnd
                 }
 
                 if applyResult.didResetCollection && applyResult.addedTickets > 0 {

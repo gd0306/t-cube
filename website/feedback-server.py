@@ -43,6 +43,8 @@ VALID_PLATFORMS = ("ALL", "Win", "Mac")
 MAX_BODY_BYTES = 32 * 1024
 FEEDBACK_SCHEMA_VERSION = 3
 RELEASE_PATH = os.environ.get("TCUBE_RELEASE_PATH", "/var/www/html/t-cube/release.json")
+ADMIN_ALLOWED_ORIGIN = "https://tcube.gd306.cn"
+DOWNLOAD_STATS_CACHE_TTL = 5.0
 SUBMIT_WINDOW_SHORT = 600
 SUBMIT_LIMIT_SHORT = 5
 SUBMIT_WINDOW_LONG = 86400
@@ -131,6 +133,33 @@ DOWNLOAD_LIMITER = SlidingWindowLimiter()
 SUBMIT_LIMITER = SlidingWindowLimiter()
 UPVOTE_LIMITER = SlidingWindowLimiter()
 ADMIN_LOGIN_LIMITER = SlidingWindowLimiter()
+
+_RELEASE_CACHE_LOCK = threading.Lock()
+_RELEASE_CACHE: Tuple[str, int, int, str] = ("", -1, -1, "")
+
+_DOWNLOAD_STATS_LOCK = threading.Lock()
+_DOWNLOAD_STATS_CACHE: Tuple[float, Optional[Dict[str, Any]]] = (0.0, None)
+
+
+def get_current_release_version() -> str:
+    global _RELEASE_CACHE
+    path_str = os.fspath(RELEASE_PATH)
+    st = os.stat(path_str)
+    with _RELEASE_CACHE_LOCK:
+        cached_path, cached_mtime, cached_size, cached_version = _RELEASE_CACHE
+        if cached_path == path_str and cached_mtime == st.st_mtime_ns and cached_size == st.st_size:
+            return cached_version
+    with open(path_str, encoding="utf-8") as release:
+        version = str(json.load(release)["version"])
+    with _RELEASE_CACHE_LOCK:
+        _RELEASE_CACHE = (path_str, st.st_mtime_ns, st.st_size, version)
+    return version
+
+
+def invalidate_download_stats_cache() -> None:
+    global _DOWNLOAD_STATS_CACHE
+    with _DOWNLOAD_STATS_LOCK:
+        _DOWNLOAD_STATS_CACHE = (0.0, None)
 
 
 def get_connection() -> pymysql.connections.Connection:
@@ -441,6 +470,14 @@ class FeedbackHandler(BaseHTTPRequestHandler):
     def is_https_request(self) -> bool:
         proto = self.headers.get("X-Forwarded-Proto", "").strip().lower()
         return proto == "https"
+
+    def is_valid_admin_mutation(self, require_json: bool = True) -> bool:
+        if (self.headers.get("Origin") != ADMIN_ALLOWED_ORIGIN
+                or self.headers.get("X-TCube-Admin") != "1"):
+            return False
+        if require_json and self.headers.get_content_type() != "application/json":
+            return False
+        return True
 
     def build_session_cookie_header(self, token: str, clear: bool = False) -> str:
         parts = [
@@ -889,9 +926,9 @@ class FeedbackHandler(BaseHTTPRequestHandler):
     # --- Admin endpoints ---
 
     def handle_download_click(self) -> None:
-        if (self.headers.get("Content-Type", "").split(";")[0] != "application/json"
+        if (self.headers.get_content_type() != "application/json"
                 or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
-                or self.headers.get("Origin", "https://tcube.gd306.cn") != "https://tcube.gd306.cn"):
+                or self.headers.get("Origin") != ADMIN_ALLOWED_ORIGIN):
             return self.send_json(403, {"error": "invalid_origin"})
         allowed, _ = DOWNLOAD_LIMITER.check_and_record(hash_identity(self.client_ip()), [(60, 120)])
         if not allowed:
@@ -907,9 +944,8 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                 or not isinstance(event, str) or not re.fullmatch(r"[a-f0-9]{32}", event)):
             return self.send_json(400, {"error": "invalid_click"})
         try:
-            with open(RELEASE_PATH, encoding="utf-8") as release:
-                if json.load(release)["version"] != version:
-                    return self.send_json(400, {"error": "unknown_release"})
+            if get_current_release_version() != version:
+                return self.send_json(400, {"error": "unknown_release"})
             with get_connection() as conn:
                 with conn.cursor() as cur:
                     cur.execute("""
@@ -918,6 +954,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                         ON DUPLICATE KEY UPDATE event_id = event_id
                         """, (event, platform, version))
                 conn.commit()
+            invalidate_download_stats_cache()
         except (OSError, ValueError, KeyError, pymysql.MySQLError):
             LOGGER.exception("Download click unavailable")
             return self.send_json(503, {"error": "unavailable"})
@@ -937,9 +974,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
         else:
             if not re.fullmatch(r"grants(?:/grt_[a-f0-9]{24}/revoke)?", path):
                 return self.send_json(404, {"error": "not_found"})
-            if (self.headers.get("Origin") != "https://tcube.gd306.cn"
-                    or self.headers.get("X-TCube-Admin") != "1"
-                    or self.headers.get_content_type() != "application/json"):
+            if not self.is_valid_admin_mutation(require_json=True):
                 return self.send_json(403, {"error": "invalid_origin"})
             data, error = self.read_json_body()
             if error:
@@ -970,10 +1005,16 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             upstream.close()
 
     def handle_download_stats(self) -> None:
+        global _DOWNLOAD_STATS_CACHE
         try:
             with get_connection() as conn:
                 if not self.is_admin_authenticated(conn):
                     return self.send_json(401, {"error": "unauthorized"})
+                now_mono = time.monotonic()
+                with _DOWNLOAD_STATS_LOCK:
+                    cached_at, cached_payload = _DOWNLOAD_STATS_CACHE
+                    if cached_payload is not None and (now_mono - cached_at) < DOWNLOAD_STATS_CACHE_TTL:
+                        return self.send_json(200, cached_payload)
                 with conn.cursor() as cur:
                     cur.execute("SELECT UNIX_TIMESTAMP() AS as_of")
                     now = int(cur.fetchone()["as_of"])
@@ -985,8 +1026,9 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                             COUNT(CASE WHEN clicked_at > %s THEN 1 END) AS hour,
                             COUNT(CASE WHEN clicked_at > %s THEN 1 END) AS recent
                         FROM download_clicks
+                        WHERE clicked_at <= %s
                         GROUP BY platform, app_version ORDER BY last_click DESC
-                        """, (midnight, now - 3600, now - 300))
+                        """, (midnight, now - 3600, now - 300, now))
                     rows = cur.fetchall()
                     cur.execute("""
                         SELECT platform, app_version, FLOOR((CAST(clicked_at AS SIGNED) - %s) / 86400) AS day_index,
@@ -997,15 +1039,21 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                     trend = cur.fetchall()
                     for point in trend:
                         point["day_index"] = int(point["day_index"])
+                payload = {"as_of": now, "items": rows, "trend": trend}
+                with _DOWNLOAD_STATS_LOCK:
+                    _DOWNLOAD_STATS_CACHE = (time.monotonic(), payload)
         except pymysql.MySQLError:
             LOGGER.exception("Download statistics unavailable")
             return self.send_json(503, {"error": "unavailable"})
-        self.send_json(200, {"as_of": now, "items": rows, "trend": trend})
+        self.send_json(200, payload)
 
     def handle_admin_session(self) -> None:
         self.send_json(HTTPStatus.OK, {"authenticated": self.is_admin_authenticated()})
 
     def handle_admin_login(self) -> None:
+        if not self.is_valid_admin_mutation(require_json=True):
+            self.send_json(HTTPStatus.FORBIDDEN, {"error": "invalid_origin"})
+            return
         ip_hash = hash_identity("admin-login:" + self.client_ip())
         allowed, retry_after = ADMIN_LOGIN_LIMITER.check_only(
             ip_hash, [(ADMIN_LOGIN_WINDOW, ADMIN_LOGIN_LIMIT)]
@@ -1056,6 +1104,9 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                 conn.close()
 
     def handle_admin_logout(self) -> None:
+        if not self.is_valid_admin_mutation(require_json=False):
+            self.send_json(HTTPStatus.FORBIDDEN, {"error": "invalid_origin"})
+            return
         self.send_json(
             HTTPStatus.OK,
             {"ok": True},
@@ -1063,6 +1114,9 @@ class FeedbackHandler(BaseHTTPRequestHandler):
         )
 
     def handle_admin_change_password(self) -> None:
+        if not self.is_valid_admin_mutation(require_json=True):
+            self.send_json(HTTPStatus.FORBIDDEN, {"error": "invalid_origin"})
+            return
         conn = None
         try:
             conn = get_connection()
@@ -1236,6 +1290,9 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                 conn.close()
 
     def handle_admin_update_item(self, item_id: int) -> None:
+        if not self.is_valid_admin_mutation(require_json=True):
+            self.send_json(HTTPStatus.FORBIDDEN, {"error": "invalid_origin"})
+            return
         conn = None
         try:
             conn = get_connection()
@@ -1332,6 +1389,9 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                 conn.close()
 
     def handle_admin_delete_item(self, item_id: int) -> None:
+        if not self.is_valid_admin_mutation(require_json=False):
+            self.send_json(HTTPStatus.FORBIDDEN, {"error": "invalid_origin"})
+            return
         conn = None
         try:
             conn = get_connection()

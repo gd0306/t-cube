@@ -348,3 +348,49 @@ test('a reset gives exactly one independent draw even when the ticket balance is
         await rm(dir, { recursive: true, force: true });
     }
 });
+
+test('HttpDeviceGrantClient caps claim appliedGrantIds to 500 and batches ack requests to 200', async () => {
+    let lastClaimApplied: string[] = [];
+    const ackBatches: number[] = [];
+
+    const server = http.createServer((req, res) => {
+        const chunks: Buffer[] = [];
+        req.on('data', chunk => chunks.push(chunk));
+        req.on('end', () => {
+            const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+            if (req.method === 'POST' && req.url === '/v1/client/claim') {
+                lastClaimApplied = Array.isArray(body.appliedGrantIds) ? body.appliedGrantIds : [];
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ ok: true, grants: [] }));
+                return;
+            }
+            if (req.method === 'POST' && req.url === '/v1/client/ack') {
+                const ids: string[] = Array.isArray(body.grantIds) ? body.grantIds : [];
+                ackBatches.push(ids.length);
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ ok: true, acked: ids.length }));
+                return;
+            }
+            res.writeHead(404);
+            res.end();
+        });
+    });
+
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const client = new HttpDeviceGrantClient(`http://127.0.0.1:${address.port}`);
+    try {
+        const applied = Array.from({ length: 520 }, (_, i) => `grt_old_${String(i).padStart(4, '0')}`);
+        await client.claim('TC-W-6P4A-HZF9-DHX7-E', '0.28.0', applied);
+        assert.equal(lastClaimApplied.length, 500);
+        assert.equal(lastClaimApplied[0], 'grt_old_0020');
+        assert.equal(lastClaimApplied[499], 'grt_old_0519');
+
+        const toAck = Array.from({ length: 205 }, (_, i) => `grt_new_${String(i).padStart(4, '0')}`);
+        await client.ack('TC-W-6P4A-HZF9-DHX7-E', toAck);
+        assert.deepEqual(ackBatches, [200, 5]);
+    } finally {
+        await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+});
