@@ -14,17 +14,22 @@ final class LifecycleController: NSObject, ObservableObject {
     @Published private(set) var automaticallyChecksForUpdates = false
 
     let reminder: ReleaseReminderModel
+    let inAppUpdater: InAppUpdater?
     private var reminderObserver: AnyCancellable?
+    var onRequestOpenSettings: (() -> Void)?
 
     init(reminder: ReleaseReminderModel? = nil,
+         inAppUpdater: InAppUpdater? = nil,
          loginService: (any LoginItemServicing)? = nil,
          loginDefaults: UserDefaults = .standard,
          isInstalledApplication: Bool? = nil) {
         self.loginService = loginService ?? SMAppService.mainApp
         self.loginStartupPolicy = LoginItemStartupPolicy(defaults: loginDefaults)
-        self.isInstalledApplication = isInstalledApplication ?? LoginItemStartupPolicy.isInstalledApplication(
+        let resolvedInstalled = isInstalledApplication ?? LoginItemStartupPolicy.isInstalledApplication(
             bundleURL: Bundle.main.bundleURL, bundleIdentifier: Bundle.main.bundleIdentifier,
             executableURL: Bundle.main.executableURL)
+        self.isInstalledApplication = resolvedInstalled
+        let useReminderOnly = reminder != nil && inAppUpdater == nil
         if let reminder { self.reminder = reminder }
         else {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
@@ -35,14 +40,45 @@ final class LifecycleController: NSObject, ObservableObject {
                     return true
                 })
         }
+        var createdUpdater: InAppUpdater?
+        if let inAppUpdater {
+            createdUpdater = inAppUpdater
+        } else if !useReminderOnly {
+            createdUpdater = nil // initialized below after super.init
+        }
+        self.inAppUpdater = createdUpdater
         super.init()
-        reminderObserver = Publishers.CombineLatest3(self.reminder.$enabled, self.reminder.$isChecking, self.reminder.$preferencesHealthy)
-            .sink { [weak self] enabled, checking, healthy in
-                guard let self, self.updaterController == nil else { return }
-                self.automaticallyChecksForUpdates = enabled
-                self.canCheckForUpdates = healthy && !checking
-            }
+        if self.inAppUpdater == nil, !useReminderOnly {
+            let updater = InAppUpdater(
+                isInstalledApp: resolvedInstalled,
+                onRequestOpenSettings: { [weak self] in self?.onRequestOpenSettings?() }
+            )
+            self.defaultInAppUpdater = updater
+        }
+        if let activeUpdater = self.effectiveInAppUpdater {
+            reminderObserver = Publishers.CombineLatest(activeUpdater.$automaticChecksEnabled, activeUpdater.$phase)
+                .sink { [weak self] enabled, phase in
+                    guard let self, self.updaterController == nil else { return }
+                    self.automaticallyChecksForUpdates = enabled
+                    switch phase {
+                    case .checking, .downloading, .verifying, .installing:
+                        self.canCheckForUpdates = false
+                    default:
+                        self.canCheckForUpdates = true
+                    }
+                }
+        } else {
+            reminderObserver = Publishers.CombineLatest3(self.reminder.$enabled, self.reminder.$isChecking, self.reminder.$preferencesHealthy)
+                .sink { [weak self] enabled, checking, healthy in
+                    guard let self, self.updaterController == nil else { return }
+                    self.automaticallyChecksForUpdates = enabled
+                    self.canCheckForUpdates = healthy && !checking
+                }
+        }
     }
+
+    private var defaultInAppUpdater: InAppUpdater?
+    var effectiveInAppUpdater: InAppUpdater? { inAppUpdater ?? defaultInAppUpdater }
 
     private var updaterController: SPUStandardUpdaterController?
     private var activationObserver: NSObjectProtocol?
@@ -81,7 +117,11 @@ final class LifecycleController: NSObject, ObservableObject {
             publicKey: Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String
         )
         updateIssue = configuration.issue
-        guard updateIssue == nil else { reminder.start(); return }
+        guard updateIssue == nil else {
+            if let updater = effectiveInAppUpdater { updater.start() }
+            else { reminder.start() }
+            return
+        }
         let controller = SPUStandardUpdaterController(
             startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil
         )
@@ -92,7 +132,8 @@ final class LifecycleController: NSObject, ObservableObject {
             controller.updater.publisher(for: \.automaticallyChecksForUpdates).assign(to: &$automaticallyChecksForUpdates)
         } catch {
             updateIssue = "无法启动更新检查：\(error.localizedDescription)"
-            reminder.start()
+            if let updater = effectiveInAppUpdater { updater.start() }
+            else { reminder.start() }
         }
     }
 
@@ -136,11 +177,19 @@ final class LifecycleController: NSObject, ObservableObject {
 
     func setAutomaticallyChecksForUpdates(_ enabled: Bool) {
         if let updaterController { updaterController.updater.automaticallyChecksForUpdates = enabled }
+        else if let updater = effectiveInAppUpdater { updater.setAutomaticChecksEnabled(enabled) }
         else { reminder.setEnabled(enabled) }
     }
 
     func checkForUpdates() {
         guard let updaterController, canCheckForUpdates else {
+            if let updater = effectiveInAppUpdater {
+                guard !updater.isBusy else { return }
+                Task { [weak updater] in
+                    await updater?.checkForUpdates(userInitiated: true)
+                }
+                return
+            }
             guard canCheckForUpdates else { return }
             Task { [weak self] in
                 guard let self else { return }
@@ -162,6 +211,7 @@ final class LifecycleController: NSObject, ObservableObject {
     }
 
     func stop() {
+        effectiveInAppUpdater?.stop()
         reminder.stop()
         if let activationObserver { NotificationCenter.default.removeObserver(activationObserver) }
         activationObserver = nil

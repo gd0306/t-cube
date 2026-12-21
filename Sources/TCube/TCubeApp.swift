@@ -197,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clipboardSync.start()
         controlHoldSettings.onSummonShortcutChange = { [weak self] in self?.configureSummonHotKey() }
         configureSummonHotKey()
+        lifecycle.onRequestOpenSettings = { [weak self] in self?.showEditor(selectingPage: .lifecycle) }
         lifecycle.start()
         accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { _ = self?.surface.resumeRendering() }

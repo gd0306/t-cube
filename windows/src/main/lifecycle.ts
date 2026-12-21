@@ -4,6 +4,7 @@ import { LoginStartupController, LoginPreferenceStore, type LoginItemAdapter } f
 import type { LifecycleBridge, LifecycleState } from '../shared/maintenance';
 import { atomicWrite } from '../core/configuration-archive';
 import { ReleaseReminderController, ReminderStore, fetchLatestRelease } from './release-reminder';
+import { SignedInAppUpdaterController } from './in-app-updater';
 
 export const RELEASE_URL = 'https://github.com/gd0306/t-cube/releases';
 export function updatePolicy(platform: string, packaged: boolean, publishers: string[]): { enabled: boolean; status: string } {
@@ -102,7 +103,7 @@ export class LifecycleController implements LifecycleBridge {
     openReleasePage() { return this.options.openReleasePage(); }
 }
 /** Electron is loaded here, leaving policy and preferences testable without a desktop session. */
-export type LifecycleService = LifecycleController | ReleaseReminderController;
+export type LifecycleService = LifecycleController | ReleaseReminderController | SignedInAppUpdaterController;
 export async function createLifecycleService(loginAdapter?: LoginItemAdapter): Promise<LifecycleService> {
     const { app, dialog, shell, powerMonitor } = await import('electron');
     const loginStore = new LoginPreferenceStore(join(app.getPath('userData'), 'login-startup.json'));
@@ -129,12 +130,38 @@ export async function createLifecycleService(loginAdapter?: LoginItemAdapter): P
     if (!publisher) {
         const suspend = () => controller.pause();
         const resume = () => { void controller.resume().catch(() => controller.pause()); };
-        const controller = new ReleaseReminderController({ platform: process.platform, packaged: app.isPackaged, version: app.getVersion(),
-            store: new ReminderStore(join(app.getPath('userData'), 'release-reminder.json')),
-            getLogin: () => login.enabled, setLogin: enabled => login.setEnabled(enabled), getLoginStatus: () => login.status,
-            fetchRelease: fetchLatestRelease,
-            notify: async release => (await dialog.showMessageBox({ type: 'info', title: 'T-Cube 新版本', message: `发现新版本 ${release.version}`, detail: '可前往 GitHub 发布页查看说明并手动下载。', buttons: ['查看发布页', '稍后'], defaultId: 1, cancelId: 1 })).response === 0,
-            open: url => shell.openExternal(url),
+        const controller = new SignedInAppUpdaterController({
+            platform: process.platform,
+            packaged: app.isPackaged,
+            version: app.getVersion(),
+            userDataDir: app.getPath('userData'),
+            executablePath: process.execPath,
+            getLogin: () => login.enabled,
+            setLogin: enabled => login.setEnabled(enabled),
+            getLoginStatus: () => login.status,
+            confirmDownload: async manifest => {
+                const sizeMB = (manifest.windows.size / 1_048_576).toFixed(1);
+                return (await dialog.showMessageBox({
+                    type: 'info',
+                    title: 'T-Cube 新版本',
+                    message: `发现 T-Cube 新版本 v${manifest.version}`,
+                    detail: `安装包约 ${sizeMB} MB，已通过 Ed25519 签名验证。点击「立即更新」将在应用内高速下载并校验，完成后一键重启升级。`,
+                    buttons: ['立即更新', '稍后'],
+                    defaultId: 0,
+                    cancelId: 1,
+                })).response === 0;
+            },
+            confirmInstall: async manifest => (await dialog.showMessageBox({
+                type: 'question',
+                title: '重启并安装更新',
+                message: `T-Cube v${manifest.version} 已准备就绪`,
+                detail: '安装包已通过 Ed25519 签名与 SHA-256 校验。点击「立即重启并更新」将静默安装并自动重启新版，本地配置与收藏数据会完整保留。',
+                buttons: ['立即重启并更新', '稍后重启'],
+                defaultId: 0,
+                cancelId: 1,
+            })).response === 0,
+            openUrl: url => shell.openExternal(url),
+            quitApp: () => app.quit(),
             onDispose: () => { powerMonitor.removeListener('suspend', suspend); powerMonitor.removeListener('resume', resume); },
         });
         powerMonitor.on('suspend', suspend); powerMonitor.on('resume', resume);

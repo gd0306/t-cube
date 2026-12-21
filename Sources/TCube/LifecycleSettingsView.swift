@@ -20,7 +20,11 @@ struct LifecycleSettingsView: View {
                 Button("打开系统登录项设置…") { controller.openLoginSettings() }
             }
             if !controller.updatesAvailable {
-                ReleaseReminderSettingsView(model: controller.reminder, check: controller.checkForUpdates, openReleases: controller.openReleases)
+                if let updater = controller.effectiveInAppUpdater {
+                    InAppUpdateSettingsView(updater: updater)
+                } else {
+                    ReleaseReminderSettingsView(model: controller.reminder, check: controller.checkForUpdates, openReleases: controller.openReleases)
+                }
             } else {
                 Section("软件更新") {
                     Toggle("自动检查新版本", isOn: Binding(
@@ -47,6 +51,92 @@ struct LifecycleSettingsView: View {
         .formStyle(.grouped)
             .scrollContentBackground(.hidden)
         .onAppear { controller.start() }
+    }
+}
+
+private struct InAppUpdateSettingsView: View {
+    @ObservedObject var updater: InAppUpdater
+
+    var body: some View {
+        Section("应用内更新") {
+            Toggle("自动检查新版本", isOn: Binding(
+                get: { updater.automaticChecksEnabled },
+                set: { updater.setAutomaticChecksEnabled($0) }
+            ))
+            Text("从官方高速镜像检查经 Ed25519 签名的更新清单，下载并校验 SHA-256 后一键重启完成升级。")
+                .font(.callout).foregroundStyle(.secondary)
+
+            HStack {
+                Text("当前版本 v\(updater.currentVersion.description)")
+                    .font(.callout)
+                if let manifest = updater.phase.manifest {
+                    Text("→ 最新版本 v\(manifest.version.description)")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.blue)
+                }
+            }
+
+            if case .downloading(_, let received, let total) = updater.phase, total > 0 {
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: Double(received), total: Double(total))
+                    let pct = Int((Double(received) / Double(total) * 100.0).rounded())
+                    let recMB = String(format: "%.1f", Double(received) / 1_048_576.0)
+                    let totMB = String(format: "%.1f", Double(total) / 1_048_576.0)
+                    Text("已下载 \(recMB) MB / \(totMB) MB（\(pct)%）")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            } else if case .verifying = updater.phase {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在校验安装包 SHA-256…").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+
+            Text(updater.statusText)
+                .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+
+            if let date = updater.lastCheckedAt {
+                Text("上次检查：\(date.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 10) {
+                switch updater.phase {
+                case .available(let manifest):
+                    Button("下载更新 v\(manifest.version.description)") {
+                        updater.startDownload()
+                    }
+                    .buttonStyle(.borderedProminent)
+                case .downloading:
+                    Button("取消下载") {
+                        updater.cancelDownload()
+                    }
+                case .readyToInstall(let manifest, _):
+                    Button("重启并安装 v\(manifest.version.description)") {
+                        updater.installReadyUpdate()
+                    }
+                    .buttonStyle(.borderedProminent)
+                case .installing:
+                    Button("正在安装…") {}
+                        .disabled(true)
+                default:
+                    Button(updater.phase == .checking ? "正在检查…" : "检查更新") {
+                        Task { await updater.checkForUpdates(userInitiated: true) }
+                    }
+                    .disabled(updater.isBusy)
+                }
+
+                if case .available = updater.phase {
+                    Button("重新检查") {
+                        Task { await updater.checkForUpdates(userInitiated: true) }
+                    }
+                }
+                Button("官网下载页…") {
+                    updater.openDownloadPage()
+                }
+            }
+        }
     }
 }
 

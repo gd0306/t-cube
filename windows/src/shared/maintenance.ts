@@ -11,7 +11,7 @@ export interface MaintenanceBridge {
     repairLauncher(request: { face: Face; slot: number }): Promise<void>;
     revealBackups(): Promise<void>;
 }
-export interface LifecycleState { updateMode?: 'reminder'; checksSupported?: boolean; latestVersion?: string; isChecking?: boolean; loginEnabled: boolean; loginSupported: boolean; automaticUpdates: boolean; updatesEnabled: boolean; status: string; version: string; updateReady: boolean; releaseURL: string }
+export interface LifecycleState { updateMode?: 'reminder' | 'in-app'; checksSupported?: boolean; latestVersion?: string; isChecking?: boolean; isDownloading?: boolean; downloadProgress?: number | null; canDownload?: boolean; loginEnabled: boolean; loginSupported: boolean; automaticUpdates: boolean; updatesEnabled: boolean; status: string; version: string; updateReady: boolean; releaseURL: string }
 export interface LifecycleBridge {
     getLifecycleState(): Promise<LifecycleState>;
     setLoginEnabled(enabled: boolean): Promise<LifecycleState>;
