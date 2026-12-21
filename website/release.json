@@ -1,31 +1,31 @@
 {
-  "version": "0.28.0",
-  "publishedAt": "2026-12-18T19:07:02Z",
-  "refreshedAt": "2026-12-19T17:31:44.602687+00:00",
+  "version": "0.29.0",
+  "publishedAt": "2026-12-21T07:54:21Z",
+  "refreshedAt": "2026-12-21T08:00:00+00:00",
   "assets": [
     {
-      "name": "T-Cube-0.28.0-macos-arm64.dmg",
-      "url": "https://download.gd306.cn/t-cube/0.28.0/T-Cube-0.28.0-macos-arm64.dmg",
-      "size": 8513620,
-      "sha256": "9301f69e2a999c936696832e510c2a9616dd656b9c06a290f9843bddfab1ddd5"
+      "name": "T-Cube-0.29.0-macos-arm64.dmg",
+      "url": "https://download.gd306.cn/t-cube/0.29.0/T-Cube-0.29.0-macos-arm64.dmg",
+      "size": 8632088,
+      "sha256": "44368ec3b68eac7693eb4e162d962332b31bcbaad6ecb9d0b5b9b9c8cfa3f706"
     },
     {
-      "name": "T-Cube-0.28.0-windows-x64-setup.exe",
-      "url": "https://download.gd306.cn/t-cube/0.28.0/T-Cube-0.28.0-windows-x64-setup.exe",
-      "size": 127462858,
-      "sha256": "88cfc5ab9612ffa0cf08b1a129a4d763c661c2b342d43f7db08dbc6bde7aa28b"
+      "name": "T-Cube-0.29.0-windows-x64-setup.exe",
+      "url": "https://download.gd306.cn/t-cube/0.29.0/T-Cube-0.29.0-windows-x64-setup.exe",
+      "size": 127468782,
+      "sha256": "3496738780de29f0ba30e0f4a69d685c742c353cb2ee4a43e5844d1d6a039792"
     },
     {
       "name": "SHA256SUMS.txt",
-      "url": "https://download.gd306.cn/t-cube/0.28.0/SHA256SUMS.txt",
+      "url": "https://download.gd306.cn/t-cube/0.29.0/SHA256SUMS.txt",
       "size": 198,
-      "sha256": "fc6ae7703668c7a2d663e99372755230a6f369333393993d185f42f3cfea1a7f"
+      "sha256": "dfe8b91950b92eb638db84feeb92dee670d9d56d8f569f536974b5db777879b5"
     },
     {
       "name": "SOURCE_COMMIT.txt",
-      "url": "https://download.gd306.cn/t-cube/0.28.0/SOURCE_COMMIT.txt",
+      "url": "https://download.gd306.cn/t-cube/0.29.0/SOURCE_COMMIT.txt",
       "size": 41,
-      "sha256": "c5949b759d5c1ee638673c95c026ed7a5cb0ecfe43b9404ed9a87cc31002d8ce"
+      "sha256": "53270dc29b011b9339a8921aac3b73d61bd403050a0dc8a7db1d20b0dfbfbbf0"
     }
   ]
 }

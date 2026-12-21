@@ -32,16 +32,16 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.28.0` | [T-Cube-0.28.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.28.0/T-Cube-0.28.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.28.0` | [T-Cube-0.28.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.28.0/T-Cube-0.28.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
+| **macOS** | `0.29.0` | [T-Cube-0.29.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.29.0/T-Cube-0.29.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.29.0` | [T-Cube-0.29.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.29.0/T-Cube-0.29.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - `0.28.0` adds five collectible tiers, a theme gallery and Star-Dome draws. Windows restores mouse input after closing an expanded face or revealing the cube from the screen edge. The installer offers launch at sign-in and launch now.
+> - `0.29.0` adds zero-certificate in-app one-click updates on both macOS and Windows (Ed25519-signed manifest + Tencent COS downloads + streaming SHA-256 verification + automatic restart upgrade), caps reward-sync ID batches, and hardens the operations console.
 > - The three starter draws are granted once per device. Reinstalling does not grant them again.
 > - When you launch Analyze Log or Incident Brief from a cube slot, review the text and remove secrets before sending it to your model.
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.28.0).
-> - Quit T-Cube before upgrading. Your existing settings are preserved. Applying an AI work face replaces the selected face name and its four slots after confirmation.
-> - See the [release verification record](docs/verification/2026-12-19-0.28.0-release.md).
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.29.0).
+> - Quit T-Cube before upgrading to `0.29.0`; future versions can update in place inside the app. Your existing settings are preserved. Applying an AI work face replaces the selected face name and its four slots after confirmation.
+> - See the [release verification record](docs/verification/2026-12-21-0.29.0-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
@@ -176,7 +176,7 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 - **Idle Power Saving**: Pauses 3D rendering and flowing light while the cube is stationary (defaults to enabled on macOS). When active, equipped or previewed sci-fi collectibles also freeze strictly at `0 Hz` (zero Metal or WebGL frame submissions) once the `3.4`-second awakening finishes.
 - **Resource Reuse**: Unchanged textures are cached across refreshes, empty faces allocate no texture atlases, and Windows application-picker icon retention is strictly bounded. On macOS, hidden or occluded cubes defer theme texture updates until shown, applying only the latest theme. Collectible 3D shells are created lazily only when equipped or previewed, reuse shared base meshes and shaders across repeated theme switches without leaks, and release GPU resources when hidden or returned to classic Glass/Slime; the gacha modal stays embedded inside Settings so Windows retains zero idle settings renderer processes.
 - **Modular Settings & Rolling Backups**: macOS has seven pages (**Cube Entries**, **Appearance**, **Desktop & Performance**, **AI Assistant**, **Cross-Device Sync**, **Configuration & Backup**, **Startup & Updates**); Windows has eight (splitting **Appearance & Themes**, **Interaction & Placement**, and **Performance**, plus **AI Assistant** and **Cross-Device Sync**). Changes save immediately on most pages (while **Cross-Device Sync** applies via an explicit **Save Configuration** action), and local configuration backups automatically retain the latest 10 snapshots with per-backup deletion.
-- **Lightweight Release Reminders**: Anonymous 6-hour check for GitHub Releases (opt-in, default off) with a one-minute manual-check cooldown, opening the release page for manual download.
+- **In-App Signed Updates (macOS / Windows)**: Checks a signed Tencent COS update manifest every 6 hours (enabled by default, toggleable in **Startup & Updates**) or on demand, verifies the Ed25519 signature against a pinned public key, downloads the installer with live progress and streaming SHA-256 verification, and restarts to upgrade in place while preserving local settings and collectibles.
 - **Login Startup**: Enabled by default on first install. Windows installers built from this branch let you choose launch at login and immediate launch separately on the final page. On macOS, the app must be installed in `/Applications` to register a login item; running `build/T-Cube.app` directly cannot enable it. Turn it off in settings; the choice is remembered across restarts. System approval requirements and disabled login items are respected.
 
 ---
@@ -248,7 +248,7 @@ open /Applications/T-Cube.app
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.28.0.dmg
+open build/T-Cube-0.29.0.dmg
 ```
 
 ### Windows (Electron + Three.js)

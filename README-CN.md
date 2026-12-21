@@ -32,16 +32,16 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.28.0` | [T-Cube-0.28.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.28.0/T-Cube-0.28.0-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.28.0` | [T-Cube-0.28.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.28.0/T-Cube-0.28.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
+| **macOS** | `0.29.0` | [T-Cube-0.29.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.29.0/T-Cube-0.29.0-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.29.0` | [T-Cube-0.29.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.29.0/T-Cube-0.29.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - `0.28.0` 新增五档收藏主题、主题图鉴和星穹祈愿。Windows 修复了关闭展开面及从屏幕边缘恢复后鼠标按键失效的问题，安装完成时可选择开机自启和立即启动。
+> - `0.29.0` 新增 macOS 与 Windows 双端应用内一键更新（内置 Ed25519 公钥验签 + 腾讯云 COS 高速下载 + 流式 SHA-256 校验 + 一键重启替换升级），加固了权益同步批量上限与后台安全路由。
 > - 首次领取的 3 次祈愿机会保存在本机，重装不会重复发放。
 > - 从立方体打开「分析日志」或「故障通报」时，请先核对原文，删去密钥等敏感信息，再发送给所选模型。
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.28.0)。
-> - 升级前请退出 T-Cube，已有配置会保留。套用 AI 工作面时，确认后会替换所选面的名称和四个入口。
-> - 详见[发布验证记录](docs/verification/2026-12-19-0.28.0-release.md)。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.29.0)。
+> - 首次升级到 `0.29.0` 前请退出 T-Cube，已有配置会保留；升级后支持在应用内直接更新并重启。套用 AI 工作面时，确认后会替换所选面的名称和四个入口。
+> - 详见[发布验证记录](docs/verification/2026-12-21-0.29.0-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。
@@ -176,7 +176,7 @@
 - **静置低功耗模式**：立方体静置时自动暂停 3D 渲染管线与光效循环（macOS 默认开启），大幅节省能耗。开启后，佩戴或预览的科幻收藏主题在 `3.4` 秒觉醒动画结束进入静置时同样严格冻结在 `0 Hz`（零 Metal / WebGL 帧提交）。
 - **纹理按需复用**：未更改的图标纹理跨刷新复用，空白面不分配多余图集显存，Windows 应用选择器对图标缓存进行严格上限保护。macOS 在立方体隐藏或被遮挡时延后主题纹理更新，重新显示时只应用最新主题。收藏主题 3D 实体仅在佩戴或预览时懒创建，连续切换主题复用共享网格与着色管线无泄漏，隐藏或切回经典玻璃／史莱姆时立即释放 GPU 资源；抽卡仪式与主题图鉴弹窗均内嵌在设置窗口中，Windows 端闲置时仍不保留额外渲染进程。
 - **模块化设置与滚动备份**：macOS 分为 7 页（「立方体入口」「外观」「桌面与性能」「AI 助手」「跨设备同步」「配置与备份」「启动与更新」），Windows 分为 8 页（拆分「外观与主题」「交互与位置」「性能」并包含「AI 助手」与「跨设备同步」）。大多数设置修改即时保存（「跨设备同步」需点击**保存配置**显式应用），本地配置备份自动滚动保留最近 10 份并支持单条删除。
-- **轻量版本更新提醒**：支持匿名每 6 小时检查 GitHub Releases 稳定版本（默认关闭，需用户主动开启），提供 1 分钟防刷冷却，一键跳转发布页。
+- **双端应用内一键更新（Ed25519 + COS）**：每 6 小时自动检查腾讯云 COS 上的签名更新清单（默认开启，可在「启动与更新」中关闭或随时手动检查），使用客户端内置 Ed25519 公钥验签并流式校验安装包 SHA-256，下载完成后点击「重启并安装」即可自动替换并拉起新版本，保留全部本地配置与收藏。
 - **开机自启**：首次安装默认开启。用本分支构建的 Windows 安装包可在完成页分别选择「开机自启 T-Cube」和「立即启动 T-Cube」。macOS 必须先将应用安装到 `/Applications` 才能注册登录项，直接运行 `build/T-Cube.app` 无法开启。可在设置中关闭，关闭选择会在后续启动中保留；尊重系统批准要求和已禁用的登录项。
 
 ---
@@ -248,7 +248,7 @@ open /Applications/T-Cube.app
 
 # （可选）打包拖拽式 DMG 安装镜像
 bash scripts/build-dmg.sh
-open build/T-Cube-0.28.0.dmg
+open build/T-Cube-0.29.0.dmg
 ```
 
 ### Windows（Electron + Three.js）

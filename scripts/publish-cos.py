@@ -23,9 +23,6 @@ COS_KEYCHAIN_ACCOUNT = "tcube-deploy"
 UPDATE_KEYCHAIN_SERVICE = "cn.gd306.tcube.update.ed25519"
 UPDATE_KEYCHAIN_ACCOUNT = "tcube-release"
 ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
-MULTIPART_THRESHOLD_BYTES = 16 * 1024 * 1024
-MULTIPART_PART_SIZE_MB = 8
-MULTIPART_MAX_THREADS = 4
 
 
 def _read_keychain_json(service: str, account: str) -> dict:
@@ -149,36 +146,21 @@ def checked_assets(version: str):
 
 def _cos_client() -> CosS3Client:
     auth = _read_keychain_json(COS_KEYCHAIN_SERVICE, COS_KEYCHAIN_ACCOUNT)
-    return CosS3Client(CosConfig(Region="ap-guangzhou", Scheme="https", Timeout=300,
+    return CosS3Client(CosConfig(Region="ap-guangzhou", Scheme="https", Timeout=600,
                                  SecretId=auth["SecretId"], SecretKey=auth["SecretKey"]))
 
 
 def upload(version: str, files) -> None:
     client = _cos_client()
-    for path, _digest, size in files:
+    for path, _digest, _size in files:
         suffix = version + "/" + path.name
         key = "t-cube/" + suffix
         disposition = 'attachment; filename="' + path.name + '"'
         try:
-            if size > MULTIPART_THRESHOLD_BYTES:
-                if client.object_exists(Bucket=BUCKET, Key=key):
-                    print("Object conflict, checking existing file", key, flush=True)
-                    continue
-                client.upload_file(
-                    Bucket=BUCKET,
-                    Key=key,
-                    LocalFilePath=str(path),
-                    PartSize=MULTIPART_PART_SIZE_MB,
-                    MAXThread=MULTIPART_MAX_THREADS,
-                    EnableMD5=True,
-                    ContentType="application/octet-stream",
-                    ContentDisposition=disposition,
-                )
-            else:
-                with path.open("rb") as body:
-                    client.put_object(Bucket=BUCKET, Key=key, Body=body, ForbidOverwrite="true",
-                                      EnableMD5=True, ContentType="application/octet-stream",
-                                      ContentDisposition=disposition)
+            with path.open("rb") as body:
+                client.put_object(Bucket=BUCKET, Key=key, Body=body, ForbidOverwrite="true",
+                                  EnableMD5=True, ContentType="application/octet-stream",
+                                  ContentDisposition=disposition)
             print("Uploaded", key, flush=True)
         except CosServiceError as exc:
             if exc.get_status_code() not in (409, 412):

@@ -36,4 +36,4 @@ python3 -m venv .build/cos/venv
 .build/cos/venv/bin/python scripts/publish-cos.py 0.28.0
 ```
 
-用实际版本替换示例版本号。脚本比对 GitHub Latest 的文件大小和 SHA-256，按 `t-cube/<版本>/<文件名>` 上传到广州桶，禁止同名覆盖，再通过 `https://download.gd306.cn` 匿名下载核对 SHA-256。四项均显示 `Verified` 后运行 `python3 website/refresh-release.py --force --root website` 并按 `website/README.md` 部署和复核。线上定时任务每小时检查新版本，附件变化时重新下载校验，未变时仅检查响应状态和大小。遇到证书错误、权限不足或文件不符时保留上一版 COS 地址，禁止回退到 GitHub 直链。文件已上传时可用 `--verify-only` 重新验证公开下载，无需访问钥匙串或重复上传。脚本不会更改存储桶权限、删除历史版本或部署网站。
+用实际版本替换示例版本号。脚本比对 GitHub Latest 的文件大小和 SHA-256，按 `t-cube/<版本>/<文件名>` 上传到广州桶，禁止同名覆盖，再通过 `https://download.gd306.cn` 匿名下载核对 SHA-256。随后自动使用登录钥匙串中的 Ed25519 私钥（服务 `cn.gd306.tcube.update.ed25519`、账户 `tcube-release`）签发并上传 `t-cube/update-manifest.json`，再匿名下载验签核对。全部 `Verified` 后运行 `python3 website/refresh-release.py --force --root website` 并按 `website/README.md` 部署和复核。线上定时任务每小时检查新版本，附件变化时重新下载校验，未变时仅检查响应状态和大小。遇到证书错误、权限不足或文件不符时保留上一版 COS 地址，禁止回退到 GitHub 直链。文件已上传时可用 `--verify-only` 重新验证公开下载与清单签名，无需重复上传。脚本不会更改存储桶权限、删除历史版本或部署网站。
