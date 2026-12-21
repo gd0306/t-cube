@@ -1,0 +1,51 @@
+name: Attach Windows release asset
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful package-windows.yml run ID
+        type: string
+        required: true
+      tag:
+        description: Existing draft release tag (e.g. v0.29.0)
+        type: string
+        required: true
+      expected_commit:
+        description: Expected 40-char SOURCE_COMMIT.txt SHA
+        type: string
+        required: true
+      expected_sha256:
+        description: Expected 64-char lowercase SHA-256 of the Windows installer
+        type: string
+        required: true
+permissions:
+  contents: write
+  actions: read
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verified Windows installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: t-cube-windows-installer
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: staged
+      - name: Verify commit, checksum and upload to draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+          EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+        run: |
+          set -euo pipefail
+          ACTUAL_COMMIT="$(tr -d '\r\n' < staged/SOURCE_COMMIT.txt)"
+          test "$ACTUAL_COMMIT" = "$EXPECTED_COMMIT"
+          EXE="$(ls staged/T-Cube-*-windows-x64-setup.exe)"
+          ACTUAL_SHA="$(sha256sum "$EXE" | awk '{print $1}')"
+          test "$ACTUAL_SHA" = "$EXPECTED_SHA256"
+          IS_DRAFT="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
+          test "$IS_DRAFT" = "true"
+          gh release upload "$TAG" "$EXE" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | {name, size, digest}'
