@@ -498,17 +498,17 @@ try {
     await until(snapshot, value => value.state.configuration.groups.front.name === beforeBackup.state.configuration.groups.front.name, 'Backup did not restore current host state');
     const lifecycle = await settings.evaluate(() => window.tcube.getLifecycleState());
     assert.equal(lifecycle.version, JSON.parse(await readFile(path.resolve('package.json'), 'utf8')).version);
-    assert.equal(lifecycle.updatesEnabled, false, 'Unsigned CI installers must not enable automatic replacement');
-    assert.equal(lifecycle.updateMode, 'reminder');
-    const reminderSupported = process.platform === 'win32' && await app.evaluate(({app}) => app.isPackaged);
-    assert.equal(lifecycle.checksSupported, reminderSupported);
-    assert.equal(lifecycle.automaticUpdates, false, 'Fresh unsigned installations must leave reminder checks off');
+    const installedWindows = process.platform === 'win32' && await app.evaluate(({app}) => app.isPackaged);
+    assert.equal(lifecycle.updateMode, 'in-app');
+    assert.equal(lifecycle.updatesEnabled, installedWindows);
+    assert.equal(lifecycle.checksSupported, installedWindows);
+    assert.equal(lifecycle.automaticUpdates, installedWindows);
     assert.equal(lifecycle.updateReady, false);
     await settings.getByRole('button', {name:'启动与更新',exact:true}).click();
     const loginCheckbox = settings.getByLabel('登录 Windows 时启动');
-    assert.equal(await loginCheckbox.isChecked(),reminderSupported,'Installed Windows startup must default to enabled');
-    assert.equal(await loginCheckbox.isEnabled(),reminderSupported);
-    if(reminderSupported){
+    assert.equal(await loginCheckbox.isChecked(),installedWindows,'Installed Windows startup must default to enabled');
+    assert.equal(await loginCheckbox.isEnabled(),installedWindows);
+    if(installedWindows){
         const nativeLogin=()=>app!.evaluate(({app})=>app.getLoginItemSettings({path:process.execPath}));
         const nativeBefore=await nativeLogin();
         assert.equal(nativeBefore.openAtLogin,false,'Isolated installed smoke must never register a real login item');
@@ -521,12 +521,12 @@ try {
         assert.deepEqual(await nativeLogin(),nativeBefore,'Owned login-item UI mutations must not modify Windows login items');
         results.push('Installed startup defaults enabled in the owned login adapter; UI opt-out is saved without changing real Windows login items.');
     }
-    const reminderCheckbox = settings.getByLabel('自动检查新版本（仅提醒）');
-    assert.equal(await reminderCheckbox.isChecked(), false);
-    assert.equal(await reminderCheckbox.isEnabled(), reminderSupported);
-    assert.equal(await settings.getByRole('button', {name:'检查更新',exact:true}).isEnabled(), reminderSupported);
-    assert.equal(await settings.getByRole('button', {name:'重启并安装更新'}).isVisible(), false);
-    results.push('Opt-in office mode stops frame rendering; continuous mode resumes at 15Hz; backup preview/restore and unsigned updater gate passed.');
+    const updateCheckbox = settings.getByLabel('自动检查新版本（应用内更新）');
+    assert.equal(await updateCheckbox.isChecked(), installedWindows);
+    assert.equal(await updateCheckbox.isEnabled(), installedWindows);
+    assert.equal(await settings.getByRole('button', {name:'检查更新',exact:true}).isEnabled(), installedWindows);
+    assert.equal(await settings.getByRole('button', {name:'重启并安装更新'}).isDisabled(), true);
+    results.push('Opt-in office mode stops frame rendering; continuous mode resumes at 15Hz; backup preview/restore and Ed25519 in-app updater checks passed.');
 
     const saved = await snapshot();
     const updated = structuredClone(saved.state.configuration);
