@@ -1,6 +1,6 @@
 # T-Cube for Windows
 
-T-Cube **0.29.0** targets Windows 10 22H2 / Windows 11, x64. It adds Ed25519-signed in-app one-click updates over Tencent COS (live download progress, streaming SHA-256 verification, and silent restart upgrade) alongside five collectible theme tiers and bounded reward-sync batches. See the [release verification record](../docs/verification/2026-12-21-0.29.0-release.md).
+T-Cube **0.30.0** targets Windows 10 22H2 / Windows 11, x64. It adds three new collectible 3D themes (**Frostmoon Relic** `SR`, **Crimson Phoenix** `SSR`, **Solaris Crown** `UR`, expanding the catalog to 19 themes with unchanged five-tier drop rates) alongside Ed25519-signed in-app one-click updates over Tencent COS. See the [release verification record](../docs/verification/2026-12-22-0.30.0-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
@@ -10,11 +10,11 @@ Under **AI 助手**, switch between **模型配置**, **隐私与自动化** and
 
 This release adds four AI work faces and a more compact content library. Use **导入与导出** to manage the library and the archive status button to review retention details. [Screenshots and checks](../docs/verification/2026-12-12-0.27.0-work-faces.md).
 
-Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-21-0.29.0-release.md).
+Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-22-0.30.0-release.md).
 
 ## Installer
 
-Download [T-Cube 0.29.0 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.29.0/T-Cube-0.29.0-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.29.0). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit the previous version before upgrading to `0.29.0`; future updates can download and install in place inside the app. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
+Download [T-Cube 0.30.0 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.30.0/T-Cube-0.30.0-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.30.0). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Users on `0.29.0` can upgrade directly inside the app; for earlier versions or manual installs, quit the previous version first. Existing `%APPDATA%\T-Cube` configuration is retained. The installer is not Authenticode signed.
 
 > [!NOTE]
 > The three starter draws are granted once per device. Reinstalling does not grant them again.

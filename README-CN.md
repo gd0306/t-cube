@@ -32,16 +32,16 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.29.0` | [T-Cube-0.29.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.29.0/T-Cube-0.29.0-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.29.0` | [T-Cube-0.29.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.29.0/T-Cube-0.29.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
+| **macOS** | `0.30.0` | [T-Cube-0.30.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.30.0/T-Cube-0.30.0-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.30.0` | [T-Cube-0.30.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.30.0/T-Cube-0.30.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - `0.29.0` 新增 macOS 与 Windows 双端应用内一键更新（内置 Ed25519 公钥验签 + 腾讯云 COS 高速下载 + 流式 SHA-256 校验 + 一键重启替换升级），加固了权益同步批量上限与后台安全路由。
+> - `0.30.0` 在 macOS 与 Windows 双端新增三款高辨识度 3D 星穹收藏主题（SR **霜月银魄**、SSR **焚天赤羽**、UR **鎏金日冕**），收藏图鉴扩展至 **19 款**（`6 R / 5 SR / 4 SSR / 3 UR / 1 SP`），保持五档总掉率不变并同步提供 3D 预览图与主题化展开面板。
 > - 首次领取的 3 次祈愿机会保存在本机，重装不会重复发放。
 > - 从立方体打开「分析日志」或「故障通报」时，请先核对原文，删去密钥等敏感信息，再发送给所选模型。
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.29.0)。
-> - 首次升级到 `0.29.0` 前请退出 T-Cube，已有配置会保留；升级后支持在应用内直接更新并重启。套用 AI 工作面时，确认后会替换所选面的名称和四个入口。
-> - 详见[发布验证记录](docs/verification/2026-12-21-0.29.0-release.md)。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.30.0)。
+> - `0.29.0` 用户可直接通过应用内「检查更新」一键下载并重启升级；早期版本或手动安装请先退出 T-Cube，已有配置会完整保留。套用 AI 工作面时，确认后会替换所选面的名称和四个入口。
+> - 详见[发布验证记录](docs/verification/2026-12-22-0.30.0-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。
@@ -248,7 +248,7 @@ open /Applications/T-Cube.app
 
 # （可选）打包拖拽式 DMG 安装镜像
 bash scripts/build-dmg.sh
-open build/T-Cube-0.29.0.dmg
+open build/T-Cube-0.30.0.dmg
 ```
 
 ### Windows（Electron + Three.js）

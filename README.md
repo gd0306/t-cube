@@ -32,16 +32,16 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.29.0` | [T-Cube-0.29.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.29.0/T-Cube-0.29.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.29.0` | [T-Cube-0.29.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.29.0/T-Cube-0.29.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
+| **macOS** | `0.30.0` | [T-Cube-0.30.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.30.0/T-Cube-0.30.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.30.0` | [T-Cube-0.30.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.30.0/T-Cube-0.30.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - `0.29.0` adds zero-certificate in-app one-click updates on both macOS and Windows (Ed25519-signed manifest + Tencent COS downloads + streaming SHA-256 verification + automatic restart upgrade), caps reward-sync ID batches, and hardens the operations console.
+> - `0.30.0` adds three new 3D collectible themes across SR, SSR, and UR tiers (**Frostmoon Relic** `SR`, **Crimson Phoenix** `SSR`, **Solaris Crown** `UR`), expanding the Astral Pool catalog to **19 themes** (`6 R / 5 SR / 4 SSR / 3 UR / 1 SP`) across macOS and Windows with unchanged five-tier drop rates, bundled 3D preview cards, and theme-matched expanded face backdrops.
 > - The three starter draws are granted once per device. Reinstalling does not grant them again.
 > - When you launch Analyze Log or Incident Brief from a cube slot, review the text and remove secrets before sending it to your model.
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.29.0).
-> - Quit T-Cube before upgrading to `0.29.0`; future versions can update in place inside the app. Your existing settings are preserved. Applying an AI work face replaces the selected face name and its four slots after confirmation.
-> - See the [release verification record](docs/verification/2026-12-21-0.29.0-release.md).
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.30.0).
+> - Users on `0.29.0` can update directly inside the app (**Settings → Check for Updates**); for earlier versions or manual installs, quit T-Cube first. Your existing settings are preserved. Applying an AI work face replaces the selected face name and its four slots after confirmation.
+> - See the [release verification record](docs/verification/2026-12-22-0.30.0-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
@@ -248,7 +248,7 @@ open /Applications/T-Cube.app
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.29.0.dmg
+open build/T-Cube-0.30.0.dmg
 ```
 
 ### Windows (Electron + Three.js)
