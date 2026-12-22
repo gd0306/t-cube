@@ -58,8 +58,8 @@ private enum CollectibleCardDensity {
     case comfortable // 1...3 owned
     case balanced    // 4...6 owned
     case compact     // 7...10 owned
-    case dense       // 11...16 owned
-    case codex       // 16-theme modal codex (4x4)
+    case dense       // 11...19 owned
+    case codex       // 19-theme modal codex (4 columns)
 
     static func forOwnedCount(_ count: Int) -> CollectibleCardDensity {
         switch count {
@@ -350,7 +350,7 @@ struct CollectibleGalleryView: View {
     }
 }
 
-/// Dedicated modal codex showing all 16 collectible themes in a crisp 4x4 scrollable gallery.
+/// Dedicated modal codex showing all 19 collectible themes in a crisp 4-column scrollable gallery.
 private struct CollectibleCodexSheet: View {
     @ObservedObject var collectibles: CollectibleModel
     @Environment(\.dismiss) private var dismiss

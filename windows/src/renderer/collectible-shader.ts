@@ -512,6 +512,85 @@ const ENERGY_SHELL_THEME_SPECS: Record<CollectibleThemeId, EnergyShellThemeShade
             alpha = clamp(0.13 + 0.50 * fresnel + 0.11 * specKey + 0.09 * moonFlow + 0.14 * bloom, 0.11, 0.72);
         `,
     },
+    frostmoonRelic: {
+        usesFbm: true,
+        usesRidged: true,
+        backDeep: [0.14, 0.28, 0.54],
+        backRim: [0.82, 0.92, 1.0],
+        body: /* glsl */ `
+            // SR: Frostmoon Relic (moonlit silver-sapphire crystal + crisp glacial frost striations)
+            float fresnel = safePow(1.0 - ndotv, 2.05);
+            float mist = fbm3(pos * 4.8 + vec3(-time * 0.12, time * 0.14, time * 0.10));
+            float frost = safePow(ridgedFbm3(pos * 5.6 + vec3(time * 0.16, -time * 0.12, time * 0.14)), 2.1);
+            float frostLine = smoothstep(0.28, 0.80, frost) * (0.40 + 0.60 * softContour);
+
+            vec3 lunarSapphire = vec3(0.14, 0.28, 0.54);
+            vec3 mithrilBlue = vec3(0.54, 0.76, 0.98);
+            vec3 frostSilver = vec3(0.82, 0.92, 1.0);
+            vec3 moonPearl = vec3(0.98, 0.99, 1.0);
+
+            color = mix(lunarSapphire, mithrilBlue, clamp(0.38 + 0.54 * fresnel + 0.26 * mist, 0.0, 1.0));
+            color = mix(color, frostSilver, clamp(frostLine * 0.78 + fresnel * 0.42 + rimSheen * 0.46, 0.0, 1.0));
+            color = mix(color, moonPearl, clamp(specKey * 0.80 + sq(frostLine) * 0.48, 0.0, 1.0));
+
+            float surge = exp(-sq((length(pos) - (0.34 + phase * 0.44)) / 0.15)) * awakeEnv;
+            color += frostSilver * surge * 0.54;
+            alpha = clamp(0.17 + 0.48 * fresnel + 0.20 * frostLine + 0.12 * specKey + 0.06 * mist + 0.12 * surge, 0.15, 0.72);
+        `,
+    },
+    crimsonPhoenix: {
+        usesRidged: true,
+        backDeep: [0.24, 0.03, 0.045],
+        backRim: [1.0, 0.80, 0.24],
+        body: /* glsl */ `
+            // SSR: Crimson Phoenix (smoked obsidian-crimson crystal + incandescent molten-gold lava veins)
+            float fresnel = safePow(1.0 - ndotv, 2.20);
+            float plumeNoise = ridgedFbm3(pos * 5.8 + vec3(time * 0.24, -time * 0.52, time * 0.30));
+            float embers = safePow(clamp(plumeNoise, 0.0, 1.0), 2.35);
+            float lavaVein = smoothstep(0.32, 0.84, embers) * (0.42 + 0.58 * softContour);
+
+            vec3 obsidianCrimson = vec3(0.24, 0.03, 0.045);
+            vec3 phoenixScarlet = vec3(1.0, 0.16, 0.16);
+            vec3 moltenGold = vec3(1.0, 0.80, 0.24);
+            vec3 whiteHot = vec3(1.0, 0.97, 0.86);
+
+            color = mix(obsidianCrimson, phoenixScarlet, clamp(0.36 + 0.62 * fresnel + 0.46 * embers, 0.0, 1.0));
+            color = mix(color, moltenGold, clamp(fresnel * 0.50 + lavaVein * 0.96 + rimSheen * 0.52, 0.0, 1.0));
+            color = mix(color, whiteHot, clamp(specKey * 0.66 + sq(lavaVein) * 0.62, 0.0, 1.0));
+
+            float overcharge = awakeEnv * (0.45 + 0.55 * embers);
+            color += moltenGold * overcharge * 0.62;
+            alpha = clamp(0.15 + 0.47 * fresnel + 0.24 * lavaVein + 0.10 * specKey + 0.14 * overcharge, 0.13, 0.75);
+        `,
+    },
+    solarisCrown: {
+        usesFbm: true,
+        usesRidged: true,
+        backDeep: [0.56, 0.40, 0.16],
+        backRim: [1.0, 0.82, 0.26],
+        body: /* glsl */ `
+            // UR: Solaris Crown (radiant platinum champagne-gold diamond crystal)
+            float fresnel = safePow(1.0 - ndotv, 2.05);
+            float solarFlow = fbm3(pos * 5.0 + vec3(time * 0.18, time * 0.24, -time * 0.16));
+            float fireFacet = safePow(ridgedFbm3(pos * 6.2 + vec3(-time * 0.16, time * 0.20, time * 0.14)), 2.2);
+            float shimmerWave = 0.5 + 0.5 * sin(ndotv * 4.8 + dot(pos, vec3(2.6, 2.4, -2.0)) + solarFlow * 2.2 + time * 0.42);
+
+            vec3 warmChampagne = vec3(0.56, 0.40, 0.16);
+            vec3 imperialGold = vec3(1.0, 0.82, 0.26);
+            vec3 platinumIvory = vec3(1.0, 0.97, 0.90);
+            vec3 diamondIce = vec3(0.86, 0.97, 1.0);
+
+            vec3 crownTint = mix(imperialGold, platinumIvory, 0.36 + 0.52 * shimmerWave);
+            color = mix(warmChampagne, crownTint, clamp(0.54 + 0.44 * fresnel + 0.26 * solarFlow, 0.0, 1.0));
+            color = mix(color, diamondIce, clamp(fireFacet * 0.46 + rimSheen * 0.34, 0.0, 1.0));
+            color = mix(color, imperialGold, clamp(fresnel * 0.58 + rimSheen * 0.48, 0.0, 1.0));
+            color = mix(color, vec3(1.0, 0.99, 0.95), clamp(specKey * 0.84 + sq(fireFacet) * 0.48, 0.0, 1.0));
+
+            float bloom = exp(-sq((rSphere - phase * 1.30) / 0.22)) * awakeEnv;
+            color += mix(imperialGold, vec3(1.0, 0.99, 0.94), 0.50) * bloom * 0.70;
+            alpha = clamp(0.14 + 0.50 * fresnel + 0.16 * fireFacet + 0.13 * specKey + 0.07 * solarFlow + 0.14 * bloom, 0.12, 0.74);
+        `,
+    },
 };
 
 export interface EnergyShellUniforms {
@@ -824,6 +903,7 @@ export function createCoreFacetMaterial(variant: 'fusionOcta' | 'prismPoly'): Sh
             uTint: { value: new Color(1, 1, 1) },
             uOpacity: { value: 1.0 },
             uTime: { value: 0.0 },
+            uRainbowMix: { value: 1.0 },
         },
         vertexShader: /* glsl */ `
             varying vec2 vUv;
@@ -860,6 +940,7 @@ export function createCoreFacetMaterial(variant: 'fusionOcta' | 'prismPoly'): Sh
                 uniform vec3 uTint;
                 uniform float uOpacity;
                 uniform float uTime;
+                uniform float uRainbowMix;
                 varying vec2 vUv;
                 void main() {
                     float u = vUv.x;
@@ -869,12 +950,22 @@ export function createCoreFacetMaterial(variant: 'fusionOcta' | 'prismPoly'): Sh
                     float edgeDist = min(v, min(u, 1.0 - u));
                     float rimArg = edgeDist / 0.12;
                     float rim = exp(-(rimArg * rimArg));
-                    vec3 color = vec3(
+                    vec3 prismBase = vec3(
                         min(1.0, rainbow.r * 0.65 + 0.35 + rim * 0.30),
                         min(1.0, rainbow.g * 0.65 + 0.35 + rim * 0.30),
                         min(1.0, rainbow.b * 0.65 + 0.35 + rim * 0.20)
-                    ) * uTint;
-                    gl_FragColor = vec4(clamp(color, 0.0, 1.0), clamp(0.95 * uOpacity, 0.0, 1.0));
+                    );
+                    float facetShade = 0.52 + 0.34 * v + 0.14 * cos(6.2831853 * (u - 0.5));
+                    float crystalEdge = min(v, min(u + (1.0 - v) * 0.5, (1.0 - u) + (1.0 - v) * 0.5));
+                    float cRimArg = crystalEdge / 0.14;
+                    float cRim = exp(-(cRimArg * cRimArg));
+                    float spU = (u - 0.5) / 0.24;
+                    float spV = (v - 0.66) / 0.24;
+                    float sparkle = exp(-(spU * spU)) * exp(-(spV * spV));
+                    float lum = min(1.0, facetShade + cRim * 0.52 + sparkle * 0.28);
+                    vec3 crystalBase = vec3(lum, lum, min(1.0, lum * 1.02));
+                    vec3 color = mix(crystalBase, prismBase, clamp(uRainbowMix, 0.0, 1.0)) * uTint;
+                    gl_FragColor = vec4(clamp(color, 0.0, 1.0), clamp(0.96 * uOpacity, 0.0, 1.0));
                 }
             `,
     });

@@ -23,18 +23,21 @@ export const COLLECTIBLE_THEME_IDS = [
     'abyssalTide',
     'amberHoney',
     'cloudMochi',
-    // SR (4)
+    // SR (5)
     'fusionCore',
     'floraHeart',
     'coralPearl',
     'starlightPlush',
-    // SSR (3)
+    'frostmoonRelic',
+    // SSR (4)
     'arcOverdrive',
     'sylvanBloom',
     'leviathanSurge',
-    // UR (2)
+    'crimsonPhoenix',
+    // UR (3)
     'astralPrism',
     'celestialSakura',
+    'solarisCrown',
     // SP (1)
     'eventHorizon',
 ] as const;

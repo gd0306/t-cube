@@ -69,49 +69,55 @@ struct CollectibleStoreTests {
         #expect(!(CollectibleRarity.sp < .r))
 
         let specs = CollectibleCatalog.all
-        #expect(specs.count == 16)
+        #expect(specs.count == 19)
         #expect(specs.map(\.dropWeight) == [
-            1270, 1270, 1270, 1270, 1270, 1270,
-            475, 475, 475, 475,
-            135, 135, 135,
-            30, 30,
-            15
+            5080, 5080, 5080, 5080, 5080, 5080,
+            1520, 1520, 1520, 1520, 1520,
+            405, 405, 405, 405,
+            80, 80, 80,
+            60
         ])
-        #expect(specs.reduce(0) { $0 + $1.dropWeight } == 10000)
+        #expect(specs.reduce(0) { $0 + $1.dropWeight } == 40000)
 
         let boundaries: [(UInt64, CollectibleThemeID, CollectibleRarity)] = [
             (0, .quantumFrost, .r),
-            (1269, .quantumFrost, .r),
-            (1270, .emeraldVine, .r),
-            (2539, .emeraldVine, .r),
-            (2540, .sakuraMist, .r),
-            (3809, .sakuraMist, .r),
-            (3810, .abyssalTide, .r),
-            (5079, .abyssalTide, .r),
-            (5080, .amberHoney, .r),
-            (6349, .amberHoney, .r),
-            (6350, .cloudMochi, .r),
-            (7619, .cloudMochi, .r),
-            (7620, .fusionCore, .sr),
-            (8094, .fusionCore, .sr),
-            (8095, .floraHeart, .sr),
-            (8569, .floraHeart, .sr),
-            (8570, .coralPearl, .sr),
-            (9044, .coralPearl, .sr),
-            (9045, .starlightPlush, .sr),
-            (9519, .starlightPlush, .sr),
-            (9520, .arcOverdrive, .ssr),
-            (9654, .arcOverdrive, .ssr),
-            (9655, .sylvanBloom, .ssr),
-            (9789, .sylvanBloom, .ssr),
-            (9790, .leviathanSurge, .ssr),
-            (9924, .leviathanSurge, .ssr),
-            (9925, .astralPrism, .ur),
-            (9954, .astralPrism, .ur),
-            (9955, .celestialSakura, .ur),
-            (9984, .celestialSakura, .ur),
-            (9985, .eventHorizon, .sp),
-            (9999, .eventHorizon, .sp)
+            (5079, .quantumFrost, .r),
+            (5080, .emeraldVine, .r),
+            (10159, .emeraldVine, .r),
+            (10160, .sakuraMist, .r),
+            (15239, .sakuraMist, .r),
+            (15240, .abyssalTide, .r),
+            (20319, .abyssalTide, .r),
+            (20320, .amberHoney, .r),
+            (25399, .amberHoney, .r),
+            (25400, .cloudMochi, .r),
+            (30479, .cloudMochi, .r),
+            (30480, .fusionCore, .sr),
+            (31999, .fusionCore, .sr),
+            (32000, .floraHeart, .sr),
+            (33519, .floraHeart, .sr),
+            (33520, .coralPearl, .sr),
+            (35039, .coralPearl, .sr),
+            (35040, .starlightPlush, .sr),
+            (36559, .starlightPlush, .sr),
+            (36560, .frostmoonRelic, .sr),
+            (38079, .frostmoonRelic, .sr),
+            (38080, .arcOverdrive, .ssr),
+            (38484, .arcOverdrive, .ssr),
+            (38485, .sylvanBloom, .ssr),
+            (38889, .sylvanBloom, .ssr),
+            (38890, .leviathanSurge, .ssr),
+            (39294, .leviathanSurge, .ssr),
+            (39295, .crimsonPhoenix, .ssr),
+            (39699, .crimsonPhoenix, .ssr),
+            (39700, .astralPrism, .ur),
+            (39779, .astralPrism, .ur),
+            (39780, .celestialSakura, .ur),
+            (39859, .celestialSakura, .ur),
+            (39860, .solarisCrown, .ur),
+            (39939, .solarisCrown, .ur),
+            (39940, .eventHorizon, .sp),
+            (39999, .eventHorizon, .sp)
         ]
 
         for roll in UInt64(0)..<UInt64(CollectibleCatalog.totalDropWeight) {
@@ -303,7 +309,7 @@ struct CollectibleStoreTests {
         let store = CollectibleStore(url: fileURL, ledger: ledger)
 
         _ = try store.loadOrBootstrap().get()
-        var rng = FixedRollRNG(roll: 9995) // SP: eventHorizon
+        var rng = FixedRollRNG(roll: 39995) // SP: eventHorizon
         let (updated, record) = try store.draw(using: &rng)
 
         #expect(record.themeId == .eventHorizon)

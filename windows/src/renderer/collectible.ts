@@ -61,6 +61,9 @@ const THEME_ORDINAL: Record<CollectibleThemeId, number> = {
     sylvanBloom: 13,
     leviathanSurge: 14,
     celestialSakura: 15,
+    frostmoonRelic: 16,
+    crimsonPhoenix: 17,
+    solarisCrown: 18,
 };
 
 const UP_Y = new Vector3(0, 1, 0);
@@ -74,17 +77,22 @@ const COLOR_WHITE = new Color(1, 1, 1);
 const COLOR_HALO_SSR = new Color(0.48, 0.46, 1.0);
 const COLOR_HALO_SYLVAN = new Color(0.28, 0.90, 0.52);
 const COLOR_HALO_LEVIATHAN = new Color(0.16, 0.62, 1.0);
+const COLOR_HALO_PHOENIX = new Color(1.0, 0.28, 0.14);
 const COLOR_HALO_UR = new Color(0.76, 0.88, 1.0);
 const COLOR_HALO_SAKURA_UR = new Color(1.0, 0.56, 0.78);
+const COLOR_HALO_SOLARIS_UR = new Color(1.0, 0.82, 0.40);
 const COLOR_HALO_SP = new Color(0.66, 0.38, 1.0);
 
 const COLOR_RING_SSR = new Color(0.44, 0.92, 1.0);
 const COLOR_RING_SYLVAN = new Color(0.54, 0.98, 0.62);
 const COLOR_RING_LEVIATHAN = new Color(0.22, 0.94, 0.96);
+const COLOR_RING_PHOENIX = new Color(1.0, 0.46, 0.16);
 const COLOR_RING_UR_PRIMARY = new Color(1.0, 0.84, 0.42);
 const COLOR_RING_UR_SECONDARY = new Color(0.68, 0.92, 1.0);
 const COLOR_RING_SAKURA_PRIMARY = new Color(1.0, 0.66, 0.78);
 const COLOR_RING_SAKURA_SECONDARY = new Color(1.0, 0.88, 0.56);
+const COLOR_RING_SOLARIS_PRIMARY = new Color(1.0, 0.78, 0.24);
+const COLOR_RING_SOLARIS_SECONDARY = new Color(0.94, 0.97, 1.0);
 const COLOR_RING_SP_PRIMARY = new Color(1.0, 0.78, 0.32);
 const COLOR_RING_SP_SECONDARY = new Color(0.66, 0.44, 1.0);
 
@@ -94,10 +102,14 @@ const COLOR_PARTICLE_SYLVAN_A = new Color(1.0, 0.92, 0.52);
 const COLOR_PARTICLE_SYLVAN_B = new Color(0.64, 1.0, 0.74);
 const COLOR_PARTICLE_LEVIATHAN_A = new Color(0.46, 1.0, 0.96);
 const COLOR_PARTICLE_LEVIATHAN_B = new Color(0.72, 0.92, 1.0);
+const COLOR_PARTICLE_PHOENIX_A = new Color(1.0, 0.70, 0.24);
+const COLOR_PARTICLE_PHOENIX_B = new Color(1.0, 0.30, 0.16);
 const COLOR_PARTICLE_UR_A = new Color(1.0, 0.88, 0.56);
 const COLOR_PARTICLE_UR_B = new Color(0.74, 0.94, 1.0);
 const COLOR_PARTICLE_SAKURA_A = new Color(1.0, 0.78, 0.88);
 const COLOR_PARTICLE_SAKURA_B = new Color(1.0, 0.92, 0.68);
+const COLOR_PARTICLE_SOLARIS_A = new Color(1.0, 0.88, 0.44);
+const COLOR_PARTICLE_SOLARIS_B = new Color(0.96, 0.98, 1.0);
 const COLOR_PARTICLE_SP_A = new Color(1.0, 0.80, 0.42);
 const COLOR_PARTICLE_SP_B = new Color(0.72, 0.52, 1.0);
 
@@ -685,14 +697,14 @@ export class CollectibleShell {
         this.floatingParticles.visible = spec.hasParticles;
 
         this.fusionOctahedron.visible = theme === 'fusionCore' || theme === 'starlightPlush';
-        this.fusionHeatHalo.visible = theme === 'fusionCore' || theme === 'floraHeart' || theme === 'coralPearl' || theme === 'starlightPlush';
+        this.fusionHeatHalo.visible = theme === 'fusionCore' || theme === 'floraHeart' || theme === 'coralPearl' || theme === 'starlightPlush' || theme === 'frostmoonRelic';
 
-        this.arcPlasmaCore.visible = theme === 'arcOverdrive' || theme === 'coralPearl' || theme === 'leviathanSurge';
-        this.arcHoopA.visible = theme === 'arcOverdrive' || theme === 'leviathanSurge';
-        this.arcHoopB.visible = theme === 'arcOverdrive' || theme === 'leviathanSurge';
+        this.arcPlasmaCore.visible = theme === 'arcOverdrive' || theme === 'coralPearl' || theme === 'leviathanSurge' || theme === 'crimsonPhoenix';
+        this.arcHoopA.visible = theme === 'arcOverdrive' || theme === 'leviathanSurge' || theme === 'crimsonPhoenix';
+        this.arcHoopB.visible = theme === 'arcOverdrive' || theme === 'leviathanSurge' || theme === 'crimsonPhoenix';
 
-        this.prismPolyhedron.visible = theme === 'astralPrism' || theme === 'floraHeart' || theme === 'sylvanBloom' || theme === 'celestialSakura';
-        this.prismFlare.visible = theme === 'astralPrism' || theme === 'sylvanBloom' || theme === 'celestialSakura';
+        this.prismPolyhedron.visible = theme === 'astralPrism' || theme === 'floraHeart' || theme === 'sylvanBloom' || theme === 'celestialSakura' || theme === 'frostmoonRelic' || theme === 'solarisCrown';
+        this.prismFlare.visible = theme === 'astralPrism' || theme === 'sylvanBloom' || theme === 'celestialSakura' || theme === 'solarisCrown';
 
         this.spSingularity.visible = theme === 'eventHorizon';
         this.spLensingRing.visible = theme === 'eventHorizon';
@@ -771,21 +783,30 @@ export class CollectibleShell {
                 break;
             }
 
-            case 'floraHeart': {
-                const pulse = time === 0 && phase === 1 ? 1.0 : 1.0 + 0.06 * Math.sin(time * 2.1);
+            case 'floraHeart':
+            case 'frostmoonRelic': {
+                const isFrostmoon = theme === 'frostmoonRelic';
+                const pulse = time === 0 && phase === 1 ? 1.0 : 1.0 + 0.06 * Math.sin(time * (isFrostmoon ? 1.9 : 2.1));
                 const awakeScale = phase < 1 ? 0.45 + 0.55 * easeOutCubic(phase) : 1.0;
                 this.scratchAxis.set(0.28, 0.94, 0.20).normalize();
-                this.scratchRotA.setFromAxisAngle(this.scratchAxis, 0.52 + time * 0.48);
-                this.scratchRotB.setFromAxisAngle(this.scratchAxis.set(1, 0, 0), 0.30);
+                this.scratchRotA.setFromAxisAngle(this.scratchAxis, (isFrostmoon ? 0.68 : 0.52) + time * (isFrostmoon ? 0.42 : 0.48));
+                this.scratchRotB.setFromAxisAngle(this.scratchAxis.set(1, 0, 0), isFrostmoon ? 0.36 : 0.30);
                 this.prismPolyhedron.quaternion.copy(this.scratchRotA).multiply(this.scratchRotB);
-                this.prismPolyhedron.scale.setScalar(awakeScale * pulse * 0.94);
-                this.prismPolyhedron.material.uniforms.uTint.value.setRGB(1.0, 0.72, 0.82);
+                this.prismPolyhedron.scale.setScalar(awakeScale * pulse * (isFrostmoon ? 0.98 : 0.94));
+                if (isFrostmoon) {
+                    this.prismPolyhedron.material.uniforms.uTint.value.setRGB(0.84, 0.94, 1.0);
+                    this.prismPolyhedron.material.uniforms.uRainbowMix.value = 0.0;
+                    this.fusionHeatHalo.material.uniforms.uColor.value.setRGB(0.66, 0.86, 1.0);
+                } else {
+                    this.prismPolyhedron.material.uniforms.uTint.value.setRGB(1.0, 0.72, 0.82);
+                    this.prismPolyhedron.material.uniforms.uRainbowMix.value = 1.0;
+                    this.fusionHeatHalo.material.uniforms.uColor.value.setRGB(0.98, 0.58, 0.72);
+                }
                 this.prismPolyhedron.material.uniforms.uOpacity.value = coreHoverDim;
                 this.prismPolyhedron.material.uniforms.uTime.value = time;
 
-                this.fusionHeatHalo.material.uniforms.uColor.value.setRGB(0.98, 0.58, 0.72);
-                this.fusionHeatHalo.scale.setScalar(awakeScale * (1.0 + (time > 0 ? 0.08 * Math.sin(time * 2.1 + 0.5) : 0)));
-                this.fusionHeatHalo.material.uniforms.uOpacity.value = 0.74 * coreHoverDim;
+                this.fusionHeatHalo.scale.setScalar(awakeScale * (1.0 + (time > 0 ? 0.08 * Math.sin(time * (isFrostmoon ? 1.9 : 2.1) + 0.5) : 0)));
+                this.fusionHeatHalo.material.uniforms.uOpacity.value = (isFrostmoon ? 0.78 : 0.74) * coreHoverDim;
                 break;
             }
 
@@ -803,8 +824,10 @@ export class CollectibleShell {
             }
 
             case 'arcOverdrive':
-            case 'leviathanSurge': {
+            case 'leviathanSurge':
+            case 'crimsonPhoenix': {
                 const isOcean = theme === 'leviathanSurge';
+                const isPhoenix = theme === 'crimsonPhoenix';
                 const burst = burstCurve(phase);
                 const haloScale = Math.min(1.015, 0.72 + 0.28 * burst.settle + 0.015 * burst.overshoot);
                 const ringScale = Math.min(1.01, 0.74 + 0.26 * burst.settle + 0.01 * burst.overshoot);
@@ -812,12 +835,16 @@ export class CollectibleShell {
 
                 this.updateOuterHalo(
                     billboard,
-                    isOcean ? COLOR_HALO_LEVIATHAN : COLOR_HALO_SSR,
-                    0.68 * haloHoverDim * (0.4 + 0.6 * burst.settle),
+                    isPhoenix ? COLOR_HALO_PHOENIX : isOcean ? COLOR_HALO_LEVIATHAN : COLOR_HALO_SSR,
+                    (isPhoenix ? 0.72 : 0.68) * haloHoverDim * (0.4 + 0.6 * burst.settle),
                     haloScale,
                 );
 
-                if (isOcean) {
+                if (isPhoenix) {
+                    this.arcPlasmaCore.material.uniforms.uColor.value.setRGB(1.0, 0.62, 0.16);
+                    this.arcHoopA.material.uniforms.uColor.value.setRGB(1.0, 0.26, 0.16);
+                    this.arcHoopB.material.uniforms.uColor.value.setRGB(1.0, 0.80, 0.24);
+                } else if (isOcean) {
                     this.arcPlasmaCore.material.uniforms.uColor.value.setRGB(0.32, 0.98, 0.96);
                     this.arcHoopA.material.uniforms.uColor.value.setRGB(0.22, 0.96, 0.94);
                     this.arcHoopB.material.uniforms.uColor.value.setRGB(0.22, 0.78, 1.0);
@@ -828,12 +855,12 @@ export class CollectibleShell {
                 }
 
                 this.arcPlasmaCore.scale.setScalar(0.85 + 0.15 * burst.settle + (time > 0 ? 0.05 * Math.sin(time * (isOcean ? 3.4 : 4.0)) : 0));
-                this.arcPlasmaCore.material.uniforms.uOpacity.value = 0.92 * coreHoverDim;
+                this.arcPlasmaCore.material.uniforms.uOpacity.value = (isPhoenix ? 0.94 : 0.92) * coreHoverDim;
 
                 this.scratchAxis.set(0.65, 0.72, 0.24).normalize();
-                this.arcHoopA.quaternion.setFromAxisAngle(this.scratchAxis, 0.90 + time * (isOcean ? 0.95 : 1.45));
+                this.arcHoopA.quaternion.setFromAxisAngle(this.scratchAxis, 0.90 + time * (isPhoenix ? 1.15 : isOcean ? 0.95 : 1.45));
                 this.scratchAxis.set(0.30, -0.78, 0.55).normalize();
-                this.arcHoopB.quaternion.setFromAxisAngle(this.scratchAxis, -0.90 - time * (isOcean ? 0.82 : 1.25));
+                this.arcHoopB.quaternion.setFromAxisAngle(this.scratchAxis, -0.90 - time * (isPhoenix ? 0.98 : isOcean ? 0.82 : 1.25));
 
                 this.arcHoopA.material.uniforms.uOpacity.value = 0.92 * coreHoverDim;
                 this.arcHoopA.material.uniforms.uTime.value = time;
@@ -841,14 +868,14 @@ export class CollectibleShell {
                 this.arcHoopB.material.uniforms.uTime.value = -time;
 
                 this.scratchAxis.set(0.75, 0.42, 0.25).normalize();
-                this.scratchRotA.setFromAxisAngle(this.scratchAxis, isOcean ? 0.74 : 0.92);
-                this.scratchRotB.setFromAxisAngle(UP_Y, time * (isOcean ? 0.72 : 0.95));
+                this.scratchRotA.setFromAxisAngle(this.scratchAxis, isPhoenix ? 0.84 : isOcean ? 0.74 : 0.92);
+                this.scratchRotB.setFromAxisAngle(UP_Y, time * (isPhoenix ? 0.82 : isOcean ? 0.72 : 0.95));
                 this.ringPrimary.quaternion.copy(this.scratchRotA).multiply(this.scratchRotB);
                 this.ringPrimary.scale.setScalar(ringScale);
                 this.updateRingUniforms(
                     this.ringPrimary,
-                    isOcean ? COLOR_RING_LEVIATHAN : COLOR_RING_SSR,
-                    (hovered ? 0.68 : 0.95) * (0.3 + 0.7 * burst.settle),
+                    isPhoenix ? COLOR_RING_PHOENIX : isOcean ? COLOR_RING_LEVIATHAN : COLOR_RING_SSR,
+                    (hovered ? 0.68 : (isPhoenix ? 0.96 : 0.95)) * (0.3 + 0.7 * burst.settle),
                     time,
                 );
 
@@ -857,8 +884,8 @@ export class CollectibleShell {
                 this.floatingParticles.scale.setScalar(particleScale);
                 this.updateParticleUniforms(
                     this.particlesSSR,
-                    isOcean ? COLOR_PARTICLE_LEVIATHAN_A : COLOR_PARTICLE_SSR_A,
-                    isOcean ? COLOR_PARTICLE_LEVIATHAN_B : COLOR_PARTICLE_SSR_B,
+                    isPhoenix ? COLOR_PARTICLE_PHOENIX_A : isOcean ? COLOR_PARTICLE_LEVIATHAN_A : COLOR_PARTICLE_SSR_A,
+                    isPhoenix ? COLOR_PARTICLE_PHOENIX_B : isOcean ? COLOR_PARTICLE_LEVIATHAN_B : COLOR_PARTICLE_SSR_B,
                     hovered ? 0.75 : 0.98,
                     particleScale,
                     time,
@@ -880,6 +907,7 @@ export class CollectibleShell {
                 this.prismPolyhedron.quaternion.copy(this.scratchRotA).multiply(this.scratchRotB);
                 this.prismPolyhedron.scale.setScalar((0.62 + 0.38 * burst.settle) * 0.92);
                 this.prismPolyhedron.material.uniforms.uTint.value.setRGB(0.94, 1.0, 0.64);
+                this.prismPolyhedron.material.uniforms.uRainbowMix.value = 1.0;
                 this.prismPolyhedron.material.uniforms.uOpacity.value = coreHoverDim;
                 this.prismPolyhedron.material.uniforms.uTime.value = time;
 
@@ -911,8 +939,10 @@ export class CollectibleShell {
             }
 
             case 'astralPrism':
-            case 'celestialSakura': {
+            case 'celestialSakura':
+            case 'solarisCrown': {
                 const isSakura = theme === 'celestialSakura';
+                const isSolaris = theme === 'solarisCrown';
                 const burst = burstCurve(phase);
                 const haloScale = Math.min(1.015, 0.70 + 0.30 * burst.settle + 0.015 * burst.overshoot);
                 const ringPrimaryScale = Math.min(1.01, 0.70 + 0.30 * burst.settle + 0.01 * burst.overshoot);
@@ -921,21 +951,27 @@ export class CollectibleShell {
 
                 this.updateOuterHalo(
                     billboard,
-                    isSakura ? COLOR_HALO_SAKURA_UR : COLOR_HALO_UR,
-                    0.70 * haloHoverDim * (0.35 + 0.65 * burst.settle),
+                    isSolaris ? COLOR_HALO_SOLARIS_UR : isSakura ? COLOR_HALO_SAKURA_UR : COLOR_HALO_UR,
+                    (isSolaris ? 0.74 : 0.70) * haloHoverDim * (0.35 + 0.65 * burst.settle),
                     haloScale,
                 );
 
                 this.scratchAxis.set(0.3, 1.0, 0.2).normalize();
-                this.scratchRotA.setFromAxisAngle(this.scratchAxis, 0.48 + time * 0.55);
+                this.scratchRotA.setFromAxisAngle(this.scratchAxis, 0.48 + time * (isSolaris ? 0.48 : 0.55));
                 this.scratchRotB.setFromAxisAngle(this.scratchAxis.set(1, 0, 0), 0.32);
                 this.prismPolyhedron.quaternion.copy(this.scratchRotA).multiply(this.scratchRotB);
                 this.prismPolyhedron.scale.setScalar(0.60 + 0.40 * burst.settle);
-                if (isSakura) {
+                if (isSolaris) {
+                    this.prismPolyhedron.material.uniforms.uTint.value.setRGB(1.0, 0.86, 0.36);
+                    this.prismPolyhedron.material.uniforms.uRainbowMix.value = 0.0;
+                    this.prismFlare.material.uniforms.uTint.value.setRGB(1.0, 0.95, 0.68);
+                } else if (isSakura) {
                     this.prismPolyhedron.material.uniforms.uTint.value.setRGB(1.0, 0.74, 0.88);
+                    this.prismPolyhedron.material.uniforms.uRainbowMix.value = 1.0;
                     this.prismFlare.material.uniforms.uTint.value.setRGB(1.0, 0.80, 0.70);
                 } else {
                     this.prismPolyhedron.material.uniforms.uTint.value.copy(COLOR_WHITE);
+                    this.prismPolyhedron.material.uniforms.uRainbowMix.value = 1.0;
                     this.prismFlare.material.uniforms.uTint.value.setRGB(1.0, 0.96, 0.82);
                 }
                 this.prismPolyhedron.material.uniforms.uOpacity.value = coreHoverDim;
@@ -944,29 +980,29 @@ export class CollectibleShell {
                 this.scratchRotB.setFromAxisAngle(this.scratchAxis.set(0, 0, 1), -time * 0.35);
                 this.prismFlare.quaternion.copy(this.prismPolyhedron.quaternion).multiply(this.scratchRotB);
                 this.prismFlare.scale.setScalar((0.45 + 0.55 * burst.settle) * (1.0 + (time > 0 ? 0.05 * Math.sin(time * 2.5) : 0)));
-                this.prismFlare.material.uniforms.uOpacity.value = 0.88 * coreHoverDim;
+                this.prismFlare.material.uniforms.uOpacity.value = (isSolaris ? 0.94 : 0.88) * coreHoverDim;
 
                 this.scratchAxis.set(0.78, 0.45, 0.18).normalize();
-                this.scratchRotA.setFromAxisAngle(this.scratchAxis, 0.86);
+                this.scratchRotA.setFromAxisAngle(this.scratchAxis, isSolaris ? 0.82 : 0.86);
                 this.scratchRotB.setFromAxisAngle(UP_Y, time * 0.55);
                 this.ringPrimary.quaternion.copy(this.scratchRotA).multiply(this.scratchRotB);
                 this.ringPrimary.scale.setScalar(ringPrimaryScale);
                 this.updateRingUniforms(
                     this.ringPrimary,
-                    isSakura ? COLOR_RING_SAKURA_PRIMARY : COLOR_RING_UR_PRIMARY,
-                    (hovered ? 0.70 : 0.96) * (0.25 + 0.75 * burst.settle),
+                    isSolaris ? COLOR_RING_SOLARIS_PRIMARY : isSakura ? COLOR_RING_SAKURA_PRIMARY : COLOR_RING_UR_PRIMARY,
+                    (hovered ? 0.70 : (isSolaris ? 0.98 : 0.96)) * (0.25 + 0.75 * burst.settle),
                     time,
                 );
 
                 this.scratchAxis.set(0.36, -0.82, 0.28).normalize();
-                this.scratchRotA.setFromAxisAngle(this.scratchAxis, -0.94);
+                this.scratchRotA.setFromAxisAngle(this.scratchAxis, isSolaris ? -0.90 : -0.94);
                 this.scratchRotB.setFromAxisAngle(UP_Y, -time * 0.48);
                 this.ringSecondary.quaternion.copy(this.scratchRotA).multiply(this.scratchRotB);
                 this.ringSecondary.scale.setScalar(ringSecondaryScale);
                 this.updateRingUniforms(
                     this.ringSecondary,
-                    isSakura ? COLOR_RING_SAKURA_SECONDARY : COLOR_RING_UR_SECONDARY,
-                    (hovered ? 0.68 : 0.92) * (0.25 + 0.75 * burst.settle),
+                    isSolaris ? COLOR_RING_SOLARIS_SECONDARY : isSakura ? COLOR_RING_SAKURA_SECONDARY : COLOR_RING_UR_SECONDARY,
+                    (hovered ? 0.68 : (isSolaris ? 0.94 : 0.92)) * (0.25 + 0.75 * burst.settle),
                     time,
                 );
 
@@ -975,8 +1011,8 @@ export class CollectibleShell {
                 this.floatingParticles.scale.setScalar(particleScale);
                 this.updateParticleUniforms(
                     this.particlesUR,
-                    isSakura ? COLOR_PARTICLE_SAKURA_A : COLOR_PARTICLE_UR_A,
-                    isSakura ? COLOR_PARTICLE_SAKURA_B : COLOR_PARTICLE_UR_B,
+                    isSolaris ? COLOR_PARTICLE_SOLARIS_A : isSakura ? COLOR_PARTICLE_SAKURA_A : COLOR_PARTICLE_UR_A,
+                    isSolaris ? COLOR_PARTICLE_SOLARIS_B : isSakura ? COLOR_PARTICLE_SAKURA_B : COLOR_PARTICLE_UR_B,
                     hovered ? 0.75 : 0.98,
                     particleScale,
                     time,
@@ -1176,13 +1212,13 @@ export class CollectibleShell {
             const coreScale = useLiveTransforms ? Math.max(this.innerCore.scale.x, this.innerCore.scale.y, this.innerCore.scale.z) : 1;
             const coreParts: Mesh[] = (theme === 'fusionCore' || theme === 'starlightPlush')
                 ? [this.fusionOctahedron, this.fusionHeatHalo]
-                : theme === 'floraHeart'
+                : (theme === 'floraHeart' || theme === 'frostmoonRelic')
                     ? [this.prismPolyhedron, this.fusionHeatHalo]
                     : theme === 'coralPearl'
                         ? [this.arcPlasmaCore, this.fusionHeatHalo]
-                        : (theme === 'arcOverdrive' || theme === 'leviathanSurge')
+                        : (theme === 'arcOverdrive' || theme === 'leviathanSurge' || theme === 'crimsonPhoenix')
                             ? [this.arcPlasmaCore, this.arcHoopA, this.arcHoopB]
-                            : (theme === 'sylvanBloom' || theme === 'astralPrism' || theme === 'celestialSakura')
+                            : (theme === 'sylvanBloom' || theme === 'astralPrism' || theme === 'celestialSakura' || theme === 'solarisCrown')
                                 ? [this.prismPolyhedron, this.prismFlare]
                                 : [this.spSingularity, this.spLensingRing, this.spAccretionDisk];
             for (const part of coreParts) {

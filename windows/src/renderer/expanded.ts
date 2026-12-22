@@ -13,11 +13,14 @@ const THEME_RARITY: Record<CollectibleThemeId, CollectibleRarity> = {
     floraHeart: 'SR',
     coralPearl: 'SR',
     starlightPlush: 'SR',
+    frostmoonRelic: 'SR',
     arcOverdrive: 'SSR',
     sylvanBloom: 'SSR',
     leviathanSurge: 'SSR',
+    crimsonPhoenix: 'SSR',
     astralPrism: 'UR',
     celestialSakura: 'UR',
+    solarisCrown: 'UR',
     eventHorizon: 'SP',
 };
 

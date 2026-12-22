@@ -456,7 +456,7 @@ test('CollectibleShell shaders compile cleanly in headless Chromium WebGL2 with 
                         const theme = COLLECTIBLE_THEME_IDS[i % COLLECTIBLE_THEME_IDS.length];
                         shell.update({ theme, startedAt: Date.now() - 1200, isPreview: false }, i % 2 === 0, false, 0.7, new THREE.Vector3(0.1, 0.2, 0.5), camera.quaternion);
                         renderer.render(scene, camera);
-                        if (i === 15) {
+                        if (i === COLLECTIBLE_THEME_IDS.length - 1) {
                             results.push({ mem5: { ...renderer.info.memory } });
                         }
                     }

@@ -1025,7 +1025,7 @@ test('LauncherHost collectible preview auto-expires back to equipped theme and s
         async readStarterGrant() { return this.anchor; },
         async recordStarterGrant(anchor: { issued: boolean; grantId: string; issuedAt: string }) { this.anchor = anchor; },
     };
-    const cStore = new CollectibleStore(collectiblesPath, { ledger, roll: () => 9995 });
+    const cStore = new CollectibleStore(collectiblesPath, { ledger, roll: () => 39995 });
     let clockMs = 10_000;
     const changes: number[] = [];
     const f = await fixture({
@@ -1240,7 +1240,7 @@ test('LauncherHost preserves equipped startedAt across preview replay and draw p
         async recordStarterGrant(anchor: { issued: boolean; grantId: string; issuedAt: string }) { this.anchor = anchor; },
     };
     let clockMs = 5_000;
-    const cStore = new CollectibleStore(collectiblesPath, { ledger, roll: () => 9995 });
+    const cStore = new CollectibleStore(collectiblesPath, { ledger, roll: () => 39995 });
     const f = await fixture({
         collectibles: cStore,
         collectiblePreviewDurationMs: 40,
@@ -1474,7 +1474,7 @@ test('LauncherHost coalesces pre-init draws, propagates corrupt errors, and supp
         let rollCall = 0;
         const cStore = new CollectibleStore(collectiblesPath, {
             ledger,
-            roll: () => (rollCall++ === 0 ? 0 : 9995),
+            roll: () => (rollCall++ === 0 ? 0 : 39995),
         });
         const f = await fixture({ collectibles: cStore });
         try {

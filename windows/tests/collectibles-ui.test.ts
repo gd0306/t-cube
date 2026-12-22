@@ -187,12 +187,12 @@ test('gallery renders all 5 tiers in exact R < SR < SSR < UR < SP order with own
         assert.equal(await ownedCards.nth(0).getByRole('button', { name: '佩戴' }).isEnabled(), true);
         assert.equal(await ownedCards.nth(1).getByRole('button', { name: '已佩戴' }).isDisabled(), true);
 
-        // Open dedicated Theme Codex modal (主题图鉴) and verify all 16 themes in exact R < SR < SSR < UR < SP order
+        // Open dedicated Theme Codex modal (主题图鉴) and verify all 19 themes in exact R < SR < SSR < UR < SP order
         await page.getByRole('button', { name: '主题图鉴' }).click();
         const codex = page.locator('.collectible-codex-backdrop');
         await codex.waitFor();
         const codexCards = codex.locator('.collectible-card');
-        assert.equal(await codexCards.count(), 16);
+        assert.equal(await codexCards.count(), 19);
         const order = await codexCards.evaluateAll(elements =>
             elements.map(el => ({
                 rarity: el.getAttribute('data-rarity'),
@@ -211,19 +211,22 @@ test('gallery renders all 5 tiers in exact R < SR < SSR < UR < SP order with own
             { rarity: 'SR', themeId: 'floraHeart', name: '花灵秘核' },
             { rarity: 'SR', themeId: 'coralPearl', name: '珊瑚潮珠' },
             { rarity: 'SR', themeId: 'starlightPlush', name: '星糖团子' },
+            { rarity: 'SR', themeId: 'frostmoonRelic', name: '霜月银魄' },
             { rarity: 'SSR', themeId: 'arcOverdrive', name: '雷霆超载' },
             { rarity: 'SSR', themeId: 'sylvanBloom', name: '森罗花境' },
             { rarity: 'SSR', themeId: 'leviathanSurge', name: '沧澜涡流' },
+            { rarity: 'SSR', themeId: 'crimsonPhoenix', name: '焚天赤羽' },
             { rarity: 'UR', themeId: 'astralPrism', name: '星穹棱镜' },
             { rarity: 'UR', themeId: 'celestialSakura', name: '天穹绯樱' },
+            { rarity: 'UR', themeId: 'solarisCrown', name: '鎏金日冕' },
             { rarity: 'SP', themeId: 'eventHorizon', name: '视界奇点' },
         ]);
 
         // Codex hides drop percentages and removes preview feature (unowned themes show disabled 「未解锁」)
         const codexText = await codex.innerText();
-        assert.match(codexText, /已收录 2 \/ 16/);
+        assert.match(codexText, /已收录 2 \/ 19/);
         assert.doesNotMatch(codexText, /%|预览|试看|10 秒/);
-        assert.equal(await codexCards.nth(15).getByRole('button', { name: '未解锁' }).isDisabled(), true);
+        assert.equal(await codexCards.nth(18).getByRole('button', { name: '未解锁' }).isDisabled(), true);
         assert.equal(await codex.getByRole('button', { name: '预览' }).count(), 0);
 
         // Close codex and verify outer controls
@@ -393,7 +396,7 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         assert.match(readyText, /剩余机会：1/);
         assert.doesNotMatch(readyText, /%|暂不开启|抽取 5 档|更多获取方式/);
         assert.equal(await modal.locator('.gacha-close-btn').isVisible(), true);
-        assert.equal(await modal.locator('.gacha-pool-orb').count(), 16);
+        assert.equal(await modal.locator('.gacha-pool-orb').count(), 19);
         await modal.locator('.gacha-pool-dot').nth(0).click();
         assert.match(await modal.locator('.gacha-pool-caption').innerText(), /量子冰晶/);
 
@@ -654,7 +657,7 @@ test('read-only corrupt state disables draw/equip, shows path + reveal/reload bu
         await roModal.getByRole('button', { name: '关闭' }).click();
         await roModal.waitFor({ state: 'detached' });
 
-        // Theme Codex renders all 16 themes without preview buttons in read-only corrupt mode
+        // Theme Codex renders all 19 themes without preview buttons in read-only corrupt mode
         await page.getByRole('button', { name: '主题图鉴' }).click();
         const codex = page.locator('.collectible-codex-backdrop');
         await codex.waitFor();

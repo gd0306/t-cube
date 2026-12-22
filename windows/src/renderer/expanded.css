@@ -161,7 +161,7 @@ main button:disabled {
 }
 .open-settings:hover { background: rgba(18, 28, 44, 0.86); }
 
-/* Collectible theme-matched expanded face backdrop (16 themes, zero inline styles) */
+/* Collectible theme-matched expanded face backdrop (19 themes, zero inline styles) */
 .panel[data-collectible-theme] {
     overflow: hidden;
     background:
@@ -266,6 +266,14 @@ main button:disabled {
     --theme-border: rgba(204, 136, 255, 0.74);
     --theme-slot-hover: rgba(188, 106, 255, 0.22);
 }
+.panel[data-collectible-theme="frostmoonRelic"] {
+    --theme-bg-top: rgba(20, 34, 62, 0.90);
+    --theme-bg-bottom: rgba(10, 18, 36, 0.94);
+    --theme-glow-a: rgba(184, 220, 255, 0.38);
+    --theme-glow-b: rgba(235, 247, 255, 0.22);
+    --theme-border: rgba(196, 226, 255, 0.76);
+    --theme-slot-hover: rgba(184, 220, 255, 0.22);
+}
 .panel[data-collectible-theme="arcOverdrive"] {
     --theme-bg-top: rgba(40, 18, 86, 0.90);
     --theme-bg-bottom: rgba(12, 22, 60, 0.94);
@@ -290,6 +298,14 @@ main button:disabled {
     --theme-border: rgba(74, 218, 255, 0.82);
     --theme-slot-hover: rgba(30, 174, 255, 0.24);
 }
+.panel[data-collectible-theme="crimsonPhoenix"] {
+    --theme-bg-top: rgba(76, 16, 18, 0.92);
+    --theme-bg-bottom: rgba(36, 8, 10, 0.95);
+    --theme-glow-a: rgba(255, 58, 52, 0.44);
+    --theme-glow-b: rgba(255, 198, 62, 0.30);
+    --theme-border: rgba(255, 124, 72, 0.84);
+    --theme-slot-hover: rgba(255, 76, 56, 0.24);
+}
 .panel[data-collectible-theme="astralPrism"] {
     --theme-bg-top: rgba(62, 40, 18, 0.90);
     --theme-bg-bottom: rgba(30, 20, 62, 0.94);
@@ -305,6 +321,14 @@ main button:disabled {
     --theme-glow-b: rgba(255, 218, 112, 0.30);
     --theme-border: rgba(255, 182, 146, 0.86);
     --theme-slot-hover: rgba(255, 134, 172, 0.24);
+}
+.panel[data-collectible-theme="solarisCrown"] {
+    --theme-bg-top: rgba(66, 46, 16, 0.92);
+    --theme-bg-bottom: rgba(34, 28, 22, 0.95);
+    --theme-glow-a: rgba(255, 208, 72, 0.46);
+    --theme-glow-b: rgba(240, 248, 255, 0.30);
+    --theme-border: rgba(255, 224, 128, 0.88);
+    --theme-slot-hover: rgba(255, 208, 72, 0.24);
 }
 .panel[data-collectible-theme="eventHorizon"] {
     --theme-bg-top: rgba(28, 16, 54, 0.92);

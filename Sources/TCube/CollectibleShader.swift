@@ -525,8 +525,8 @@ final class CollectibleShader {
             float overcharge = awakeEnv * (0.45 + 0.55 * currents);
             color += bioAqua * overcharge * 0.55;
             alpha = clamp(0.11 + 0.45 * fresnel + 0.21 * bioGlow + 0.09 * specKey + 0.14 * overcharge, 0.10, 0.70);
-        } else {
-            // UR (theme == 15): Celestial Sakura (twilight imperial sakura-moon holographic dispersion)
+        } else if (theme == 15) {
+            // UR: Celestial Sakura (twilight imperial sakura-moon holographic dispersion)
             float fresnel = safePow(1.0 - ndotv, 2.30);
             float moonFlow = fbm3(pos * 5.2 + float3(-time * 0.20, time * 0.26, time * 0.18));
             float blendWave = 0.5 + 0.5 * sin(ndotv * 4.6 + dot(pos, float3(2.8, 2.2, 1.9)) + moonFlow * 2.4 + time * 0.45);
@@ -544,6 +544,65 @@ final class CollectibleShader {
             float bloom = exp(-sq((rSphere - phase * 1.30) / 0.22)) * awakeEnv;
             color += mix(sakuraPrism, imperialGold, 0.45) * bloom * 0.62;
             alpha = clamp(0.10 + 0.48 * fresnel + 0.11 * specKey + 0.09 * moonFlow + 0.14 * bloom, 0.09, 0.70);
+        } else if (theme == 16) {
+            // SR: Frostmoon Relic (moonlit silver-sapphire crystal + crisp glacial frost striations)
+            float fresnel = safePow(1.0 - ndotv, 2.05);
+            float mist = fbm3(pos * 4.8 + float3(-time * 0.12, time * 0.14, time * 0.10));
+            float frost = safePow(ridgedFbm3(pos * 5.6 + float3(time * 0.16, -time * 0.12, time * 0.14)), 2.1);
+            float frostLine = smoothstep(0.28, 0.80, frost) * (0.40 + 0.60 * softContour);
+
+            float3 lunarSapphire = float3(0.14, 0.28, 0.54);
+            float3 mithrilBlue = float3(0.54, 0.76, 0.98);
+            float3 frostSilver = float3(0.82, 0.92, 1.0);
+            float3 moonPearl = float3(0.98, 0.99, 1.0);
+
+            color = mix(lunarSapphire, mithrilBlue, clamp(0.38 + 0.54 * fresnel + 0.26 * mist, 0.0, 1.0));
+            color = mix(color, frostSilver, clamp(frostLine * 0.78 + fresnel * 0.42 + rimSheen * 0.46, 0.0, 1.0));
+            color = mix(color, moonPearl, clamp(specKey * 0.80 + sq(frostLine) * 0.48, 0.0, 1.0));
+
+            float surge = exp(-sq((length(pos) - (0.34 + phase * 0.44)) / 0.15)) * awakeEnv;
+            color += frostSilver * surge * 0.52;
+            alpha = clamp(0.16 + 0.48 * fresnel + 0.20 * frostLine + 0.12 * specKey + 0.06 * mist + 0.10 * surge, 0.14, 0.70);
+        } else if (theme == 17) {
+            // SSR: Crimson Phoenix (smoked obsidian-crimson crystal + incandescent molten-gold lava veins)
+            float fresnel = safePow(1.0 - ndotv, 2.20);
+            float plumeNoise = ridgedFbm3(pos * 5.8 + float3(time * 0.24, -time * 0.52, time * 0.30));
+            float embers = safePow(clamp(plumeNoise, 0.0, 1.0), 2.35);
+            float lavaVein = smoothstep(0.32, 0.84, embers) * (0.42 + 0.58 * softContour);
+
+            float3 obsidianCrimson = float3(0.24, 0.03, 0.045);
+            float3 phoenixScarlet = float3(1.0, 0.16, 0.16);
+            float3 moltenGold = float3(1.0, 0.80, 0.24);
+            float3 whiteHot = float3(1.0, 0.97, 0.86);
+
+            color = mix(obsidianCrimson, phoenixScarlet, clamp(0.36 + 0.62 * fresnel + 0.46 * embers, 0.0, 1.0));
+            color = mix(color, moltenGold, clamp(fresnel * 0.50 + lavaVein * 0.96 + rimSheen * 0.52, 0.0, 1.0));
+            color = mix(color, whiteHot, clamp(specKey * 0.66 + sq(lavaVein) * 0.62, 0.0, 1.0));
+
+            float overcharge = awakeEnv * (0.45 + 0.55 * embers);
+            color += moltenGold * overcharge * 0.60;
+            alpha = clamp(0.13 + 0.47 * fresnel + 0.24 * lavaVein + 0.10 * specKey + 0.14 * overcharge, 0.12, 0.73);
+        } else {
+            // UR (theme == 18): Solaris Crown (radiant platinum champagne-gold diamond crystal)
+            float fresnel = safePow(1.0 - ndotv, 2.05);
+            float solarFlow = fbm3(pos * 5.0 + float3(time * 0.18, time * 0.24, -time * 0.16));
+            float fireFacet = safePow(ridgedFbm3(pos * 6.2 + float3(-time * 0.16, time * 0.20, time * 0.14)), 2.2);
+            float shimmerWave = 0.5 + 0.5 * sin(ndotv * 4.8 + dot(pos, float3(2.6, 2.4, -2.0)) + solarFlow * 2.2 + time * 0.42);
+
+            float3 warmChampagne = float3(0.56, 0.40, 0.16);
+            float3 imperialGold = float3(1.0, 0.82, 0.26);
+            float3 platinumIvory = float3(1.0, 0.97, 0.90);
+            float3 diamondIce = float3(0.86, 0.97, 1.0);
+
+            float3 crownTint = mix(imperialGold, platinumIvory, 0.36 + 0.52 * shimmerWave);
+            color = mix(warmChampagne, crownTint, clamp(0.54 + 0.44 * fresnel + 0.26 * solarFlow, 0.0, 1.0));
+            color = mix(color, diamondIce, clamp(fireFacet * 0.46 + rimSheen * 0.34, 0.0, 1.0));
+            color = mix(color, imperialGold, clamp(fresnel * 0.58 + rimSheen * 0.48, 0.0, 1.0));
+            color = mix(color, float3(1.0, 0.99, 0.95), clamp(specKey * 0.84 + sq(fireFacet) * 0.48, 0.0, 1.0));
+
+            float bloom = exp(-sq((rSphere - phase * 1.30) / 0.22)) * awakeEnv;
+            color += mix(imperialGold, float3(1.0, 0.99, 0.94), 0.50) * bloom * 0.68;
+            alpha = clamp(0.12 + 0.50 * fresnel + 0.16 * fireFacet + 0.13 * specKey + 0.07 * solarFlow + 0.14 * bloom, 0.11, 0.72);
         }
 
         if (hovered) {

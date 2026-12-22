@@ -357,6 +357,16 @@ struct ExpandedFaceThemeStyle: Sendable {
                 glassTintColor: NSColor(srgbRed: 0.70, green: 0.38, blue: 0.96, alpha: 0.22),
                 isAnimated: animated, isRainbow: rainbow
             )
+        case .frostmoonRelic:
+            return .init(
+                theme: theme, rarity: rarity,
+                primary: Color(red: 0.72, green: 0.86, blue: 1.0),
+                secondary: Color(red: 0.92, green: 0.97, blue: 1.0),
+                backdropTop: Color(red: 0.08, green: 0.13, blue: 0.24),
+                backdropBottom: Color(red: 0.04, green: 0.07, blue: 0.14),
+                glassTintColor: NSColor(srgbRed: 0.66, green: 0.82, blue: 0.98, alpha: 0.22),
+                isAnimated: animated, isRainbow: rainbow
+            )
         case .arcOverdrive:
             return .init(
                 theme: theme, rarity: rarity,
@@ -387,6 +397,16 @@ struct ExpandedFaceThemeStyle: Sendable {
                 glassTintColor: NSColor(srgbRed: 0.12, green: 0.62, blue: 0.96, alpha: 0.24),
                 isAnimated: animated, isRainbow: rainbow
             )
+        case .crimsonPhoenix:
+            return .init(
+                theme: theme, rarity: rarity,
+                primary: Color(red: 1.0, green: 0.22, blue: 0.20),
+                secondary: Color(red: 1.0, green: 0.78, blue: 0.24),
+                backdropTop: Color(red: 0.30, green: 0.06, blue: 0.07),
+                backdropBottom: Color(red: 0.14, green: 0.03, blue: 0.04),
+                glassTintColor: NSColor(srgbRed: 0.96, green: 0.20, blue: 0.16, alpha: 0.24),
+                isAnimated: animated, isRainbow: rainbow
+            )
         case .astralPrism:
             return .init(
                 theme: theme, rarity: rarity,
@@ -405,6 +425,16 @@ struct ExpandedFaceThemeStyle: Sendable {
                 backdropTop: Color(red: 0.30, green: 0.10, blue: 0.18),
                 backdropBottom: Color(red: 0.20, green: 0.11, blue: 0.07),
                 glassTintColor: NSColor(srgbRed: 0.96, green: 0.50, blue: 0.64, alpha: 0.24),
+                isAnimated: animated, isRainbow: rainbow
+            )
+        case .solarisCrown:
+            return .init(
+                theme: theme, rarity: rarity,
+                primary: Color(red: 1.0, green: 0.82, blue: 0.28),
+                secondary: Color(red: 0.94, green: 0.97, blue: 1.0),
+                backdropTop: Color(red: 0.26, green: 0.18, blue: 0.06),
+                backdropBottom: Color(red: 0.13, green: 0.11, blue: 0.09),
+                glassTintColor: NSColor(srgbRed: 0.98, green: 0.78, blue: 0.26, alpha: 0.24),
                 isAnimated: animated, isRainbow: rainbow
             )
         case .eventHorizon:

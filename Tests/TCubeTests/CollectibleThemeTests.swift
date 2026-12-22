@@ -8,14 +8,14 @@ import simd
 @MainActor
 @Suite(.serialized)
 struct CollectibleThemeTests {
-    @Test func allSixteenThemesStayWithinViewportEnvelope() throws {
+    @Test func allNineteenThemesStayWithinViewportEnvelope() throws {
         let shell = try CollectibleShell()
         let front = CubeRotation.snapped(to: .front)
 
         #expect(CollectibleShell.maxEnvelopeRadius <= 0.92)
         #expect(CollectibleShell.atlasFaces == [.front, .right, .back, .left, .top, .bottom])
         #expect(shell.entity.children.count == 6)
-        #expect(CollectibleThemeID.allCases.count == 16)
+        #expect(CollectibleThemeID.allCases.count == 19)
 
         for theme in CollectibleThemeID.allCases {
             for (phase, time) in [(Float(0.0), Float(0.05)), (Float(0.2), Float(0.714)), (Float(0.26), Float(0.88)), (Float(0.35), Float(0.714)), (Float(0.5), Float(0.714)), (Float(0.65), Float(0.714)), (Float(0.8), Float(0.714)), (Float(1.0), Float(0.0))] {
@@ -695,7 +695,7 @@ struct CollectibleThemeTests {
         #expect(view.collectibleTime > beforeTime)
     }
 
-    @Test func expandedFaceThemeStyleCoversAllSixteenThemesAndAnimatedTiers() {
+    @Test func expandedFaceThemeStyleCoversAllNineteenThemesAndAnimatedTiers() {
         for spec in CollectibleCatalog.all {
             let style = ExpandedFaceThemeStyle.style(for: spec.id)
             #expect(style.theme == spec.id)
