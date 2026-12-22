@@ -10,7 +10,11 @@ import {
     isNewerReleaseVersion,
     verifySignedUpdateManifest,
 } from '../src/core/update-manifest';
-import { SignedInAppUpdaterController } from '../src/main/in-app-updater';
+import {
+    SignedInAppUpdaterController,
+    buildWindowsHiddenVbsLauncher,
+    buildWindowsUpdateScript,
+} from '../src/main/in-app-updater';
 
 function makeKeyPair() {
     const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -168,4 +172,29 @@ test('SignedInAppUpdaterController downloads verified Windows installer and laun
         await new Promise<void>(resolve => server.close(() => resolve()));
         await rm(dir, { recursive: true, force: true });
     }
+});
+
+test('Windows silent updater script preserves Unicode paths, passes NSIS /S /D= dir, and hides console via VBS', () => {
+    const script = buildWindowsUpdateScript({
+        installerPath: "C:\\Users\\张伟's PC\\AppData\\Roaming\\T-Cube\\updates\\0.30.0\\T-Cube-0.30.0-windows-x64-setup.exe",
+        executablePath: 'D:\\我的应用\\T-Cube App\\T-Cube.exe',
+        pid: 4242,
+        logPath: "C:\\Users\\张伟's PC\\AppData\\Roaming\\T-Cube\\updates\\update.log",
+        vbsPath: 'C:\\Temp\\launcher.vbs',
+    });
+
+    assert.match(script, /\$TargetPid = 4242/);
+    assert.match(script, /\$InstallerPath = 'C:\\Users\\张伟''s PC\\AppData\\Roaming\\T-Cube\\updates\\0\.30\.0\\T-Cube-0\.30\.0-windows-x64-setup\.exe'/);
+    assert.match(script, /\$AppExe = 'D:\\我的应用\\T-Cube App\\T-Cube\.exe'/);
+    assert.match(script, /\$InstallDir = 'D:\\我的应用\\T-Cube App'/);
+    assert.match(script, /\$installArgs = "\/S \/D=\$InstallDir"/);
+    assert.match(script, /Start-Process -FilePath \$InstallerPath -ArgumentList \$installArgs -PassThru -Wait -WindowStyle Hidden/);
+    assert.match(script, /Start-Process -FilePath \$AppExe -WorkingDirectory \$InstallDir/);
+    assert.doesNotMatch(script, /\bcmd\.exe\b/i);
+    assert.doesNotMatch(script, /\btasklist\b/i);
+
+    const vbs = buildWindowsHiddenVbsLauncher();
+    assert.match(vbs, /CreateObject\("WScript\.Shell"\)/);
+    assert.match(vbs, /powershell\.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File/);
+    assert.match(vbs, /shell\.Run cmd, 0, False/);
 });

@@ -407,15 +407,21 @@ test('gacha ceremony enforces single in-flight draw, supports instant reduced-mo
         assert.equal(await startBtn.isDisabled(), true);
         assert.equal(await page.evaluate(() => (window as any).__calls.draw), 1);
 
-        // Resolve backend draw -> enters chest opening ceremony with SP rainbow tier & skip button -> clicking 跳过动画 reveals immediately
+        // Resolve backend draw -> enters chest opening ceremony with SP rainbow tier & skip button
+        // Background gallery MUST stay frozen (0 cards) during converging animation so the result is not spoiled!
         await page.evaluate(() => (window as any).__resolveDraw());
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'converging');
         assert.equal(await modal.locator('.gacha-converge-stage').getAttribute('data-tier'), 'rainbow');
+        assert.equal(await page.locator('#content .collectible-card').count(), 0);
+        assert.match(await page.locator('#content').innerText(), /暂未拥有收藏主题/);
         const skipBtn = modal.getByRole('button', { name: '跳过动画' });
         assert.equal(await skipBtn.isVisible(), true);
         await skipBtn.click();
         await page.waitForFunction(() => document.querySelector('.gacha-modal-backdrop')?.getAttribute('data-phase') === 'revealed');
         assert.equal(await modal.getAttribute('data-rarity'), 'SP');
+        // After reveal/skip, the newly won theme is released into the background gallery.
+        assert.equal(await page.locator('#content .collectible-card').count(), 1);
+        assert.match(await page.locator('#content .collectible-card').first().innerText(), /视界奇点/);
 
         const modalText = await modal.innerText();
         assert.match(modalText, /视界奇点/);

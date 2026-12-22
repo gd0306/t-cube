@@ -142,6 +142,7 @@ interface CodexSession {
 
 interface CollectiblesController {
     snapshot: CollectibleSnapshot;
+    maskedGallerySnapshot: CollectibleSnapshot | null;
     previewThemeId: CollectibleThemeId | null;
     localPreviewTimer: ReturnType<typeof setTimeout> | null;
     busy: boolean;
@@ -244,6 +245,7 @@ export function renderCollectiblesSection(
 
     const controller: CollectiblesController = {
         snapshot: structuredClone(initialSnapshot),
+        maskedGallerySnapshot: null,
         previewThemeId: options.previewThemeId ?? null,
         localPreviewTimer: null,
         busy: false,
@@ -310,6 +312,19 @@ function clearLocalPreviewTimer(controller: CollectiblesController): void {
 function reportControllerError(controller: CollectiblesController, error: unknown): void {
     if (controller.destroyed) return;
     controller.options.onError?.(error);
+}
+
+function gallerySnapshotOf(controller: CollectiblesController): CollectibleSnapshot {
+    return controller.maskedGallerySnapshot ?? controller.snapshot;
+}
+
+function releaseGalleryMask(controller: CollectiblesController): void {
+    if (controller.maskedGallerySnapshot === null) return;
+    controller.maskedGallerySnapshot = null;
+    if (controller.destroyed) return;
+    controller.options.onSnapshotChanged?.(controller.snapshot);
+    if (controller.destroyed) return;
+    controller.renderGallery();
 }
 
 function applyNewSnapshot(controller: CollectiblesController, next: CollectibleSnapshot): void {
@@ -413,7 +428,7 @@ async function revealStorageFile(controller: CollectiblesController): Promise<vo
 }
 
 function buildStatusRight(controller: CollectiblesController): HTMLDivElement {
-    const snap = controller.snapshot;
+    const snap = gallerySnapshotOf(controller);
     const isReadOnly = snap.readOnlyError !== null;
     const effectiveEquipped = isReadOnly ? null : snap.effectiveEquippedThemeId;
 
@@ -434,7 +449,7 @@ function buildThemeCard(
     controller: CollectiblesController,
     density: OwnedGridDensity | 'codex',
 ): HTMLElement {
-    const snap = controller.snapshot;
+    const snap = gallerySnapshotOf(controller);
     const isReadOnly = snap.readOnlyError !== null;
     const effectiveEquipped = isReadOnly ? null : snap.effectiveEquippedThemeId;
 
@@ -502,7 +517,7 @@ function buildThemeCard(
 }
 
 function renderGalleryInto(root: HTMLElement, controller: CollectiblesController): void {
-    const snap = controller.snapshot;
+    const snap = gallerySnapshotOf(controller);
     const isReadOnly = snap.readOnlyError !== null;
     const effectiveEquipped = isReadOnly ? null : snap.effectiveEquippedThemeId;
     const ownedSpecs = ORDERED_CATALOG.filter(spec => isCollectibleOwned(snap.state, spec.id));
@@ -685,7 +700,7 @@ function renderCodexBody(
     session: CodexSession,
     body: HTMLElement,
 ): void {
-    const ownedCount = ORDERED_CATALOG.filter(spec => isCollectibleOwned(controller.snapshot.state, spec.id)).length;
+    const ownedCount = ORDERED_CATALOG.filter(spec => isCollectibleOwned(gallerySnapshotOf(controller).state, spec.id)).length;
     const fragment = document.createDocumentFragment();
 
     const header = el('div', undefined, 'collectible-codex-header');
@@ -778,7 +793,11 @@ function openGachaModal(controller: CollectiblesController): void {
                 session.previousFocus.focus();
             }
             if (!controller.destroyed) {
-                controller.renderGallery();
+                if (controller.maskedGallerySnapshot !== null) {
+                    releaseGalleryMask(controller);
+                } else {
+                    controller.renderGallery();
+                }
                 controller.options.onModalClosed?.();
             }
         },
@@ -1503,6 +1522,7 @@ function renderModalBody(
                     cancelAnimationFrame(session.convergenceRafId);
                     session.convergenceRafId = null;
                 }
+                releaseGalleryMask(controller);
                 session.phase = {
                     kind: 'revealed',
                     records: phase.records,
@@ -1712,6 +1732,12 @@ async function performGachaDraw(
             ORDERED_CATALOG.filter(s => isCollectibleOwned(controller.snapshot.state, s.id)).map(s => s.id),
         );
 
+        // Freeze the background gallery while the draw & opening animation play so results aren't spoiled behind the modal.
+        const willAnimate = !prefersReducedMotion() && (controller.options.convergenceMs === undefined || controller.options.convergenceMs > 0);
+        if (willAnimate) {
+            controller.maskedGallerySnapshot = structuredClone(controller.snapshot);
+        }
+
         let nextSnapshot: CollectibleSnapshot;
         let records: CollectibleDrawRecord[];
 
@@ -1727,10 +1753,10 @@ async function performGachaDraw(
             throw new Error('当前版本暂不支持十连祈愿。');
         }
 
-        if (controller.destroyed || controller.modal !== session) return;
-
-        applyNewSnapshot(controller, nextSnapshot);
-        if (controller.destroyed || controller.modal !== session) return;
+        if (controller.destroyed || controller.modal !== session) {
+            controller.maskedGallerySnapshot = null;
+            return;
+        }
 
         const newThemeIds = new Set<CollectibleThemeId>(
             records.map(r => r.themeId).filter(id => !previouslyOwned.has(id)),
@@ -1745,12 +1771,17 @@ async function performGachaDraw(
         const tier = ceremonyLightTierFor(records[bestIndex].rarity);
         const durationMs = controller.options.convergenceMs ?? ceremonyDurationMs(tier);
         if (prefersReducedMotion() || durationMs <= 0) {
+            controller.maskedGallerySnapshot = null;
+            applyNewSnapshot(controller, nextSnapshot);
+            if (controller.destroyed || controller.modal !== session) return;
             session.drawing = false;
             session.phase = { kind: 'revealed', records, newThemeIds, selectedIndex: bestIndex };
             session.render();
             return;
         }
 
+        // Keep authoritative snapshot updated internally, but hold background gallery behind maskedGallerySnapshot until reveal.
+        controller.snapshot = nextSnapshot;
         session.drawing = false;
         session.phase = {
             kind: 'converging',
@@ -1766,11 +1797,16 @@ async function performGachaDraw(
         session.convergenceTimer = setTimeout(() => {
             session.convergenceTimer = null;
             if (controller.destroyed || controller.modal !== session) return;
+            releaseGalleryMask(controller);
             session.phase = { kind: 'revealed', records, newThemeIds, selectedIndex: bestIndex };
             session.render();
         }, durationMs);
     } catch (error) {
-        if (controller.destroyed || controller.modal !== session) return;
+        if (controller.destroyed || controller.modal !== session) {
+            controller.maskedGallerySnapshot = null;
+            return;
+        }
+        releaseGalleryMask(controller);
         session.drawing = false;
         session.errorMessage = formatSettingsError(error) || '祈愿失败，请稍后重试。';
         session.render();

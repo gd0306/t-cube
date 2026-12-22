@@ -161,7 +161,11 @@ export async function createLifecycleService(loginAdapter?: LoginItemAdapter): P
                 cancelId: 1,
             })).response === 0,
             openUrl: url => shell.openExternal(url),
-            quitApp: () => app.quit(),
+            quitApp: () => {
+                // Defer app.quit() slightly so the IPC response settles cleanly before before-quit drains pending tasks.
+                const timer = setTimeout(() => app.quit(), 150);
+                timer.unref();
+            },
             onDispose: () => { powerMonitor.removeListener('suspend', suspend); powerMonitor.removeListener('resume', resume); },
         });
         powerMonitor.on('suspend', suspend); powerMonitor.on('resume', resume);

@@ -151,7 +151,7 @@ struct CollectibleGalleryView: View {
     @State private var showsCodexSheet = false
 
     private var ownedSpecs: [CollectibleThemeSpec] {
-        CollectibleCatalog.all.filter { collectibles.state.isOwned($0.id) }
+        CollectibleCatalog.all.filter { collectibles.galleryState.isOwned($0.id) }
     }
 
     private var ownedDensity: CollectibleCardDensity {
@@ -221,7 +221,8 @@ struct CollectibleGalleryView: View {
             }
             .buttonStyle(.borderedProminent)
             .overlay(alignment: .topTrailing) {
-                if !collectibles.isReadOnlyProtected && (collectibles.drawTickets > 0 || collectibles.state.hasResetFreeDraw) {
+                let galleryTickets = collectibles.isReadOnlyProtected ? 0 : max(0, collectibles.galleryState.drawTickets)
+                if !collectibles.isReadOnlyProtected && (galleryTickets > 0 || collectibles.galleryState.hasResetFreeDraw) {
                     Circle()
                         .fill(Color(red: 1.0, green: 0.27, blue: 0.27))
                         .frame(width: 9, height: 9)
@@ -231,7 +232,7 @@ struct CollectibleGalleryView: View {
                         )
                         .offset(x: 3, y: -3)
                         .allowsHitTesting(false)
-                        .accessibilityLabel("还有 \(collectibles.drawTickets + (collectibles.state.hasResetFreeDraw ? 1 : 0)) 次星穹祈愿机会")
+                        .accessibilityLabel("还有 \(galleryTickets + (collectibles.galleryState.hasResetFreeDraw ? 1 : 0)) 次星穹祈愿机会")
                 }
             }
             .help("开启星穹祈愿与查看剩余祈愿机会")
@@ -317,7 +318,7 @@ struct CollectibleGalleryView: View {
 
     @ViewBuilder
     private var activeStatusBadge: some View {
-        if let equipped = collectibles.state.effectiveEquippedThemeID {
+        if let equipped = collectibles.galleryState.effectiveEquippedThemeID {
             let spec = CollectibleCatalog.spec(for: equipped)
             Text("当前佩戴：\(spec.displayName)")
                 .font(InterfaceTypography.detail.weight(.medium))
@@ -363,7 +364,7 @@ private struct CollectibleCodexSheet: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("主题图鉴")
                         .font(.system(size: 18, weight: .semibold))
-                    Text("已收录 \(collectibles.state.ownedCount) / \(CollectibleCatalog.all.count) · 通过「星穹祈愿」收集解锁更多主题")
+                    Text("已收录 \(collectibles.galleryState.ownedCount) / \(CollectibleCatalog.all.count) · 通过「星穹祈愿」收集解锁更多主题")
                         .font(InterfaceTypography.detail)
                         .foregroundStyle(.secondary)
                 }
@@ -396,11 +397,11 @@ private struct CollectibleTierCard: View {
     let density: CollectibleCardDensity
 
     private var ownership: CollectibleOwnership? {
-        collectibles.state.owned[spec.id.rawValue]
+        collectibles.galleryState.owned[spec.id.rawValue]
     }
 
     private var isOwned: Bool {
-        collectibles.state.isOwned(spec.id)
+        collectibles.galleryState.isOwned(spec.id)
     }
 
     private var ownedCount: Int {
@@ -416,7 +417,7 @@ private struct CollectibleTierCard: View {
     }
 
     private var isEquipped: Bool {
-        collectibles.state.effectiveEquippedThemeID == spec.id
+        collectibles.galleryState.effectiveEquippedThemeID == spec.id
     }
 
     private var compactMetaText: String {
@@ -824,6 +825,7 @@ private struct AstralGachaCeremonySheet: View {
         .onDisappear {
             showcaseTask?.cancel()
             animationTask?.cancel()
+            collectibles.commitCeremonyGalleryReveal()
         }
     }
 
@@ -881,6 +883,7 @@ private struct AstralGachaCeremonySheet: View {
         animationTask?.cancel()
         animationTask = nil
         flashOpacity = 0
+        collectibles.commitCeremonyGalleryReveal()
         withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86)) {
             phase = .revealed(records: records, newThemeIDs: newThemeIDs, selectedIndex: selectedIndex)
         }
@@ -1331,6 +1334,11 @@ private struct AstralGachaCeremonySheet: View {
             // Snapshot owned set before drawing so newly unlocked themes show a crisp NEW badge.
             let previouslyOwned = Set(CollectibleThemeID.allCases.filter { collectibles.state.isOwned($0) })
 
+            // Freeze the background gallery while the opening animation plays so results aren't spoiled behind the sheet.
+            if !reduceMotion {
+                collectibles.beginCeremonyGalleryMask()
+            }
+
             // Never alter or preview the desktop cube automatically on draw — only when the user clicks「替换」.
             let records = try collectibles.performDraws(count: count, previewImmediately: false)
             let newThemes = Set(records.map(\.themeId).filter { !previouslyOwned.contains($0) })
@@ -1340,6 +1348,7 @@ private struct AstralGachaCeremonySheet: View {
             let ceremonyTier = GachaCeremonyLightTier(highestRarity: highestRarity)
 
             if reduceMotion {
+                collectibles.commitCeremonyGalleryReveal()
                 phase = .revealed(records: records, newThemeIDs: newThemes, selectedIndex: bestIndex)
                 return
             }
@@ -1380,6 +1389,7 @@ private struct AstralGachaCeremonySheet: View {
                     return
                 }
                 guard !Task.isCancelled else { return }
+                collectibles.commitCeremonyGalleryReveal()
                 withAnimation(.spring(response: 0.44, dampingFraction: 0.82)) {
                     phase = .revealed(records: records, newThemeIDs: newThemes, selectedIndex: bestIndex)
                 }
@@ -1388,6 +1398,7 @@ private struct AstralGachaCeremonySheet: View {
                 }
             }
         } catch {
+            collectibles.commitCeremonyGalleryReveal()
             errorMessage = error.localizedDescription
         }
     }

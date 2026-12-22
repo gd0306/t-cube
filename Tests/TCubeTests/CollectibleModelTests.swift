@@ -558,4 +558,28 @@ struct CollectibleModelTests {
         #expect(ackBatches.map(\.count) == [200, 5])
         #expect(ackBatches.flatMap { $0 }.count == 205)
     }
+
+    @Test func ceremonyGalleryMaskHidesNewDrawUntilAnimationCompletes() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("collectibles.json")
+        let store = CollectibleStore(url: fileURL, ledger: TestEntitlementLedger())
+        let model = CollectibleModel(store: store)
+        #expect(model.state.owned.isEmpty)
+        #expect(model.galleryState.owned.isEmpty)
+
+        // Freeze background gallery before draw while persisting atomically to state.
+        model.beginCeremonyGalleryMask()
+        let records = try model.performDraws(count: 1, previewImmediately: false)
+        #expect(records.count == 1)
+        #expect(model.state.isOwned(records[0].themeId))
+        #expect(model.galleryState.owned.isEmpty)
+        #expect(model.galleryState.drawTickets == 3)
+
+        // Once the opening ceremony ends (or is skipped), galleryState exposes the drawn theme.
+        model.commitCeremonyGalleryReveal()
+        #expect(model.galleryState.isOwned(records[0].themeId))
+        #expect(model.galleryState.drawTickets == 2)
+    }
 }

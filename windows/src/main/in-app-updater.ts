@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, win32 as win32Path } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { atomicWriteJSON } from '../core/atomic-json';
 import {
@@ -62,36 +62,200 @@ function validateEndpointUrl(raw: string): URL {
     throw new Error(`不允许的更新清单地址：${raw}`);
 }
 
+function escapePowerShellSingleQuoted(value: string): string {
+    return value.replace(/'/g, "''");
+}
+
+export interface WindowsUpdateScriptOptions {
+    installerPath: string;
+    executablePath: string;
+    pid: number;
+    logPath: string;
+    vbsPath?: string;
+}
+
+/**
+ * Builds a UTF-8 PowerShell script that waits for the running Electron app (and any child processes
+ * sharing its executable path) to exit, runs the NSIS silent installer targeting the exact install
+ * directory (`/S /D=<dir>`), relaunches T-Cube, and logs diagnostics to `update.log`.
+ */
+export function buildWindowsUpdateScript(options: WindowsUpdateScriptOptions): string {
+    const installDir = win32Path.dirname(options.executablePath).replace(/[\\/]+$/, '');
+    const installerLit = escapePowerShellSingleQuoted(options.installerPath);
+    const appExeLit = escapePowerShellSingleQuoted(options.executablePath);
+    const installDirLit = escapePowerShellSingleQuoted(installDir);
+    const logLit = escapePowerShellSingleQuoted(options.logPath);
+    const vbsLit = escapePowerShellSingleQuoted(options.vbsPath ?? '');
+    const lines = [
+        '$ErrorActionPreference = \'Continue\'',
+        `$TargetPid = ${Math.trunc(options.pid)}`,
+        `$InstallerPath = '${installerLit}'`,
+        `$AppExe = '${appExeLit}'`,
+        `$InstallDir = '${installDirLit}'`,
+        `$LogPath = '${logLit}'`,
+        `$VbsPath = '${vbsLit}'`,
+        '',
+        'function Write-Log([string]$Message) {',
+        '    try {',
+        '        $dir = Split-Path -Parent $LogPath',
+        '        if ($dir -and -not (Test-Path -LiteralPath $dir)) {',
+        '            New-Item -ItemType Directory -Path $dir -Force | Out-Null',
+        '        }',
+        '        $ts = Get-Date -Format \'yyyy-MM-dd HH:mm:ss.fff\'',
+        '        Add-Content -LiteralPath $LogPath -Value "[$ts] $Message" -Encoding UTF8',
+        '    } catch {}',
+        '}',
+        '',
+        'try {',
+        '    Write-Log "Updater started. targetPid=$TargetPid installer=$InstallerPath installDir=$InstallDir"',
+        '',
+        '    # 1. Wait up to 30s for the main Electron process to exit cleanly.',
+        '    $deadline = (Get-Date).AddSeconds(30)',
+        '    while ((Get-Date) -lt $deadline) {',
+        '        $mainProc = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue',
+        '        if (-not $mainProc) { break }',
+        '        Start-Sleep -Milliseconds 250',
+        '    }',
+        '',
+        '    # 2. Wait up to 10s for any child T-Cube.exe processes from the same install path to exit.',
+        '    $exeNorm = $AppExe.ToLowerInvariant()',
+        '    $childDeadline = (Get-Date).AddSeconds(10)',
+        '    while ((Get-Date) -lt $childDeadline) {',
+        '        $lingering = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {',
+        '            try { $_.Path -and $_.Path.ToLowerInvariant() -eq $exeNorm } catch { $false }',
+        '        })',
+        '        if ($lingering.Count -eq 0) { break }',
+        '        Start-Sleep -Milliseconds 250',
+        '    }',
+        '    $stillRunning = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {',
+        '        try { $_.Path -and $_.Path.ToLowerInvariant() -eq $exeNorm } catch { $false }',
+        '    })',
+        '    if ($stillRunning.Count -gt 0) {',
+        '        Write-Log "Stopping $($stillRunning.Count) lingering T-Cube process(es) before install."',
+        '        foreach ($p in $stillRunning) {',
+        '            try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch {}',
+        '        }',
+        '        Start-Sleep -Milliseconds 600',
+        '    }',
+        '',
+        '    if (-not (Test-Path -LiteralPath $InstallerPath)) {',
+        '        Write-Log "Installer file missing: $InstallerPath"',
+        '        if (Test-Path -LiteralPath $AppExe) {',
+        '            Start-Process -FilePath $AppExe -WorkingDirectory $InstallDir',
+        '        }',
+        '        exit 1',
+        '    }',
+        '',
+        '    # 3. Run NSIS silent installer. Per NSIS specification, /D=<dir> MUST be last and unquoted.',
+        '    $installArgs = "/S /D=$InstallDir"',
+        '    Write-Log "Running installer: $InstallerPath $installArgs"',
+        '    $inst = Start-Process -FilePath $InstallerPath -ArgumentList $installArgs -PassThru -Wait -WindowStyle Hidden',
+        '    $exitCode = if ($null -ne $inst) { $inst.ExitCode } else { -1 }',
+        '    Write-Log "Installer exited with code $exitCode"',
+        '',
+        '    Start-Sleep -Milliseconds 500',
+        '    if (Test-Path -LiteralPath $AppExe) {',
+        '        Write-Log "Relaunching $AppExe"',
+        '        Start-Process -FilePath $AppExe -WorkingDirectory $InstallDir',
+        '    } else {',
+        '        Write-Log "App executable not found after install: $AppExe"',
+        '    }',
+        '',
+        '    if ($exitCode -eq 0) {',
+        '        try { Remove-Item -LiteralPath $InstallerPath -Force -ErrorAction SilentlyContinue } catch {}',
+        '    }',
+        '} catch {',
+        '    Write-Log "Updater exception: $($_.Exception.Message)"',
+        '    try {',
+        '        if (Test-Path -LiteralPath $AppExe) {',
+        '            Start-Process -FilePath $AppExe -WorkingDirectory $InstallDir',
+        '        }',
+        '    } catch {}',
+        '} finally {',
+        '    if ($VbsPath) {',
+        '        try { Remove-Item -LiteralPath $VbsPath -Force -ErrorAction SilentlyContinue } catch {}',
+        '    }',
+        '    try { Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue } catch {}',
+        '}',
+    ];
+    return `${lines.join('\r\n')}\r\n`;
+}
+
+/**
+ * Tiny GUI-subsystem VBScript wrapper so `wscript.exe` starts PowerShell with `SW_HIDE` (0)
+ * and zero console window flash on Windows 10/11.
+ */
+export function buildWindowsHiddenVbsLauncher(): string {
+    return [
+        'Option Explicit',
+        'Dim shell, ps1, cmd',
+        'If WScript.Arguments.Count < 1 Then WScript.Quit 1',
+        'ps1 = WScript.Arguments(0)',
+        'Set shell = CreateObject("WScript.Shell")',
+        'cmd = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & ps1 & """"',
+        'shell.Run cmd, 0, False',
+        '',
+    ].join('\r\n');
+}
+
+function spawnDetachedHidden(command: string, args: string[]): Promise<void> {
+    return new Promise((resolve, reject) => {
+        const child = spawn(command, args, {
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: true,
+        });
+        child.once('error', reject);
+        child.once('spawn', () => {
+            child.unref();
+            resolve();
+        });
+    });
+}
+
 export async function launchWindowsSilentInstaller(
     installerPath: string,
     executablePath: string,
     pid: number,
 ): Promise<void> {
-    const scriptPath = join(tmpdir(), `tcube-apply-update-${randomUUID()}.cmd`);
-    const lines = [
-        '@echo off',
-        'setlocal',
-        `set "PID=${pid}"`,
-        `set "INSTALLER=${installerPath}"`,
-        `set "APP_EXE=${executablePath}"`,
-        'for /L %%i in (1,1,120) do (',
-        '  tasklist /FI "PID eq %PID%" 2>nul | find "%PID%" >nul || goto :install',
-        '  ping -n 2 127.0.0.1 >nul',
-        ')',
-        'exit /b 1',
-        ':install',
-        'start "" /wait "%INSTALLER%" /S',
-        'if exist "%APP_EXE%" start "" "%APP_EXE%"',
-        'del /f /q "%INSTALLER%" >nul 2>&1',
-        'del /f /q "%~f0" >nul 2>&1',
-    ];
-    await writeFile(scriptPath, `${lines.join('\r\n')}\r\n`, 'ascii');
-    const child = spawn('cmd.exe', ['/c', scriptPath], {
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
+    const token = randomUUID();
+    const ps1Path = join(tmpdir(), `tcube-apply-update-${token}.ps1`);
+    const vbsPath = join(tmpdir(), `tcube-apply-update-${token}.vbs`);
+    const logPath = join(dirname(dirname(installerPath)), 'update.log');
+
+    const ps1Content = buildWindowsUpdateScript({
+        installerPath,
+        executablePath,
+        pid,
+        logPath,
+        vbsPath,
     });
-    child.unref();
+    // UTF-8 BOM ensures Windows PowerShell 5.1 decodes Chinese/Unicode paths cleanly.
+    await writeFile(ps1Path, `\uFEFF${ps1Content}`, 'utf8');
+    // UTF-16LE BOM ensures Windows Script Host (`wscript.exe`) handles Unicode cleanly.
+    const vbsBuf = Buffer.concat([
+        Buffer.from([0xFF, 0xFE]),
+        Buffer.from(buildWindowsHiddenVbsLauncher(), 'utf16le'),
+    ]);
+    await writeFile(vbsPath, vbsBuf);
+
+    try {
+        // wscript.exe is a Windows GUI-subsystem binary: launches PowerShell with SW_HIDE and zero console window.
+        await spawnDetachedHidden('wscript.exe', ['//B', '//Nologo', vbsPath, ps1Path]);
+    } catch {
+        await rm(vbsPath, { force: true }).catch(() => undefined);
+        // Fallback directly to hidden PowerShell if WSH is disabled by local policy.
+        await spawnDetachedHidden('powershell.exe', [
+            '-NoProfile',
+            '-NonInteractive',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-WindowStyle',
+            'Hidden',
+            '-File',
+            ps1Path,
+        ]);
+    }
 }
 
 export class SignedInAppUpdaterController implements LifecycleBridge {

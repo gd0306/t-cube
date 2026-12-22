@@ -28,6 +28,7 @@ final class InMemoryCollectibleLedger: CollectibleEntitlementLedger, @unchecked 
 @MainActor
 final class CollectibleModel: ObservableObject {
     @Published private(set) var state: CollectibleState
+    @Published private var maskedGalleryState: CollectibleState?
     @Published private(set) var loadErrorMessage: String?
     @Published private(set) var preview: ActiveCollectiblePresentation?
     @Published private(set) var awakeningEpoch: TimeInterval
@@ -101,6 +102,20 @@ final class CollectibleModel: ObservableObject {
         isReadOnlyProtected ? 0 : max(0, state.drawTickets)
     }
 
+    /// Snapshot shown in the background gallery & codex; stays frozen during gacha opening animation to avoid spoiling results.
+    var galleryState: CollectibleState {
+        maskedGalleryState ?? state
+    }
+
+    func beginCeremonyGalleryMask() {
+        maskedGalleryState = state
+    }
+
+    func commitCeremonyGalleryReveal() {
+        guard maskedGalleryState != nil else { return }
+        maskedGalleryState = nil
+    }
+
     var isStarterFreeDrawAvailable: Bool {
         !isReadOnlyProtected && (drawTickets > 0 || state.hasResetFreeDraw) && state.stats.totalDraws == 0
     }
@@ -170,6 +185,7 @@ final class CollectibleModel: ObservableObject {
             let updated = try store.equip(theme)
             cancelPreviewTimer()
             preview = nil
+            maskedGalleryState = nil
             state = updated
             loadErrorMessage = nil
             if theme != nil {
@@ -238,6 +254,7 @@ final class CollectibleModel: ObservableObject {
     }
 
     func reload() {
+        maskedGalleryState = nil
         switch store.reload() {
         case .success(let loaded):
             state = loaded
@@ -311,6 +328,7 @@ final class CollectibleModel: ObservableObject {
                 if applyResult.didResetCollection {
                     self.cancelPreviewTimer()
                     self.preview = nil
+                    self.maskedGalleryState = nil
                 }
                 self.state = latestState
                 self.loadErrorMessage = nil
