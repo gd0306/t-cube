@@ -1,31 +1,31 @@
 {
-  "version": "0.30.0",
-  "publishedAt": "2026-12-22T10:09:24Z",
-  "refreshedAt": "2026-12-22T10:15:00+00:00",
+  "version": "0.30.1",
+  "publishedAt": "2026-12-22T11:44:24Z",
+  "refreshedAt": "2026-12-22T11:46:00+00:00",
   "assets": [
     {
-      "name": "T-Cube-0.30.0-macos-arm64.dmg",
-      "url": "https://download.gd306.cn/t-cube/0.30.0/T-Cube-0.30.0-macos-arm64.dmg",
-      "size": 8895431,
-      "sha256": "7fc11aa6eac72a4b946093403d8b9e8a5d98ae71754f7a791e984f07c55ab627"
+      "name": "T-Cube-0.30.1-macos-arm64.dmg",
+      "url": "https://download.gd306.cn/t-cube/0.30.1/T-Cube-0.30.1-macos-arm64.dmg",
+      "size": 8891754,
+      "sha256": "f17fc0fbb4ceb3b0fff5a9ce1b0c24d100c9f226c47fce13f59d9d52a7119732"
     },
     {
-      "name": "T-Cube-0.30.0-windows-x64-setup.exe",
-      "url": "https://download.gd306.cn/t-cube/0.30.0/T-Cube-0.30.0-windows-x64-setup.exe",
-      "size": 127728427,
-      "sha256": "97f426774c6bf3f96b9d5106dc644bbcde71023a8de4070f4337840ed07d2f14"
+      "name": "T-Cube-0.30.1-windows-x64-setup.exe",
+      "url": "https://download.gd306.cn/t-cube/0.30.1/T-Cube-0.30.1-windows-x64-setup.exe",
+      "size": 127732401,
+      "sha256": "3d5a3d0dcfb701bff7b6e794e00e52447ef3a120b64b7cd3cad38313e3d12d9e"
     },
     {
       "name": "SHA256SUMS.txt",
-      "url": "https://download.gd306.cn/t-cube/0.30.0/SHA256SUMS.txt",
+      "url": "https://download.gd306.cn/t-cube/0.30.1/SHA256SUMS.txt",
       "size": 198,
-      "sha256": "16c56fc7fb934d997a18f447c033275be12d517360f6ac2d4930e59a3220f928"
+      "sha256": "91da33c08b2930af5389d63e8cdf37c3d3965ddfe59cb67321a82c0934294981"
     },
     {
       "name": "SOURCE_COMMIT.txt",
-      "url": "https://download.gd306.cn/t-cube/0.30.0/SOURCE_COMMIT.txt",
+      "url": "https://download.gd306.cn/t-cube/0.30.1/SOURCE_COMMIT.txt",
       "size": 41,
-      "sha256": "e6cf8a6a6ebac33535da6834d84224d81f5b10892a1aa05815e7c5d6099e0180"
+      "sha256": "4f6035849e4324b85d19f997c206e1bc1ff34864775e9fe52378bae2a4384aa5"
     }
   ]
 }
