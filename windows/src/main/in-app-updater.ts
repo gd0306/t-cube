@@ -1,9 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { access, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join, win32 as win32Path } from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { atomicWriteJSON } from '../core/atomic-json';
 import {
     MAX_MANIFEST_BYTES,
@@ -62,148 +60,95 @@ function validateEndpointUrl(raw: string): URL {
     throw new Error(`不允许的更新清单地址：${raw}`);
 }
 
-function escapePowerShellSingleQuoted(value: string): string {
-    return value.replace(/'/g, "''");
+export interface WindowsSilentInstallerLaunchSpec {
+    command: string;
+    args: string[];
+    argv0?: string;
+    windowsVerbatimArguments: boolean;
 }
 
-export interface WindowsUpdateScriptOptions {
-    installerPath: string;
-    executablePath: string;
-    pid: number;
-    logPath: string;
-    vbsPath?: string;
+function normalizeWindowsDir(value: string | undefined): string | null {
+    if (!value) return null;
+    const trimmed = value.trim().replace(/\//g, '\\').replace(/\\+$/, '');
+    return trimmed ? trimmed.toLowerCase() : null;
 }
 
-/**
- * Builds a UTF-8 PowerShell script that waits for the running Electron app (and any child processes
- * sharing its executable path) to exit, runs the NSIS silent installer targeting the exact install
- * directory (`/S /D=<dir>`), relaunches T-Cube, and logs diagnostics to `update.log`.
- */
-export function buildWindowsUpdateScript(options: WindowsUpdateScriptOptions): string {
-    const installDir = win32Path.dirname(options.executablePath).replace(/[\\/]+$/, '');
-    const installerLit = escapePowerShellSingleQuoted(options.installerPath);
-    const appExeLit = escapePowerShellSingleQuoted(options.executablePath);
-    const installDirLit = escapePowerShellSingleQuoted(installDir);
-    const logLit = escapePowerShellSingleQuoted(options.logPath);
-    const vbsLit = escapePowerShellSingleQuoted(options.vbsPath ?? '');
-    const lines = [
-        '$ErrorActionPreference = \'Continue\'',
-        `$TargetPid = ${Math.trunc(options.pid)}`,
-        `$InstallerPath = '${installerLit}'`,
-        `$AppExe = '${appExeLit}'`,
-        `$InstallDir = '${installDirLit}'`,
-        `$LogPath = '${logLit}'`,
-        `$VbsPath = '${vbsLit}'`,
-        '',
-        'function Write-Log([string]$Message) {',
-        '    try {',
-        '        $dir = Split-Path -Parent $LogPath',
-        '        if ($dir -and -not (Test-Path -LiteralPath $dir)) {',
-        '            New-Item -ItemType Directory -Path $dir -Force | Out-Null',
-        '        }',
-        '        $ts = Get-Date -Format \'yyyy-MM-dd HH:mm:ss.fff\'',
-        '        Add-Content -LiteralPath $LogPath -Value "[$ts] $Message" -Encoding UTF8',
-        '    } catch {}',
-        '}',
-        '',
-        'try {',
-        '    Write-Log "Updater started. targetPid=$TargetPid installer=$InstallerPath installDir=$InstallDir"',
-        '',
-        '    # 1. Wait up to 30s for the main Electron process to exit cleanly.',
-        '    $deadline = (Get-Date).AddSeconds(30)',
-        '    while ((Get-Date) -lt $deadline) {',
-        '        $mainProc = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue',
-        '        if (-not $mainProc) { break }',
-        '        Start-Sleep -Milliseconds 250',
-        '    }',
-        '',
-        '    # 2. Wait up to 10s for any child T-Cube.exe processes from the same install path to exit.',
-        '    $exeNorm = $AppExe.ToLowerInvariant()',
-        '    $childDeadline = (Get-Date).AddSeconds(10)',
-        '    while ((Get-Date) -lt $childDeadline) {',
-        '        $lingering = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {',
-        '            try { $_.Path -and $_.Path.ToLowerInvariant() -eq $exeNorm } catch { $false }',
-        '        })',
-        '        if ($lingering.Count -eq 0) { break }',
-        '        Start-Sleep -Milliseconds 250',
-        '    }',
-        '    $stillRunning = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {',
-        '        try { $_.Path -and $_.Path.ToLowerInvariant() -eq $exeNorm } catch { $false }',
-        '    })',
-        '    if ($stillRunning.Count -gt 0) {',
-        '        Write-Log "Stopping $($stillRunning.Count) lingering T-Cube process(es) before install."',
-        '        foreach ($p in $stillRunning) {',
-        '            try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch {}',
-        '        }',
-        '        Start-Sleep -Milliseconds 600',
-        '    }',
-        '',
-        '    if (-not (Test-Path -LiteralPath $InstallerPath)) {',
-        '        Write-Log "Installer file missing: $InstallerPath"',
-        '        if (Test-Path -LiteralPath $AppExe) {',
-        '            Start-Process -FilePath $AppExe -WorkingDirectory $InstallDir',
-        '        }',
-        '        exit 1',
-        '    }',
-        '',
-        '    # 3. Run NSIS silent installer. Per NSIS specification, /D=<dir> MUST be last and unquoted.',
-        '    $installArgs = "/S /D=$InstallDir"',
-        '    Write-Log "Running installer: $InstallerPath $installArgs"',
-        '    $inst = Start-Process -FilePath $InstallerPath -ArgumentList $installArgs -PassThru -Wait -WindowStyle Hidden',
-        '    $exitCode = if ($null -ne $inst) { $inst.ExitCode } else { -1 }',
-        '    Write-Log "Installer exited with code $exitCode"',
-        '',
-        '    Start-Sleep -Milliseconds 500',
-        '    if (Test-Path -LiteralPath $AppExe) {',
-        '        Write-Log "Relaunching $AppExe"',
-        '        Start-Process -FilePath $AppExe -WorkingDirectory $InstallDir',
-        '    } else {',
-        '        Write-Log "App executable not found after install: $AppExe"',
-        '    }',
-        '',
-        '    if ($exitCode -eq 0) {',
-        '        try { Remove-Item -LiteralPath $InstallerPath -Force -ErrorAction SilentlyContinue } catch {}',
-        '    }',
-        '} catch {',
-        '    Write-Log "Updater exception: $($_.Exception.Message)"',
-        '    try {',
-        '        if (Test-Path -LiteralPath $AppExe) {',
-        '            Start-Process -FilePath $AppExe -WorkingDirectory $InstallDir',
-        '        }',
-        '    } catch {}',
-        '} finally {',
-        '    if ($VbsPath) {',
-        '        try { Remove-Item -LiteralPath $VbsPath -Force -ErrorAction SilentlyContinue } catch {}',
-        '    }',
-        '    try { Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue } catch {}',
-        '}',
+function isWithinWindowsDir(target: string, parent: string | null): boolean {
+    if (!parent) return false;
+    return target === parent || target.startsWith(`${parent}\\`);
+}
+
+export function isPerUserWindowsInstallDir(
+    installDir: string,
+    env: NodeJS.ProcessEnv = process.env,
+): boolean {
+    const normalized = normalizeWindowsDir(installDir);
+    if (!normalized) return false;
+    const protectedRoots = [
+        normalizeWindowsDir(env.ProgramFiles),
+        normalizeWindowsDir(env['ProgramFiles(x86)']),
+        normalizeWindowsDir(env.ProgramW6432),
+        normalizeWindowsDir(env.SystemRoot),
     ];
-    return `${lines.join('\r\n')}\r\n`;
+    if (protectedRoots.some(root => isWithinWindowsDir(normalized, root))) {
+        return false;
+    }
+    const userRoots = [
+        normalizeWindowsDir(env.LOCALAPPDATA),
+        normalizeWindowsDir(env.APPDATA),
+        normalizeWindowsDir(env.USERPROFILE),
+    ];
+    return userRoots.some(root => isWithinWindowsDir(normalized, root));
 }
 
 /**
- * Tiny GUI-subsystem VBScript wrapper so `wscript.exe` starts PowerShell with `SW_HIDE` (0)
- * and zero console window flash on Windows 10/11.
+ * Builds the direct NSIS silent upgrade launch specification matching electron-updater's
+ * NsisUpdater protocol (`--updated /S --force-run [/currentuser] /D=<installDir>`).
+ * Launching the GUI NSIS executable directly avoids cmd.exe, PowerShell, and WSH scripts
+ * completely so no console window can ever appear or stall the upgrade.
  */
-export function buildWindowsHiddenVbsLauncher(): string {
-    return [
-        'Option Explicit',
-        'Dim shell, ps1, cmd',
-        'If WScript.Arguments.Count < 1 Then WScript.Quit 1',
-        'ps1 = WScript.Arguments(0)',
-        'Set shell = CreateObject("WScript.Shell")',
-        'cmd = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & ps1 & """"',
-        'shell.Run cmd, 0, False',
-        '',
-    ].join('\r\n');
+export function buildWindowsSilentInstallerLaunchSpec(
+    installerPath: string,
+    executablePath: string,
+    env: NodeJS.ProcessEnv = process.env,
+): WindowsSilentInstallerLaunchSpec {
+    const installDir = win32Path.dirname(executablePath).replace(/[\\/]+$/, '');
+    const args = ['--updated', '/S', '--force-run'];
+    if (isPerUserWindowsInstallDir(installDir, env)) {
+        args.push('/currentuser');
+    }
+    // Per NSIS specification, /D=<dir> MUST be the last argument and MUST NOT be quoted.
+    const includeDirArg = Boolean(installDir) && !/["\r\n]/.test(installDir);
+    if (includeDirArg) {
+        args.push(`/D=${installDir}`);
+    }
+    // When /D=<dir> contains whitespace, Node/libuv would auto-wrap it in double quotes unless
+    // windowsVerbatimArguments is enabled; pass an explicitly quoted argv0 alongside it so
+    // installer paths with spaces are parsed cleanly by NSIS GetParameters/StdUtils.
+    const needsVerbatim = includeDirArg && /\s/.test(installDir);
+    if (needsVerbatim) {
+        return {
+            command: installerPath,
+            args,
+            argv0: `"${installerPath}"`,
+            windowsVerbatimArguments: true,
+        };
+    }
+    return {
+        command: installerPath,
+        args,
+        windowsVerbatimArguments: false,
+    };
 }
 
-function spawnDetachedHidden(command: string, args: string[]): Promise<void> {
+function spawnDetachedGui(spec: WindowsSilentInstallerLaunchSpec): Promise<void> {
     return new Promise((resolve, reject) => {
-        const child = spawn(command, args, {
+        const child = spawn(spec.command, spec.args, {
             detached: true,
             stdio: 'ignore',
             windowsHide: true,
+            ...(spec.argv0 ? { argv0: spec.argv0 } : {}),
+            ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
         });
         child.once('error', reject);
         child.once('spawn', () => {
@@ -216,45 +161,33 @@ function spawnDetachedHidden(command: string, args: string[]): Promise<void> {
 export async function launchWindowsSilentInstaller(
     installerPath: string,
     executablePath: string,
-    pid: number,
+    _pid: number,
 ): Promise<void> {
-    const token = randomUUID();
-    const ps1Path = join(tmpdir(), `tcube-apply-update-${token}.ps1`);
-    const vbsPath = join(tmpdir(), `tcube-apply-update-${token}.vbs`);
-    const logPath = join(dirname(dirname(installerPath)), 'update.log');
-
-    const ps1Content = buildWindowsUpdateScript({
-        installerPath,
-        executablePath,
-        pid,
-        logPath,
-        vbsPath,
-    });
-    // UTF-8 BOM ensures Windows PowerShell 5.1 decodes Chinese/Unicode paths cleanly.
-    await writeFile(ps1Path, `\uFEFF${ps1Content}`, 'utf8');
-    // UTF-16LE BOM ensures Windows Script Host (`wscript.exe`) handles Unicode cleanly.
-    const vbsBuf = Buffer.concat([
-        Buffer.from([0xFF, 0xFE]),
-        Buffer.from(buildWindowsHiddenVbsLauncher(), 'utf16le'),
-    ]);
-    await writeFile(vbsPath, vbsBuf);
-
+    const spec = buildWindowsSilentInstallerLaunchSpec(installerPath, executablePath);
     try {
-        // wscript.exe is a Windows GUI-subsystem binary: launches PowerShell with SW_HIDE and zero console window.
-        await spawnDetachedHidden('wscript.exe', ['//B', '//Nologo', vbsPath, ps1Path]);
-    } catch {
-        await rm(vbsPath, { force: true }).catch(() => undefined);
-        // Fallback directly to hidden PowerShell if WSH is disabled by local policy.
-        await spawnDetachedHidden('powershell.exe', [
-            '-NoProfile',
-            '-NonInteractive',
-            '-ExecutionPolicy',
-            'Bypass',
-            '-WindowStyle',
-            'Hidden',
-            '-File',
-            ps1Path,
-        ]);
+        await spawnDetachedGui(spec);
+    } catch (error) {
+        const code = (error as NodeJS.ErrnoException | undefined)?.code;
+        if (code !== 'EACCES' && code !== 'UNKNOWN') {
+            throw error;
+        }
+        // Mirror NsisUpdater: fall back to electron-builder's bundled elevate.exe if Windows
+        // policy requires elevation to start the installer executable.
+        const elevatePath = join(process.resourcesPath ?? '', 'elevate.exe');
+        try {
+            await access(elevatePath);
+        } catch {
+            throw error;
+        }
+        const elevateArgs = spec.windowsVerbatimArguments
+            ? [`"${installerPath}"`, ...spec.args]
+            : [installerPath, ...spec.args];
+        await spawnDetachedGui({
+            command: elevatePath,
+            args: elevateArgs,
+            ...(spec.windowsVerbatimArguments ? { argv0: `"${elevatePath}"` } : {}),
+            windowsVerbatimArguments: spec.windowsVerbatimArguments,
+        });
     }
 }
 
@@ -351,8 +284,26 @@ export class SignedInAppUpdaterController implements LifecycleBridge {
 
     async start(): Promise<void> {
         await this.load();
+        void this.cleanupObsoleteInstallers();
         if (!this.supported || !this.prefs.enabled) return;
         this.schedule(STARTUP_CHECK_DELAY_MS);
+    }
+
+    /**
+     * Reclaims cached installer directories whose version is already installed (<= current version)
+     * so direct NSIS upgrades do not leave ~120 MB installers behind after restart.
+     */
+    private async cleanupObsoleteInstallers(): Promise<void> {
+        try {
+            const entries = await readdir(this.updatesDir, { withFileTypes: true });
+            await Promise.all(
+                entries
+                    .filter(entry => entry.isDirectory() && !isNewerReleaseVersion(entry.name, this.options.version))
+                    .map(entry => rm(join(this.updatesDir, entry.name), { recursive: true, force: true }).catch(() => undefined)),
+            );
+        } catch {
+            // Directory does not exist yet or is unavailable; ignore cleanly.
+        }
     }
 
     pause(): void {

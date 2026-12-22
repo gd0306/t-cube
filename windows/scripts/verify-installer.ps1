@@ -21,9 +21,20 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Installed native display worker verification failed.' }
     & npm.cmd run smoke
     if ($LASTEXITCODE -ne 0) { throw 'Installed runtime smoke checks failed.' }
+    # Verify Node.js direct NSIS silent upgrade spawn (verbatim /D= with spaces, zero cmd/PowerShell wrappers)
+    $upgradeDestination = "$destination Upgrade Check"
+    if (Test-Path $upgradeDestination) { Remove-Item -Recurse -Force $upgradeDestination }
+    $upgradeExe = Join-Path $upgradeDestination 'T-Cube.exe'
+    $env:TCUBE_VERIFY_INSTALLER = $installer
+    $env:TCUBE_VERIFY_TARGET_EXE = $upgradeExe
+    & node.exe --import tsx scripts/verify-direct-upgrade.ts
+    if ($LASTEXITCODE -ne 0) { throw 'Direct NSIS silent upgrade verification failed.' }
+    if (-not (Test-Path $upgradeExe)) { throw 'T-Cube executable missing in spaced /D= destination after silent upgrade.' }
     $checksum = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
     "$checksum  $([IO.Path]::GetFileName($installer))" | Set-Content -Encoding ascii "$installer.sha256"
 } finally {
     Remove-Item Env:TCUBE_SMOKE_EXECUTABLE -ErrorAction SilentlyContinue
+    Remove-Item Env:TCUBE_VERIFY_INSTALLER -ErrorAction SilentlyContinue
+    Remove-Item Env:TCUBE_VERIFY_TARGET_EXE -ErrorAction SilentlyContinue
     Pop-Location
 }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import http from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -12,8 +12,8 @@ import {
 } from '../src/core/update-manifest';
 import {
     SignedInAppUpdaterController,
-    buildWindowsHiddenVbsLauncher,
-    buildWindowsUpdateScript,
+    buildWindowsSilentInstallerLaunchSpec,
+    isPerUserWindowsInstallDir,
 } from '../src/main/in-app-updater';
 
 function makeKeyPair() {
@@ -174,27 +174,111 @@ test('SignedInAppUpdaterController downloads verified Windows installer and laun
     }
 });
 
-test('Windows silent updater script preserves Unicode paths, passes NSIS /S /D= dir, and hides console via VBS', () => {
-    const script = buildWindowsUpdateScript({
-        installerPath: "C:\\Users\\张伟's PC\\AppData\\Roaming\\T-Cube\\updates\\0.30.0\\T-Cube-0.30.0-windows-x64-setup.exe",
-        executablePath: 'D:\\我的应用\\T-Cube App\\T-Cube.exe',
-        pid: 4242,
-        logPath: "C:\\Users\\张伟's PC\\AppData\\Roaming\\T-Cube\\updates\\update.log",
-        vbsPath: 'C:\\Temp\\launcher.vbs',
+test('Windows silent updater builds direct NSIS launch spec with zero shell scripts', () => {
+    const env: NodeJS.ProcessEnv = {
+        LOCALAPPDATA: 'C:\\Users\\张伟\\AppData\\Local',
+        APPDATA: 'C:\\Users\\张伟\\AppData\\Roaming',
+        USERPROFILE: 'C:\\Users\\张伟',
+        ProgramFiles: 'C:\\Program Files',
+        'ProgramFiles(x86)': 'C:\\Program Files (x86)',
+        SystemRoot: 'C:\\Windows',
+    };
+
+    // 1. Standard per-user install without spaces: includes /currentuser and unquoted /D= last, no verbatim flag needed.
+    const perUserSpec = buildWindowsSilentInstallerLaunchSpec(
+        'C:\\Users\\张伟\\AppData\\Roaming\\T-Cube\\updates\\0.30.2\\T-Cube-0.30.2-windows-x64-setup.exe',
+        'C:\\Users\\张伟\\AppData\\Local\\Programs\\T-Cube\\T-Cube.exe',
+        env,
+    );
+    assert.equal(
+        perUserSpec.command,
+        'C:\\Users\\张伟\\AppData\\Roaming\\T-Cube\\updates\\0.30.2\\T-Cube-0.30.2-windows-x64-setup.exe',
+    );
+    assert.deepEqual(perUserSpec.args, [
+        '--updated',
+        '/S',
+        '--force-run',
+        '/currentuser',
+        '/D=C:\\Users\\张伟\\AppData\\Local\\Programs\\T-Cube',
+    ]);
+    assert.equal(perUserSpec.windowsVerbatimArguments, false);
+    assert.equal(perUserSpec.argv0, undefined);
+
+    // 2. Per-user path WITH spaces: uses windowsVerbatimArguments + quoted argv0 so /D= stays unquoted for NSIS.
+    const spacedEnv: NodeJS.ProcessEnv = {
+        ...env,
+        LOCALAPPDATA: 'C:\\Users\\Zhang Wei\\AppData\\Local',
+        USERPROFILE: 'C:\\Users\\Zhang Wei',
+    };
+    const spacedSpec = buildWindowsSilentInstallerLaunchSpec(
+        'C:\\Users\\Zhang Wei\\AppData\\Roaming\\T-Cube\\updates\\0.30.2\\T-Cube-0.30.2-windows-x64-setup.exe',
+        'C:\\Users\\Zhang Wei\\AppData\\Local\\Programs\\T-Cube App\\T-Cube.exe',
+        spacedEnv,
+    );
+    assert.equal(spacedSpec.windowsVerbatimArguments, true);
+    assert.equal(
+        spacedSpec.argv0,
+        '"C:\\Users\\Zhang Wei\\AppData\\Roaming\\T-Cube\\updates\\0.30.2\\T-Cube-0.30.2-windows-x64-setup.exe"',
+    );
+    assert.deepEqual(spacedSpec.args, [
+        '--updated',
+        '/S',
+        '--force-run',
+        '/currentuser',
+        '/D=C:\\Users\\Zhang Wei\\AppData\\Local\\Programs\\T-Cube App',
+    ]);
+
+    // 3. System-wide Program Files path: omits /currentuser so NSIS can elevate cleanly when required.
+    assert.equal(isPerUserWindowsInstallDir('C:\\Program Files\\T-Cube', env), false);
+    const machineSpec = buildWindowsSilentInstallerLaunchSpec(
+        'C:\\Users\\张伟\\AppData\\Roaming\\T-Cube\\updates\\0.30.2\\T-Cube-0.30.2-windows-x64-setup.exe',
+        'C:\\Program Files\\T-Cube\\T-Cube.exe',
+        env,
+    );
+    assert.deepEqual(machineSpec.args, [
+        '--updated',
+        '/S',
+        '--force-run',
+        '/D=C:\\Program Files\\T-Cube',
+    ]);
+    assert.equal(machineSpec.windowsVerbatimArguments, true);
+});
+
+test('SignedInAppUpdaterController cleans up installed or older cached installers on startup', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'tcube-win-updater-cleanup-'));
+    const oldDir = join(dir, 'updates', '0.30.1');
+    const sameDir = join(dir, 'updates', '0.30.2');
+    const newerDir = join(dir, 'updates', '0.31.0');
+    await mkdir(oldDir, { recursive: true });
+    await mkdir(sameDir, { recursive: true });
+    await mkdir(newerDir, { recursive: true });
+    await writeFile(join(oldDir, 'old.exe'), 'old');
+    await writeFile(join(sameDir, 'same.exe'), 'same');
+    await writeFile(join(newerDir, 'newer.exe'), 'newer');
+
+    const controller = new SignedInAppUpdaterController({
+        platform: 'win32',
+        packaged: true,
+        version: '0.30.2',
+        userDataDir: dir,
+        executablePath: 'C:\\Apps\\T-Cube\\T-Cube.exe',
+        getLogin: () => true,
+        setLogin: () => {},
+        confirmDownload: async () => false,
+        confirmInstall: async () => false,
+        openUrl: async () => {},
+        quitApp: () => {},
     });
 
-    assert.match(script, /\$TargetPid = 4242/);
-    assert.match(script, /\$InstallerPath = 'C:\\Users\\张伟''s PC\\AppData\\Roaming\\T-Cube\\updates\\0\.30\.0\\T-Cube-0\.30\.0-windows-x64-setup\.exe'/);
-    assert.match(script, /\$AppExe = 'D:\\我的应用\\T-Cube App\\T-Cube\.exe'/);
-    assert.match(script, /\$InstallDir = 'D:\\我的应用\\T-Cube App'/);
-    assert.match(script, /\$installArgs = "\/S \/D=\$InstallDir"/);
-    assert.match(script, /Start-Process -FilePath \$InstallerPath -ArgumentList \$installArgs -PassThru -Wait -WindowStyle Hidden/);
-    assert.match(script, /Start-Process -FilePath \$AppExe -WorkingDirectory \$InstallDir/);
-    assert.doesNotMatch(script, /\bcmd\.exe\b/i);
-    assert.doesNotMatch(script, /\btasklist\b/i);
-
-    const vbs = buildWindowsHiddenVbsLauncher();
-    assert.match(vbs, /CreateObject\("WScript\.Shell"\)/);
-    assert.match(vbs, /powershell\.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File/);
-    assert.match(vbs, /shell\.Run cmd, 0, False/);
+    try {
+        await controller.start();
+        // Give the fire-and-forget cleanup microtasks/I/O a moment to settle.
+        await new Promise(resolve => setTimeout(resolve, 100));
+        await assert.rejects(() => stat(oldDir));
+        await assert.rejects(() => stat(sameDir));
+        assert.ok((await stat(join(newerDir, 'newer.exe'))).isFile());
+    } finally {
+        controller.dispose();
+        await rm(dir, { recursive: true, force: true });
+    }
 });
