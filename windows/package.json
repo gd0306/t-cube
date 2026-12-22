@@ -4,7 +4,7 @@
   "private": true,
   "description": "T-Cube transparent desktop launcher for Windows 10 and 11",
   "author": "T-Cube contributors",
-  "license": "MIT",
+  "license": "SEE LICENSE IN ../LICENSE",
   "type": "module",
   "main": "dist/main.cjs",
   "scripts": {
