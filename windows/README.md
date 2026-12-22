@@ -1,6 +1,6 @@
 # T-Cube for Windows
 
-T-Cube **0.30.1** targets Windows 10 22H2 / Windows 11, x64. It fixes the Windows in-app auto-updater stall where restarting opened an empty command-prompt window (now using a hidden `wscript.exe` + UTF-8 PowerShell NSIS silent upgrade helper with logging to `%APPDATA%\T-Cube\updates\update.log`) and defers background collectible gallery/codex reveals until the Star-Dome gacha ceremony animation finishes or is skipped (while preserving crash-safe persistence on draw). See the [release verification record](../docs/verification/2026-12-22-0.30.1-release.md).
+T-Cube **0.30.2** targets Windows 10 22H2 / Windows 11, x64. It replaces all intermediate console/script wrappers in the in-app updater with direct native NSIS silent upgrading (`--updated /S --force-run [/currentuser] /D=<installDir>`), eliminating black command-prompt windows completely and automatically reclaiming cached installers on startup, alongside the no-spoiler Star-Dome gacha reveal and 19 collectible themes. See the [release verification record](../docs/verification/2026-12-22-0.30.2-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
@@ -10,11 +10,11 @@ Under **AI 助手**, switch between **模型配置**, **隐私与自动化** and
 
 This release adds four AI work faces and a more compact content library. Use **导入与导出** to manage the library and the archive status button to review retention details. [Screenshots and checks](../docs/verification/2026-12-12-0.27.0-work-faces.md).
 
-Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-22-0.30.1-release.md).
+Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-22-0.30.2-release.md).
 
 ## Installer
 
-Download [T-Cube 0.30.1 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.30.1/T-Cube-0.30.1-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.30.1). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Users upgrading from `0.29.0` or `0.30.0` on Windows should install `0.30.1` once manually so future releases use the fixed windowless silent updater; quit the previous version first. Existing `%APPDATA%\T-Cube` configuration and collectibles are retained. The installer is not Authenticode signed.
+Download [T-Cube 0.30.2 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.30.2/T-Cube-0.30.2-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.30.2). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Users on `0.30.1` can upgrade directly inside the app; users upgrading from `0.29.0` or `0.30.0` on Windows should install `0.30.2` once manually to switch to the zero-console direct NSIS updater (quit the previous version first). Existing `%APPDATA%\T-Cube` configuration and collectibles are retained. The installer is not Authenticode signed.
 
 > [!NOTE]
 > The three starter draws are granted once per device. Reinstalling does not grant them again.

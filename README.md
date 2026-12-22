@@ -32,16 +32,16 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.30.1` | [T-Cube-0.30.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.30.1/T-Cube-0.30.1-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.30.1` | [T-Cube-0.30.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.30.1/T-Cube-0.30.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
+| **macOS** | `0.30.2` | [T-Cube-0.30.2-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.30.2/T-Cube-0.30.2-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.30.2` | [T-Cube-0.30.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.30.2/T-Cube-0.30.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - `0.30.1` fixes the Windows in-app auto-updater stall where restarting opened an empty command-prompt window (now launches a hidden UTF-8 PowerShell installer helper via `wscript.exe` to silently run NSIS and relaunch T-Cube), and hides newly drawn Star-Dome collectible themes from the background gallery/codex until the opening ceremony finishes or is skipped (while keeping crash-safe persistence on draw). It also includes all 19 collectible themes (`6 R / 5 SR / 4 SSR / 3 UR / 1 SP`) introduced through `0.30.0`.
+> - `0.30.2` upgrades the Windows in-app auto-updater to launch the verified NSIS GUI installer directly (`--updated /S --force-run [/currentuser] /D=<installDir>`) with zero intermediate `cmd.exe`, PowerShell, or WSH scripts—eliminating black console windows, avoiding unnecessary UAC prompts on per-user installs, and automatically reclaiming cached installers on startup. It also includes the no-spoiler Star-Dome gacha reveal from `0.30.1` and all 19 collectible themes (`6 R / 5 SR / 4 SSR / 3 UR / 1 SP`) introduced through `0.30.0`.
 > - The three starter draws are granted once per device. Reinstalling does not grant them again.
 > - When you launch Analyze Log or Incident Brief from a cube slot, review the text and remove secrets before sending it to your model.
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.30.1).
-> - macOS users on `0.29.0` or `0.30.0` can update directly inside the app (**Settings → Startup & Updates → Check for Updates**). Windows users on `0.29.0` or `0.30.0` should install `0.30.1` once manually to enable the fixed silent updater for future releases; quit T-Cube first and your existing settings and collectibles are preserved. Applying an AI work face replaces the selected face name and its four slots after confirmation.
-> - See the [release verification record](docs/verification/2026-12-22-0.30.1-release.md).
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.30.2).
+> - macOS (`0.29.0`–`0.30.1`) and Windows (`0.30.1`) users can update directly inside the app (**Settings → Startup & Updates → Check for Updates**). Windows users on `0.29.0` or `0.30.0` should install `0.30.2` once manually to switch to the zero-console direct NSIS updater; quit T-Cube first and your existing settings and collectibles are preserved. Applying an AI work face replaces the selected face name and its four slots after confirmation.
+> - See the [release verification record](docs/verification/2026-12-22-0.30.2-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
@@ -248,7 +248,7 @@ open /Applications/T-Cube.app
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.30.1.dmg
+open build/T-Cube-0.30.2.dmg
 ```
 
 ### Windows (Electron + Three.js)

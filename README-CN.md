@@ -32,16 +32,16 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.30.1` | [T-Cube-0.30.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.30.1/T-Cube-0.30.1-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.30.1` | [T-Cube-0.30.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.30.1/T-Cube-0.30.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
+| **macOS** | `0.30.2` | [T-Cube-0.30.2-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.30.2/T-Cube-0.30.2-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.30.2` | [T-Cube-0.30.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.30.2/T-Cube-0.30.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - `0.30.1` 修复了 Windows 应用内自动更新重启后停留在空白命令行窗口的问题（改用隐藏 `wscript.exe` 调度 UTF-8 PowerShell 脚本静默运行 NSIS 安装包并自动重新拉起应用），并在双端优化了星穹祈愿表现：抽卡结果仍在动画开始前原子落盘防丢失，但背景「我的收藏」与「主题图鉴」会在开卡过渡动画结束（或点击「跳过动画」/关闭弹窗）后再刷新入库，避免提前剧透。同时包含 `0.30.0` 新增的三款 3D 星穹收藏主题（共 19 款图鉴）。
+> - `0.30.2` 将 Windows 应用内自动更新升级为**零脚本原生直启 NSIS 静默升级协议**（直接启动已验签的 GUI 安装包并传入 `--updated /S --force-run [/currentuser] /D=<安装目录>`），彻底移除 `cmd.exe`、PowerShell 与 WSH 脚本中转层，根除黑色命令行窗口弹出与遮挡 UAC 的问题，并在重启后自动清理旧版缓存安装包；同时包含 `0.30.1` 的双端抽卡零剧透与 `0.30.0` 新增的三款 3D 星穹收藏主题（共 19 款图鉴）。
 > - 首次领取的 3 次祈愿机会保存在本机，重装不会重复发放。
 > - 从立方体打开「分析日志」或「故障通报」时，请先核对原文，删去密钥等敏感信息，再发送给所选模型。
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.30.1)。
-> - macOS `0.29.0` / `0.30.0` 用户可直接通过应用内「设置 → 启动与更新 → 检查更新」一键升级；Windows `0.29.0` / `0.30.0` 用户建议先手动安装一次 `0.30.1` 安装包以启用修复后的无窗口静默自更新（请先退出旧版 T-Cube，已有配置与收藏会完整保留）。套用 AI 工作面时，确认后会替换所选面的名称和四个入口。
-> - 详见[发布验证记录](docs/verification/2026-12-22-0.30.1-release.md)。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.30.2)。
+> - macOS（`0.29.0`–`0.30.1`）与 Windows（`0.30.1`）用户可直接通过应用内「设置 → 启动与更新 → 检查更新」一键升级；Windows `0.29.0` / `0.30.0` 用户建议先手动安装一次 `0.30.2` 以切换到零黑框原生直启更新器（请先退出旧版 T-Cube，已有配置与收藏会完整保留）。套用 AI 工作面时，确认后会替换所选面的名称和四个入口。
+> - 详见[发布验证记录](docs/verification/2026-12-22-0.30.2-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。
@@ -248,7 +248,7 @@ open /Applications/T-Cube.app
 
 # （可选）打包拖拽式 DMG 安装镜像
 bash scripts/build-dmg.sh
-open build/T-Cube-0.30.1.dmg
+open build/T-Cube-0.30.2.dmg
 ```
 
 ### Windows（Electron + Three.js）
