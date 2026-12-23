@@ -62,7 +62,7 @@ public struct ReleaseGuideEntry: Identifiable, Equatable, Sendable {
 public enum ReleaseGuideCatalog {
     public static let entries: [ReleaseGuideEntry] = [
         ReleaseGuideEntry(
-            version: ReleaseVersion("0.30.2")!,
+            version: ReleaseVersion("0.31.0")!,
             badge: "新功能向导",
             heading: "语音直达与剪贴板预测",
             pages: [

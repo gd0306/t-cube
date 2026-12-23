@@ -17,7 +17,7 @@ struct ReleaseGuideControllerTests {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let controller = ReleaseGuideController(store: store)
-        let version = ReleaseVersion("0.30.2")!
+        let version = ReleaseVersion("0.31.0")!
         var finishedCalls = 0
 
         let presented = controller.presentIfNeeded(currentVersion: version, presentWindow: false) {
@@ -50,7 +50,7 @@ struct ReleaseGuideControllerTests {
 
         // Subsequent launch on same version or bugfix patch does not auto-present
         #expect(!controller.presentIfNeeded(currentVersion: version, presentWindow: false))
-        #expect(!controller.presentIfNeeded(currentVersion: ReleaseVersion("0.30.3")!, presentWindow: false))
+        #expect(!controller.presentIfNeeded(currentVersion: ReleaseVersion("0.31.1")!, presentWindow: false))
 
         // Manual replay from Settings always opens the latest guide at page 0
         let replayed = controller.presentLatest(currentVersion: version, presentWindow: false)
@@ -63,7 +63,7 @@ struct ReleaseGuideControllerTests {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let controller = ReleaseGuideController(store: store)
-        let version = ReleaseVersion("0.30.2")!
+        let version = ReleaseVersion("0.31.0")!
         var finishedCalls = 0
         var receivedActions: [ReleaseGuideAction] = []
         controller.onAction = { receivedActions.append($0) }

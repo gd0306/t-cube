@@ -27,7 +27,7 @@ export function compareSemver(a: string, b: string): number {
  */
 export const RELEASE_GUIDE_CATALOG: readonly ReleaseGuideEntry[] = [
     {
-        version: '0.30.2',
+        version: '0.31.0',
         badge: '新功能向导',
         heading: '语音直达与剪贴板预测',
         pages: [

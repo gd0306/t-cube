@@ -76,11 +76,11 @@ test('latestReleaseGuide and pendingReleaseGuide show once per feature release a
     assert.equal(pendingReleaseGuide('0.31.0', '0.31.0', SAMPLE_CATALOG), null);
 });
 
-test('default catalog ships 0.30.2 three-step voice guide with AI settings shortcut', () => {
+test('default catalog ships 0.31.0 three-step voice guide with AI settings shortcut', () => {
     assert.ok(RELEASE_GUIDE_CATALOG.length >= 1);
-    const guide = latestReleaseGuide('0.30.2');
+    const guide = latestReleaseGuide('0.31.0');
     assert.ok(guide);
-    assert.equal(guide.version, '0.30.2');
+    assert.equal(guide.version, '0.31.0');
     assert.equal(guide.pages.length, 3);
     assert.equal(guide.pages[2]?.action, 'openAISettings');
 });

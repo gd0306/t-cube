@@ -28,7 +28,7 @@ const sampleTargets = process.platform === 'win32'
 const targets = process.platform === 'win32' ? sampleTargets : ['C:\\Preview\\Calculator.exe', 'C:\\Preview\\Notes.exe', 'C:\\Preview\\Preview.exe', 'C:\\Preview\\Finder.exe'];
 for (const face of FACES) configuration.groups[face].slots = targets.map((target, slot) => ({ id: `${face}-${slot}`, path: target, name: path.basename(target), kind: slot === 3 && process.platform === 'win32' ? 'folder' : 'application' })) as Configuration['groups']['front']['slots'];
 await writeFile(path.join(data, 'configuration.json'), JSON.stringify(configuration));
-await writeFile(path.join(data, 'release-guide-state.json'), JSON.stringify({ version: 1, lastSeenGuideVersion: '0.30.2' }));
+await writeFile(path.join(data, 'release-guide-state.json'), JSON.stringify({ version: 1, lastSeenGuideVersion: '0.31.0' }));
 const results: string[] = [];
 let app: ElectronApplication | undefined;
 let widget!: Page;

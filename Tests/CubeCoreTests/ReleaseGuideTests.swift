@@ -84,10 +84,10 @@ struct ReleaseGuideTests {
         #expect(ReleaseGuidePlanner.pendingGuide(currentVersion: v0310, lastSeenVersion: v0310, in: sampleCatalog) == nil)
     }
 
-    @Test func defaultCatalogIncludes0302VoiceGuide() {
-        let guide = ReleaseGuidePlanner.latestGuide(for: ReleaseVersion("0.30.2")!)
+    @Test func defaultCatalogIncludes0310VoiceGuide() {
+        let guide = ReleaseGuidePlanner.latestGuide(for: ReleaseVersion("0.31.0")!)
         #expect(guide != nil)
-        #expect(guide?.version == ReleaseVersion("0.30.2")!)
+        #expect(guide?.version == ReleaseVersion("0.31.0")!)
         #expect((guide?.pages.count ?? 0) >= 3)
         #expect(guide?.pages.last?.action == .openAISettings)
     }
