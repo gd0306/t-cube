@@ -4,6 +4,7 @@ import SwiftUI
 struct LifecycleSettingsView: View {
     @ObservedObject var controller: LifecycleController
     var collectibles: CollectibleModel? = nil
+    var openReleaseGuide: (() -> Void)? = nil
 
     var body: some View {
         Form {
@@ -41,6 +42,19 @@ struct LifecycleSettingsView: View {
                         Button("检查更新…") { controller.checkForUpdates() }
                             .disabled(!controller.canCheckForUpdates)
                         Button("查看发布页面…") { controller.openReleases() }
+                    }
+                }
+            }
+            if let openReleaseGuide {
+                Section("版本新功能") {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("新功能向导").font(.callout.weight(.medium))
+                            Text("随时重新查看当前版本的主要更新与使用提示。")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("查看本版新功能") { openReleaseGuide() }
                     }
                 }
             }

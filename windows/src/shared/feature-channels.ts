@@ -37,5 +37,8 @@ export const FEATURE_CHANNELS = {
     finishVoiceListening:'tcube:voice-finish',cancelVoiceListening:'tcube:voice-cancel',
     reportVoiceCaptureError:'tcube:voice-capture-error',executeVoiceSuggestion:'tcube:voice-suggestion-execute',
     openVoiceAISettings:'tcube:voice-ai-settings-open',
-    voiceHUDStateChanged:'tcube:voice-hud-state-changed',voiceModelStateChanged:'tcube:voice-model-state-changed'
+    voiceHUDStateChanged:'tcube:voice-hud-state-changed',voiceModelStateChanged:'tcube:voice-model-state-changed',
+    getReleaseGuide:'tcube:release-guide-get',showReleaseGuide:'tcube:release-guide-show',
+    completeReleaseGuide:'tcube:release-guide-complete',triggerReleaseGuideAction:'tcube:release-guide-action',
+    releaseGuideOpened:'tcube:release-guide-opened'
 } as const;

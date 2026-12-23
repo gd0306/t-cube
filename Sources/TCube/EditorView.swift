@@ -21,6 +21,7 @@ struct EditorView: View {
     var clipboardSync: ClipboardSyncModel? = nil
     var clipboardHistory: ClipboardHistoryModel? = nil
     @ObservedObject var navigation: SettingsNavigation = SettingsNavigation()
+    var openReleaseGuide: (() -> Void)? = nil
 
     private var selection: SettingsPage {
         isAvailable(navigation.selection) ? navigation.selection : .launchers
@@ -58,7 +59,7 @@ struct EditorView: View {
                     }
                     page(.maintenance) { MaintenanceSettingsView(model: model, isActive: selection == .maintenance) }
                     if let lifecycle {
-                        page(.lifecycle) { LifecycleSettingsView(controller: lifecycle, collectibles: model.collectibles) }
+                        page(.lifecycle) { LifecycleSettingsView(controller: lifecycle, collectibles: model.collectibles, openReleaseGuide: openReleaseGuide) }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -30,9 +30,11 @@ import {ClipboardSyncService} from './clipboard-sync-service';
 import {SherpaOnlineASREngine} from './voice-asr-engine';
 import {VoiceModelManager} from './voice-model-manager';
 import {VoiceCommandService} from './voice-service';
+import {latestReleaseGuide, pendingReleaseGuide, ReleaseGuideStateStore} from '../core/release-guide';
 import type {ClipboardSyncSettings,ClipboardSyncState} from '../shared/clipboard-sync';
 import type {CubeAIActionTarget} from '../shared/shortcut-targets';
 import type {VoiceCommandAction, VoiceModelState} from '../shared/voice';
+import type {ReleaseGuideAction, ReleaseGuideEntry} from '../shared/release-guide';
 import type {AIAssistantState,AICustomTextAction,AIProviderProfile,CubeAIActionOpenPayload,CubeAITemplateDraftInput,RunAITextActionRequest,RunDirectAITextActionRequest,SaveAIProfileRequest,TestAIConnectionRequest,WeeklyDigestSchedule} from '../shared/ai-assistant';
 const record=(value:unknown):Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Invalid request');return value as Record<string,unknown>;};
 const string=(value:unknown,max=128):string=>{if(typeof value!=='string'||!value.length||value.length>max)throw new Error('Invalid text');return value;};
@@ -42,15 +44,20 @@ const QUICK_IDLE_DISPOSE_MS = 120_000;
 const CUBE_AI_IDLE_DISPOSE_MS = 45_000;
 const VOICE_IDLE_DISPOSE_MS = 60_000;
 
-export interface OfficeOptions {whenLauncherOperationsIdle:()=>Promise<void>;host:LauncherHost;directory:string;rendererPath:string;createLibraryWindow:()=>BrowserWindow;createQuickWindow:()=>BrowserWindow;createCubeAIWindow?:()=>BrowserWindow;createVoiceWindow?:()=>BrowserWindow;role:(id:number)=>WindowRole|null;historyChanged?:()=>void;historyReader?:ClipboardHistoryReader;openAISettings?:()=>void;broadcastAIState?:(state:AIAssistantState)=>void;broadcastClipboardSyncState?:(state:ClipboardSyncState)=>void;broadcastVoiceModelState?:(state:VoiceModelState)=>void;onExecuteVoiceAction?:(action:VoiceCommandAction)=>Promise<void>|void}
+export interface OfficeOptions {whenLauncherOperationsIdle:()=>Promise<void>;host:LauncherHost;directory:string;rendererPath:string;createLibraryWindow:()=>BrowserWindow;createQuickWindow:()=>BrowserWindow;createCubeAIWindow?:()=>BrowserWindow;createVoiceWindow?:()=>BrowserWindow;createReleaseGuideWindow?:()=>BrowserWindow;role:(id:number)=>WindowRole|null;historyChanged?:()=>void;historyReader?:ClipboardHistoryReader;openAISettings?:()=>void;broadcastAIState?:(state:AIAssistantState)=>void;broadcastClipboardSyncState?:(state:ClipboardSyncState)=>void;broadcastVoiceModelState?:(state:VoiceModelState)=>void;onExecuteVoiceAction?:(action:VoiceCommandAction)=>Promise<void>|void}
 export class OfficeServices {
     libraryWindow:BrowserWindow|null=null;
     quickWindow:BrowserWindow|null=null;
     cubeAIWindow:BrowserWindow|null=null;
     voiceWindow:BrowserWindow|null=null;
+    releaseGuideWindow:BrowserWindow|null=null;
     private quickLoad:Promise<void>|null=null;
     private cubeAILoad:Promise<void>|null=null;
     private voiceLoad:Promise<void>|null=null;
+    private releaseGuideLoad:Promise<void>|null=null;
+    private activeReleaseGuide:ReleaseGuideEntry|null=null;
+    private releaseGuideDismissCallback:(() => void)|null=null;
+    private releaseGuideClosingExplicitly=false;
     private quickIdleTimer: NodeJS.Timeout | null = null;
     private cubeAIIdleTimer: NodeJS.Timeout | null = null;
     private voiceIdleTimer: NodeJS.Timeout | null = null;
@@ -69,12 +76,14 @@ export class OfficeServices {
     private cubeAITarget: PasteTarget | null = null;
     get isCubeAIVisible(): boolean { return Boolean(this.cubeAIWindow && !this.cubeAIWindow.isDestroyed() && this.cubeAIWindow.isVisible()); }
     get isVoiceVisible(): boolean { return Boolean(this.voiceWindow && !this.voiceWindow.isDestroyed() && this.voiceWindow.isVisible()) || this.voice.isActive; }
+    get isReleaseGuideVisible(): boolean { return Boolean(this.releaseGuideWindow && !this.releaseGuideWindow.isDestroyed() && this.releaseGuideWindow.isVisible()); }
     readonly clipboardHistory: ClipboardHistoryRecorder;
     private readonly imageProcessor: ClipboardImageProcessor;
     readonly library:ContentLibraryService;
     readonly ai:AIAssistantService;
     readonly voiceModelManager:VoiceModelManager;
     readonly voice:VoiceCommandService;
+    readonly releaseGuideStore:ReleaseGuideStateStore;
     readonly clipboardSync:ClipboardSyncService;
     readonly maintenance:MaintenanceService;
     readonly performance:PerformanceStore;
@@ -211,6 +220,7 @@ export class OfficeServices {
                 this.sendIfVisible(this.voiceWindow, C.voiceModelStateChanged, state);
             },
         });
+        this.releaseGuideStore = new ReleaseGuideStateStore(path.join(options.directory, 'release-guide-state.json'));
         this.voice = new VoiceCommandService({
             ai: this.ai,
             modelManager: this.voiceModelManager,
@@ -415,6 +425,95 @@ export class OfficeServices {
     focusVoiceHUD(): void {
         if (this.voiceWindow && !this.voiceWindow.isDestroyed() && this.voiceWindow.isVisible()) {
             this.voiceWindow.focus();
+        }
+    }
+    private prepareReleaseGuideWindow(): Promise<void> {
+        if (this.releaseGuideWindow && !this.releaseGuideWindow.isDestroyed()) return this.releaseGuideLoad!;
+        if (!this.options.createReleaseGuideWindow) throw new Error('Release guide window factory is unavailable.');
+        const window = this.options.createReleaseGuideWindow();
+        this.releaseGuideWindow = window;
+        window.once('closed', () => {
+            const wasExplicit = this.releaseGuideClosingExplicitly;
+            this.releaseGuideClosingExplicitly = false;
+            const entry = this.activeReleaseGuide;
+            const onDismiss = this.releaseGuideDismissCallback;
+            this.releaseGuideDismissCallback = null;
+            if (this.releaseGuideWindow === window) {
+                this.releaseGuideWindow = null;
+                this.releaseGuideLoad = null;
+            }
+            if (!wasExplicit && entry && !this.quitting) {
+                void this.releaseGuideStore.saveLastSeenVersion(entry.version).catch(() => {});
+                onDismiss?.();
+            }
+        });
+        this.releaseGuideLoad = window.loadFile(path.join(path.dirname(this.options.rendererPath), 'release-guide.html')).catch(error => {
+            if (!window.isDestroyed()) window.destroy();
+            throw error;
+        });
+        return this.releaseGuideLoad;
+    }
+    private async presentReleaseGuideEntry(entry: ReleaseGuideEntry, onDismiss?: () => void): Promise<boolean> {
+        if (this.isRestoring || this.quitting || !this.options.createReleaseGuideWindow) return false;
+        this.activeReleaseGuide = entry;
+        this.releaseGuideDismissCallback = onDismiss ?? null;
+        await this.prepareReleaseGuideWindow();
+        const window = this.releaseGuideWindow;
+        if (!window || window.isDestroyed() || this.quitting) return false;
+        const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+        const width = Math.min(520, area.width - 24);
+        const height = Math.min(420, area.height - 24);
+        window.setBounds({
+            x: Math.round(area.x + (area.width - width) / 2),
+            y: Math.round(area.y + (area.height - height) / 2),
+            width,
+            height,
+        });
+        window.show();
+        window.focus();
+        window.webContents.send(C.releaseGuideOpened, entry);
+        return true;
+    }
+    async presentReleaseGuideIfNeeded(appVersion: string, onDismiss?: () => void): Promise<boolean> {
+        const lastSeen = await this.releaseGuideStore.loadLastSeenVersion();
+        const entry = pendingReleaseGuide(appVersion, lastSeen);
+        if (!entry) return false;
+        return this.presentReleaseGuideEntry(entry, onDismiss);
+    }
+    async showReleaseGuide(appVersion: string): Promise<boolean> {
+        const entry = latestReleaseGuide(appVersion);
+        if (!entry) return false;
+        return this.presentReleaseGuideEntry(entry);
+    }
+    private async completeReleaseGuide(version: string): Promise<void> {
+        const resolved = version || this.activeReleaseGuide?.version;
+        if (resolved) {
+            await this.releaseGuideStore.saveLastSeenVersion(resolved).catch(() => {});
+        }
+        const onDismiss = this.releaseGuideDismissCallback;
+        this.releaseGuideDismissCallback = null;
+        this.releaseGuideClosingExplicitly = true;
+        if (this.releaseGuideWindow && !this.releaseGuideWindow.isDestroyed()) {
+            this.releaseGuideWindow.close();
+        } else {
+            this.releaseGuideClosingExplicitly = false;
+        }
+        onDismiss?.();
+    }
+    private async triggerReleaseGuideAction(version: string, action: ReleaseGuideAction): Promise<void> {
+        const resolved = version || this.activeReleaseGuide?.version;
+        if (resolved) {
+            await this.releaseGuideStore.saveLastSeenVersion(resolved).catch(() => {});
+        }
+        this.releaseGuideDismissCallback = null;
+        this.releaseGuideClosingExplicitly = true;
+        if (this.releaseGuideWindow && !this.releaseGuideWindow.isDestroyed()) {
+            this.releaseGuideWindow.close();
+        } else {
+            this.releaseGuideClosingExplicitly = false;
+        }
+        if (action === 'openAISettings') {
+            this.openAISettings();
         }
     }
     private registerVoiceHotKeys(onConfirm: () => void, onCancel: () => void): () => void {
@@ -903,6 +1002,15 @@ export class OfficeServices {
             },
             executeVoiceSuggestion: value => this.voice.executeSuggestion(string(value, 200)),
             openVoiceAISettings: () => this.voice.openAISettings(),
+            getReleaseGuide: () => this.activeReleaseGuide ?? latestReleaseGuide(app.getVersion()),
+            showReleaseGuide: () => this.showReleaseGuide(app.getVersion()),
+            completeReleaseGuide: value => this.completeReleaseGuide(string(value, 32)),
+            triggerReleaseGuideAction: value => {
+                const req = record(value);
+                const version = string(req.version, 32);
+                if (req.action !== 'openAISettings') throw new Error('Invalid release guide action');
+                return this.triggerReleaseGuideAction(version, req.action);
+            },
         };
         const tracked = Object.fromEntries(Object.entries(operations).map(([name,operation]) => [name,(value:unknown,role:WindowRole) => {
             const pending = Promise.resolve().then(() => operation(value, role));
@@ -913,5 +1021,5 @@ export class OfficeServices {
         registerFeatureIPC(ipcMain, this.options.role, tracked, () => this.isRestoring,
             error => this.options.host.reportError(error), () => this.isCubeAIVisible);
     }
-    dispose(){this.clearQuickIdleTimer();this.clearCubeAIIdleTimer();this.clearVoiceIdleTimer();this.voice.dispose();this.cubeRequest?.abort();this.manualDigest?.abort();this.quickGeneration++;this.cubeAIGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.cubeAIWindow?.destroy();this.cubeAIWindow=null;this.voiceWindow?.destroy();this.voiceWindow=null;this.imageProcessor.dispose();this.clipboardSync.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
+    dispose(){this.clearQuickIdleTimer();this.clearCubeAIIdleTimer();this.clearVoiceIdleTimer();this.voice.dispose();this.cubeRequest?.abort();this.manualDigest?.abort();this.quickGeneration++;this.cubeAIGeneration++;this.releaseGuideDismissCallback=null;this.releaseGuideClosingExplicitly=true;this.quickWindow?.destroy();this.quickWindow=null;this.cubeAIWindow?.destroy();this.cubeAIWindow=null;this.voiceWindow?.destroy();this.voiceWindow=null;this.releaseGuideWindow?.destroy();this.releaseGuideWindow=null;this.imageProcessor.dispose();this.clipboardSync.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
 }

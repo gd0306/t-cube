@@ -1,0 +1,200 @@
+:root {
+    color-scheme: light dark;
+    --guide-fg: #141923;
+    --guide-muted: rgba(20, 25, 35, 0.66);
+    --guide-border: rgba(20, 25, 35, 0.12);
+    --guide-surface: rgba(20, 25, 35, 0.06);
+    --guide-surface-hover: rgba(20, 25, 35, 0.12);
+    --guide-dot: rgba(20, 25, 35, 0.22);
+    --guide-accent: #2563eb;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --guide-fg: #f3f6fb;
+        --guide-muted: rgba(243, 246, 251, 0.72);
+        --guide-border: rgba(255, 255, 255, 0.14);
+        --guide-surface: rgba(255, 255, 255, 0.08);
+        --guide-surface-hover: rgba(255, 255, 255, 0.15);
+        --guide-dot: rgba(255, 255, 255, 0.24);
+        --guide-accent: #60a5fa;
+    }
+}
+
+* {
+    box-sizing: border-box;
+    user-select: none;
+}
+
+html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    color: var(--guide-fg);
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+
+.guide-shell {
+    width: 100%;
+    height: 100%;
+    padding: 20px 26px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 16px;
+    border: 1px solid var(--guide-border);
+}
+
+.guide-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    -webkit-app-region: drag;
+}
+
+.guide-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    background: var(--guide-surface);
+    color: var(--guide-muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.guide-skip {
+    -webkit-app-region: no-drag;
+    border: none;
+    background: transparent;
+    color: var(--guide-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 6px;
+}
+
+.guide-skip:hover {
+    background: var(--guide-surface);
+    color: var(--guide-fg);
+}
+
+.guide-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 13px;
+    padding: 8px 10px;
+}
+
+.guide-icon-ring {
+    width: 82px;
+    height: 82px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 34px;
+    border: 1px solid transparent;
+}
+
+.guide-title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.guide-summary {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: var(--guide-muted);
+    max-width: 420px;
+}
+
+.guide-tip {
+    padding: 6px 13px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+.guide-action-btn {
+    border: 1px solid var(--guide-border);
+    background: var(--guide-surface);
+    color: var(--guide-fg);
+    border-radius: 8px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.guide-action-btn:hover {
+    background: var(--guide-surface-hover);
+}
+
+.guide-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 6px;
+}
+
+.guide-dots {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.guide-dot {
+    border: none;
+    padding: 0;
+    height: 6px;
+    width: 6px;
+    border-radius: 999px;
+    background: var(--guide-dot);
+    cursor: pointer;
+    transition: width 160ms ease, background 160ms ease;
+}
+
+.guide-dot.active {
+    width: 18px;
+    background: var(--guide-accent);
+}
+
+.guide-nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.guide-btn {
+    border: 1px solid var(--guide-border);
+    border-radius: 8px;
+    padding: 6px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    background: var(--guide-surface);
+    color: var(--guide-fg);
+}
+
+.guide-btn:hover {
+    background: var(--guide-surface-hover);
+}
+
+.guide-btn.primary {
+    border-color: transparent;
+    background: var(--guide-accent);
+    color: #ffffff;
+}

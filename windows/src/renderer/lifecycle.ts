@@ -1,7 +1,8 @@
 import type { CollectibleBridge } from '../shared/collectibles';
 import type { LifecycleBridge, LifecycleState } from '../shared/maintenance';
+import type { ReleaseGuideBridge } from '../shared/release-guide';
 export function renderLifecycle(content: HTMLElement) {
-    const bridge = window.tcube as unknown as LifecycleBridge & Partial<CollectibleBridge>;
+    const bridge = window.tcube as unknown as LifecycleBridge & Partial<CollectibleBridge> & Partial<ReleaseGuideBridge>;
     const root = document.createElement('section'), heading = document.createElement('h2'), status = document.createElement('p'), version = document.createElement('p');
     heading.textContent = '启动与更新'; root.append(heading, version);
     const login = document.createElement('input'), automatic = document.createElement('input'); login.type = automatic.type = 'checkbox';
@@ -14,9 +15,10 @@ export function renderLifecycle(content: HTMLElement) {
     progress.style.width = '100%';
     progress.style.margin = '6px 0';
     root.append(row('登录 Windows 时启动', login), automaticRow, progress, status);
-    const check = document.createElement('button'), install = document.createElement('button'), release = document.createElement('button');
-    for (const button of [check, install, release]) button.type = 'button';
-    check.textContent = '检查更新'; install.textContent = '重启并安装更新'; release.textContent = '打开发布页面'; root.append(check, install, release);
+    const check = document.createElement('button'), install = document.createElement('button'), release = document.createElement('button'), guide = document.createElement('button');
+    for (const button of [check, install, release, guide]) button.type = 'button';
+    check.textContent = '检查更新'; install.textContent = '重启并安装更新'; release.textContent = '打开发布页面'; guide.textContent = '查看本版新功能';
+    root.append(check, install, release, guide);
 
     const identitySection = document.createElement('div');
     identitySection.className = 'device-identity-card';
@@ -234,6 +236,12 @@ export function renderLifecycle(content: HTMLElement) {
     function run(action: () => Promise<LifecycleState>) { for (const input of [login, automatic, check, install]) input.disabled = true; void action().then(show).catch(async error => { show(await bridge.getLifecycleState()); status.textContent = error instanceof Error ? error.message : String(error); }); }
     login.onchange = () => run(() => bridge.setLoginEnabled(login.checked)); automatic.onchange = () => run(() => bridge.setAutomaticUpdates(automatic.checked));
     check.onclick = () => run(() => bridge.checkForUpdates()); install.onclick = () => run(() => bridge.installUpdate()); release.onclick = () => { void bridge.openReleasePage().catch(error => { status.textContent = String(error); }); };
+    guide.onclick = () => {
+        if (!bridge.showReleaseGuide) return;
+        void bridge.showReleaseGuide().then(shown => {
+            if (!shown) status.textContent = '当前版本暂无新功能向导。';
+        }).catch(error => { status.textContent = String(error); });
+    };
     run(() => bridge.getLifecycleState());
 
     return () => {

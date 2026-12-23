@@ -36,7 +36,9 @@ export const FEATURE_ROLES:Partial<Record<keyof DesktopBridge,WindowRole[]>>={
     deleteVoiceModel:['settings'],setVoiceControlEnabled:['settings'],setVoiceAutoSubmitEnabled:['settings'],
     getVoiceHUDState:['voice'],pushVoiceAudioChunk:['voice'],finishVoiceListening:['voice'],
     cancelVoiceListening:['voice'],reportVoiceCaptureError:['voice'],executeVoiceSuggestion:['voice'],
-    openVoiceAISettings:['voice']
+    openVoiceAISettings:['voice'],
+    getReleaseGuide:['release-guide','settings'],showReleaseGuide:['settings'],
+    completeReleaseGuide:['release-guide'],triggerReleaseGuideAction:['release-guide']
 };
 export function registerFeatureIPC(ipc:FeatureIPC,roles:(id:number)=>WindowRole|null,operations:Record<string,(value:unknown,role:WindowRole)=>unknown>,restoring:()=>boolean,_report?:(error:unknown)=>void,isCubeAIVisible:()=>boolean=()=>true):void{
     for(const[name,allowed]of Object.entries(FEATURE_ROLES)){

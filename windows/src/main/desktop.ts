@@ -89,6 +89,7 @@ export class DesktopApplication {
     private settingsIdleTimer: NodeJS.Timeout | null = null;
     private expandedIdleTimer: NodeJS.Timeout | null = null;
     private edgeIdleTimer: NodeJS.Timeout | null = null;
+    private releaseGuideTimer: NodeJS.Timeout | null = null;
     constructor(readonly directory = __dirname, private readonly officeOptions: Pick<OfficeOptions,'historyReader'> = {}) {}
     async start(): Promise<void> {
         const file = path.join(app.getPath('userData'), 'configuration.json');
@@ -254,6 +255,16 @@ export class DesktopApplication {
                 };
                 material();applyWindowRoundedCorners(window.getNativeWindowHandle());nativeTheme.on('updated',material);window.once('closed',()=>nativeTheme.removeListener('updated',material));return window;
             },
+            createReleaseGuideWindow:()=>{
+                const supportsAcrylic=process.platform==='win32'&&Number(release().split('.')[2])>=22621;
+                const window=this.createWindow('release-guide',{title:'T-Cube · 新功能向导',width:520,height:420,frame:false,transparent:false,backgroundMaterial:supportsAcrylic?'acrylic':undefined,backgroundColor:nativeTheme.shouldUseDarkColors?'#1b222d':'#f8fafd',resizable:false,movable:true,hasShadow:true,skipTaskbar:false,alwaysOnTop:true,thickFrame:false});
+                const material=()=>{
+                    const solid=!supportsAcrylic||nativeTheme.prefersReducedTransparency||nativeTheme.inForcedColorsMode;
+                    if(supportsAcrylic)window.setBackgroundMaterial(solid?'none':'acrylic');
+                    window.setBackgroundColor(solid?(nativeTheme.shouldUseDarkColors?'#1b222d':'#f8fafd'):'#00000000');
+                };
+                material();applyWindowRoundedCorners(window.getNativeWindowHandle());nativeTheme.on('updated',material);window.once('closed',()=>nativeTheme.removeListener('updated',material));return window;
+            },
             createLibraryWindow:()=>this.createWindow('library',{title:'T-Cube · 常用内容',width:940,height:680,minWidth:800,minHeight:560,backgroundColor:'#f6f8fc',autoHideMenuBar:true,alwaysOnTop:true}),
             role:id=>this.roles.get(id)??null});
         await this.office.start();
@@ -312,7 +323,18 @@ export class DesktopApplication {
         app.on('will-quit', () => this.dispose());
         app.on('activate', () => { this.revealManually(); });
         app.on('second-instance', () => this.showSettings());
-        if (firstLaunch) this.showSettings();
+        this.releaseGuideTimer = setTimeout(() => {
+            this.releaseGuideTimer = null;
+            if (this.quitting || !this.office) return;
+            void this.office.presentReleaseGuideIfNeeded(
+                app.getVersion(),
+                firstLaunch ? () => { if (!this.quitting) this.showSettings(); } : undefined,
+            ).then(shown => {
+                if (!shown && firstLaunch && !this.quitting) this.showSettings();
+            }).catch(() => {
+                if (firstLaunch && !this.quitting) this.showSettings();
+            });
+        }, 550);
     }
     private roundFrame(frame: Rect): Rect {
         return { x: Math.round(frame.x), y: Math.round(frame.y), width: Math.round(frame.width), height: Math.round(frame.height) };
@@ -505,7 +527,7 @@ export class DesktopApplication {
         } else if (!state.hideWhenFullscreen) { this.fullscreenFrame = null; this.fullscreenSample = 0; }
         const result = this.presentation.update({frame,displays:screen.getAllDisplays().map(display=>display.workArea),physicalDisplays:screen.getAllDisplays().map(display=>display.bounds),cursor:screen.getCursorScreenPoint(),
             enabled:state.edgeCollapseEnabled,fullscreen:state.hideWhenFullscreen && isFullscreenOnDisplay(this.fullscreenFrame,display.bounds),
-            manualVisible:this.host.manualVisible,...presentationProtection(state,Boolean(this.settings?.isVisible())||Boolean(this.office?.isCubeAIVisible)||Boolean(this.office?.isVoiceVisible)),now});
+            manualVisible:this.host.manualVisible,...presentationProtection(state,Boolean(this.settings?.isVisible())||Boolean(this.office?.isCubeAIVisible)||Boolean(this.office?.isVoiceVisible)||Boolean(this.office?.isReleaseGuideVisible)),now});
         this.wasCollapsed = result.collapsed;
         if (result.handle) {
             this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer);
@@ -765,5 +787,5 @@ export class DesktopApplication {
             { label: '退出 T-Cube', click: () => app.quit() },
         ]));
     }
-    dispose(): void { this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer); this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer); this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer); this.applicationCatalog?.releaseCache(); if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.handleSystemSuspend); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); this.host?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
+    dispose(): void { this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer); this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer); this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer); this.releaseGuideTimer = this.clearTimer(this.releaseGuideTimer); this.applicationCatalog?.releaseCache(); if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.handleSystemSuspend); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); this.host?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
 }

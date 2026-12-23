@@ -64,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         appModel: model,
         aiAssistant: aiAssistant
     )
+    private lazy var releaseGuide = ReleaseGuideController()
     private let lifecycle = LifecycleController()
     private let performanceSettings = PerformanceSettings()
     private let desktopSettings = DesktopAutoHideSettings()
@@ -206,6 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     || self?.cubeAIAction.isVisible == true
                     || self?.voiceController.isVisible == true
                     || self?.voiceController.isActive == true
+                    || self?.releaseGuide.isVisible == true
                     || self?.editor?.isVisible == true
             })
         autoHide.willHide = { [weak self] in
@@ -244,7 +246,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.surface.synchronizeRenderingVisibility()
             }
         }
-        if model.isFirstLaunch { showEditor() }
+        releaseGuide.onAction = { [weak self] action in
+            switch action {
+            case .openAISettings:
+                self?.showEditor(selectingPage: .aiAssistant)
+            }
+        }
+        let appVersion = ReleaseVersion(
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+        ) ?? ReleaseVersion("0.0.0")!
+        if !ProcessInfo.processInfo.arguments.contains("--content-library") {
+            let shouldOpenEditorAfterGuide = model.isFirstLaunch
+            Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .milliseconds(550)) } catch { return }
+                guard let self else { return }
+                let shown = self.releaseGuide.presentIfNeeded(currentVersion: appVersion) { [weak self] in
+                    if shouldOpenEditorAfterGuide { self?.showEditor() }
+                }
+                if !shown && shouldOpenEditorAfterGuide {
+                    self.showEditor()
+                }
+            }
+        } else if model.isFirstLaunch {
+            showEditor()
+        }
         if ProcessInfo.processInfo.arguments.contains("--content-library") { snippetLibrary.show() }
     }
 
@@ -475,6 +500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         autoHide?.stop()
         aiAssistant.stopSchedulers()
         voiceController.stop()
+        releaseGuide.stop()
         cubeAIAction.stop()
         clipboardSync.stop()
         snippetLibrary.stop()
@@ -510,7 +536,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 aiAssistant: aiAssistant,
                 clipboardSync: clipboardSync,
                 clipboardHistory: snippetLibrary.history,
-                navigation: settingsNavigation
+                navigation: settingsNavigation,
+                openReleaseGuide: { [weak self] in
+                    guard let self else { return }
+                    let version = ReleaseVersion(
+                        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+                    ) ?? ReleaseVersion("0.0.0")!
+                    self.releaseGuide.presentLatest(currentVersion: version)
+                }
             ))
             window.isReleasedWhenClosed = false
             window.center()
