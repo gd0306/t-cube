@@ -1,31 +1,31 @@
 {
-  "version": "0.31.0",
-  "publishedAt": "2026-12-23T14:42:44Z",
-  "refreshedAt": "2026-12-23T14:44:00+00:00",
+  "version": "0.31.1",
+  "publishedAt": "2026-12-23T16:07:45Z",
+  "refreshedAt": "2026-12-23T16:09:00+00:00",
   "assets": [
     {
-      "name": "T-Cube-0.31.0-macos-arm64.dmg",
-      "url": "https://download.gd306.cn/t-cube/0.31.0/T-Cube-0.31.0-macos-arm64.dmg",
-      "size": 9127006,
-      "sha256": "0f0c36bf1dbebcc9a4ba15eb66051ebc25b9d923c8ba855cf33bc751e875b7a7"
+      "name": "T-Cube-0.31.1-macos-arm64.dmg",
+      "url": "https://download.gd306.cn/t-cube/0.31.1/T-Cube-0.31.1-macos-arm64.dmg",
+      "size": 9126581,
+      "sha256": "9b997c875f83689df3f16b85207ec98b881665cc780d45446fc436727966312d"
     },
     {
-      "name": "T-Cube-0.31.0-windows-x64-setup.exe",
-      "url": "https://download.gd306.cn/t-cube/0.31.0/T-Cube-0.31.0-windows-x64-setup.exe",
-      "size": 133692584,
-      "sha256": "24f813c36b8a6b077d48a069d4bbd46124ca256c618d070025246ee24c1aeeec"
+      "name": "T-Cube-0.31.1-windows-x64-setup.exe",
+      "url": "https://download.gd306.cn/t-cube/0.31.1/T-Cube-0.31.1-windows-x64-setup.exe",
+      "size": 133693260,
+      "sha256": "1cbfae040388fe14f3ad09cc90d01f99adef2be211743cf8d10638e6edf09985"
     },
     {
       "name": "SHA256SUMS.txt",
-      "url": "https://download.gd306.cn/t-cube/0.31.0/SHA256SUMS.txt",
+      "url": "https://download.gd306.cn/t-cube/0.31.1/SHA256SUMS.txt",
       "size": 198,
-      "sha256": "c29e724488392e2340df6e44872b8cffbeae4baa3a85aab378d932b65807c66b"
+      "sha256": "dd0be44a83be306f2cff888d4ffb8ef25494269efb27ce497d69bd850ea4fefe"
     },
     {
       "name": "SOURCE_COMMIT.txt",
-      "url": "https://download.gd306.cn/t-cube/0.31.0/SOURCE_COMMIT.txt",
+      "url": "https://download.gd306.cn/t-cube/0.31.1/SOURCE_COMMIT.txt",
       "size": 41,
-      "sha256": "d9e9159562b8a7ac4efc98afb13f2086d78adb9fc7ed0d221575b95b0318b14f"
+      "sha256": "36a98102f3d02509f0a0d57af7ce8cfd44940d3adf54050e2cf78b40af1f6408"
     }
   ]
 }

@@ -32,16 +32,16 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.31.0` | [T-Cube-0.31.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.31.0/T-Cube-0.31.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.31.0` | [T-Cube-0.31.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.31.0/T-Cube-0.31.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
+| **macOS** | `0.31.1` | [T-Cube-0.31.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.31.1/T-Cube-0.31.1-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.31.1` | [T-Cube-0.31.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.31.1/T-Cube-0.31.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - `0.31.0` introduces **Voice Mode** and a **Release What's New Guide** across both macOS and Windows: hold primary click on the cube for ~0.42s to raise a frosted/Acrylic voice HUD, release to speak hands-free, and press `Enter` to run (`Esc` to cancel). Features on-device clipboard intent prediction (3 clickable or speakable pills), fast local routing for cube faces/built-ins/8 AI actions, freeform AI clipboard prompts with sensitive-text confirmation, native Apple Speech on macOS, and an on-demand offline `sherpa-onnx` bilingual streaming model (~190 MB from Tencent COS with SHA-256 verification) on Windows. Feature releases also show a one-time What's New walkthrough card on first launch (replayable anytime in **Settings → Startup & Updates**).
+> - `0.31.1` delivers **cross-platform non-power-saving CPU/GPU optimizations** with zero visual regression: lowers passive collectible idle animation cadence to `15fps` on both macOS and Windows while preserving `30fps` hover, interaction, and awakening responsiveness; eliminates per-frame RealityKit `OpacityComponent` writes, idle high-priority QoS assertions, unused audio reverb, and redundant real-time lights on macOS; and removes non-hovered DOM reflows and 80ms full-config JSON polling on Windows. Includes all `0.31.0` **Voice Mode** and **Release What's New Guide** capabilities (hold primary click ~0.42s to speak hands-free, `Enter` to run, `Esc` to cancel, local clipboard intent prediction pills, native Apple Speech on macOS, and on-demand offline `sherpa-onnx` streaming on Windows).
 > - The three starter draws are granted once per device. Reinstalling does not grant them again.
 > - When you launch Analyze Log or Incident Brief from a cube slot, review the text and remove secrets before sending it to your model.
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.0).
-> - macOS (`0.29.0`–`0.30.2`) and Windows (`0.30.1`–`0.30.2`) users can update directly inside the app (**Settings → Startup & Updates → Check for Updates**). Windows users on `0.29.0` or `0.30.0` should install `0.31.0` once manually to switch to the zero-console direct NSIS updater; quit T-Cube first and your existing settings and collectibles are preserved. Applying an AI work face replaces the selected face name and its four slots after confirmation.
-> - See the [release verification record](docs/verification/2026-12-23-0.31.0-release.md).
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.1).
+> - macOS (`0.29.0`–`0.31.0`) and Windows (`0.30.1`–`0.31.0`) users can update directly inside the app (**Settings → Startup & Updates → Check for Updates**). Windows users on `0.29.0` or `0.30.0` should install `0.31.1` once manually to switch to the zero-console direct NSIS updater; quit T-Cube first and your existing settings and collectibles are preserved. Applying an AI work face replaces the selected face name and its four slots after confirmation.
+> - See the [release verification record](docs/verification/2026-12-23-0.31.1-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
@@ -250,7 +250,7 @@ open /Applications/T-Cube.app
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.31.0.dmg
+open build/T-Cube-0.31.1.dmg
 ```
 
 ### Windows (Electron + Three.js)

@@ -1,6 +1,6 @@
 # T-Cube for Windows
 
-T-Cube **0.31.0** targets Windows 10 22H2 / Windows 11, x64. It introduces **Hold-to-Speak Voice Mode** (stationary left-click hold ~0.42s on the cube, global `Enter`/`Esc` capture while listening, local clipboard intent prediction pills, two-tier local + AI routing, and on-demand offline `sherpa-onnx` bilingual streaming speech recognition downloaded from Tencent COS with SHA-256 verification) alongside a **Release What's New Guide** (replayable from **启动与更新 → 查看本版新功能**), plus the zero-console direct NSIS silent updater and 19 collectible themes. See the [release verification record](../docs/verification/2026-12-23-0.31.0-release.md).
+T-Cube **0.31.1** targets Windows 10 22H2 / Windows 11, x64. It optimizes non-power-saving CPU/GPU efficiency (15 Hz passive collectible idle cadence with 30 Hz hover/interaction/awakening, non-hovered DOM reflow short-circuiting, reused Three.js raycaster buffers, and lightweight state-publish change detection) while preserving **Hold-to-Speak Voice Mode** (stationary left-click hold ~0.42s on the cube, global `Enter`/`Esc` capture while listening, local clipboard intent prediction pills, two-tier local + AI routing, and on-demand offline `sherpa-onnx` bilingual streaming speech recognition with SHA-256 verification), the **Release What's New Guide** (replayable from **启动与更新 → 查看本版新功能**), the zero-console direct NSIS silent updater, and all 19 collectible themes. See the [release verification record](../docs/verification/2026-12-23-0.31.1-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
@@ -10,11 +10,11 @@ Under **AI 助手**, switch between **模型配置**, **隐私与自动化** and
 
 This release adds four AI work faces and a more compact content library. Use **导入与导出** to manage the library and the archive status button to review retention details. [Screenshots and checks](../docs/verification/2026-12-12-0.27.0-work-faces.md).
 
-Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-23-0.31.0-release.md).
+Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-23-0.31.1-release.md).
 
 ## Installer
 
-Download [T-Cube 0.31.0 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.31.0/T-Cube-0.31.0-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.0). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Users on `0.30.1`–`0.30.2` can upgrade directly inside the app; users upgrading from `0.29.0` or `0.30.0` on Windows should install `0.31.0` once manually to switch to the zero-console direct NSIS updater (quit the previous version first). Existing `%APPDATA%\T-Cube` configuration and collectibles are retained. The installer is not Authenticode signed.
+Download [T-Cube 0.31.1 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.31.1/T-Cube-0.31.1-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.1). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Users on `0.30.1`–`0.31.0` can upgrade directly inside the app; users upgrading from `0.29.0` or `0.30.0` on Windows should install `0.31.1` once manually to switch to the zero-console direct NSIS updater (quit the previous version first). Existing `%APPDATA%\T-Cube` configuration and collectibles are retained. The installer is not Authenticode signed.
 
 > [!NOTE]
 > The three starter draws are granted once per device. Reinstalling does not grant them again.
