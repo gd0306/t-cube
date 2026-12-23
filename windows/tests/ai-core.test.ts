@@ -246,6 +246,8 @@ test('stores encrypt credentials via cipher, cap digests at 52, refuse corrupt w
             autoCategorizeEnabled: false,
             weeklyDigestSchedule: { mode: 'reminder', weekday: 1, hour: 20 },
             customTextActions: [],
+            voiceControlEnabled: true,
+            voiceAutoSubmitEnabled: false,
         });
         assert.equal((await settingsStore.load()).profiles.length, 1);
 

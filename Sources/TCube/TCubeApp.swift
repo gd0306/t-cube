@@ -60,6 +60,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.snippetLibrary.openEditor(with: draft)
         }
     )
+    private lazy var voiceController = VoiceCommandController(
+        appModel: model,
+        aiAssistant: aiAssistant
+    )
     private let lifecycle = LifecycleController()
     private let performanceSettings = PerformanceSettings()
     private let desktopSettings = DesktopAutoHideSettings()
@@ -102,6 +106,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.faceExpansion.show(face: face, from: self.cubeView, rect: rect)
         }
         cubeView.launchRequested = { [weak self] slot, face in self?.model.launch(slot: slot, face: face) }
+        cubeView.voiceHoldEnabledProvider = { [weak self] in
+            self?.aiAssistant.settings.voiceControlEnabled ?? false
+        }
+        cubeView.voiceHoldStarted = { [weak self] in
+            guard let self else { return }
+            self.faceExpansion?.close()
+            let anchor = self.hoverController?.restingFrame ?? self.panel.frame
+            self.voiceController.beginListening(anchorFrame: anchor)
+        }
+        cubeView.voiceHoldEnded = { [weak self] in
+            self?.voiceController.focusForKeyboard()
+        }
+        cubeView.voiceHoldCancelled = { [weak self] in
+            self?.voiceController.cancelListening()
+        }
+        voiceController.onOpenAISettings = { [weak self] in
+            self?.showEditor(selectingPage: .aiAssistant)
+        }
+        voiceController.onExecuteAction = { [weak self] action in
+            self?.executeVoiceAction(action)
+        }
         model.customAIActionsProvider = { [weak self] in
             self?.aiAssistant.settings.customTextActions ?? []
         }
@@ -179,9 +204,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 hover?.isInteracting == true
                     || self?.faceExpansion.isVisible == true
                     || self?.cubeAIAction.isVisible == true
+                    || self?.voiceController.isVisible == true
+                    || self?.voiceController.isActive == true
                     || self?.editor?.isVisible == true
             })
         autoHide.willHide = { [weak self] in
+            self?.voiceController.cancelListening()
             self?.faceExpansion.close()
             self?.cubeView.setHovered(false)
         }
@@ -411,6 +439,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         surface.synchronizeRenderingVisibility()
     }
 
+    private func executeVoiceAction(_ action: VoiceCommandAction) {
+        switch action {
+        case .expandFace(let face):
+            cubeAIAction.dismiss()
+            cubeView.presentFace(face)
+            let centerRect = NSRect(x: cubeView.bounds.midX - 1, y: cubeView.bounds.midY - 1, width: 2, height: 2)
+            faceExpansion.show(face: face, from: cubeView, rect: centerRect)
+        case .launchSlot(let face, let slot, _):
+            faceExpansion.close()
+            model.selectedFace = face
+            model.launch(slot: slot, face: face)
+        case .builtInAction(let target):
+            faceExpansion.close()
+            model.onBuiltInAction?(target)
+        case .aiAction(let target, let title):
+            model.onAIAction?(target, title)
+        case .adHocClipboardAI(let instruction, let title):
+            faceExpansion.close()
+            let anchor = hoverController?.restingFrame ?? panel.frame
+            cubeAIAction.triggerAdHoc(instruction: instruction, title: title, anchorFrame: anchor)
+        case .unsupported:
+            break
+        }
+    }
+
     @objc private func quit() { NSApp.terminate(nil) }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -421,6 +474,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lifecycle.stop()
         autoHide?.stop()
         aiAssistant.stopSchedulers()
+        voiceController.stop()
         cubeAIAction.stop()
         clipboardSync.stop()
         snippetLibrary.stop()

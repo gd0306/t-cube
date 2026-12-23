@@ -315,6 +315,18 @@ final class AIAssistantModel: ObservableObject {
         _ = persistSettings(candidate, status: candidate.autoCategorizeEnabled ? "已开启低频批量自动分类。" : "已关闭自动分类。")
     }
 
+    func setVoiceControlEnabled(_ enabled: Bool) {
+        var candidate = settings
+        candidate.voiceControlEnabled = enabled
+        _ = persistSettings(candidate, status: enabled ? "已开启长按立方体语音控制。" : "已关闭长按立方体语音控制。")
+    }
+
+    func setVoiceAutoSubmitEnabled(_ enabled: Bool) {
+        var candidate = settings
+        candidate.voiceAutoSubmitEnabled = enabled
+        _ = persistSettings(candidate, status: enabled ? "已开启语音停顿自动执行。" : "已关闭语音停顿自动执行（说完按回车执行）。")
+    }
+
     func updateWeeklySchedule(_ schedule: WeeklyDigestSchedule) {
         var candidate = settings
         candidate.weeklyDigestSchedule = schedule
@@ -464,6 +476,30 @@ final class AIAssistantModel: ObservableObject {
     func runCustomTextAction(_ action: AICustomTextAction, on text: String) async -> Result<String, AIError> {
         let request = AIPromptBuilder.customTextActionRequest(text: text, action: action)
         return await sendTextTransform(request: request, label: "正在执行「\(action.title)」…")
+    }
+
+    func runAdHocTextAction(instruction: String, on text: String) async -> Result<String, AIError> {
+        let request = AIPromptBuilder.adHocTextActionRequest(text: text, instruction: instruction)
+        return await sendTextTransform(request: request, label: "正在执行语音指令…")
+    }
+
+    func routeVoiceCommand(transcript: String, context: VoiceCommandContext) async -> Result<VoiceCommandAction, AIError> {
+        let request = VoiceCommandPromptBuilder.routeRequest(transcript: transcript, context: context)
+        let responseResult = await sendWithActiveProfile(request: request, taskLabel: "正在理解语音指令…")
+        guard !Task.isCancelled else { return .failure(.cancelled) }
+        switch responseResult {
+        case .failure(let error):
+            return .failure(error)
+        case .success(let response):
+            do {
+                let action = try VoiceCommandPromptBuilder.parseRouteResponse(response.text, context: context)
+                return .success(action)
+            } catch let error as AIError {
+                return .failure(error)
+            } catch {
+                return .failure(.invalidResponse(error.localizedDescription))
+            }
+        }
     }
 
     func sourceBundle(for week: CalendarWeekRange, includeSnippetOverview: Bool = false) -> WeeklyDigestSourceBundle {

@@ -29,5 +29,13 @@ export const FEATURE_CHANNELS = {
     getClipboardSyncState:'tcube:clipboard-sync-state',saveClipboardSyncSettings:'tcube:clipboard-sync-save',
     clearClipboardSyncSecret:'tcube:clipboard-sync-clear-secret',generateClipboardSyncKey:'tcube:clipboard-sync-generate-key',
     copyClipboardSyncDraftKey:'tcube:clipboard-sync-copy-draft-key',testClipboardSyncConnection:'tcube:clipboard-sync-test',
-    pushClipboardEntryToSync:'tcube:clipboard-sync-push-entry',clipboardSyncStateChanged:'tcube:clipboard-sync-state-changed'
+    pushClipboardEntryToSync:'tcube:clipboard-sync-push-entry',clipboardSyncStateChanged:'tcube:clipboard-sync-state-changed',
+    getVoiceModelState:'tcube:voice-model-state',downloadVoiceModel:'tcube:voice-model-download',cancelVoiceModelDownload:'tcube:voice-model-cancel',
+    importVoiceModelDirectory:'tcube:voice-model-import',deleteVoiceModel:'tcube:voice-model-delete',
+    setVoiceControlEnabled:'tcube:voice-control-enable',setVoiceAutoSubmitEnabled:'tcube:voice-auto-submit-enable',
+    getVoiceHUDState:'tcube:voice-hud-state',pushVoiceAudioChunk:'tcube:voice-audio-chunk',
+    finishVoiceListening:'tcube:voice-finish',cancelVoiceListening:'tcube:voice-cancel',
+    reportVoiceCaptureError:'tcube:voice-capture-error',executeVoiceSuggestion:'tcube:voice-suggestion-execute',
+    openVoiceAISettings:'tcube:voice-ai-settings-open',
+    voiceHUDStateChanged:'tcube:voice-hud-state-changed',voiceModelStateChanged:'tcube:voice-model-state-changed'
 } as const;

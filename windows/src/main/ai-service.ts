@@ -45,6 +45,11 @@ import type {
     ClipboardArchiveStore,
     WeeklyDigestStore,
 } from '../core/ai-stores';
+import {
+    VoiceCommandPromptBuilder,
+    type VoiceCommandContext,
+} from '../core/voice-command';
+import type { VoiceCommandAction } from '../shared/voice';
 import type { ClipboardHistoryRecorder } from './clipboard-history';
 import type { ContentLibraryService } from './content-library';
 
@@ -434,6 +439,41 @@ export class AIAssistantService {
         });
     }
 
+    setVoiceControlEnabled(enabled: boolean): Promise<AIAssistantState> {
+        return this.runSettingsMutation(async () => {
+            const nextSettings = structuredClone(this.settings);
+            nextSettings.voiceControlEnabled = Boolean(enabled);
+            await this.options.settingsStore.save(nextSettings);
+            this.settings = nextSettings;
+            this.publish();
+            return this.getState();
+        });
+    }
+
+    setVoiceAutoSubmitEnabled(enabled: boolean): Promise<AIAssistantState> {
+        return this.runSettingsMutation(async () => {
+            const nextSettings = structuredClone(this.settings);
+            nextSettings.voiceAutoSubmitEnabled = Boolean(enabled);
+            await this.options.settingsStore.save(nextSettings);
+            this.settings = nextSettings;
+            this.publish();
+            return this.getState();
+        });
+    }
+
+    async routeVoiceCommand(
+        transcript: string,
+        context: VoiceCommandContext,
+        signal?: AbortSignal,
+    ): Promise<VoiceCommandAction> {
+        const { profile, apiKey } = await this.requireActiveCredentials();
+        const prompt = VoiceCommandPromptBuilder.routeRequest(transcript, context);
+        if (signal?.aborted) throw new Error('请求已取消。');
+        const response = await this.sendRequest(profile, apiKey, prompt, { signal });
+        if (signal?.aborted) throw new Error('请求已取消。');
+        return VoiceCommandPromptBuilder.parseRouteResponse(response.text, context);
+    }
+
     async updateWeeklyDigestSchedule(schedule: WeeklyDigestSchedule): Promise<AIAssistantState> {
         await this.runSettingsMutation(async () => {
             const validated = validateWeeklySchedule(schedule);
@@ -604,6 +644,8 @@ export class AIAssistantService {
             const custom = this.settings.customTextActions.find(a => a.id.toLowerCase() === normalized);
             if (!custom) throw new Error('该自定义 AI 快捷指令不存在或已删除。');
             prompt = AIPromptBuilder.customTextActionRequest(text, custom);
+        } else if (request.adHocInstruction?.trim()) {
+            prompt = AIPromptBuilder.adHocTextActionRequest(text, request.adHocInstruction.trim());
         } else {
             throw new Error('未指定 AI 快捷处理操作。');
         }

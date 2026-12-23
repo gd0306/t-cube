@@ -13,6 +13,7 @@ import {
     type WeeklyDigestMode,
 } from '../shared/ai-assistant';
 import { FACES, type Face, type Snapshot } from '../shared/contracts';
+import type { VoiceModelState } from '../shared/voice';
 import { customAIActionURI } from '../shared/shortcut-targets';
 import { cubeGroupsRenderKey, shouldDeferFormRender } from './state';
 
@@ -78,6 +79,7 @@ export function renderAISettings(content: HTMLElement, openLaunchers?: () => voi
     content.append(root);
 
     let state: AIAssistantState | null = null;
+    let voiceModelState: VoiceModelState | null = null;
     let cubeSnapshot: Snapshot | null = null;
     let selectedId: string | null = null;
     let isNewDraft = false;
@@ -581,6 +583,108 @@ export function renderAISettings(content: HTMLElement, openLaunchers?: () => voi
         }
         card.append(el('p', '处理内容和必要的鉴权信息会发给当前接口。开启自动分类或自动周报后，应用会在后台发送内容。批量分类与周报排除带设备来源的剪贴板记录，敏感检测仅覆盖部分格式。', 'ai-sub'));
 
+        const voiceRow = el('div', undefined, 'row ai-policy-row');
+        const voiceLeft = el('div', undefined, 'ai-policy-text');
+        const voiceLabel = el('label', undefined, 'ai-check-label');
+        const voiceCheck = el('input');
+        voiceCheck.type = 'checkbox';
+        voiceCheck.checked = current.settings.voiceControlEnabled;
+        voiceCheck.onchange = () => {
+            setFeedback('');
+            void window.tcube.setVoiceControlEnabled(voiceCheck.checked)
+                .then(next => { if (disposed) return; setFeedback(voiceCheck.checked ? '已开启长按立方体语音控制。' : '已关闭长按立方体语音控制。', 'ok'); syncSelectionFromState(next); })
+                .catch(err => { if (disposed) return; voiceCheck.checked = !voiceCheck.checked; setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
+        };
+        voiceLabel.append(voiceCheck, el('strong', '长按立方体左键语音指令（本地离线识别）'));
+        voiceLeft.append(
+            voiceLabel,
+            el('p', '原地长按立方体左键约 0.4 秒唤起语音浮层，松开左键自由说话，说完直接按回车执行（Esc 取消）。语音转文字在本地离线完成；常用指令优先本地匹配，自由表达或剪贴板口述交由当前 AI 模型理解并沿用敏感确认。', 'ai-sub'),
+        );
+        voiceRow.append(voiceLeft);
+        card.append(voiceRow);
+
+        const autoSubmitRow = el('div', undefined, 'row ai-policy-row');
+        const autoSubmitLeft = el('div', undefined, 'ai-policy-text');
+        const autoSubmitLabel = el('label', undefined, 'ai-check-label');
+        const autoSubmitCheck = el('input');
+        autoSubmitCheck.type = 'checkbox';
+        autoSubmitCheck.checked = current.settings.voiceAutoSubmitEnabled;
+        autoSubmitCheck.disabled = !current.settings.voiceControlEnabled;
+        autoSubmitCheck.onchange = () => {
+            setFeedback('');
+            void window.tcube.setVoiceAutoSubmitEnabled(autoSubmitCheck.checked)
+                .then(next => { if (disposed) return; setFeedback(autoSubmitCheck.checked ? '已开启语音停顿自动执行。' : '已关闭语音停顿自动执行（说完按回车执行）。', 'ok'); syncSelectionFromState(next); })
+                .catch(err => { if (disposed) return; autoSubmitCheck.checked = !autoSubmitCheck.checked; setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
+        };
+        autoSubmitLabel.append(autoSubmitCheck, el('strong', '语音说完停顿自动执行'));
+        autoSubmitLeft.append(
+            autoSubmitLabel,
+            el('p', '默认关闭（说完按回车确认，避免思考停顿被打断）。开启后检测到说完并安静约 2 秒会自动提交执行。', 'ai-sub'),
+        );
+        autoSubmitRow.append(autoSubmitLeft);
+        card.append(autoSubmitRow);
+
+        const modelRow = el('div', undefined, 'row ai-policy-row');
+        const modelLeft = el('div', undefined, 'ai-policy-text');
+        const vm = voiceModelState;
+        const statusSummary = !vm
+            ? '正在检测离线语音模型状态…'
+            : !vm.runtimeAvailable
+                ? '离线语音运行时未就绪，请重新安装 T-Cube。'
+                : vm.status === 'installed'
+                    ? `已就绪 · ${vm.displayName}（${(vm.installedSizeBytes / (1024 * 1024)).toFixed(1)} MB，本地离线运行）`
+                    : vm.status === 'downloading'
+                        ? `正在下载 ${((vm.downloadedBytes / Math.max(1, vm.totalBytes)) * 100).toFixed(0)}%（${(vm.downloadedBytes / (1024 * 1024)).toFixed(1)} / ${(vm.totalBytes / (1024 * 1024)).toFixed(0)} MB）…`
+                        : vm.status === 'error'
+                            ? vm.error || '语音模型下载失败，请重试或导入本地目录。'
+                            : `尚未下载 · ${vm.displayName}（约 ${vm.estimatedSizeMB} MB，按需下载，不占安装包体积）`;
+        modelLeft.append(
+            el('strong', '离线语音识别模型'),
+            el('p', statusSummary, 'ai-sub'),
+        );
+        const modelActions = el('div', undefined, 'row');
+        if (!vm || vm.status === 'notInstalled' || vm.status === 'error') {
+            const downloadBtn = el('button', '下载模型');
+            downloadBtn.type = 'button';
+            downloadBtn.disabled = Boolean(vm && !vm.runtimeAvailable);
+            downloadBtn.onclick = () => {
+                setFeedback('');
+                void window.tcube.downloadVoiceModel()
+                    .then(next => { if (disposed) return; voiceModelState = next; renderBody(); })
+                    .catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
+            };
+            const importBtn = el('button', '导入本地目录');
+            importBtn.type = 'button';
+            importBtn.onclick = () => {
+                setFeedback('');
+                void window.tcube.importVoiceModelDirectory()
+                    .then(next => { if (disposed) return; voiceModelState = next; if (next.status === 'installed') setFeedback('已导入离线语音模型。', 'ok'); renderBody(); })
+                    .catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
+            };
+            modelActions.append(downloadBtn, importBtn);
+        } else if (vm.status === 'downloading') {
+            const cancelBtn = el('button', '取消下载');
+            cancelBtn.type = 'button';
+            cancelBtn.onclick = () => {
+                void window.tcube.cancelVoiceModelDownload()
+                    .then(next => { if (disposed) return; voiceModelState = next; renderBody(); })
+                    .catch(() => {});
+            };
+            modelActions.append(cancelBtn);
+        } else {
+            const deleteBtn = el('button', '删除模型');
+            deleteBtn.type = 'button';
+            deleteBtn.onclick = () => {
+                if (!window.confirm('确定删除本机已下载的离线语音模型以释放磁盘空间吗？之后可随时重新下载。')) return;
+                void window.tcube.deleteVoiceModel()
+                    .then(next => { if (disposed) return; voiceModelState = next; setFeedback('已删除本地离线语音模型。', 'ok'); renderBody(); })
+                    .catch(err => { if (!disposed) setFeedback(err instanceof Error ? err.message : String(err), 'error'); });
+            };
+            modelActions.append(deleteBtn);
+        }
+        modelRow.append(modelLeft, modelActions);
+        card.append(modelRow);
+
         const archiveRow = el('div', undefined, 'row ai-policy-row');
         const archiveLeft = el('div', undefined, 'ai-policy-text');
         const archiveLabel = el('label', undefined, 'ai-check-label');
@@ -887,6 +991,11 @@ export function renderAISettings(content: HTMLElement, openLaunchers?: () => voi
         if (disposed) return;
         syncSelectionFromState(next, true);
     });
+    const unsubscribeVoiceModel = window.tcube.onVoiceModelStateChanged(next => {
+        if (disposed) return;
+        voiceModelState = next;
+        if (section === 1) scheduleBodyRender();
+    });
     const unsubscribeState = window.tcube.onState(nextState => {
         if (disposed) return;
         cubeSnapshot = cubeSnapshot ? { ...cubeSnapshot, state: nextState } : { state: nextState, icons: {} };
@@ -913,11 +1022,18 @@ export function renderAISettings(content: HTMLElement, openLaunchers?: () => voi
         setFeedback(err instanceof Error ? err.message : String(err), 'error');
     });
 
+    void window.tcube.getVoiceModelState().then(next => {
+        if (disposed) return;
+        voiceModelState = next;
+        if (section === 1) scheduleBodyRender();
+    }).catch(() => {});
+
     return () => {
         disposed = true;
         root.removeEventListener('focusout', onFocusOut);
         cancelInFlightTest();
         unsubscribe();
+        unsubscribeVoiceModel();
         unsubscribeState();
     };
 }

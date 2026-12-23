@@ -23,11 +23,16 @@ import {FACES,type Face,type Rect} from '../shared/contracts';
 import {AIAssistantService} from './ai-service';
 import {AI_LIMITS} from '../core/ai-core';
 import {cubeAIActionPanelBounds} from '../core/cube-ai-layout';
+import {VOICE_HUD_DEFAULT_SIZE, VOICE_HUD_EXPANDED_SIZE, voiceHUDPanelBounds} from '../core/voice-command';
 import {AICredentialsStore,AISettingsStore,ClipboardArchiveStore,WeeklyDigestStore,type SecretCipher} from '../core/ai-stores';
 import {ClipboardSyncSecretStore,ClipboardSyncSettingsStore} from '../core/clipboard-sync-stores';
 import {ClipboardSyncService} from './clipboard-sync-service';
+import {SherpaOnlineASREngine} from './voice-asr-engine';
+import {VoiceModelManager} from './voice-model-manager';
+import {VoiceCommandService} from './voice-service';
 import type {ClipboardSyncSettings,ClipboardSyncState} from '../shared/clipboard-sync';
 import type {CubeAIActionTarget} from '../shared/shortcut-targets';
+import type {VoiceCommandAction, VoiceModelState} from '../shared/voice';
 import type {AIAssistantState,AICustomTextAction,AIProviderProfile,CubeAIActionOpenPayload,CubeAITemplateDraftInput,RunAITextActionRequest,RunDirectAITextActionRequest,SaveAIProfileRequest,TestAIConnectionRequest,WeeklyDigestSchedule} from '../shared/ai-assistant';
 const record=(value:unknown):Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Invalid request');return value as Record<string,unknown>;};
 const string=(value:unknown,max=128):string=>{if(typeof value!=='string'||!value.length||value.length>max)throw new Error('Invalid text');return value;};
@@ -35,16 +40,20 @@ const optionalString=(value:unknown,max=128):string=>{if(typeof value!=='string'
 const boolean=(value:unknown):boolean=>{if(typeof value!=='boolean')throw new Error('Invalid preference');return value;};
 const QUICK_IDLE_DISPOSE_MS = 120_000;
 const CUBE_AI_IDLE_DISPOSE_MS = 45_000;
+const VOICE_IDLE_DISPOSE_MS = 60_000;
 
-export interface OfficeOptions {whenLauncherOperationsIdle:()=>Promise<void>;host:LauncherHost;directory:string;rendererPath:string;createLibraryWindow:()=>BrowserWindow;createQuickWindow:()=>BrowserWindow;createCubeAIWindow?:()=>BrowserWindow;role:(id:number)=>WindowRole|null;historyChanged?:()=>void;historyReader?:ClipboardHistoryReader;openAISettings?:()=>void;broadcastAIState?:(state:AIAssistantState)=>void;broadcastClipboardSyncState?:(state:ClipboardSyncState)=>void}
+export interface OfficeOptions {whenLauncherOperationsIdle:()=>Promise<void>;host:LauncherHost;directory:string;rendererPath:string;createLibraryWindow:()=>BrowserWindow;createQuickWindow:()=>BrowserWindow;createCubeAIWindow?:()=>BrowserWindow;createVoiceWindow?:()=>BrowserWindow;role:(id:number)=>WindowRole|null;historyChanged?:()=>void;historyReader?:ClipboardHistoryReader;openAISettings?:()=>void;broadcastAIState?:(state:AIAssistantState)=>void;broadcastClipboardSyncState?:(state:ClipboardSyncState)=>void;broadcastVoiceModelState?:(state:VoiceModelState)=>void;onExecuteVoiceAction?:(action:VoiceCommandAction)=>Promise<void>|void}
 export class OfficeServices {
     libraryWindow:BrowserWindow|null=null;
     quickWindow:BrowserWindow|null=null;
     cubeAIWindow:BrowserWindow|null=null;
+    voiceWindow:BrowserWindow|null=null;
     private quickLoad:Promise<void>|null=null;
     private cubeAILoad:Promise<void>|null=null;
+    private voiceLoad:Promise<void>|null=null;
     private quickIdleTimer: NodeJS.Timeout | null = null;
     private cubeAIIdleTimer: NodeJS.Timeout | null = null;
+    private voiceIdleTimer: NodeJS.Timeout | null = null;
     private libraryDirtyWhileHidden = false;
     private quickGeneration=0;
     private cubeAIGeneration=0;
@@ -59,10 +68,13 @@ export class OfficeServices {
     private quickTarget: PasteTarget | null = null;
     private cubeAITarget: PasteTarget | null = null;
     get isCubeAIVisible(): boolean { return Boolean(this.cubeAIWindow && !this.cubeAIWindow.isDestroyed() && this.cubeAIWindow.isVisible()); }
+    get isVoiceVisible(): boolean { return Boolean(this.voiceWindow && !this.voiceWindow.isDestroyed() && this.voiceWindow.isVisible()) || this.voice.isActive; }
     readonly clipboardHistory: ClipboardHistoryRecorder;
     private readonly imageProcessor: ClipboardImageProcessor;
     readonly library:ContentLibraryService;
     readonly ai:AIAssistantService;
+    readonly voiceModelManager:VoiceModelManager;
+    readonly voice:VoiceCommandService;
     readonly clipboardSync:ClipboardSyncService;
     readonly maintenance:MaintenanceService;
     readonly performance:PerformanceStore;
@@ -114,6 +126,21 @@ export class OfficeServices {
             }
         }, CUBE_AI_IDLE_DISPOSE_MS);
         this.cubeAIIdleTimer.unref();
+    }
+    private clearVoiceIdleTimer(): void {
+        if (this.voiceIdleTimer) { clearTimeout(this.voiceIdleTimer); this.voiceIdleTimer = null; }
+    }
+    private scheduleVoiceDispose(): void {
+        this.clearVoiceIdleTimer();
+        const window = this.voiceWindow;
+        if (!window || window.isDestroyed() || window.isVisible() || this.quitting) return;
+        this.voiceIdleTimer = setTimeout(() => {
+            this.voiceIdleTimer = null;
+            if (this.voiceWindow === window && !window.isDestroyed() && !window.isVisible() && !this.quitting) {
+                window.destroy();
+            }
+        }, VOICE_IDLE_DISPOSE_MS);
+        this.voiceIdleTimer.unref();
     }
     warmClipboardQuick(): void {
         if (this.quitting || this.isRestoring) return;
@@ -173,6 +200,31 @@ export class OfficeServices {
                     else this.libraryDirtyWhileHidden = true;
                 }
             },
+        });
+        const asrEngine = new SherpaOnlineASREngine();
+        this.voiceModelManager = new VoiceModelManager({
+            baseDirectory: options.directory,
+            runtimeAvailable: () => asrEngine.isRuntimeAvailable(),
+            onStateChanged: state => {
+                this.voice.handleModelStateChanged(state);
+                this.options.broadcastVoiceModelState?.(state);
+                this.sendIfVisible(this.voiceWindow, C.voiceModelStateChanged, state);
+            },
+        });
+        this.voice = new VoiceCommandService({
+            ai: this.ai,
+            modelManager: this.voiceModelManager,
+            asrEngine,
+            getConfiguration: () => this.options.host.snapshot.state.configuration,
+            readClipboardText: async () => (await this.readCubeAIClipboardSnapshot()).text,
+            onExecuteAction: action => this.options.onExecuteVoiceAction?.(action),
+            onOpenAISettings: () => this.openAISettings(),
+            onHUDStateChanged: state => {
+                this.sendToWindow(this.voiceWindow, C.voiceHUDStateChanged, state);
+            },
+            onShowHUD: hasPrediction => this.showVoiceHUD(hasPrediction),
+            onHideHUD: () => this.hideVoiceHUD(),
+            registerHotKeys: (onConfirm, onCancel) => this.registerVoiceHotKeys(onConfirm, onCancel),
         });
         this.clipboardSync = new ClipboardSyncService({
             settingsStore: new ClipboardSyncSettingsStore(path.join(options.directory, 'clipboard-sync-settings.json')),
@@ -290,7 +342,7 @@ export class OfficeServices {
         });
         return this.cubeAILoad;
     }
-    async showCubeAIAction(target: CubeAIActionTarget, slotTitle: string, anchorFrame: Rect): Promise<void> {
+    async showCubeAIAction(target: CubeAIActionTarget | null, slotTitle: string, anchorFrame: Rect, adHocInstruction?: string): Promise<void> {
         if (this.isRestoring) return;
         this.cubeRequest?.abort();
         const generation = ++this.cubeAIGeneration;
@@ -309,7 +361,8 @@ export class OfficeServices {
         const existingGroups = [...new Set(lib.items.map(item => item.group).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
         const payload: CubeAIActionOpenPayload = {
             target,
-            slotTitle: slotTitle || target.name,
+            ...(adHocInstruction ? { adHocInstruction } : {}),
+            slotTitle: slotTitle || target?.name || '语音指令',
             sourceText: clip.text,
             truncated: clip.truncated,
             aiState: this.ai.getState(),
@@ -319,6 +372,70 @@ export class OfficeServices {
         window.show();
         window.webContents.send(C.cubeAIActionOpened, payload);
         window.focus();
+    }
+    private prepareVoiceWindow(): Promise<void> {
+        this.clearVoiceIdleTimer();
+        if (this.voiceWindow && !this.voiceWindow.isDestroyed()) return this.voiceLoad!;
+        if (!this.options.createVoiceWindow) throw new Error('Voice window factory is unavailable.');
+        const window = this.options.createVoiceWindow();
+        this.voiceWindow = window;
+        window.on('show', () => this.clearVoiceIdleTimer());
+        window.on('hide', () => this.scheduleVoiceDispose());
+        window.once('closed', () => {
+            this.clearVoiceIdleTimer();
+            if (this.voiceWindow === window) {
+                this.voiceWindow = null;
+                this.voiceLoad = null;
+            }
+        });
+        this.voiceLoad = window.loadFile(path.join(path.dirname(this.options.rendererPath), 'voice.html')).catch(error => {
+            if (!window.isDestroyed()) window.destroy();
+            throw error;
+        });
+        return this.voiceLoad;
+    }
+    private async showVoiceHUD(hasPrediction: boolean): Promise<void> {
+        if (this.isRestoring) return;
+        await this.prepareVoiceWindow();
+        if (this.isRestoring || !this.voiceWindow || this.voiceWindow.isDestroyed()) return;
+        const anchor = this.options.host.geometry.restingFrame;
+        const display = screen.getDisplayMatching(anchor);
+        const size = hasPrediction ? VOICE_HUD_EXPANDED_SIZE : VOICE_HUD_DEFAULT_SIZE;
+        const bounds = voiceHUDPanelBounds(anchor, display.workArea, size);
+        this.voiceWindow.setBounds(bounds);
+        this.voiceWindow.show();
+        this.voiceWindow.focus();
+        this.voiceWindow.webContents.send(C.voiceHUDStateChanged, this.voice.getHUDState());
+    }
+    private hideVoiceHUD(): void {
+        if (this.voiceWindow && !this.voiceWindow.isDestroyed()) {
+            this.voiceWindow.hide();
+        }
+    }
+    focusVoiceHUD(): void {
+        if (this.voiceWindow && !this.voiceWindow.isDestroyed() && this.voiceWindow.isVisible()) {
+            this.voiceWindow.focus();
+        }
+    }
+    private registerVoiceHotKeys(onConfirm: () => void, onCancel: () => void): () => void {
+        const registered: string[] = [];
+        for (const key of ['Return', 'numenter']) {
+            try {
+                if (globalShortcut.register(key, onConfirm)) registered.push(key);
+            } catch {
+                // ignore platform shortcut unavailability
+            }
+        }
+        try {
+            if (globalShortcut.register('Escape', onCancel)) registered.push('Escape');
+        } catch {
+            // ignore
+        }
+        return () => {
+            for (const key of registered) {
+                try { globalShortcut.unregister(key); } catch { /* ignore */ }
+            }
+        };
     }
     dismissCubeAI(): void {
         this.cubeRequest?.abort();
@@ -619,6 +736,7 @@ export class OfficeServices {
                     text: string(req.text, 262144),
                     ...(typeof req.builtInAction === 'string' ? { builtInAction: req.builtInAction as RunDirectAITextActionRequest['builtInAction'] } : {}),
                     ...(typeof req.customActionId === 'string' ? { customActionId: req.customActionId } : {}),
+                    ...(typeof req.adHocInstruction === 'string' ? { adHocInstruction: req.adHocInstruction.slice(0, 600) } : {}),
                     ...(typeof req.confirmedSensitive === 'boolean' ? { confirmedSensitive: req.confirmedSensitive } : {}),
                 }, this.beginCubeRequest());
             },
@@ -741,6 +859,50 @@ export class OfficeServices {
                     ...(typeof req.confirmedSensitive === 'boolean' ? { confirmedSensitive: req.confirmedSensitive } : {}),
                 });
             },
+            getVoiceModelState: () => this.voiceModelManager.refresh(),
+            downloadVoiceModel: (_value, role) => role === 'voice' ? this.voice.downloadModelFromHUD() : this.voiceModelManager.download(),
+            cancelVoiceModelDownload: () => this.voiceModelManager.cancelDownload(),
+            importVoiceModelDirectory: async () => {
+                const picked = await dialog.showOpenDialog({
+                    title: '选择已下载的语音模型文件夹',
+                    properties: ['openDirectory'],
+                });
+                if (picked.canceled || !picked.filePaths[0]) return this.voiceModelManager.getState();
+                return this.voiceModelManager.importFromDirectory(picked.filePaths[0]);
+            },
+            deleteVoiceModel: () => this.voiceModelManager.deleteModel(),
+            setVoiceControlEnabled: value => this.ai.setVoiceControlEnabled(boolean(value)),
+            setVoiceAutoSubmitEnabled: value => this.ai.setVoiceAutoSubmitEnabled(boolean(value)),
+            getVoiceHUDState: () => this.voice.getHUDState(),
+            pushVoiceAudioChunk: value => {
+                const req = record(value);
+                const sessionId = typeof req.sessionId === 'number' && Number.isInteger(req.sessionId) ? req.sessionId : -1;
+                const sampleRate = typeof req.sampleRate === 'number' && req.sampleRate >= 8000 && req.sampleRate <= 48000 ? req.sampleRate : 16000;
+                const level = typeof req.level === 'number' ? req.level : 0;
+                const rawSamples = req.samples;
+                let samples: Float32Array;
+                if (rawSamples instanceof Float32Array) {
+                    samples = rawSamples;
+                } else if (ArrayBuffer.isView(rawSamples)) {
+                    samples = new Float32Array(rawSamples.buffer, rawSamples.byteOffset, Math.floor(rawSamples.byteLength / 4));
+                } else if (Array.isArray(rawSamples)) {
+                    samples = Float32Array.from(rawSamples as number[]);
+                } else {
+                    throw new Error('Invalid audio chunk');
+                }
+                if (samples.length > 96_000) throw new Error('Audio chunk too large');
+                this.voice.pushAudioChunk({ sessionId, samples, sampleRate, level });
+            },
+            finishVoiceListening: value => this.voice.finishListening(typeof value === 'number' ? value : undefined),
+            cancelVoiceListening: value => this.voice.cancelListening(typeof value === 'number' ? value : undefined),
+            reportVoiceCaptureError: value => {
+                const req = record(value);
+                const sessionId = typeof req.sessionId === 'number' ? req.sessionId : -1;
+                const message = typeof req.message === 'string' ? req.message.slice(0, 300) : '麦克风采集失败。';
+                this.voice.reportCaptureError(sessionId, message);
+            },
+            executeVoiceSuggestion: value => this.voice.executeSuggestion(string(value, 200)),
+            openVoiceAISettings: () => this.voice.openAISettings(),
         };
         const tracked = Object.fromEntries(Object.entries(operations).map(([name,operation]) => [name,(value:unknown,role:WindowRole) => {
             const pending = Promise.resolve().then(() => operation(value, role));
@@ -751,5 +913,5 @@ export class OfficeServices {
         registerFeatureIPC(ipcMain, this.options.role, tracked, () => this.isRestoring,
             error => this.options.host.reportError(error), () => this.isCubeAIVisible);
     }
-    dispose(){this.clearQuickIdleTimer();this.clearCubeAIIdleTimer();this.cubeRequest?.abort();this.manualDigest?.abort();this.quickGeneration++;this.cubeAIGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.cubeAIWindow?.destroy();this.cubeAIWindow=null;this.imageProcessor.dispose();this.clipboardSync.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
+    dispose(){this.clearQuickIdleTimer();this.clearCubeAIIdleTimer();this.clearVoiceIdleTimer();this.voice.dispose();this.cubeRequest?.abort();this.manualDigest?.abort();this.quickGeneration++;this.cubeAIGeneration++;this.quickWindow?.destroy();this.quickWindow=null;this.cubeAIWindow?.destroy();this.cubeAIWindow=null;this.voiceWindow?.destroy();this.voiceWindow=null;this.imageProcessor.dispose();this.clipboardSync.dispose();this.ai.dispose();this.clipboardHistory.dispose();this.pasteGeneration++;if(this.shortcutRegistered)globalShortcut.unregister('CommandOrControl+Shift+Space');this.lifecycle?.dispose();}
 }

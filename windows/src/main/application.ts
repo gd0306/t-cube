@@ -26,6 +26,10 @@ export interface HostServices {
     openExternal(url: string): Promise<void>;
     runAction?(actionId: BuiltInActionId): Promise<void>;
     runAIAction?(target: CubeAIActionTarget, slotTitle: string): Promise<void>;
+    voiceHoldEnabled?(): boolean;
+    voiceHoldDurationMs?: number;
+    onVoiceHoldStart?(): void;
+    onVoiceHoldRelease?(): void;
     showSettings(): void;
     showExpanded(face: Face): void;
     closeExpanded(): void;
@@ -69,6 +73,7 @@ function hasClassicAppearanceChange(previous: Configuration, next: Configuration
 interface Gesture {
     id: number; button: 0 | 2; origin: Point; frame: Rect; movedFrame: Rect;
     dragged: boolean; moveOnly: boolean; released: boolean; releasedAt: number;
+    startedAt: number; voiceTriggered: boolean;
     nativeDownSeen: boolean;
     hit: Hit | null | undefined;
 }
@@ -253,7 +258,14 @@ export class LauncherHost {
         if (gesture && !gesture.released) {
             gesture.moveOnly ||= this.controlHeld;
             const dx = pointer.x - gesture.origin.x, dy = pointer.y - gesture.origin.y;
-            if (Math.hypot(dx, dy) >= 5) gesture.dragged = true;
+            if (!gesture.voiceTriggered && Math.hypot(dx, dy) >= 5) gesture.dragged = true;
+            if (!gesture.voiceTriggered && !gesture.dragged && !gesture.moveOnly && gesture.button === 0
+                && this.services.voiceHoldEnabled?.()
+                && this.nowMs() - gesture.startedAt >= (this.services.voiceHoldDurationMs ?? 420)) {
+                gesture.voiceTriggered = true;
+                gesture.moveOnly = true;
+                this.services.onVoiceHoldStart?.();
+            }
             if (gesture.dragged && gesture.button === 2) {
                 this.rotationDrag = { id: gesture.id, x: dx, y: dy };
             } else if (gesture.dragged) {
@@ -288,6 +300,7 @@ export class LauncherHost {
         this.geometry.setInteractionActive(true);
         this.gesture = { id: ++this.sequence, button, origin, frame, movedFrame: frame, dragged: false,
             nativeDownSeen: input.available && (button === 0 ? input.primaryDown : input.secondaryDown),
+            startedAt: this.nowMs(), voiceTriggered: false,
             moveOnly: this.controlHeld, released: false, releasedAt: 0, hit: undefined };
         this.rotationDrag = button === 2 ? { id: this.sequence, x: 0, y: 0 } : null;
         this.publish(); return this.gesture.id;
@@ -314,7 +327,16 @@ export class LauncherHost {
         this.geometry.setInteractionActive(false);
         this.publish();
         if (this.position) this.detach(this.savePosition(), true);
+        if (gesture.voiceTriggered) {
+            this.services.onVoiceHoldRelease?.();
+            return;
+        }
         if (gesture.hit !== undefined || gesture.dragged || gesture.moveOnly) this.dispatchClick(gesture);
+    }
+    expandFace(face: Face): void {
+        this.expandedFace = face;
+        this.services.showExpanded(face);
+        this.publish();
     }
     private dispatchClick(gesture: Gesture): void {
         if (this.gesture !== gesture) return;

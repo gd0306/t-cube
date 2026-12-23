@@ -66,7 +66,7 @@ final class CubeView: ARView {
         let collectibleContinuous = activePresentation != nil && !idlePowerSavingEnabled
         let slimeRunning = activePresentation == nil && slimeEnabled && slime.isActive
         return CubeRenderingPolicy.mode(visible: window?.isVisible == true, hovered: isHovered,
-            interacting: leftTracker.origin != nil || rightTracker.origin != nil,
+            interacting: leftTracker.origin != nil || rightTracker.origin != nil || voiceHold.phase != .idle,
             autoRotates: model.configuration.autoRotatesWhenIdle && !idlePowerSavingEnabled,
             slimeActive: slimeRunning || awakening || collectibleContinuous,
             reducedMotion: reducedMotion) != .suspended
@@ -124,6 +124,15 @@ final class CubeView: ARView {
     }
     private var leftTracker = PointerDragTracker()
     private var leftMoveOnly = false
+    private var voiceHold = VoiceHoldGesture()
+    private var voiceHoldTimerTask: Task<Void, Never>?
+    var voiceHoldDuration: TimeInterval = 0.42 {
+        didSet { voiceHold = VoiceHoldGesture(holdDuration: voiceHoldDuration) }
+    }
+    var voiceHoldEnabledProvider: () -> Bool = { false }
+    var voiceHoldStarted: (() -> Void)?
+    var voiceHoldEnded: (() -> Void)?
+    var voiceHoldCancelled: (() -> Void)?
     private var rightTracker = PointerDragTracker()
     private var rightDragOrientation = simd_quatf(real: 1, imag: .zero)
     private var idleRotation = CubeIdleRotation()
@@ -567,21 +576,64 @@ final class CubeView: ARView {
         beginPrimaryDrag(atScreenPoint: point)
     }
 
+    func presentFace(_ face: CubeFace) {
+        model.selectedFace = face
+        cube.orientation = CubeRotation.snapped(to: face)
+        requestRendering()
+    }
+
     func beginPrimaryDrag(atScreenPoint point: NSPoint, moveOnly: Bool = false) {
         guard rightTracker.origin == nil else { return }
+        if voiceHold.phase != .idle {
+            voiceHoldTimerTask?.cancel()
+            voiceHoldTimerTask = nil
+            if voiceHold.cancel() { voiceHoldCancelled?() }
+        }
         requestRendering()
         updateSlimePointer(atWindowPoint: nil)
         leftMoveOnly = moveOnly
-        leftTracker.start(at: [Float(point.x), Float(point.y)])
+        let simdPoint: SIMD2<Float> = [Float(point.x), Float(point.y)]
+        leftTracker.start(at: simdPoint)
         panelOrigin = window?.frame.origin ?? .zero
         interactionChanged?(true)
+
+        voiceHoldTimerTask?.cancel()
+        voiceHoldTimerTask = nil
+        if let token = voiceHold.beginPress(at: simdPoint, enabled: !moveOnly && voiceHoldEnabledProvider()) {
+            let delay = voiceHold.holdDuration
+            voiceHoldTimerTask = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(Int((delay * 1000).rounded()))) }
+                catch { return }
+                guard let self, !Task.isCancelled else { return }
+                if self.voiceHold.activateIfArmed(generation: token) {
+                    self.leftTracker = PointerDragTracker()
+                    self.voiceHoldStarted?()
+                }
+            }
+        }
     }
     override func mouseDragged(with event: NSEvent) {
-        guard leftTracker.update(to: pointer(event)) else { return }
+        let p = pointer(event)
+        if voiceHold.phase == .active { return }
+        if voiceHold.pointerMoved(to: p) {
+            voiceHoldTimerTask?.cancel()
+            voiceHoldTimerTask = nil
+        }
+        guard leftTracker.update(to: p) else { return }
         window?.setFrameOrigin(NSPoint(x: panelOrigin.x + CGFloat(leftTracker.translation.x), y: panelOrigin.y + CGFloat(leftTracker.translation.y)))
         NSCursor.closedHand.set()
     }
     override func mouseUp(with event: NSEvent) {
+        voiceHoldTimerTask?.cancel()
+        voiceHoldTimerTask = nil
+        if voiceHold.endPress() {
+            leftTracker = PointerDragTracker()
+            leftMoveOnly = false
+            NSCursor.arrow.set()
+            interactionChanged?(false)
+            voiceHoldEnded?()
+            return
+        }
         guard leftTracker.origin != nil else { return }
         defer { leftMoveOnly = false; interactionChanged?(false) }
         let outcome = leftTracker.end(at: pointer(event))
@@ -646,6 +698,17 @@ final class CubeView: ARView {
     }
 
     func cancelPrimaryDrag() {
+        voiceHoldTimerTask?.cancel()
+        voiceHoldTimerTask = nil
+        let hadActiveVoice = voiceHold.cancel()
+        if hadActiveVoice {
+            leftTracker = PointerDragTracker()
+            leftMoveOnly = false
+            NSCursor.arrow.set()
+            interactionChanged?(false)
+            voiceHoldCancelled?()
+            return
+        }
         guard leftTracker.origin != nil else { return }
         if leftTracker.isDragging { finishMove(translation: leftTracker.translation) }
         leftTracker = PointerDragTracker()

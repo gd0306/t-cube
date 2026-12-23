@@ -321,8 +321,8 @@ final class CubeInputOverlay: NSView, NSViewToolTipOwner {
     }
     func updateInteractionHelp(expandsFaces: Bool) {
         let click = expandsFaces ? "单击面展开入口" : "单击图标直接打开"
-        setAccessibilityLabel("立方体：左键拖动位置，右键拖动旋转，按住 Ctrl 恢复原大小，Ctrl 加左键按原大小拖动，滚动旋转，\(click)")
-        interactionHelp = "\(click) · 右键拖动旋转 · 右键单击设置"
+        setAccessibilityLabel("立方体：左键拖动位置，长按左键语音指令，右键拖动旋转，按住 Ctrl 恢复原大小，Ctrl 加左键按原大小拖动，滚动旋转，\(click)")
+        interactionHelp = "\(click) · 长按左键语音 · 右键拖动旋转 · 右键单击设置"
         registerWebsiteToolTip()
     }
     private func registerWebsiteToolTip() {

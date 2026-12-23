@@ -28,7 +28,7 @@ export const CHANNELS = {
     syncCollectibleGrants: 'tcube:collectibles-sync-grants',
     markCollectibleGrantBadgeSeen: 'tcube:collectibles-mark-grant-seen'
 } as const;
-export type WindowRole = 'widget' | 'settings' | 'expanded' | 'library' | 'clipboard-quick' | 'cube-ai';
+export type WindowRole = 'widget' | 'settings' | 'expanded' | 'library' | 'clipboard-quick' | 'cube-ai' | 'voice';
 interface Sender { id: number; mainFrame: unknown }
 interface Event { sender: Sender; senderFrame: unknown }
 interface IPCRegistrar { handle(channel: string, handler: (event: Event, payload?: unknown) => Promise<unknown>): void }

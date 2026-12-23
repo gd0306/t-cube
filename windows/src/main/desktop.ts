@@ -157,6 +157,14 @@ export class DesktopApplication {
                 const anchor = this.host.geometry.restingFrame;
                 await this.office?.showCubeAIAction(target, slotTitle, anchor);
             },
+            voiceHoldEnabled: () => Boolean(this.office?.ai.getState().settings.voiceControlEnabled),
+            onVoiceHoldStart: () => {
+                this.host.closeExpanded();
+                void this.office?.voice.beginSession().catch(error => this.host.reportError(error));
+            },
+            onVoiceHoldRelease: () => {
+                this.office?.focusVoiceHUD();
+            },
             showSettings: () => this.showSettings(), showExpanded: face => this.showExpanded(face),
             closeExpanded: () => { this.expanded?.hide(); this.scheduleExpandedDispose(); },
             stateChanged: state => {
@@ -192,6 +200,29 @@ export class DesktopApplication {
             openAISettings:()=>this.showSettings('ai'),
             broadcastAIState:state=>{if(this.settings&&!this.settings.isDestroyed()&&this.settings.isVisible())this.settings.webContents.send(FEATURE_CHANNELS.aiStateChanged,state);},
             broadcastClipboardSyncState:state=>{if(this.settings&&!this.settings.isDestroyed()&&this.settings.isVisible())this.settings.webContents.send(FEATURE_CHANNELS.clipboardSyncStateChanged,state);},
+            broadcastVoiceModelState:state=>{if(this.settings&&!this.settings.isDestroyed()&&this.settings.isVisible())this.settings.webContents.send(FEATURE_CHANNELS.voiceModelStateChanged,state);},
+            onExecuteVoiceAction:async action=>{
+                if(action.kind==='expandFace'){
+                    this.office?.dismissCubeAI();
+                    this.host.expandFace(action.face);
+                } else if(action.kind==='launchSlot'){
+                    this.host.closeExpanded();
+                    await this.host.launch({face:action.face,slot:action.slot});
+                } else if(action.kind==='builtInAction'){
+                    this.host.closeExpanded();
+                    if(action.action==='clipboardHistory')await this.office?.showClipboardHistory();
+                    else if(action.action==='snippetLibrary')await this.office?.showLibrary();
+                    else if(action.action==='weeklyDigest')await this.office?.showWeeklyDigest();
+                    else if(action.action==='settings')this.showSettings();
+                    else if(action.action==='hideCube'&&this.host.snapshot.state.visible)this.toggleWidget();
+                } else if(action.kind==='aiAction'){
+                    this.host.closeExpanded();
+                    await this.office?.showCubeAIAction(action.target,action.title,this.host.geometry.restingFrame);
+                } else if(action.kind==='adHocClipboardAI'){
+                    this.host.closeExpanded();
+                    await this.office?.showCubeAIAction(null,action.title,this.host.geometry.restingFrame,action.instruction);
+                }
+            },
             createQuickWindow:()=>{
                 const supportsAcrylic=process.platform==='win32'&&Number(release().split('.')[2])>=22621;
                 const window=this.createWindow('clipboard-quick',{title:'T-Cube · 剪贴板历史',width:380,height:520,frame:false,transparent:false,backgroundMaterial:supportsAcrylic?'acrylic':undefined,backgroundColor:nativeTheme.shouldUseDarkColors?'#1b222d':'#f8fafd',resizable:false,movable:true,hasShadow:true,skipTaskbar:true,alwaysOnTop:true,thickFrame:false});
@@ -206,6 +237,16 @@ export class DesktopApplication {
             createCubeAIWindow:()=>{
                 const supportsAcrylic=process.platform==='win32'&&Number(release().split('.')[2])>=22621;
                 const window=this.createWindow('cube-ai',{title:'T-Cube · AI 快捷指令',width:420,height:460,frame:false,transparent:false,backgroundMaterial:supportsAcrylic?'acrylic':undefined,backgroundColor:nativeTheme.shouldUseDarkColors?'#1b222d':'#f8fafd',resizable:false,movable:true,hasShadow:true,skipTaskbar:true,alwaysOnTop:true,thickFrame:false});
+                const material=()=>{
+                    const solid=!supportsAcrylic||nativeTheme.prefersReducedTransparency||nativeTheme.inForcedColorsMode;
+                    if(supportsAcrylic)window.setBackgroundMaterial(solid?'none':'acrylic');
+                    window.setBackgroundColor(solid?(nativeTheme.shouldUseDarkColors?'#1b222d':'#f8fafd'):'#00000000');
+                };
+                material();applyWindowRoundedCorners(window.getNativeWindowHandle());nativeTheme.on('updated',material);window.once('closed',()=>nativeTheme.removeListener('updated',material));return window;
+            },
+            createVoiceWindow:()=>{
+                const supportsAcrylic=process.platform==='win32'&&Number(release().split('.')[2])>=22621;
+                const window=this.createWindow('voice',{title:'T-Cube · 语音指令',width:332,height:132,frame:false,transparent:false,backgroundMaterial:supportsAcrylic?'acrylic':undefined,backgroundColor:nativeTheme.shouldUseDarkColors?'#1b222d':'#f8fafd',resizable:false,movable:false,hasShadow:true,skipTaskbar:true,alwaysOnTop:true,thickFrame:false});
                 const material=()=>{
                     const solid=!supportsAcrylic||nativeTheme.prefersReducedTransparency||nativeTheme.inForcedColorsMode;
                     if(supportsAcrylic)window.setBackgroundMaterial(solid?'none':'acrylic');
@@ -365,8 +406,19 @@ export class DesktopApplication {
         window.webContents.on('will-attach-webview', event => event.preventDefault());
         if (!this.sessionHardened) {
             this.sessionHardened = true;
-            window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-            window.webContents.session.setPermissionCheckHandler(() => false);
+            window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
+                const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined;
+                const allowed = this.roles.get(contents.id) === 'voice'
+                    && permission === 'media'
+                    && (!mediaTypes || mediaTypes.every((type: string) => type === 'audio'));
+                callback(allowed);
+            });
+            window.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) => {
+                if (!contents) return false;
+                return this.roles.get(contents.id) === 'voice'
+                    && permission === 'media'
+                    && (!details.mediaType || details.mediaType === 'audio');
+            });
             window.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
                 (_details, callback) => callback({ cancel: true }));
         }
@@ -453,7 +505,7 @@ export class DesktopApplication {
         } else if (!state.hideWhenFullscreen) { this.fullscreenFrame = null; this.fullscreenSample = 0; }
         const result = this.presentation.update({frame,displays:screen.getAllDisplays().map(display=>display.workArea),physicalDisplays:screen.getAllDisplays().map(display=>display.bounds),cursor:screen.getCursorScreenPoint(),
             enabled:state.edgeCollapseEnabled,fullscreen:state.hideWhenFullscreen && isFullscreenOnDisplay(this.fullscreenFrame,display.bounds),
-            manualVisible:this.host.manualVisible,...presentationProtection(state,Boolean(this.settings?.isVisible())||Boolean(this.office?.isCubeAIVisible)),now});
+            manualVisible:this.host.manualVisible,...presentationProtection(state,Boolean(this.settings?.isVisible())||Boolean(this.office?.isCubeAIVisible)||Boolean(this.office?.isVoiceVisible)),now});
         this.wasCollapsed = result.collapsed;
         if (result.handle) {
             this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer);

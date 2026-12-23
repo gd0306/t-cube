@@ -301,9 +301,13 @@ public enum AIPromptBuilder {
     }
 
     public static func customTextActionRequest(text: String, action: AICustomTextAction) -> AIChatRequest {
+        adHocTextActionRequest(text: text, instruction: action.instruction)
+    }
+
+    public static func adHocTextActionRequest(text: String, instruction: String) -> AIChatRequest {
         let system = """
         你是桌面文字快捷处理助手。请严格遵循用户指令处理输入文本，直接输出处理结果，不要附加多余开场白或结束语。
-        用户指令：\(action.instruction)
+        用户指令：\(instruction)
         """
         return AIChatRequest(
             systemPrompt: system,

@@ -20,7 +20,8 @@ const app = document.getElementById('app') as HTMLElement;
 
 let aiState: AIAssistantState | null = null;
 let existingGroups: string[] = [];
-let target: CubeAIActionOpenPayload['target'] | null = null;
+let target: CubeAIActionOpenPayload['target'] = null;
+let adHocInstruction: string | null = null;
 let actionTitle = 'AI 快捷指令';
 let phase: Phase = 'idle';
 let sourceText = '';
@@ -37,8 +38,8 @@ let draftBody = '';
 let draftIsTemplate = false;
 let draftFields: SnippetField[] = [];
 
-function accentForTarget(current: CubeAIActionOpenPayload['target'] | null): { color: string; badge: string } {
-    if (!current) return { color: '#5B50C6', badge: 'AI' };
+function accentForTarget(current: CubeAIActionOpenPayload['target']): { color: string; badge: string } {
+    if (!current) return adHocInstruction ? { color: '#2563EB', badge: '语' } : { color: '#5B50C6', badge: 'AI' };
     if (current.kind === 'custom') return { color: '#DB2777', badge: '✦' };
     switch (current.actionId) {
         case 'translate': return { color: '#247AC2', badge: '译' };
@@ -84,7 +85,7 @@ function hasValidCustomAction(): boolean {
 }
 
 async function runAction(confirmedSensitive = false): Promise<void> {
-    if (!target) return;
+    if (!target && !adHocInstruction) return;
     if (!aiState?.isConfigured) {
         phase = 'notConfigured';
         render();
@@ -110,7 +111,7 @@ async function runAction(confirmedSensitive = false): Promise<void> {
     render();
 
     try {
-        if (target.kind === 'builtIn' && target.actionId === 'captureTemplate') {
+        if (target && target.kind === 'builtIn' && target.actionId === 'captureTemplate') {
             const draft = await window.tcube.generateStructuredSnippet({
                 text: sourceText,
                 confirmedSensitive,
@@ -127,17 +128,23 @@ async function runAction(confirmedSensitive = false): Promise<void> {
             return;
         }
 
-        const response = target.kind === 'builtIn'
+        const response = !target && adHocInstruction
             ? await window.tcube.runDirectAITextAction({
                 text: sourceText,
-                builtInAction: target.actionId as BuiltInAITextActionId,
+                adHocInstruction,
                 confirmedSensitive,
             })
-            : await window.tcube.runDirectAITextAction({
-                text: sourceText,
-                customActionId: target.customActionId,
-                confirmedSensitive,
-            });
+            : target?.kind === 'builtIn'
+                ? await window.tcube.runDirectAITextAction({
+                    text: sourceText,
+                    builtInAction: target.actionId as BuiltInAITextActionId,
+                    confirmedSensitive,
+                })
+                : await window.tcube.runDirectAITextAction({
+                    text: sourceText,
+                    customActionId: target?.customActionId,
+                    confirmedSensitive,
+                });
         if (generation !== requestGeneration) return;
         resultText = response.output;
         phase = 'readyText';
@@ -638,7 +645,8 @@ window.tcube.onAIStateChanged(nextState => {
 window.tcube.onCubeAIActionOpened(payload => {
     requestGeneration++;
     target = payload.target;
-    actionTitle = payload.slotTitle || payload.target.name;
+    adHocInstruction = payload.adHocInstruction?.trim() || null;
+    actionTitle = payload.slotTitle || payload.target?.name || '语音指令';
     aiState = payload.aiState;
     existingGroups = payload.existingGroups;
     sourceText = payload.sourceText;

@@ -14,6 +14,8 @@
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>T-Cube 需要使用麦克风，以便在你长按立方体时接收语音指令。</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>T-Cube 需要使用语音识别，将你的语音指令转换为文字并执行对应操作。</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>SUFeedURL</key><string>https://raw.githubusercontent.com/gd0306/t-cube/master/docs/updates/appcast.xml</string>
     <key>SUPublicEDKey</key><string></string>

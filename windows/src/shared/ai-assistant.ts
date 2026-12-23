@@ -101,6 +101,8 @@ export interface AISettings {
     autoCategorizeEnabled: boolean;
     weeklyDigestSchedule: WeeklyDigestSchedule;
     customTextActions: AICustomTextAction[];
+    voiceControlEnabled: boolean;
+    voiceAutoSubmitEnabled: boolean;
 }
 
 export interface CalendarWeekRangeDTO {
@@ -205,6 +207,7 @@ export interface RunDirectAITextActionRequest {
     text: string;
     builtInAction?: BuiltInAITextActionId;
     customActionId?: string;
+    adHocInstruction?: string;
     confirmedSensitive?: boolean;
 }
 
@@ -217,7 +220,8 @@ export interface CubeAITemplateDraftInput {
 }
 
 export interface CubeAIActionOpenPayload {
-    target: CubeAIActionTarget;
+    target: CubeAIActionTarget | null;
+    adHocInstruction?: string;
     slotTitle: string;
     sourceText: string;
     truncated: boolean;
@@ -305,5 +309,7 @@ export function defaultAISettings(): AISettings {
         autoCategorizeEnabled: false,
         weeklyDigestSchedule: { mode: 'reminder', weekday: 1, hour: 20 },
         customTextActions: [],
+        voiceControlEnabled: true,
+        voiceAutoSubmitEnabled: false,
     };
 }

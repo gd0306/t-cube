@@ -235,6 +235,8 @@ export function validateAISettings(raw: unknown): AISettings {
         autoCategorizeEnabled: Boolean(doc.autoCategorizeEnabled) && Boolean(doc.clipboardArchiveEnabled),
         weeklyDigestSchedule,
         customTextActions,
+        voiceControlEnabled: typeof doc.voiceControlEnabled === 'boolean' ? doc.voiceControlEnabled : true,
+        voiceAutoSubmitEnabled: typeof doc.voiceAutoSubmitEnabled === 'boolean' ? doc.voiceAutoSubmitEnabled : false,
     };
 }
 
@@ -622,8 +624,11 @@ export const AIPromptBuilder = {
         return { systemPrompt: spec.prompt, userPrompt: text, temperature: spec.temp };
     },
     customTextActionRequest(text: string, action: AICustomTextAction): AIChatRequest {
+        return this.adHocTextActionRequest(text, action.instruction);
+    },
+    adHocTextActionRequest(text: string, instruction: string): AIChatRequest {
         return {
-            systemPrompt: `你是桌面文字快捷处理助手。请严格遵循用户指令处理输入文本，直接输出处理结果，不要附加多余开场白或结束语。\n用户指令：${action.instruction}`,
+            systemPrompt: `你是桌面文字快捷处理助手。请严格遵循用户指令处理输入文本，直接输出处理结果，不要附加多余开场白或结束语。\n用户指令：${instruction}`,
             userPrompt: text,
             temperature: 0.35,
         };

@@ -419,6 +419,34 @@ struct AISettingsView: View {
                 .font(InterfaceTypography.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
 
+            Toggle(isOn: Binding(
+                get: { model.settings.voiceControlEnabled },
+                set: { model.setVoiceControlEnabled($0) }
+            )) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("长按立方体左键语音指令（macOS）").font(.callout.weight(.medium))
+                    Text("原地长按立方体左键约 0.4 秒唤起语音输入，松开左键自由说话，说完直接按回车执行（Esc 取消）。常用指令优先在本地即时匹配；自由表达或口述处理剪贴板时交由当前 AI 模型理解并沿用敏感文本确认。")
+                        .font(InterfaceTypography.detail).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Toggle(isOn: Binding(
+                get: { model.settings.voiceAutoSubmitEnabled },
+                set: { model.setVoiceAutoSubmitEnabled($0) }
+            )) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("语音说完停顿自动执行").font(.callout.weight(.medium))
+                    Text("默认关闭（说完按回车确认，避免思考停顿被打断）。开启后检测到说完并安静约 2 秒会自动提交执行。")
+                        .font(InterfaceTypography.detail).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .disabled(!model.settings.voiceControlEnabled)
+            .padding(.leading, 20)
+
+            Divider()
+
             HStack(alignment: .top) {
                 Toggle(isOn: Binding(
                     get: { model.settings.clipboardArchiveEnabled },

@@ -127,6 +127,7 @@ final class CubeAIActionController: ObservableObject {
     let library: SnippetLibraryModel
 
     @Published private(set) var target: AIActionTarget?
+    @Published private(set) var adHocInstruction: String?
     @Published private(set) var actionTitle: String = ""
     @Published private(set) var phase: Phase = .idle
     @Published var sourceText: String = "" {
@@ -177,7 +178,8 @@ final class CubeAIActionController: ObservableObject {
     }
 
     var actionSymbol: String {
-        target?.symbol ?? "sparkles"
+        if adHocInstruction != nil { return "mic.fill" }
+        return target?.symbol ?? "sparkles"
     }
 
     var isTemplateMode: Bool {
@@ -320,6 +322,7 @@ final class CubeAIActionController: ObservableObject {
 
         self.pasteSnapshot = capturePasteSnapshot()
         self.target = target
+        self.adHocInstruction = nil
         let trimmedTitle = slotTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         self.actionTitle = trimmedTitle.isEmpty ? target.defaultTitle : trimmedTitle
         self.statusMessage = nil
@@ -356,6 +359,54 @@ final class CubeAIActionController: ObservableObject {
             sourceWasTruncated = false
             isSourceExpanded = false
             phase = .missingCustomAction
+            return
+        }
+
+        readClipboardAndStart()
+    }
+
+    func triggerAdHoc(
+        instruction: String,
+        title: String,
+        anchorFrame: NSRect,
+        presentPanel: Bool = true
+    ) {
+        activeTask?.cancel()
+        activeTask = nil
+        pasteTask?.cancel()
+        pasteTask = nil
+        requestGeneration += 1
+
+        self.pasteSnapshot = capturePasteSnapshot()
+        self.target = nil
+        self.adHocInstruction = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.actionTitle = trimmedTitle.isEmpty ? "语音指令" : trimmedTitle
+        self.statusMessage = nil
+        self.resultText = ""
+        self.draftTitle = ""
+        self.draftGroup = ""
+        self.draftBody = ""
+        self.draftIsTemplate = false
+        self.draftFields = []
+
+        if presentPanel {
+            let window = ensurePanel()
+            let visible = WindowPlacement.visibleScreen(
+                for: anchorFrame,
+                screens: NSScreen.screens.map(\.visibleFrame)
+            ) ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            let frame = CubeAIActionLayout.panelFrame(cubeFrame: anchorFrame, visibleFrame: visible)
+            window.setFrame(frame, display: true)
+            hostingView?.frame = NSRect(origin: .zero, size: frame.size)
+            window.makeKeyAndOrderFront(nil)
+        }
+
+        guard aiAssistant.isConfigured else {
+            sourceText = ""
+            sourceWasTruncated = false
+            isSourceExpanded = false
+            phase = .notConfigured
             return
         }
 
@@ -462,14 +513,16 @@ final class CubeAIActionController: ObservableObject {
     }
 
     private func runCurrentAction(bypassSensitive: Bool) {
-        guard let target else { return }
+        let currentTarget = target
+        let currentAdHoc = adHocInstruction?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard currentTarget != nil || (currentAdHoc?.isEmpty == false) else { return }
         guard aiAssistant.isConfigured else {
             phase = .notConfigured
             return
         }
 
         let resolvedCustom: AICustomTextAction?
-        if case .custom(let id) = target {
+        if case .custom(let id) = currentTarget {
             guard let found = aiAssistant.settings.customTextActions.first(where: { $0.id == id }) else {
                 phase = .missingCustomAction
                 return
@@ -502,7 +555,20 @@ final class CubeAIActionController: ObservableObject {
 
         activeTask = Task { [weak self] in
             guard let self else { return }
-            switch target {
+            if let instruction = currentAdHoc, !instruction.isEmpty, currentTarget == nil {
+                let result = await self.aiAssistant.runAdHocTextAction(instruction: instruction, on: input)
+                guard !Task.isCancelled, self.requestGeneration == generation else { return }
+                switch result {
+                case .success(let output):
+                    self.resultText = output
+                    self.phase = .readyText
+                case .failure(let error):
+                    self.phase = .failed(error.localizedDescription)
+                }
+                return
+            }
+            guard let currentTarget else { return }
+            switch currentTarget {
             case .builtIn(let action):
                 let result = await self.aiAssistant.runTextAction(action, on: input)
                 guard !Task.isCancelled, self.requestGeneration == generation else { return }

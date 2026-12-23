@@ -292,6 +292,8 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var autoCategorizeEnabled: Bool
     public var weeklyDigestSchedule: WeeklyDigestSchedule
     public var customTextActions: [AICustomTextAction]
+    public var voiceControlEnabled: Bool
+    public var voiceAutoSubmitEnabled: Bool
 
     public init(
         version: Int = AISettings.currentVersion,
@@ -300,7 +302,9 @@ public struct AISettings: Codable, Equatable, Sendable {
         clipboardArchiveEnabled: Bool = false,
         autoCategorizeEnabled: Bool = false,
         weeklyDigestSchedule: WeeklyDigestSchedule = WeeklyDigestSchedule(),
-        customTextActions: [AICustomTextAction] = []
+        customTextActions: [AICustomTextAction] = [],
+        voiceControlEnabled: Bool = true,
+        voiceAutoSubmitEnabled: Bool = false
     ) {
         self.version = version
         self.activeProfileID = activeProfileID
@@ -309,6 +313,33 @@ public struct AISettings: Codable, Equatable, Sendable {
         self.autoCategorizeEnabled = autoCategorizeEnabled
         self.weeklyDigestSchedule = weeklyDigestSchedule
         self.customTextActions = customTextActions
+        self.voiceControlEnabled = voiceControlEnabled
+        self.voiceAutoSubmitEnabled = voiceAutoSubmitEnabled
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version
+        case activeProfileID
+        case profiles
+        case clipboardArchiveEnabled
+        case autoCategorizeEnabled
+        case weeklyDigestSchedule
+        case customTextActions
+        case voiceControlEnabled
+        case voiceAutoSubmitEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        activeProfileID = try container.decodeIfPresent(UUID.self, forKey: .activeProfileID)
+        profiles = try container.decode([AIProviderProfile].self, forKey: .profiles)
+        clipboardArchiveEnabled = try container.decode(Bool.self, forKey: .clipboardArchiveEnabled)
+        autoCategorizeEnabled = try container.decode(Bool.self, forKey: .autoCategorizeEnabled)
+        weeklyDigestSchedule = try container.decode(WeeklyDigestSchedule.self, forKey: .weeklyDigestSchedule)
+        customTextActions = try container.decode([AICustomTextAction].self, forKey: .customTextActions)
+        voiceControlEnabled = try container.decodeIfPresent(Bool.self, forKey: .voiceControlEnabled) ?? true
+        voiceAutoSubmitEnabled = try container.decodeIfPresent(Bool.self, forKey: .voiceAutoSubmitEnabled) ?? false
     }
 
     public var activeProfile: AIProviderProfile? {
