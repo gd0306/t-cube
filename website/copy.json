@@ -192,8 +192,8 @@
     "en": "Which permissions are needed?"
   },
   "t48": {
-    "zh": "核心启动和显示器检测不需要屏幕录制权限。macOS 自动粘贴需要辅助功能授权；登录自启可能需要系统批准。显示器控制还取决于硬件连接。",
-    "en": "Core launching and display detection do not need Screen Recording permission. Automatic paste on macOS requires Accessibility; login startup may require system approval. Display control also depends on hardware."
+    "zh": "核心启动和显示器检测不需要屏幕录制权限。macOS 自动粘贴需要辅助功能授权；语音模式需要麦克风权限（macOS 同时需要系统语音识别权限）；登录自启可能需要系统批准。显示器控制还取决于硬件连接。",
+    "en": "Core launching and display detection do not need Screen Recording permission. Automatic paste on macOS requires Accessibility; Voice Mode requires Microphone permission (and Speech Recognition on macOS); login startup may require system approval. Display control also depends on hardware."
   },
   "t49": {
     "zh": "显示器切换一定可用吗？",
@@ -228,8 +228,8 @@
     "en": "Download"
   },
   "t59": {
-    "zh": "应用、文件、剪贴板、显示器与 AI 快捷指令。\n一个悬浮立方体，接起桌面日常。",
-    "en": "Apps, files, clipboard, displays and AI shortcuts.\nOne floating cube for your everyday work."
+    "zh": "应用、文件、剪贴板、显示器、语音指令与 AI 助手。\n一个悬浮立方体，接起桌面日常。",
+    "en": "Apps, files, clipboard, displays, voice commands and AI.\nOne floating cube for your everyday work."
   },
   "t60": {
     "zh": "下载 T-Cube",
@@ -432,8 +432,8 @@
     "en": "Transparent 3D launcher with shortcut icons following the cube’s curved faces"
   },
   "announcement": {
-    "zh": "✦ T-Cube v0.30.2 已发布 · 适用于 macOS 与 Windows",
-    "en": "✦ T-Cube v0.30.2 is live · For macOS & Windows"
+    "zh": "✦ T-Cube v0.31.0 已发布 · 新增语音模式与新功能向导",
+    "en": "✦ T-Cube v0.31.0 is live · Voice Mode & What's New Guide"
   },
   "featuresBadge": {
     "zh": "核心特性",
@@ -754,5 +754,153 @@
   "collectionSync": {
     "zh": "启动和同步收藏权益时，客户端发送设备标识码、应用版本和已应用的下发记录 ID。抽卡历史和剩余次数保存在本机。",
     "en": "At launch and during reward sync, T-Cube sends a derived device code, app version and applied grant IDs. Draw history and remaining chances stay on your device."
+  },
+  "navVoice": {
+    "zh": "语音模式",
+    "en": "Voice"
+  },
+  "voiceBadge": {
+    "zh": "语音模式 · 新增",
+    "en": "Voice Mode · New"
+  },
+  "voiceTitle": {
+    "zh": "长按立方体，\n开口直达一切。",
+    "en": "Hold the cube.\nSpeak to act."
+  },
+  "voiceLead": {
+    "zh": "不用翻面找入口。在立方体上原地长按左键约 0.4 秒唤起语音浮层，松手自由说话，按 Enter 立即执行；内置本地秒速直达、剪贴板实时意图预测与自由口述 AI 处理。",
+    "en": "Skip hunting across cube faces. Hold left-click on the cube for 0.4s to open the voice HUD, release to speak hands-free, and press Enter to run—combining instant local routing, clipboard intent prediction and freeform AI."
+  },
+  "voiceStep1Num": {
+    "zh": "01",
+    "en": "01"
+  },
+  "voiceStep1Title": {
+    "zh": "长按唤起，松手自由说话",
+    "en": "Hold 0.4s, release & speak"
+  },
+  "voiceStep1Body": {
+    "zh": "原地长按立方体左键约 0.42 秒唤起紧凑语音浮层，松手即可自然说话；收音期间自动接管 Enter 立即执行、Esc 随时取消，也可在设置里按需开启「说完停顿自动执行」。",
+    "en": "Hold primary click on the cube for ~0.42s to raise the voice HUD, then release and talk naturally. Enter commits immediately and Esc cancels from anywhere; optional pause-to-submit lives in Settings."
+  },
+  "voiceStep2Num": {
+    "zh": "02",
+    "en": "02"
+  },
+  "voiceStep2Title": {
+    "zh": "剪贴板内容本地实时预测",
+    "en": "Local clipboard intent hints"
+  },
+  "voiceStep2Body": {
+    "zh": "复制报错日志、英文段落、待办沟通或结构化信息后再长按立方体，浮层纯本地零延迟预测 3 个最可能的操作胶囊——照着说出来，或直接点一下立即执行。",
+    "en": "Copy a stack trace, English paragraph, task message or structured snippet before holding the cube. The HUD predicts 3 likely actions locally with zero latency—speak one or click a pill directly."
+  },
+  "voiceStep3Num": {
+    "zh": "03",
+    "en": "03"
+  },
+  "voiceStep3Title": {
+    "zh": "双层路由与自由口述处理",
+    "en": "Two-tier routing & freeform AI"
+  },
+  "voiceStep3Body": {
+    "zh": "固定口令（展开运维面、打开剪贴板/周报、运行中英互译等）走本地快速匹配免调模型；自由口述处理剪贴板（如“改成礼貌的英文邮件”）走 AI 浮层卡片并保留敏感凭证确认。",
+    "en": "Direct commands (expand a face, open clipboard/digest, run built-in actions) match locally without calling a model. Freeform clipboard instructions route to the AI card while keeping secret confirmation intact."
+  },
+  "voiceDemoTitle": {
+    "zh": "交互式语音模式体验",
+    "en": "Interactive Voice Mode Preview"
+  },
+  "voiceDemoDesc": {
+    "zh": "切换不同剪贴板场景，点击预测胶囊或「模拟语音执行」，直观查看本地预测、双层路由与执行结果。（纯页面演示，不申请麦克风）",
+    "en": "Switch clipboard scenarios and click predicted pills or Simulate Voice Run to preview local hints, routing and execution. (Page simulation only; no microphone access.)"
+  },
+  "voiceSceneGroupLabel": {
+    "zh": "选择语音场景示例",
+    "en": "Choose a voice scenario"
+  },
+  "voiceSceneLog": {
+    "zh": "报错日志",
+    "en": "Error Log"
+  },
+  "voiceSceneEn": {
+    "zh": "英文段落",
+    "en": "English Text"
+  },
+  "voiceSceneFreeform": {
+    "zh": "自由口述处理",
+    "en": "Freeform AI"
+  },
+  "voiceSceneDirect": {
+    "zh": "免翻面直达",
+    "en": "Instant Jump"
+  },
+  "voiceSimulateBtn": {
+    "zh": "模拟长按并回车执行",
+    "en": "Simulate Hold + Enter"
+  },
+  "voiceEngineNote": {
+    "zh": "macOS 使用系统原生 Apple Speech（支持设备端识别）；Windows 内置 sherpa-onnx 中英双语离线流式模型，首次使用按需从腾讯云 COS 高速下载（约 190 MB，附 SHA-256 校验），音频绝不上传。",
+    "en": "macOS uses native Apple Speech (on-device supported); Windows runs an on-device sherpa-onnx bilingual streaming model downloaded on demand from Tencent COS (~190 MB with SHA-256 checks). Audio never leaves your machine."
+  },
+  "voiceMore": {
+    "zh": "查看语音规格与离线模型说明",
+    "en": "Voice specs & offline model details"
+  },
+  "gestureVoiceTitle": {
+    "zh": "立方体上左键长按 0.4 秒",
+    "en": "Hold left-click on cube (0.4s)"
+  },
+  "gestureVoiceBody": {
+    "zh": "唤起语音模式与剪贴板意图预测，松手说话、Enter 执行、Esc 取消",
+    "en": "Open Voice Mode & clipboard predictions; release to speak, Enter to run, Esc to cancel"
+  },
+  "gestureSummonTitle": {
+    "zh": "⌥⌘Space / Ctrl+Alt+Space",
+    "en": "⌥⌘Space / Ctrl+Alt+Space"
+  },
+  "gestureSummonBody": {
+    "zh": "全局召唤或隐藏立方体（可选在光标附近出现）",
+    "en": "Globally summon or hide the cube (optionally near the cursor)"
+  },
+  "gestureLibraryTitle": {
+    "zh": "⌘⇧Space / Ctrl+Shift+Space",
+    "en": "⌘⇧Space / Ctrl+Shift+Space"
+  },
+  "gestureLibraryBody": {
+    "zh": "随时唤出常用内容库与 {{变量}} 文案模板",
+    "en": "Open reusable snippets and {{variable}} templates from anywhere"
+  },
+  "voiceDetailSummary": {
+    "zh": "语音模式与版本新功能向导",
+    "en": "Voice Mode & What's New guide"
+  },
+  "voiceDetail1": {
+    "zh": "原地长按立方体左键约 0.42 秒唤起紧凑磨砂／亚克力语音浮层（不影响轻点启动与拖动移动）；松开左键即可自由说话，收音期间全局接管 Enter 立即执行、Esc 随时取消，默认关闭停顿自动提交，可在「设置 → AI 助手」按需开启。",
+    "en": "Hold left-click on the cube for ~0.42s to raise a compact frosted/Acrylic voice HUD without interfering with click or drag. Release to speak freely—Enter commits and Esc cancels globally while listening; pause-to-submit is off by default and toggleable in Settings → AI Assistant."
+  },
+  "voiceDetail2": {
+    "zh": "纯本地剪贴板意图预测：唤起语音浮层时自动检测当前剪贴板文本特征（报错堆栈、英文长段、待办消息、结构化信息、会议要点等），零延迟生成 3 个可点击也可口述的建议胶囊；疑似敏感文本只显示脱敏提示，不把原文发往云端。",
+    "en": "On-device clipboard intent prediction: opening Voice Mode inspects clipboard patterns locally (stack traces, English prose, action items, structured snippets) to render 3 clickable or speakable suggestion pills with zero latency; suspected secrets show masked hints only."
+  },
+  "voiceDetail3": {
+    "zh": "双层命令路由：本地快速匹配毫秒级直达指定面（如“打开运维面”）、内置功能（剪贴板历史、常用内容、每周汇总、设置、隐藏立方体）、已配置入口及 8 项内置 AI 指令；复杂口语或自由口述处理当前剪贴板（如“把这段改成礼貌的英文邮件”）走已配置 AI 模型，打开立方体 AI 卡片并沿用敏感凭证二次确认。",
+    "en": "Two-tier command routing: fast local matching immediately executes face expansion, built-in tools (clipboard history, snippets, weekly digest, settings, hide cube), pinned slots and all 8 built-in AI actions. Complex phrasing or freeform clipboard requests route through your configured AI model into the Cube AI card with sensitive-text confirmation."
+  },
+  "voiceDetail4": {
+    "zh": "双端离线语音转文字：macOS 使用原生 Apple Speech 框架（支持设备端识别）；Windows 集成 sherpa-onnx 离线流式 Zipformer int8 中英双语模型，首次使用按需从腾讯云 COS 高速下载（约 190 MB，带 SHA-256 校验，支持本地目录导入与一键删除），安装包体积保持轻量。",
+    "en": "Local speech-to-text on both platforms: macOS uses native Apple Speech (on-device supported); Windows integrates an offline streaming Zipformer int8 bilingual model via sherpa-onnx, downloaded on demand from Tencent COS (~190 MB with SHA-256 verification, local folder import and one-click removal) to keep the installer lean."
+  },
+  "voiceDetail5": {
+    "zh": "版本新功能向导：安装或升级到包含重磅新功能的版本后，首次启动居中展示分步亮点卡片（支持上一步／下一步／跳过与键盘翻页），看完即不再重复弹出，纯修 Bug 补丁版不打扰；随时可在「设置 → 启动与更新 → 查看本版新功能」重新打开。",
+    "en": "What's New onboarding guide: installing or upgrading to a feature release displays a centered step-by-step highlight card once on first launch (with Next/Back/Skip and keyboard navigation). Bugfix patches stay silent, and you can replay the guide anytime under Settings → Startup & Updates."
+  },
+  "voiceFaqQ": {
+    "zh": "语音模式会上传我的录音吗？Windows 离线模型为什么要按需下载？",
+    "en": "Does Voice Mode upload my audio? Why does Windows download the voice model on demand?"
+  },
+  "voiceFaqA": {
+    "zh": "Windows 端语音转文字 100% 由本机 sherpa-onnx 离线模型完成，原始音频绝不离开设备；macOS 使用系统原生 Speech 框架并优先设备端识别。固定口令与剪贴板意图预测均在本地完成；只有当你口述自由 AI 需求或需要大模型理解复杂口令时，才会把转写后的文字（及待处理的剪贴板文本）发送到你在 AI 助手中自选的模型接口，并保留敏感凭证二次确认。Windows 离线中英流式模型约 190 MB，按需从腾讯云 COS 高速下载并做 SHA-256 校验，可避免让不需要语音的用户承担额外安装包体积，也可随时在设置中导入或删除。",
+    "en": "On Windows, speech-to-text runs 100% locally via sherpa-onnx—raw audio never leaves your PC. macOS uses Apple Speech with on-device recognition preferred. Direct commands and clipboard predictions run locally; only freeform AI instructions or complex routing send transcribed text (and clipboard text when requested) to your chosen AI endpoint, with sensitive-text confirmation preserved. Downloading the ~190 MB Windows bilingual streaming model on demand from Tencent COS (with SHA-256 verification) keeps the base installer lightweight, and you can import or delete the model anytime in Settings."
   }
 }

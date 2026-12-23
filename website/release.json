@@ -1,31 +1,31 @@
 {
-  "version": "0.30.2",
-  "publishedAt": "2026-12-22T12:16:33Z",
-  "refreshedAt": "2026-12-22T12:18:00+00:00",
+  "version": "0.31.0",
+  "publishedAt": "2026-12-23T14:42:44Z",
+  "refreshedAt": "2026-12-23T14:44:00+00:00",
   "assets": [
     {
-      "name": "T-Cube-0.30.2-macos-arm64.dmg",
-      "url": "https://download.gd306.cn/t-cube/0.30.2/T-Cube-0.30.2-macos-arm64.dmg",
-      "size": 8891754,
-      "sha256": "cd2ffa8455be0fd6cbeb4a1c5ed12cde9c598b8d23b2e0d557b55240daf40606"
+      "name": "T-Cube-0.31.0-macos-arm64.dmg",
+      "url": "https://download.gd306.cn/t-cube/0.31.0/T-Cube-0.31.0-macos-arm64.dmg",
+      "size": 9127006,
+      "sha256": "0f0c36bf1dbebcc9a4ba15eb66051ebc25b9d923c8ba855cf33bc751e875b7a7"
     },
     {
-      "name": "T-Cube-0.30.2-windows-x64-setup.exe",
-      "url": "https://download.gd306.cn/t-cube/0.30.2/T-Cube-0.30.2-windows-x64-setup.exe",
-      "size": 127731128,
-      "sha256": "42fea1cef10d21dddbe672c635d23aeb1e14278445d536c39ad619beaefc2ef8"
+      "name": "T-Cube-0.31.0-windows-x64-setup.exe",
+      "url": "https://download.gd306.cn/t-cube/0.31.0/T-Cube-0.31.0-windows-x64-setup.exe",
+      "size": 133692584,
+      "sha256": "24f813c36b8a6b077d48a069d4bbd46124ca256c618d070025246ee24c1aeeec"
     },
     {
       "name": "SHA256SUMS.txt",
-      "url": "https://download.gd306.cn/t-cube/0.30.2/SHA256SUMS.txt",
+      "url": "https://download.gd306.cn/t-cube/0.31.0/SHA256SUMS.txt",
       "size": 198,
-      "sha256": "7b0968e108caa06a96f3b8952511638dcc1954ce397d9518a2db11a0cccb2064"
+      "sha256": "c29e724488392e2340df6e44872b8cffbeae4baa3a85aab378d932b65807c66b"
     },
     {
       "name": "SOURCE_COMMIT.txt",
-      "url": "https://download.gd306.cn/t-cube/0.30.2/SOURCE_COMMIT.txt",
+      "url": "https://download.gd306.cn/t-cube/0.31.0/SOURCE_COMMIT.txt",
       "size": 41,
-      "sha256": "e62f6a8289f26b08051ef3d384ead1a0470dcc42f0a1afddcc77c981c0da8db0"
+      "sha256": "d9e9159562b8a7ac4efc98afb13f2086d78adb9fc7ed0d221575b95b0318b14f"
     }
   ]
 }

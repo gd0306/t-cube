@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <title>T-Cube — 3D 桌面启动器</title>
-    <meta name="description" content="T-Cube 是一款适用于 macOS 和 Windows 的透明 3D 桌面启动器。六面快捷入口、剪贴板、常用内容、AI 快捷指令与显示器控制，尽在一个立方体。">
+    <meta name="description" content="T-Cube 是一款适用于 macOS 和 Windows 的透明 3D 桌面启动器。六面快捷入口、长按语音模式、剪贴板预测、跨端加密同步、AI 快捷指令与显示器控制，尽在一个立方体。">
     <link rel="canonical" href="https://tcube.gd306.cn/">
     <meta property="og:type" content="website">
     <meta property="og:title" content="T-Cube — 3D 桌面启动器">
@@ -30,8 +30,8 @@
             root.style.colorScheme = resolved;
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=20261220-cos">
-    <script src="app.js?v=20261220-clicks" defer></script>
+    <link rel="stylesheet" href="style.css?v=20261223-voice">
+    <script src="app.js?v=20261223-voice" defer></script>
 </head>
 <body>
     <a class="skip-link" href="#main"><span data-i18n="t55">跳到主要内容</span></a>
@@ -45,6 +45,7 @@
             </a>
             <nav aria-label="主要导航 / Main navigation">
                 <a href="#experience"><span data-i18n="t0">产品</span></a>
+                <a href="#voice"><span data-i18n="navVoice">语音模式</span></a>
                 <a href="#ai">AI</a>
                 <a href="#sync"><span data-i18n="navSync">跨端同步</span></a>
                 <a href="#details"><span data-i18n="t2">功能</span></a>
@@ -84,23 +85,23 @@
                 <div class="hero-copy">
                     <div class="announcement-pill">
                         <span class="badge-dot" aria-hidden="true"></span>
-                        <span data-i18n="announcement">✦ T-Cube v0.30.2 已发布 · 适用于 macOS 与 Windows</span>
+                        <span data-i18n="announcement">✦ T-Cube v0.31.0 已发布 · 新增语音模式与新功能向导</span>
                     </div>
 
                     <h1 data-i18n="heroTitle">常用的一切，
 就在手边。</h1>
 
-                    <p data-i18n="t59" class="hero-description">应用、文件、剪贴板、显示器与 AI 快捷指令。
+                    <p data-i18n="t59" class="hero-description">应用、文件、剪贴板、显示器、语音指令与 AI 助手。
 一个悬浮立方体，接起桌面日常。</p>
 
                     <div class="hero-actions">
-                        <a class="button" data-download="macos" href="https://download.gd306.cn/t-cube/0.30.2/T-Cube-0.30.2-macos-arm64.dmg">
+                        <a class="button" data-download="macos" href="https://download.gd306.cn/t-cube/0.31.0/T-Cube-0.31.0-macos-arm64.dmg">
                             <svg class="platform-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.8 12.7c0-2 1.6-3 1.7-3.1-1-1.4-2.5-1.6-3.1-1.6-1.3-.1-2.5.8-3.2.8-.6 0-1.6-.8-2.7-.7-1.4 0-2.8.9-3.5 2.1-1.5 2.6-.4 6.5 1 8.6.7 1 1.5 2.1 2.6 2 1 0 1.4-.7 2.8-.7 1.3 0 1.7.7 2.8.7 1.2 0 1.9-1 2.6-2 .8-1.1 1.1-2.2 1.2-2.3-.1 0-2.2-.9-2.2-3.3ZM14.6 6.7c.6-.8 1.1-1.9 1-3-.9.1-2 .6-2.7 1.4-.6.6-1.2 1.8-1 2.9 1 .1 2-.5 2.7-1.3Z"></path></svg>
                             <span data-i18n="t124">下载 macOS 版</span>
                             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
                         </a>
 
-                        <a class="button button-secondary" data-download="windows" href="https://download.gd306.cn/t-cube/0.30.2/T-Cube-0.30.2-windows-x64-setup.exe">
+                        <a class="button button-secondary" data-download="windows" href="https://download.gd306.cn/t-cube/0.31.0/T-Cube-0.31.0-windows-x64-setup.exe">
                             <svg class="platform-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h9v8H2V3Zm11 0h9v8h-9V3ZM2 13h9v8H2v-8Zm11 0h9v8h-9v-8Z"></path></svg>
                             <span data-i18n="t128">下载 Windows 版</span>
                         </a>
@@ -329,6 +330,117 @@
             </div>
         </section>
 
+        <!-- Voice Mode & Clipboard Intent Prediction -->
+        <section class="section-wrap voice-section" id="voice">
+            <div class="section-heading-wrap reveal-item">
+                <span class="section-eyebrow" data-i18n="voiceBadge">语音模式 · 新增</span>
+                <h2 data-i18n="voiceTitle">长按立方体，
+开口直达一切。</h2>
+                <p data-i18n="voiceLead">不用翻面找入口。在立方体上原地长按左键约 0.4 秒唤起语音浮层，松手自由说话，按 Enter 立即执行；内置本地秒速直达、剪贴板实时意图预测与自由口述 AI 处理。</p>
+            </div>
+
+            <div class="sync-steps-grid" data-spotlight-group>
+                <article class="sync-step-card reveal-item">
+                    <span class="sync-step-num" data-i18n="voiceStep1Num">01</span>
+                    <h3 data-i18n="voiceStep1Title">长按唤起，松手自由说话</h3>
+                    <p data-i18n="voiceStep1Body">原地长按立方体左键约 0.42 秒唤起紧凑语音浮层，松手即可自然说话；收音期间自动接管 Enter 立即执行、Esc 随时取消，也可在设置里按需开启「说完停顿自动执行」。</p>
+                </article>
+                <article class="sync-step-card reveal-item">
+                    <span class="sync-step-num" data-i18n="voiceStep2Num">02</span>
+                    <h3 data-i18n="voiceStep2Title">剪贴板内容本地实时预测</h3>
+                    <p data-i18n="voiceStep2Body">复制报错日志、英文段落、待办沟通或结构化信息后再长按立方体，浮层纯本地零延迟预测 3 个最可能的操作胶囊——照着说出来，或直接点一下立即执行。</p>
+                </article>
+                <article class="sync-step-card reveal-item">
+                    <span class="sync-step-num" data-i18n="voiceStep3Num">03</span>
+                    <h3 data-i18n="voiceStep3Title">双层路由与自由口述处理</h3>
+                    <p data-i18n="voiceStep3Body">固定口令（展开运维面、打开剪贴板/周报、运行中英互译等）走本地快速匹配免调模型；自由口述处理剪贴板（如“改成礼貌的英文邮件”）走 AI 浮层卡片并保留敏感凭证确认。</p>
+                </article>
+            </div>
+
+            <div class="bento-card voice-demo-card reveal-item" id="voice-demo" data-voice-stage="ready">
+                <div class="voice-demo-head">
+                    <div>
+                        <h3 data-i18n="voiceDemoTitle">交互式语音模式体验</h3>
+                        <p data-i18n="voiceDemoDesc">切换不同剪贴板场景，点击预测胶囊或「模拟语音执行」，直观查看本地预测、双层路由与执行结果。（纯页面演示，不申请麦克风）</p>
+                    </div>
+                    <div class="voice-key-hint" aria-hidden="true">
+                        <kbd>Hold 0.4s</kbd>
+                        <span>→</span>
+                        <kbd>Enter</kbd>
+                        <span>/</span>
+                        <kbd>Esc</kbd>
+                    </div>
+                </div>
+
+                <div class="voice-demo-toolbar">
+                    <div class="sync-sample-group" role="group" aria-label="选择语音场景示例" data-voice-scene-group>
+                        <button type="button" class="sync-chip" data-voice-scene="log" aria-pressed="true">
+                            <span data-i18n="voiceSceneLog">报错日志</span>
+                        </button>
+                        <button type="button" class="sync-chip" data-voice-scene="en" aria-pressed="false">
+                            <span data-i18n="voiceSceneEn">英文段落</span>
+                        </button>
+                        <button type="button" class="sync-chip" data-voice-scene="freeform" aria-pressed="false">
+                            <span data-i18n="voiceSceneFreeform">自由口述处理</span>
+                        </button>
+                        <button type="button" class="sync-chip" data-voice-scene="direct" aria-pressed="false">
+                            <span data-i18n="voiceSceneDirect">免翻面直达</span>
+                        </button>
+                    </div>
+
+                    <button type="button" class="button button-small" data-voice-simulate>
+                        <span data-i18n="voiceSimulateBtn">模拟长按并回车执行</span>
+                    </button>
+                </div>
+
+                <div class="voice-stage-grid">
+                    <article class="voice-context-card">
+                        <header class="voice-card-head">
+                            <span class="voice-card-label" data-voice-context-label>当前剪贴板上下文</span>
+                            <span class="voice-kind-pill" data-voice-context-kind>堆栈与报错日志</span>
+                        </header>
+                        <pre class="voice-clip-code" data-voice-clipboard-preview>ERROR 502 Bad Gateway upstream timed out (110: Connection timed out) while reading response header from upstream, server: api.internal:8080</pre>
+                        <div class="voice-route-meta">
+                            <span class="voice-route-badge" data-voice-route-badge>本地快速匹配 · 0ms 免调模型</span>
+                            <p class="voice-result-text" data-voice-result-text aria-live="polite">已预测 3 个最可能的操作：直接点击下方胶囊，或按回车执行当前口令。</p>
+                        </div>
+                    </article>
+
+                    <article class="voice-hud-mock">
+                        <header class="voice-hud-top">
+                            <div class="voice-hud-indicator">
+                                <span class="voice-mic-dot" aria-hidden="true"></span>
+                                <span class="voice-hud-status" data-voice-hud-status>正在聆听 · 说完按 Enter 执行</span>
+                            </div>
+                            <div class="voice-wave" aria-hidden="true">
+                                <span></span><span></span><span></span><span></span><span></span>
+                            </div>
+                        </header>
+
+                        <div class="voice-transcript-box">
+                            <span class="voice-transcript-label" data-voice-transcript-label>实时语音转写</span>
+                            <p class="voice-transcript-text" data-voice-transcript>“分析这段报错日志的根因”</p>
+                        </div>
+
+                        <div class="voice-predict-wrap">
+                            <div class="voice-predict-head">
+                                <span data-voice-predict-label>剪贴板预测 · 点一下或照着说</span>
+                            </div>
+                            <div class="voice-pill-row" data-voice-pills></div>
+                        </div>
+                    </article>
+                </div>
+
+                <div class="voice-demo-footnote">
+                    <span data-i18n="voiceEngineNote">macOS 使用系统原生 Apple Speech（支持设备端识别）；Windows 内置 sherpa-onnx 中英双语离线流式模型，首次使用按需从腾讯云 COS 高速下载（约 190 MB，附 SHA-256 校验），音频绝不上传。</span>
+                    <a class="text-link" href="#voice-details">
+                        <span data-i18n="voiceMore">查看语音规格与离线模型说明</span>
+                        <span aria-hidden="true">→</span>
+                    </a>
+                </div>
+            </div>
+        </section>
+
         <!-- Cross-Device Encrypted Clipboard Sync & Interactive Demo -->
         <section class="section-wrap sync-section" id="sync">
             <div class="section-heading-wrap reveal-item">
@@ -543,10 +655,31 @@ Windows 直接 Ctrl+V。</h2>
                 </div>
                 <div class="gesture-card reveal-item">
                     <div class="gesture-header">
+                        <span class="gesture-icon-pill">Hold 0.4s</span>
+                        <h4 data-i18n="gestureVoiceTitle">立方体上左键长按 0.4 秒</h4>
+                    </div>
+                    <p data-i18n="gestureVoiceBody">唤起语音模式与剪贴板意图预测，松手说话、Enter 执行、Esc 取消</p>
+                </div>
+                <div class="gesture-card reveal-item">
+                    <div class="gesture-header">
                         <span class="gesture-icon-pill"><kbd>Esc</kbd></span>
                         <h4 data-i18n="t45">点击外部 / Esc</h4>
                     </div>
                     <p data-i18n="t46">收起展开的四图标面板</p>
+                </div>
+                <div class="gesture-card reveal-item">
+                    <div class="gesture-header">
+                        <span class="gesture-icon-pill">Summon</span>
+                        <h4 data-i18n="gestureSummonTitle">⌥⌘Space / Ctrl+Alt+Space</h4>
+                    </div>
+                    <p data-i18n="gestureSummonBody">全局召唤或隐藏立方体（可选在光标附近出现）</p>
+                </div>
+                <div class="gesture-card reveal-item">
+                    <div class="gesture-header">
+                        <span class="gesture-icon-pill">Snippets</span>
+                        <h4 data-i18n="gestureLibraryTitle">⌘⇧Space / Ctrl+Shift+Space</h4>
+                    </div>
+                    <p data-i18n="gestureLibraryBody">随时唤出常用内容库与 {{变量}} 文案模板</p>
                 </div>
             </div>
         </section>
@@ -615,6 +748,20 @@ Windows 直接 Ctrl+V。</h2>
                     </ul>
                 </details>
 
+                <details class="feature-detail" id="voice-details">
+                    <summary>
+                        <span data-i18n="voiceDetailSummary">语音模式与版本新功能向导</span>
+                        <span class="detail-plus" aria-hidden="true"></span>
+                    </summary>
+                    <ul>
+                        <li data-i18n="voiceDetail1">原地长按立方体左键约 0.42 秒唤起紧凑磨砂／亚克力语音浮层（不影响轻点启动与拖动移动）；松开左键即可自由说话，收音期间全局接管 Enter 立即执行、Esc 随时取消，默认关闭停顿自动提交，可在「设置 → AI 助手」按需开启。</li>
+                        <li data-i18n="voiceDetail2">纯本地剪贴板意图预测：唤起语音浮层时自动检测当前剪贴板文本特征（报错堆栈、英文长段、待办消息、结构化信息、会议要点等），零延迟生成 3 个可点击也可口述的建议胶囊；疑似敏感文本只显示脱敏提示，不把原文发往云端。</li>
+                        <li data-i18n="voiceDetail3">双层命令路由：本地快速匹配毫秒级直达指定面（如“打开运维面”）、内置功能（剪贴板历史、常用内容、每周汇总、设置、隐藏立方体）、已配置入口及 8 项内置 AI 指令；复杂口语或自由口述处理当前剪贴板（如“把这段改成礼貌的英文邮件”）走已配置 AI 模型，打开立方体 AI 卡片并沿用敏感凭证二次确认。</li>
+                        <li data-i18n="voiceDetail4">双端离线语音转文字：macOS 使用原生 Apple Speech 框架（支持设备端识别）；Windows 集成 sherpa-onnx 离线流式 Zipformer int8 中英双语模型，首次使用按需从腾讯云 COS 高速下载（约 190 MB，带 SHA-256 校验，支持本地目录导入与一键删除），安装包体积保持轻量。</li>
+                        <li data-i18n="voiceDetail5">版本新功能向导：安装或升级到包含重磅新功能的版本后，首次启动居中展示分步亮点卡片（支持上一步／下一步／跳过与键盘翻页），看完即不再重复弹出，纯修 Bug 补丁版不打扰；随时可在「设置 → 启动与更新 → 查看本版新功能」重新打开。</li>
+                    </ul>
+                </details>
+
                 <details class="feature-detail" id="ai-details">
                     <summary>
                         <span data-i18n="aiDetailSummary">AI 助手与每周汇总</span>
@@ -669,7 +816,7 @@ Windows 直接 Ctrl+V。</h2>
                     <h2 data-i18n="t120">把 T-Cube
 放上你的桌面。</h2>
                     <div class="release-note">
-                        <span class="version-pill" data-version>v0.30.2</span>
+                        <span class="version-pill" data-version>v0.31.0</span>
                         <span class="release-check" data-release-status aria-live="polite"></span>
                     </div>
                 </div>
@@ -682,12 +829,12 @@ Windows 直接 Ctrl+V。</h2>
                         </div>
                         <h3>macOS</h3>
                         <p data-i18n="t123">Apple Silicon</p>
-                        <a class="button download-link" data-download="macos" href="https://download.gd306.cn/t-cube/0.30.2/T-Cube-0.30.2-macos-arm64.dmg">
+                        <a class="button download-link" data-download="macos" href="https://download.gd306.cn/t-cube/0.31.0/T-Cube-0.31.0-macos-arm64.dmg">
                             <span data-i18n="t124">下载 macOS 版</span>
                             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
                         </a>
                         <p data-i18n="t125" class="download-requirements">macOS 15+ · Apple Silicon · DMG</p>
-                        <p class="download-file" data-size="macos">8.5 MB</p>
+                        <p class="download-file" data-size="macos">8.7 MB</p>
                     </article>
 
                     <!-- Windows Platform Card -->
@@ -697,17 +844,17 @@ Windows 直接 Ctrl+V。</h2>
                         </div>
                         <h3>Windows</h3>
                         <p data-i18n="t127">独立安装包</p>
-                        <a class="button download-link" data-download="windows" href="https://download.gd306.cn/t-cube/0.30.2/T-Cube-0.30.2-windows-x64-setup.exe">
+                        <a class="button download-link" data-download="windows" href="https://download.gd306.cn/t-cube/0.31.0/T-Cube-0.31.0-windows-x64-setup.exe">
                             <span data-i18n="t128">下载 Windows 版</span>
                             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
                         </a>
                         <p data-i18n="t129" class="download-requirements">Windows 10 22H2 / 11 · x64 · EXE</p>
-                        <p class="download-file" data-size="windows">121.8 MB</p>
+                        <p class="download-file" data-size="windows">127.5 MB</p>
                     </article>
                 </div>
 
                 <div class="download-support reveal-item">
-                    <a href="https://download.gd306.cn/t-cube/0.30.2/SHA256SUMS.txt" data-checksums>
+                    <a href="https://download.gd306.cn/t-cube/0.31.0/SHA256SUMS.txt" data-checksums>
                         <span data-i18n="t133">SHA-256 校验和</span>
                     </a>
                 </div>
@@ -727,7 +874,15 @@ Windows 直接 Ctrl+V。</h2>
                         <span data-i18n="t47">需要哪些权限？</span>
                         <span class="detail-plus" aria-hidden="true"></span>
                     </summary>
-                    <p data-i18n="t48">核心启动和显示器检测不需要屏幕录制权限。macOS 自动粘贴需要辅助功能授权；登录自启可能需要系统批准。显示器控制还取决于硬件连接。</p>
+                    <p data-i18n="t48">核心启动和显示器检测不需要屏幕录制权限。macOS 自动粘贴需要辅助功能授权；语音模式需要麦克风权限（macOS 同时需要系统语音识别权限）；登录自启可能需要系统批准。显示器控制还取决于硬件连接。</p>
+                </details>
+
+                <details class="faq">
+                    <summary>
+                        <span data-i18n="voiceFaqQ">语音模式会上传我的录音吗？Windows 离线模型为什么要按需下载？</span>
+                        <span class="detail-plus" aria-hidden="true"></span>
+                    </summary>
+                    <p data-i18n="voiceFaqA">Windows 端语音转文字 100% 由本机 sherpa-onnx 离线模型完成，原始音频绝不离开设备；macOS 使用系统原生 Speech 框架并优先设备端识别。固定口令与剪贴板意图预测均在本地完成；只有当你口述自由 AI 需求或需要大模型理解复杂口令时，才会把转写后的文字（及待处理的剪贴板文本）发送到你在 AI 助手中自选的模型接口，并保留敏感凭证二次确认。Windows 离线中英流式模型约 190 MB，按需从腾讯云 COS 高速下载并做 SHA-256 校验，可避免让不需要语音的用户承担额外安装包体积，也可随时在设置中导入或删除。</p>
                 </details>
 
                 <details class="faq">
