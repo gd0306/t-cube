@@ -180,7 +180,9 @@ test('VoiceModelManager downloads with mirror fallback, imports local directorie
             runtimeAvailable: () => true,
             fetchImpl: mockFetch,
             mirrors: ['https://mirror-a.example', 'https://mirror-b.example'],
+            verifyChecksums: false,
         });
+        assert.ok(VOICE_MODEL_SPEC.defaultMirrors[0].startsWith('https://download.gd306.cn/t-cube/voice-models/'));
 
         assert.equal((await manager.refresh()).status, 'notInstalled');
         const downloaded = await manager.download();
@@ -280,6 +282,7 @@ test('VoiceCommandService coordinates model prompts, local commands, AI routing,
             runtimeAvailable: () => true,
             fetchImpl: (async () => new Response(new Uint8Array(2048).fill(5), { status: 200 })) as unknown as typeof fetch,
             mirrors: ['https://mirror.example'],
+            verifyChecksums: false,
         });
 
         const executed: VoiceCommandAction[] = [];

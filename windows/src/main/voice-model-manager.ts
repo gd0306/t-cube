@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { copyFile, mkdir, rename, rm, stat } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import type { VoiceModelState } from '../shared/voice';
 export interface VoiceModelFileSpec {
     readonly name: string;
     readonly expectedBytes: number;
+    readonly sha256: string;
 }
 
 export interface VoiceModelPaths {
@@ -21,15 +23,32 @@ export interface VoiceModelPaths {
 export const VOICE_MODEL_SPEC = {
     id: 'sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20',
     displayName: '中英双语流式语音模型（Zipformer int8）',
-    estimatedSizeMB: 199,
+    estimatedSizeMB: 190,
     files: [
-        { name: 'tokens.txt', expectedBytes: 56_317 },
-        { name: 'joiner-epoch-99-avg-1.int8.onnx', expectedBytes: 3_228_404 },
-        { name: 'decoder-epoch-99-avg-1.onnx', expectedBytes: 13_876_452 },
-        { name: 'encoder-epoch-99-avg-1.int8.onnx', expectedBytes: 181_895_032 },
+        {
+            name: 'tokens.txt',
+            expectedBytes: 56_317,
+            sha256: 'a8e0e4ec53810e433789b54a5c0134a7eaa2ffca595a6334d54c00da858841d3',
+        },
+        {
+            name: 'joiner-epoch-99-avg-1.int8.onnx',
+            expectedBytes: 3_228_404,
+            sha256: '1ed689c5ed19dbaa725d9d191bb4822b5f4855a39e1ffd28cbc1f340d25b2ee0',
+        },
+        {
+            name: 'decoder-epoch-99-avg-1.onnx',
+            expectedBytes: 13_876_452,
+            sha256: '2e3b5ec371f8899ee6acd829fd753ba45772df57a91bdf37cde3136354e7db7d',
+        },
+        {
+            name: 'encoder-epoch-99-avg-1.int8.onnx',
+            expectedBytes: 181_895_032,
+            sha256: '8fa764187a261844f859d7143ebaa563af5d10adfece4c18a8f414c88cba2a9b',
+        },
     ] as readonly VoiceModelFileSpec[],
     defaultMirrors: [
-        'https://hf-mirror.com/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/resolve/main',
+        'https://download.gd306.cn/t-cube/voice-models/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20',
+        'https://modelscope.cn/models/pengzhendong/sherpa-onnx-streaming-zipformer-bilingual-zh-en/resolve/master',
         'https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/resolve/main',
     ] as readonly string[],
 } as const;
@@ -41,6 +60,7 @@ export interface VoiceModelManagerOptions {
     runtimeAvailable: () => boolean;
     fetchImpl?: typeof fetch;
     mirrors?: readonly string[];
+    verifyChecksums?: boolean;
     onStateChanged?: (state: VoiceModelState) => void;
 }
 
@@ -49,6 +69,7 @@ export class VoiceModelManager {
     private readonly runtimeAvailable: () => boolean;
     private readonly fetchImpl: typeof fetch;
     private readonly mirrors: readonly string[];
+    private readonly verifyChecksums: boolean;
     private readonly onStateChanged?: (state: VoiceModelState) => void;
     private activeAbort: AbortController | null = null;
     private activeDownload: Promise<VoiceModelState> | null = null;
@@ -58,6 +79,7 @@ export class VoiceModelManager {
         this.modelDirectory = path.join(options.baseDirectory, 'voice-models', VOICE_MODEL_SPEC.id);
         this.runtimeAvailable = options.runtimeAvailable;
         this.fetchImpl = options.fetchImpl ?? fetch;
+        this.verifyChecksums = options.verifyChecksums ?? true;
         const envMirror = process.env.TCUBE_VOICE_MODEL_BASE_URL?.trim();
         this.mirrors = options.mirrors
             ?? (envMirror ? [envMirror.replace(/\/+$/, ''), ...VOICE_MODEL_SPEC.defaultMirrors] : VOICE_MODEL_SPEC.defaultMirrors);
@@ -257,6 +279,7 @@ export class VoiceModelManager {
                 }
                 let loaded = 0;
                 let lastReported = 0;
+                const hash = this.verifyChecksums ? createHash('sha256') : null;
                 const reader = response.body.getReader();
                 const nodeStream = new Readable({
                     async read() {
@@ -267,6 +290,7 @@ export class VoiceModelManager {
                                 return;
                             }
                             loaded += value.byteLength;
+                            hash?.update(value);
                             if (loaded - lastReported >= 256 * 1024) {
                                 lastReported = loaded;
                                 onProgress(loaded);
@@ -283,6 +307,12 @@ export class VoiceModelManager {
                 const info = await stat(tempPath);
                 if (info.size < 1024) {
                     throw new Error(`文件 ${file.name} 体积异常（${info.size} 字节）。`);
+                }
+                if (hash) {
+                    const actualDigest = hash.digest('hex');
+                    if (actualDigest !== file.sha256) {
+                        throw new Error(`文件 ${file.name} 校验和不匹配。`);
+                    }
                 }
                 await rename(tempPath, destPath);
                 return info.size;
