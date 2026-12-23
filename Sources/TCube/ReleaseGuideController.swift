@@ -45,6 +45,8 @@ final class ReleaseGuideController: ObservableObject {
 
     var onAction: ((ReleaseGuideAction) -> Void)?
     var isVisible: Bool { panel?.isVisible == true }
+    var panelContentBoundsForTesting: NSRect? { panel?.contentView?.bounds }
+    var hostingFrameForTesting: NSRect? { hostingView?.frame }
 
     private let store: ReleaseGuideStateStore
     private let catalog: [ReleaseGuideEntry]
@@ -153,6 +155,9 @@ final class ReleaseGuideController: ObservableObject {
         self.completionHandler = onFinished
         guard presentWindow else { return }
         let window = ensurePanel()
+        let size = NSSize(width: 520, height: 448)
+        window.setContentSize(size)
+        window.contentView?.layoutSubtreeIfNeeded()
         window.center()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -160,7 +165,7 @@ final class ReleaseGuideController: ObservableObject {
 
     private func ensurePanel() -> ReleaseGuidePanel {
         if let panel { return panel }
-        let size = NSSize(width: 520, height: 416)
+        let size = NSSize(width: 520, height: 448)
         let window = ReleaseGuidePanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless],
@@ -180,20 +185,29 @@ final class ReleaseGuideController: ObservableObject {
         window.onNextOrFinish = { [weak self] in self?.goNextOrFinish() }
         window.onDismiss = { [weak self] in self?.dismiss() }
 
-        let hosting = NSHostingView(rootView: ReleaseGuideView(controller: self))
-        hosting.sizingOptions = []
-        hosting.autoresizingMask = [.width, .height]
-        hosting.frame = NSRect(origin: .zero, size: size)
-
-        let glass = NSVisualEffectView()
+        let glass = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
         glass.material = .hudWindow
         glass.blendingMode = .behindWindow
         glass.state = .active
         glass.wantsLayer = true
         glass.layer?.cornerRadius = 22
         glass.layer?.masksToBounds = true
+        glass.layer?.borderWidth = 1
+        glass.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+
+        let hosting = NSHostingView(rootView: ReleaseGuideView(controller: self))
+        hosting.sizingOptions = []
+        hosting.translatesAutoresizingMaskIntoConstraints = false
         glass.addSubview(hosting)
+        NSLayoutConstraint.activate([
+            hosting.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
+            hosting.trailingAnchor.constraint(equalTo: glass.trailingAnchor),
+            hosting.topAnchor.constraint(equalTo: glass.topAnchor),
+            hosting.bottomAnchor.constraint(equalTo: glass.bottomAnchor)
+        ])
+
         window.contentView = glass
+        glass.layoutSubtreeIfNeeded()
 
         self.panel = window
         self.hostingView = hosting

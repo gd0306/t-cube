@@ -559,7 +559,7 @@ final class VoiceCommandController: ObservableObject {
         hosting.autoresizingMask = [.width, .height]
         hosting.frame = NSRect(origin: .zero, size: VoiceCommandHUDLayout.defaultSize)
 
-        let glass = NSVisualEffectView()
+        let glass = NSVisualEffectView(frame: NSRect(origin: .zero, size: VoiceCommandHUDLayout.defaultSize))
         glass.material = .hudWindow
         glass.blendingMode = .behindWindow
         glass.state = .active

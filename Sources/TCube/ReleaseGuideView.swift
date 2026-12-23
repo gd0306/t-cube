@@ -8,16 +8,19 @@ struct ReleaseGuideView: View {
         VStack(spacing: 0) {
             if let entry = controller.entry, let page = controller.currentPage {
                 header(entry: entry)
-                Spacer(minLength: 8)
+                Spacer(minLength: 10)
                 pageContent(page: page)
                     .id(page.id)
                     .transition(.opacity)
-                Spacer(minLength: 10)
+                Spacer(minLength: 12)
+                Divider()
+                    .opacity(0.35)
+                    .padding(.bottom, 14)
                 footer(entry: entry)
             }
         }
-        .padding(.horizontal, 26)
-        .padding(.vertical, 20)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 22)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.easeInOut(duration: 0.18), value: controller.pageIndex)
     }
@@ -42,8 +45,11 @@ struct ReleaseGuideView: View {
                 controller.dismiss()
             }
             .buttonStyle(.plain)
-            .font(.system(size: 12.5, weight: .medium))
+            .font(.system(size: 13, weight: .medium))
             .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
     }
 
@@ -88,8 +94,9 @@ struct ReleaseGuideView: View {
                 .foregroundStyle(accent)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(accent.opacity(0.10), in: Capsule())
+                .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
 
             if let actionTitle = page.actionTitle, let action = page.action {
                 Button(actionTitle) {

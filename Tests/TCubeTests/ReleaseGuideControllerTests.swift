@@ -77,4 +77,19 @@ struct ReleaseGuideControllerTests {
         #expect(finishedCalls == 0)
         #expect(store.loadLastSeenVersion() == version)
     }
+
+    @Test func presentedPanelMatchesHostingBoundsWithoutAutoresizingDoubling() {
+        let (dir, store) = makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let controller = ReleaseGuideController(store: store)
+        defer { controller.stop() }
+        let version = ReleaseVersion("0.31.0")!
+
+        #expect(controller.presentLatest(currentVersion: version, presentWindow: true))
+        let contentBounds = controller.panelContentBoundsForTesting
+        let hostingFrame = controller.hostingFrameForTesting
+        #expect(contentBounds == NSRect(x: 0, y: 0, width: 520, height: 448))
+        #expect(hostingFrame == contentBounds)
+    }
 }
