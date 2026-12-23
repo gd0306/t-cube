@@ -31,7 +31,7 @@
         })();
     </script>
     <link rel="stylesheet" href="style.css?v=20261223-voice">
-    <script src="app.js?v=20261223-voice" defer></script>
+    <script src="app.js?v=20261223-voice2" defer></script>
 </head>
 <body>
     <a class="skip-link" href="#main"><span data-i18n="t55">跳到主要内容</span></a>
@@ -432,7 +432,7 @@
                 </div>
 
                 <div class="voice-demo-footnote">
-                    <span data-i18n="voiceEngineNote">macOS 使用系统原生 Apple Speech（支持设备端识别）；Windows 内置 sherpa-onnx 中英双语离线流式模型，首次使用按需从腾讯云 COS 高速下载（约 190 MB，附 SHA-256 校验），音频绝不上传。</span>
+                    <span data-i18n="voiceEngineNote">macOS 使用系统原生 Apple Speech（支持设备端识别）；Windows 内置 sherpa-onnx 中英双语离线流式模型，首次使用按需从官方高速镜像下载（约 190 MB，附 SHA-256 校验），音频绝不上传。</span>
                     <a class="text-link" href="#voice-details">
                         <span data-i18n="voiceMore">查看语音规格与离线模型说明</span>
                         <span aria-hidden="true">→</span>
@@ -757,7 +757,7 @@ Windows 直接 Ctrl+V。</h2>
                         <li data-i18n="voiceDetail1">原地长按立方体左键约 0.42 秒唤起紧凑磨砂／亚克力语音浮层（不影响轻点启动与拖动移动）；松开左键即可自由说话，收音期间全局接管 Enter 立即执行、Esc 随时取消，默认关闭停顿自动提交，可在「设置 → AI 助手」按需开启。</li>
                         <li data-i18n="voiceDetail2">纯本地剪贴板意图预测：唤起语音浮层时自动检测当前剪贴板文本特征（报错堆栈、英文长段、待办消息、结构化信息、会议要点等），零延迟生成 3 个可点击也可口述的建议胶囊；疑似敏感文本只显示脱敏提示，不把原文发往云端。</li>
                         <li data-i18n="voiceDetail3">双层命令路由：本地快速匹配毫秒级直达指定面（如“打开运维面”）、内置功能（剪贴板历史、常用内容、每周汇总、设置、隐藏立方体）、已配置入口及 8 项内置 AI 指令；复杂口语或自由口述处理当前剪贴板（如“把这段改成礼貌的英文邮件”）走已配置 AI 模型，打开立方体 AI 卡片并沿用敏感凭证二次确认。</li>
-                        <li data-i18n="voiceDetail4">双端离线语音转文字：macOS 使用原生 Apple Speech 框架（支持设备端识别）；Windows 集成 sherpa-onnx 离线流式 Zipformer int8 中英双语模型，首次使用按需从腾讯云 COS 高速下载（约 190 MB，带 SHA-256 校验，支持本地目录导入与一键删除），安装包体积保持轻量。</li>
+                        <li data-i18n="voiceDetail4">双端离线语音转文字：macOS 使用原生 Apple Speech 框架（支持设备端识别）；Windows 集成 sherpa-onnx 离线流式 Zipformer int8 中英双语模型，首次使用按需从官方高速镜像下载（约 190 MB，带 SHA-256 校验，支持本地目录导入与一键删除），安装包体积保持轻量。</li>
                         <li data-i18n="voiceDetail5">版本新功能向导：安装或升级到包含重磅新功能的版本后，首次启动居中展示分步亮点卡片（支持上一步／下一步／跳过与键盘翻页），看完即不再重复弹出，纯修 Bug 补丁版不打扰；随时可在「设置 → 启动与更新 → 查看本版新功能」重新打开。</li>
                     </ul>
                 </details>
@@ -882,7 +882,7 @@ Windows 直接 Ctrl+V。</h2>
                         <span data-i18n="voiceFaqQ">语音模式会上传我的录音吗？Windows 离线模型为什么要按需下载？</span>
                         <span class="detail-plus" aria-hidden="true"></span>
                     </summary>
-                    <p data-i18n="voiceFaqA">Windows 端语音转文字 100% 由本机 sherpa-onnx 离线模型完成，原始音频绝不离开设备；macOS 使用系统原生 Speech 框架并优先设备端识别。固定口令与剪贴板意图预测均在本地完成；只有当你口述自由 AI 需求或需要大模型理解复杂口令时，才会把转写后的文字（及待处理的剪贴板文本）发送到你在 AI 助手中自选的模型接口，并保留敏感凭证二次确认。Windows 离线中英流式模型约 190 MB，按需从腾讯云 COS 高速下载并做 SHA-256 校验，可避免让不需要语音的用户承担额外安装包体积，也可随时在设置中导入或删除。</p>
+                    <p data-i18n="voiceFaqA">Windows 端语音转文字 100% 由本机 sherpa-onnx 离线模型完成，原始音频绝不离开设备；macOS 使用系统原生 Speech 框架并优先设备端识别。固定口令与剪贴板意图预测均在本地完成；只有当你口述自由 AI 需求或需要大模型理解复杂口令时，才会把转写后的文字（及待处理的剪贴板文本）发送到你在 AI 助手中自选的模型接口，并保留敏感凭证二次确认。Windows 离线中英流式模型约 190 MB，按需从官方高速镜像下载并做 SHA-256 校验，可避免让不需要语音的用户承担额外安装包体积，也可随时在设置中导入或删除。</p>
                 </details>
 
                 <details class="faq">

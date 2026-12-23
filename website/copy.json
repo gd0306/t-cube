@@ -840,8 +840,8 @@
     "en": "Simulate Hold + Enter"
   },
   "voiceEngineNote": {
-    "zh": "macOS 使用系统原生 Apple Speech（支持设备端识别）；Windows 内置 sherpa-onnx 中英双语离线流式模型，首次使用按需从腾讯云 COS 高速下载（约 190 MB，附 SHA-256 校验），音频绝不上传。",
-    "en": "macOS uses native Apple Speech (on-device supported); Windows runs an on-device sherpa-onnx bilingual streaming model downloaded on demand from Tencent COS (~190 MB with SHA-256 checks). Audio never leaves your machine."
+    "zh": "macOS 使用系统原生 Apple Speech（支持设备端识别）；Windows 内置 sherpa-onnx 中英双语离线流式模型，首次使用按需从官方高速镜像下载（约 190 MB，附 SHA-256 校验），音频绝不上传。",
+    "en": "macOS uses native Apple Speech (on-device supported); Windows runs an on-device sherpa-onnx bilingual streaming model downloaded on demand from the official high-speed mirror (~190 MB with SHA-256 checks). Audio never leaves your machine."
   },
   "voiceMore": {
     "zh": "查看语音规格与离线模型说明",
@@ -888,8 +888,8 @@
     "en": "Two-tier command routing: fast local matching immediately executes face expansion, built-in tools (clipboard history, snippets, weekly digest, settings, hide cube), pinned slots and all 8 built-in AI actions. Complex phrasing or freeform clipboard requests route through your configured AI model into the Cube AI card with sensitive-text confirmation."
   },
   "voiceDetail4": {
-    "zh": "双端离线语音转文字：macOS 使用原生 Apple Speech 框架（支持设备端识别）；Windows 集成 sherpa-onnx 离线流式 Zipformer int8 中英双语模型，首次使用按需从腾讯云 COS 高速下载（约 190 MB，带 SHA-256 校验，支持本地目录导入与一键删除），安装包体积保持轻量。",
-    "en": "Local speech-to-text on both platforms: macOS uses native Apple Speech (on-device supported); Windows integrates an offline streaming Zipformer int8 bilingual model via sherpa-onnx, downloaded on demand from Tencent COS (~190 MB with SHA-256 verification, local folder import and one-click removal) to keep the installer lean."
+    "zh": "双端离线语音转文字：macOS 使用原生 Apple Speech 框架（支持设备端识别）；Windows 集成 sherpa-onnx 离线流式 Zipformer int8 中英双语模型，首次使用按需从官方高速镜像下载（约 190 MB，带 SHA-256 校验，支持本地目录导入与一键删除），安装包体积保持轻量。",
+    "en": "Local speech-to-text on both platforms: macOS uses native Apple Speech (on-device supported); Windows integrates an offline streaming Zipformer int8 bilingual model via sherpa-onnx, downloaded on demand from the official high-speed mirror (~190 MB with SHA-256 verification, local folder import and one-click removal) to keep the installer lean."
   },
   "voiceDetail5": {
     "zh": "版本新功能向导：安装或升级到包含重磅新功能的版本后，首次启动居中展示分步亮点卡片（支持上一步／下一步／跳过与键盘翻页），看完即不再重复弹出，纯修 Bug 补丁版不打扰；随时可在「设置 → 启动与更新 → 查看本版新功能」重新打开。",
@@ -900,7 +900,7 @@
     "en": "Does Voice Mode upload my audio? Why does Windows download the voice model on demand?"
   },
   "voiceFaqA": {
-    "zh": "Windows 端语音转文字 100% 由本机 sherpa-onnx 离线模型完成，原始音频绝不离开设备；macOS 使用系统原生 Speech 框架并优先设备端识别。固定口令与剪贴板意图预测均在本地完成；只有当你口述自由 AI 需求或需要大模型理解复杂口令时，才会把转写后的文字（及待处理的剪贴板文本）发送到你在 AI 助手中自选的模型接口，并保留敏感凭证二次确认。Windows 离线中英流式模型约 190 MB，按需从腾讯云 COS 高速下载并做 SHA-256 校验，可避免让不需要语音的用户承担额外安装包体积，也可随时在设置中导入或删除。",
-    "en": "On Windows, speech-to-text runs 100% locally via sherpa-onnx—raw audio never leaves your PC. macOS uses Apple Speech with on-device recognition preferred. Direct commands and clipboard predictions run locally; only freeform AI instructions or complex routing send transcribed text (and clipboard text when requested) to your chosen AI endpoint, with sensitive-text confirmation preserved. Downloading the ~190 MB Windows bilingual streaming model on demand from Tencent COS (with SHA-256 verification) keeps the base installer lightweight, and you can import or delete the model anytime in Settings."
+    "zh": "Windows 端语音转文字 100% 由本机 sherpa-onnx 离线模型完成，原始音频绝不离开设备；macOS 使用系统原生 Speech 框架并优先设备端识别。固定口令与剪贴板意图预测均在本地完成；只有当你口述自由 AI 需求或需要大模型理解复杂口令时，才会把转写后的文字（及待处理的剪贴板文本）发送到你在 AI 助手中自选的模型接口，并保留敏感凭证二次确认。Windows 离线中英流式模型约 190 MB，按需从官方高速镜像下载并做 SHA-256 校验，可避免让不需要语音的用户承担额外安装包体积，也可随时在设置中导入或删除。",
+    "en": "On Windows, speech-to-text runs 100% locally via sherpa-onnx—raw audio never leaves your PC. macOS uses Apple Speech with on-device recognition preferred. Direct commands and clipboard predictions run locally; only freeform AI instructions or complex routing send transcribed text (and clipboard text when requested) to your chosen AI endpoint, with sensitive-text confirmation preserved. Downloading the ~190 MB Windows bilingual streaming model on demand from the official high-speed mirror (with SHA-256 verification) keeps the base installer lightweight, and you can import or delete the model anytime in Settings."
   }
 }
