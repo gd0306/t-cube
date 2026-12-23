@@ -50,6 +50,9 @@ let slimeShell: SlimeShell | undefined;
 let slime = new SlimeMotion();
 let physicalMaterial: Appearance['material'] = 'glass';
 const contactRay = new THREE.Raycaster();
+const contactNdc = new THREE.Vector2();
+const hitRay = new THREE.Raycaster();
+const hitNdc = new THREE.Vector2();
 const glass = new THREE.Mesh(body, createGlassMaterial());
 glass.name = 'glass-shell';
 cube.add(glass);
@@ -354,7 +357,7 @@ function renderClassicCube(
         const pointer = state.pointer;
         if (pointer && state.hovered && !state.interactionActive && !state.reducedMotion
             && pointer.x >= 0 && pointer.y >= 0 && pointer.x <= 1 && pointer.y <= 1) {
-            contactRay.setFromCamera(new THREE.Vector2(pointer.x * 2 - 1, 1 - pointer.y * 2), camera);
+            contactRay.setFromCamera(contactNdc.set(pointer.x * 2 - 1, 1 - pointer.y * 2), camera);
             slime.setContact(pickSurfacePoint(contactRay.ray, cube.quaternion));
         } else slime.setContact(null);
         const wasActive = slime.isActive;
@@ -456,7 +459,7 @@ function render() {
             if (presentation.theme === 'arcOverdrive' && state.hovered && !state.interactionActive && !state.reducedMotion) {
                 const p = normalizedCollectiblePointer(state);
                 if (p) {
-                    contactRay.setFromCamera(new THREE.Vector2(p.x * 2 - 1, 1 - p.y * 2), camera);
+                    contactRay.setFromCamera(contactNdc.set(p.x * 2 - 1, 1 - p.y * 2), camera);
                     contact = pickSurfacePoint(contactRay.ray, cube.quaternion);
                 }
             }
@@ -618,26 +621,36 @@ let tooltipKey = '';
 function hitAtPoint(x: number, y: number, direct: boolean) {
     if (!snapshot) return null;
     const rect = renderer.domElement.getBoundingClientRect();
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(new THREE.Vector2(
+    hitRay.setFromCamera(hitNdc.set(
         ((x - rect.left) / rect.width) * 2 - 1,
         1 - ((y - rect.top) / rect.height) * 2), camera);
-    return pickCube(raycaster.ray, cube.quaternion, direct, snapshot.state.configuration.groups);
+    return pickCube(hitRay.ray, cube.quaternion, direct, snapshot.state.configuration.groups);
 }
 const hoverTooltip = document.querySelector<HTMLElement>('#hover-tooltip');
 function updateWebsiteTooltip() {
+    if (!snapshot?.state.hovered) {
+        if (tooltipKey === '') return;
+        tooltipKey = '';
+        if (renderer.domElement.title !== '') renderer.domElement.title = '';
+        renderer.domElement.setAttribute('aria-label', 'T-Cube');
+        if (hoverTooltip) {
+            hoverTooltip.hidden = true;
+            hoverTooltip.textContent = '';
+        }
+        return;
+    }
     // Inactive transparent windows may not receive DOM pointermove. New hosts publish their
     // existing native cursor sample; only older hosts fall back to DOM coordinates.
-    const native = snapshot?.state.hoverPointer;
+    const native = snapshot.state.hoverPointer;
     const rect = renderer.domElement.getBoundingClientRect();
     const point = native === undefined ? hoverPoint : native
         ? { x: rect.left + native.x * rect.width, y: rect.top + native.y * rect.height } : null;
     // The cube pauses on hover. Reuse its hit until the pointer, pose, layout or item changes.
-    const key = point && snapshot?.state.hovered
+    const key = point
         ? [point.x, point.y, ...cube.quaternion.toArray(), innerWidth, innerHeight, textureVersion].join(':') : '';
     if (key === tooltipKey) return;
     tooltipKey = key;
-    const hit = point && snapshot?.state.hovered ? hitAtPoint(point.x, point.y, true) : null;
+    const hit = point ? hitAtPoint(point.x, point.y, true) : null;
     const item = hit?.slot !== null && hit ? snapshot?.state.configuration.groups[hit.face].slots[hit.slot] : null;
     const title = item ? item.name : '';
     if (renderer.domElement.title !== title) renderer.domElement.title = title;

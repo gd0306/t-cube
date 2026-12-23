@@ -9,6 +9,8 @@ final class CubeView: ARView {
     let model: AppModel
     let cube = Entity()
     private let anchor = AnchorEntity(world: .zero)
+    private let keyLight = DirectionalLight()
+    private let fillLight = DirectionalLight()
     private var panels: [CubeFace: ModelEntity] = [:]
     // At most one signature per live face. Materials own the current textures;
     // replacing a face never retains a history of its old images or resources.
@@ -56,7 +58,7 @@ final class CubeView: ARView {
         return presentation
     }
 
-    var requiresContinuousRendering: Bool {
+    private var currentRenderingMode: CubeRenderingMode {
         let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let activePresentation = effectiveActiveCollectiblePresentation
         let awakening = activePresentation?.isAwakening(
@@ -68,18 +70,25 @@ final class CubeView: ARView {
         return CubeRenderingPolicy.mode(visible: window?.isVisible == true, hovered: isHovered,
             interacting: leftTracker.origin != nil || rightTracker.origin != nil || voiceHold.phase != .idle,
             autoRotates: model.configuration.autoRotatesWhenIdle && !idlePowerSavingEnabled,
-            slimeActive: slimeRunning || awakening || collectibleContinuous,
-            reducedMotion: reducedMotion) != .suspended
+            slimeActive: slimeRunning || awakening,
+            reducedMotion: reducedMotion,
+            collectibleContinuous: collectibleContinuous)
+    }
+
+    var requiresContinuousRendering: Bool {
+        currentRenderingMode != .suspended
     }
     private(set) var animationUpdatesRunning = false
 
-    private func updateContinuousAnimationActivity(continuous: Bool? = nil) {
-        let shouldHoldActivity = animationUpdatesRunning && (continuous ?? requiresContinuousRendering)
+    private func updateContinuousAnimationActivity(interactive: Bool? = nil) {
+        // Hold the high-priority user-initiated activity assertion only during active interaction,
+        // hover, or awakening; allow macOS to schedule passive idle rotation onto efficiency cores.
+        let shouldHoldActivity = animationUpdatesRunning && (interactive ?? (currentRenderingMode == .interactive))
         if shouldHoldActivity {
             if continuousAnimationActivity == nil {
                 continuousAnimationActivity = ProcessInfo.processInfo.beginActivity(
                     options: .userInitiatedAllowingIdleSystemSleep,
-                    reason: "T-Cube continuous desktop cube animation"
+                    reason: "T-Cube interactive desktop cube animation"
                 )
             }
         } else if let activity = continuousAnimationActivity {
@@ -163,6 +172,7 @@ final class CubeView: ARView {
         self.model = model
         super.init(frame: NSRect(origin: .zero, size: CubeTheme.windowSize))
         environment.background = .color(.clear)
+        environment.reverb = .noReverb
         wantsLayer = true
         layer?.isOpaque = false
         scene.addAnchor(anchor)
@@ -170,14 +180,12 @@ final class CubeView: ARView {
         camera.camera.fieldOfViewInDegrees = 32
         camera.position = [0, 0, 3.45]
         anchor.addChild(camera)
-        let key = DirectionalLight()
-        key.light.intensity = 1600
-        key.look(at: .zero, from: [-2, 4, 4], relativeTo: nil)
-        anchor.addChild(key)
-        let fill = DirectionalLight()
-        fill.light.intensity = 450
-        fill.look(at: .zero, from: [3, -2, 1], relativeTo: nil)
-        anchor.addChild(fill)
+        keyLight.light.intensity = 1600
+        keyLight.look(at: .zero, from: [-2, 4, 4], relativeTo: nil)
+        anchor.addChild(keyLight)
+        fillLight.light.intensity = 450
+        fillLight.look(at: .zero, from: [3, -2, 1], relativeTo: nil)
+        anchor.addChild(fillLight)
         anchor.addChild(cube)
         cube.orientation = CubeRotation.snapped(to: .front)
         let collider = Entity()
@@ -363,6 +371,8 @@ final class CubeView: ARView {
             collectibleContact = nil
         }
         cube.findEntity(named: "cube-aura")?.isEnabled = false
+        keyLight.isEnabled = false
+        fillLight.isEnabled = false
         setPanelsCollectibleOrdering(enabled: true)
         drawCollectibleFrame(
             at: ProcessInfo.processInfo.systemUptime,
@@ -386,6 +396,8 @@ final class CubeView: ARView {
                 applyClassicAppearance(model.displayedAppearance)
             }
             cube.findEntity(named: "cube-aura")?.isEnabled = true
+            keyLight.isEnabled = true
+            fillLight.isEnabled = true
             setPanelsCollectibleOrdering(enabled: false)
         }
     }
@@ -441,10 +453,11 @@ final class CubeView: ARView {
         let awakening = activePresentation?.isAwakening(at: now, reducedMotion: reducedMotion) ?? false
         let collectibleContinuous = activePresentation != nil && !idlePowerSavingEnabled
         let mode = CubeRenderingPolicy.mode(visible: true, hovered: isHovered,
-            interacting: leftTracker.origin != nil || rightTracker.origin != nil,
+            interacting: leftTracker.origin != nil || rightTracker.origin != nil || voiceHold.phase != .idle,
             autoRotates: model.configuration.autoRotatesWhenIdle && !idlePowerSavingEnabled,
-            slimeActive: (activePresentation == nil && slimeEnabled && slime.isActive) || awakening || collectibleContinuous,
-            reducedMotion: reducedMotion)
+            slimeActive: (activePresentation == nil && slimeEnabled && slime.isActive) || awakening,
+            reducedMotion: reducedMotion,
+            collectibleContinuous: collectibleContinuous)
         if mode == .suspended, preparedFrames == 0, !presentationTransitionActive, now >= keepRenderingUntil,
            let staticFrameRequested {
             if let collectible {
@@ -462,7 +475,7 @@ final class CubeView: ARView {
             staticFrameRequested()
             return
         }
-        updateContinuousAnimationActivity(continuous: mode != .suspended)
+        updateContinuousAnimationActivity(interactive: mode == .interactive)
         let interval = mode == .suspended ? 1.0 / 30 : mode.animationInterval
         guard lightElapsed >= interval else { return }
         let paused = presentationTransitionActive || isHovered || leftTracker.origin != nil || rightTracker.origin != nil ||

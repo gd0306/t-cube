@@ -117,7 +117,14 @@ final class AppModel: ObservableObject {
     private func syncActiveCollectiblePresentation() {
         let next = collectiblePresentationOverride ?? collectibles.activePresentation
         guard activeCollectiblePresentation != next else { return }
+        let wasCollectible = activeCollectiblePresentation != nil
         activeCollectiblePresentation = next
+        if next != nil {
+            stopThemeCycle()
+        } else if wasCollectible && configuration.themeCycle.isEnabled {
+            restartThemeCycle()
+            return
+        }
         onAppearanceChange?()
     }
 
@@ -130,7 +137,7 @@ final class AppModel: ObservableObject {
         stopThemeCycle()
         activeTheme = configuration.themeCycle.next(after: nil)
         onAppearanceChange?()
-        guard configuration.themeCycle.isEnabled else { return }
+        guard configuration.themeCycle.isEnabled, activeCollectiblePresentation == nil else { return }
         let interval = configuration.themeCycle.intervalSeconds
         themeCycleTask = Task { [weak self] in
             while !Task.isCancelled {

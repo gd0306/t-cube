@@ -283,7 +283,8 @@ test('awakening return value, reducedMotion skip, arcOverdrive-only contact, and
         assert.equal(animationCadence({ ...baseIdle, collectibleAwakening: false }), 0);
         assert.equal(animationCadence({ ...baseIdle, collectibleAwakening: true, reducedMotion: true }), 0);
         assert.equal(animationCadence({ ...baseIdle, collectibleAwakening: false, idlePowerSaving: false, autoRotates: false }), 0);
-        assert.equal(animationCadence({ ...baseIdle, collectibleContinuous: true, idlePowerSaving: false, autoRotates: false }), 30);
+        assert.equal(animationCadence({ ...baseIdle, collectibleContinuous: true, idlePowerSaving: false, autoRotates: false }), 15);
+        assert.equal(animationCadence({ ...baseIdle, collectibleContinuous: true, idlePowerSaving: false, hovered: true }), 30);
         assert.equal(animationCadence({ ...baseIdle, collectibleContinuous: true, idlePowerSaving: false, reducedMotion: true }), 0);
         assert.equal(animationCadence({ ...baseIdle, collectibleContinuous: false, idlePowerSaving: true, hovered: true }), 30);
         assert.equal(animationCadence({ ...baseIdle, collectibleContinuous: false, idlePowerSaving: true, hovered: false }), 0);

@@ -94,6 +94,7 @@ final class CollectibleShell {
     private var wingBobExtent: Float = 0
     private var particleScale: Float = 1
     private var currentTheme: CollectibleThemeID = .quantumFrost
+    private var cachedOpacity: [ObjectIdentifier: Float] = [:]
 
     init(sortGroup: ModelSortGroup = ModelSortGroup(depthPass: .postPass)) throws {
         self.shader = try CollectibleShader()
@@ -477,10 +478,8 @@ final class CollectibleShell {
         let invCube = orientation.inverse
 
         // Energy shell back opacity adjusts per tier so SP/UR centers stay ultra-clean.
-        if lastFrame?.theme != theme || lastFrame?.hovered != hovered {
-            let backBaseAlpha: Float = spec.rarity == .sp ? 0.14 : (spec.rarity == .ur ? 0.22 : 0.28)
-            energyShellBack.components.set(OpacityComponent(opacity: backBaseAlpha * (hovered ? 0.56 : 1.0)))
-        }
+        let backBaseAlpha: Float = spec.rarity == .sp ? 0.14 : (spec.rarity == .ur ? 0.22 : 0.28)
+        setOpacity(backBaseAlpha * (hovered ? 0.56 : 1.0), on: energyShellBack)
 
         switch theme {
         case .quantumFrost, .emeraldVine, .sakuraMist, .abyssalTide, .amberHoney, .cloudMochi:
@@ -499,7 +498,7 @@ final class CollectibleShell {
             )
             fusionOctahedron.orientation = heroRot
             fusionOctahedron.scale = SIMD3(repeating: awakeScale * pulse * (isPlush ? 0.96 : 1.0))
-            fusionOctahedron.components.set(OpacityComponent(opacity: coreHoverDim))
+            setOpacity(coreHoverDim, on: fusionOctahedron)
 
             updateTint(
                 on: fusionHeatHalo,
@@ -508,7 +507,7 @@ final class CollectibleShell {
                     : NSColor(srgbRed: 1.0, green: 0.42, blue: 0.08, alpha: 1)
             )
             fusionHeatHalo.scale = SIMD3(repeating: awakeScale * (1.0 + 0.08 * sin(time * 2.6 + 0.7)))
-            fusionHeatHalo.components.set(OpacityComponent(opacity: 0.78 * coreHoverDim))
+            setOpacity(0.78 * coreHoverDim, on: fusionHeatHalo)
 
         case .floraHeart, .frostmoonRelic:
             let isFrostmoon = theme == .frostmoonRelic
@@ -525,7 +524,7 @@ final class CollectibleShell {
             )
             prismPolyhedron.orientation = heroRot
             prismPolyhedron.scale = SIMD3(repeating: awakeScale * pulse * (isFrostmoon ? 0.98 : 0.94))
-            prismPolyhedron.components.set(OpacityComponent(opacity: coreHoverDim))
+            setOpacity(coreHoverDim, on: prismPolyhedron)
 
             updateTint(
                 on: fusionHeatHalo,
@@ -534,18 +533,18 @@ final class CollectibleShell {
                     : NSColor(srgbRed: 0.98, green: 0.58, blue: 0.72, alpha: 1)
             )
             fusionHeatHalo.scale = SIMD3(repeating: awakeScale * (1.0 + 0.08 * sin(time * (isFrostmoon ? 1.9 : 2.1) + 0.5)))
-            fusionHeatHalo.components.set(OpacityComponent(opacity: (isFrostmoon ? 0.78 : 0.74) * coreHoverDim))
+            setOpacity((isFrostmoon ? 0.78 : 0.74) * coreHoverDim, on: fusionHeatHalo)
 
         case .coralPearl:
             let pulse: Float = time == 0 && phase == 1 ? 1.0 : (1.0 + 0.05 * sin(time * 2.0))
             let awakeScale: Float = phase < 1 ? (0.45 + 0.55 * easeOutCubic(phase)) : 1.0
             updateTint(on: arcPlasmaCore, color: NSColor(srgbRed: 1.0, green: 0.90, blue: 0.88, alpha: 1))
             arcPlasmaCore.scale = SIMD3(repeating: awakeScale * pulse * 1.18)
-            arcPlasmaCore.components.set(OpacityComponent(opacity: 0.94 * coreHoverDim))
+            setOpacity(0.94 * coreHoverDim, on: arcPlasmaCore)
 
             updateTint(on: fusionHeatHalo, color: NSColor(srgbRed: 0.34, green: 0.92, blue: 0.90, alpha: 1))
             fusionHeatHalo.scale = SIMD3(repeating: awakeScale * (1.0 + 0.07 * sin(time * 2.0 + 0.8)))
-            fusionHeatHalo.components.set(OpacityComponent(opacity: 0.76 * coreHoverDim))
+            setOpacity(0.76 * coreHoverDim, on: fusionHeatHalo)
 
         case .arcOverdrive, .leviathanSurge, .crimsonPhoenix:
             let isOcean = theme == .leviathanSurge
@@ -577,7 +576,7 @@ final class CollectibleShell {
                         : NSColor(srgbRed: 0.62, green: 0.95, blue: 1.0, alpha: 1)
             )
             arcPlasmaCore.scale = SIMD3(repeating: 0.85 + 0.15 * burst.settle + (time > 0 ? 0.05 * sin(time * 3.6) : 0))
-            arcPlasmaCore.components.set(OpacityComponent(opacity: (isPhoenix ? 0.94 : 0.92) * coreHoverDim))
+            setOpacity((isPhoenix ? 0.94 : 0.92) * coreHoverDim, on: arcPlasmaCore)
 
             let hoopAColor = isPhoenix
                 ? NSColor(srgbRed: 1.0, green: 0.26, blue: 0.16, alpha: 1)
@@ -591,8 +590,8 @@ final class CollectibleShell {
             updateTint(on: arcHoopB, color: hoopBColor)
             arcHoopA.orientation = spinA
             arcHoopB.orientation = spinB
-            arcHoopA.components.set(OpacityComponent(opacity: 0.92 * coreHoverDim))
-            arcHoopB.components.set(OpacityComponent(opacity: 0.88 * coreHoverDim))
+            setOpacity(0.92 * coreHoverDim, on: arcHoopA)
+            setOpacity(0.88 * coreHoverDim, on: arcHoopB)
 
             ringPrimary.orientation = simd_quatf(angle: isPhoenix ? 0.84 : (isOcean ? 0.74 : 0.92), axis: simd_normalize([0.75, 0.42, 0.25]))
                 * simd_quatf(angle: time * (isPhoenix ? 0.82 : (isOcean ? 0.72 : 0.95)), axis: [0, 1, 0])
@@ -605,7 +604,7 @@ final class CollectibleShell {
                         ? NSColor(srgbRed: 0.22, green: 0.94, blue: 0.96, alpha: 1)
                         : NSColor(srgbRed: 0.44, green: 0.92, blue: 1.0, alpha: 1)
             )
-            ringPrimary.components.set(OpacityComponent(opacity: (hovered ? 0.68 : (isPhoenix ? 0.96 : 0.95)) * (0.3 + 0.7 * burst.settle)))
+            setOpacity((hovered ? 0.68 : (isPhoenix ? 0.96 : 0.95)) * (0.3 + 0.7 * burst.settle), on: ringPrimary)
 
             updateTint(
                 on: particlesSSR,
@@ -617,7 +616,7 @@ final class CollectibleShell {
             )
             floatingParticles.orientation = simd_quatf(angle: time * 0.42, axis: simd_normalize([0.2, 1.0, 0.15]))
             floatingParticles.scale = SIMD3(repeating: particleScale)
-            particlesSSR.components.set(OpacityComponent(opacity: hovered ? 0.75 : 0.98))
+            setOpacity(hovered ? 0.75 : 0.98, on: particlesSSR)
 
         case .sylvanBloom:
             let burst = burstCurve(phase)
@@ -637,23 +636,23 @@ final class CollectibleShell {
             updateTintAndTexture(on: prismPolyhedron, color: NSColor(srgbRed: 0.94, green: 1.0, blue: 0.64, alpha: 1), texture: Self.prismCoreTexture)
             prismPolyhedron.orientation = coreRot
             prismPolyhedron.scale = SIMD3(repeating: (0.62 + 0.38 * burst.settle) * 0.92)
-            prismPolyhedron.components.set(OpacityComponent(opacity: coreHoverDim))
+            setOpacity(coreHoverDim, on: prismPolyhedron)
 
             updateTint(on: prismFlare, color: NSColor(srgbRed: 1.0, green: 0.92, blue: 0.46, alpha: 1))
             prismFlare.orientation = coreRot * simd_quatf(angle: -time * 0.32, axis: [0, 0, 1])
             prismFlare.scale = SIMD3(repeating: (0.42 + 0.50 * burst.settle) * (1.0 + (time > 0 ? 0.05 * sin(time * 2.4) : 0)))
-            prismFlare.components.set(OpacityComponent(opacity: 0.82 * coreHoverDim))
+            setOpacity(0.82 * coreHoverDim, on: prismFlare)
 
             ringPrimary.orientation = simd_quatf(angle: 0.82, axis: simd_normalize([0.74, 0.48, 0.20]))
                 * simd_quatf(angle: time * 0.58, axis: [0, 1, 0])
             ringPrimary.scale = SIMD3(repeating: ringPrimaryScale)
             updateTint(on: ringPrimary, color: NSColor(srgbRed: 0.54, green: 0.98, blue: 0.62, alpha: 1))
-            ringPrimary.components.set(OpacityComponent(opacity: (hovered ? 0.68 : 0.95) * (0.3 + 0.7 * burst.settle)))
+            setOpacity((hovered ? 0.68 : 0.95) * (0.3 + 0.7 * burst.settle), on: ringPrimary)
 
             updateTint(on: particlesSSR, color: NSColor(srgbRed: 1.0, green: 0.92, blue: 0.52, alpha: 1))
             floatingParticles.orientation = simd_quatf(angle: time * 0.36, axis: simd_normalize([0.18, 1.0, -0.16]))
             floatingParticles.scale = SIMD3(repeating: particleScale)
-            particlesSSR.components.set(OpacityComponent(opacity: hovered ? 0.75 : 0.98))
+            setOpacity(hovered ? 0.75 : 0.98, on: particlesSSR)
 
         case .astralPrism, .celestialSakura, .solarisCrown:
             let isSakura = theme == .celestialSakura
@@ -688,7 +687,7 @@ final class CollectibleShell {
             )
             prismPolyhedron.orientation = coreRot
             prismPolyhedron.scale = SIMD3(repeating: 0.60 + 0.40 * burst.settle)
-            prismPolyhedron.components.set(OpacityComponent(opacity: coreHoverDim))
+            setOpacity(coreHoverDim, on: prismPolyhedron)
 
             updateTint(
                 on: prismFlare,
@@ -700,7 +699,7 @@ final class CollectibleShell {
             )
             prismFlare.orientation = coreRot * simd_quatf(angle: -time * 0.35, axis: [0, 0, 1])
             prismFlare.scale = SIMD3(repeating: (0.45 + 0.55 * burst.settle) * (1.0 + (time > 0 ? 0.05 * sin(time * 2.5) : 0)))
-            prismFlare.components.set(OpacityComponent(opacity: (isSolaris ? 0.94 : 0.88) * coreHoverDim))
+            setOpacity((isSolaris ? 0.94 : 0.88) * coreHoverDim, on: prismFlare)
 
             ringPrimary.orientation = simd_quatf(angle: isSolaris ? 0.82 : 0.86, axis: simd_normalize([0.78, 0.45, 0.18]))
                 * simd_quatf(angle: time * 0.55, axis: [0, 1, 0])
@@ -713,7 +712,7 @@ final class CollectibleShell {
                         ? NSColor(srgbRed: 1.0, green: 0.66, blue: 0.78, alpha: 1)
                         : NSColor(srgbRed: 1.0, green: 0.84, blue: 0.42, alpha: 1)
             )
-            ringPrimary.components.set(OpacityComponent(opacity: (hovered ? 0.70 : (isSolaris ? 0.98 : 0.96)) * (0.25 + 0.75 * burst.settle)))
+            setOpacity((hovered ? 0.70 : (isSolaris ? 0.98 : 0.96)) * (0.25 + 0.75 * burst.settle), on: ringPrimary)
 
             ringSecondary.orientation = simd_quatf(angle: isSolaris ? -0.90 : -0.94, axis: simd_normalize([0.36, -0.82, 0.28]))
                 * simd_quatf(angle: -time * 0.48, axis: [0, 1, 0])
@@ -726,7 +725,7 @@ final class CollectibleShell {
                         ? NSColor(srgbRed: 1.0, green: 0.88, blue: 0.56, alpha: 1)
                         : NSColor(srgbRed: 0.68, green: 0.92, blue: 1.0, alpha: 1)
             )
-            ringSecondary.components.set(OpacityComponent(opacity: (hovered ? 0.68 : (isSolaris ? 0.94 : 0.92)) * (0.25 + 0.75 * burst.settle)))
+            setOpacity((hovered ? 0.68 : (isSolaris ? 0.94 : 0.92)) * (0.25 + 0.75 * burst.settle), on: ringSecondary)
 
             updateTint(
                 on: particlesUR,
@@ -738,7 +737,7 @@ final class CollectibleShell {
             )
             floatingParticles.orientation = simd_quatf(angle: time * 0.32, axis: simd_normalize([-0.25, 1.0, 0.18]))
             floatingParticles.scale = SIMD3(repeating: particleScale)
-            particlesUR.components.set(OpacityComponent(opacity: hovered ? 0.75 : 0.98))
+            setOpacity(hovered ? 0.75 : 0.98, on: particlesUR)
 
         case .eventHorizon:
             // Exclusive SP Collapse (< 0.28) -> Burst (>= 0.28) -> Hero Rest (= 1.0).
@@ -758,30 +757,30 @@ final class CollectibleShell {
 
             // Black hole core + camera-facing photon lensing ring + dramatic oblique Gargantua accretion disk.
             spSingularity.scale = SIMD3(repeating: spMotion.coreScale)
-            spSingularity.components.set(OpacityComponent(opacity: 1.0))
+            setOpacity(1.0, on: spSingularity)
 
             spLensingRing.orientation = invCube * simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
             spLensingRing.scale = SIMD3(repeating: spMotion.coreScale)
-            spLensingRing.components.set(OpacityComponent(opacity: 0.96 * (hovered ? 0.40 : 1.0)))
+            setOpacity(0.96 * (hovered ? 0.40 : 1.0), on: spLensingRing)
 
             let localAccretionNormal = CubeRotation.displayTilt.inverse.act(simd_normalize([0.26, 0.88, 0.39]))
             let accretionTilt = simd_quatf(from: [0, 1, 0], to: localAccretionNormal)
             spAccretionDisk.orientation = accretionTilt * simd_quatf(angle: time * 0.75, axis: [0, 1, 0])
             spAccretionDisk.scale = SIMD3(repeating: spMotion.coreScale)
-            spAccretionDisk.components.set(OpacityComponent(opacity: (hovered ? 0.42 : 0.98) * spMotion.burstGlow))
+            setOpacity((hovered ? 0.42 : 0.98) * spMotion.burstGlow, on: spAccretionDisk)
 
             // Dual grand orbital rings.
             ringPrimary.orientation = simd_quatf(angle: 0.78, axis: simd_normalize([0.82, 0.36, 0.22]))
                 * simd_quatf(angle: time * 0.46, axis: [0, 1, 0])
             ringPrimary.scale = SIMD3(repeating: ringPrimaryScale)
             updateTint(on: ringPrimary, color: NSColor(srgbRed: 1.0, green: 0.78, blue: 0.32, alpha: 1))
-            ringPrimary.components.set(OpacityComponent(opacity: (hovered ? 0.70 : 0.96) * spMotion.burstGlow))
+            setOpacity((hovered ? 0.70 : 0.96) * spMotion.burstGlow, on: ringPrimary)
 
             ringSecondary.orientation = simd_quatf(angle: -0.84, axis: simd_normalize([0.38, -0.76, 0.34]))
                 * simd_quatf(angle: -time * 0.52, axis: [0, 1, 0])
             ringSecondary.scale = SIMD3(repeating: ringSecondaryScale)
             updateTint(on: ringSecondary, color: NSColor(srgbRed: 0.66, green: 0.44, blue: 1.0, alpha: 1))
-            ringSecondary.components.set(OpacityComponent(opacity: (hovered ? 0.68 : 0.92) * spMotion.burstGlow))
+            setOpacity((hovered ? 0.68 : 0.92) * spMotion.burstGlow, on: ringSecondary)
 
             // 4 symmetric floating diamond wings placed around the cube perimeter (all 4 visible, max tip <= 0.91).
             let wingAngles: [Float] = [.pi * 0.24, .pi * 0.76, .pi * 1.24, .pi * 1.76]
@@ -797,14 +796,23 @@ final class CollectibleShell {
                 wing.orientation = simd_quatf(from: [0, 1, 0], to: radialDir)
                     * simd_quatf(angle: idx.isMultiple(of: 2) ? 0.28 : -0.28, axis: [0, 1, 0])
                 wing.scale = SIMD3(repeating: wingScale)
-                wing.components.set(OpacityComponent(opacity: (hovered ? 0.74 : 0.98) * spMotion.wingOpacity))
+                setOpacity((hovered ? 0.74 : 0.98) * spMotion.wingOpacity, on: wing)
             }
 
             // Gravitational vortex stardust particles.
             floatingParticles.orientation = simd_quatf(angle: time * 0.38, axis: simd_normalize([0.18, 0.94, 0.28]))
             floatingParticles.scale = SIMD3(repeating: particleScale)
-            particlesSP.components.set(OpacityComponent(opacity: hovered ? 0.76 : 0.98))
+            setOpacity(hovered ? 0.76 : 0.98, on: particlesSP)
         }
+    }
+
+    private func setOpacity(_ opacity: Float, on entity: Entity) {
+        let key = ObjectIdentifier(entity)
+        if let previous = cachedOpacity[key], abs(previous - opacity) <= 0.001 {
+            return
+        }
+        cachedOpacity[key] = opacity
+        entity.components.set(OpacityComponent(opacity: opacity))
     }
 
     private func updateOuterHalo(invCube: simd_quatf, tint: NSColor, opacity: Float, scale: Float) {
@@ -812,7 +820,7 @@ final class CollectibleShell {
         outerHalo.position = invCube.act([0, 0, -0.18])
         outerHalo.scale = SIMD3(repeating: scale)
         updateTint(on: outerHalo, color: tint)
-        outerHalo.components.set(OpacityComponent(opacity: opacity))
+        setOpacity(opacity, on: outerHalo)
     }
 
     private func easeOutCubic(_ x: Float) -> Float {

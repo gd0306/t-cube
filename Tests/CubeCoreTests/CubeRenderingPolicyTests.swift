@@ -7,6 +7,8 @@ struct CubeRenderingPolicyTests {
     }
     @Test func idleRotationUsesLowerCadenceAndInteractionRestoresResponsiveness() {
         #expect(CubeRenderingPolicy.mode(visible: true, hovered: false, interacting: false, autoRotates: true, slimeActive: false, reducedMotion: false) == .idle)
+        #expect(CubeRenderingPolicy.mode(visible: true, hovered: false, interacting: false, autoRotates: false, slimeActive: false, reducedMotion: false, collectibleContinuous: true) == .idle)
+        #expect(CubeRenderingPolicy.mode(visible: true, hovered: true, interacting: false, autoRotates: true, slimeActive: false, reducedMotion: false, collectibleContinuous: true) == .interactive)
         #expect(CubeRenderingPolicy.mode(visible: true, hovered: true, interacting: false, autoRotates: true, slimeActive: false, reducedMotion: false) == .interactive)
         #expect(CubeRenderingPolicy.mode(visible: true, hovered: false, interacting: false, autoRotates: false, slimeActive: true, reducedMotion: false) == .interactive)
     }

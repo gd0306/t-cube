@@ -7,6 +7,6 @@ export interface RenderActivity {
 /** Zero means no animation timer; explicit changes still render one frame. */
 export function animationCadence(activity: RenderActivity): 0 | 15 | 30 {
     if (!activity.visible || !activity.documentVisible || activity.reducedMotion) return 0;
-    if (activity.interacting || activity.hovered || activity.slimeActive || activity.settling || activity.themeTransition || activity.collectibleAwakening || activity.collectibleContinuous) return 30;
-    return !activity.idlePowerSaving && (activity.autoRotates || activity.glow > 0) ? 15 : 0;
+    if (activity.interacting || activity.hovered || activity.slimeActive || activity.settling || activity.themeTransition || activity.collectibleAwakening) return 30;
+    return !activity.idlePowerSaving && (activity.autoRotates || activity.glow > 0 || activity.collectibleContinuous) ? 15 : 0;
 }

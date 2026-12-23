@@ -112,6 +112,7 @@ export class LauncherHost {
     private controlHeld = false;
     private expandedFace: Face | null = null;
     private icons: Record<string, string> = {};
+    private configVersion = 0;
     private lastState = '';
     private lastFrame = '';
     private elapsed = 0;
@@ -196,12 +197,38 @@ export class LauncherHost {
     private publish(): void {
         const gesture = this.gesture;
         const frame = gesture && !gesture.released && gesture.dragged ? gesture.movedFrame : this.geometry.displayFrame;
-        const frameKey = JSON.stringify(frame);
+        const frameKey = `${frame.x},${frame.y},${frame.width},${frame.height}`;
         if (frameKey !== this.lastFrame) { this.lastFrame = frameKey; this.services.setFrame(frame); }
         this.publishState();
     }
     private publishState(): void {
-        const state = this.viewState(), key = JSON.stringify(state);
+        const state = this.viewState();
+        const c = state.collectible;
+        const p = state.pointer;
+        const hp = state.hoverPointer;
+        const rd = state.rotationDrag;
+        const key = [
+            this.configVersion,
+            state.idlePowerSaving ? 1 : 0,
+            state.summonShortcut ?? '',
+            state.activeTheme ?? '',
+            state.displayedAppearance.primaryHex,
+            state.displayedAppearance.secondaryHex,
+            state.displayedAppearance.glowIntensity,
+            state.displayedAppearance.surfaceStyle,
+            state.displayedAppearance.material,
+            c ? `${c.theme}:${c.startedAt}:${c.isPreview ? 1 : 0}` : '',
+            state.hovered ? 1 : 0,
+            p ? `${p.x},${p.y}` : '',
+            hp ? `${hp.x},${hp.y}` : '',
+            state.controlHeld ? 1 : 0,
+            state.interactionActive ? 1 : 0,
+            rd ? `${rd.id},${rd.x},${rd.y}` : '',
+            state.reducedMotion ? 1 : 0,
+            state.visible ? 1 : 0,
+            state.expandedFace ?? '',
+            state.platform,
+        ].join('|');
         if (key !== this.lastState) { this.lastState = key; this.services.stateChanged(structuredClone(state)); }
     }
     private async update(edit: (config: Configuration) => Configuration | void, { publish = true }: { publish?: boolean } = {}): Promise<void> {
@@ -215,6 +242,7 @@ export class LauncherHost {
                 || previousCycle.themes.length !== nextCycle.themes.length
                 || previousCycle.themes.some((theme, index) => theme !== nextCycle.themes[index])) this.cycleEpoch = this.elapsed;
             this.configuration = configuration;
+            this.configVersion++;
             if (publish) this.publish();
         }
         finally { this.pendingPersistence.delete(pending); }
@@ -270,7 +298,8 @@ export class LauncherHost {
                 this.rotationDrag = { id: gesture.id, x: dx, y: dy };
             } else if (gesture.dragged) {
                 gesture.movedFrame = { ...gesture.frame, x: gesture.frame.x + dx, y: gesture.frame.y + dy };
-                this.services.setFrame(gesture.movedFrame); this.lastFrame = JSON.stringify(gesture.movedFrame);
+                this.services.setFrame(gesture.movedFrame);
+                this.lastFrame = `${gesture.movedFrame.x},${gesture.movedFrame.y},${gesture.movedFrame.width},${gesture.movedFrame.height}`;
             }
             // After popup deactivation Win32 can report both buttons up throughout
             // a captured drag. Only a matching down-to-up transition proves release.
@@ -673,7 +702,7 @@ export class LauncherHost {
         await this.whenIdle({ includeLaunches: false });
         const loaded = await this.store.load();
         if (JSON.stringify(normalizeConfiguration(input)) !== JSON.stringify(loaded)) throw new Error('Imported configuration does not match the restored file');
-        this.configuration = loaded; this.position = null; this.gesture = null; this.rotationDrag = null;
+        this.configuration = loaded; this.configVersion++; this.position = null; this.gesture = null; this.rotationDrag = null;
         this.cycleEpoch = this.elapsed; this.closeExpanded();
         const size = 164 * loaded.scale;
         this.geometry.configure({ width: size, height: size }, loaded.hover);
