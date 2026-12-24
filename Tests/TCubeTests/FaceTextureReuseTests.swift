@@ -1,6 +1,5 @@
 import AppKit
 import CubeCore
-import RealityKit
 import Testing
 @testable import TCube
 
@@ -94,10 +93,10 @@ struct FaceTextureReuseTests {
             #expect(try textures(in: view).isEmpty)
             view.setHovered(true)
             for face in CubeFace.allCases {
-                let panel = try #require(view.cube.children.first { $0.name == face.rawValue } as? ModelEntity)
-                let material = try #require(panel.model?.materials.first as? UnlitMaterial)
-                #expect(material.color.texture == nil)
-                #expect(material.color.tint.alphaComponent == 0)
+                let panel = try #require(view.cube.children.first { $0.name == face.rawValue })
+                let material = try #require(panel.material)
+                #expect(material.texture == nil)
+                #expect(material.tint.alphaComponent == 0)
             }
             let added = SystemSettingsTarget.sound.item
             model.change { try $0.place(added, to: .front, slot: 2) }
@@ -109,9 +108,9 @@ struct FaceTextureReuseTests {
             model.change { try $0.remove(from: .front, slot: 2) }
             view.refreshTextures()
             #expect(try textures(in: view).isEmpty)
-            let panel = try #require(view.cube.children.first { $0.name == CubeFace.front.rawValue } as? ModelEntity)
-            let material = try #require(panel.model?.materials.first as? UnlitMaterial)
-            #expect(material.color.tint.alphaComponent == 0)
+            let panel = try #require(view.cube.children.first { $0.name == CubeFace.front.rawValue })
+            let material = try #require(panel.material)
+            #expect(material.tint.alphaComponent == 0)
         }
     }
 
@@ -159,20 +158,20 @@ struct FaceTextureReuseTests {
         try body(model, view, directory)
     }
 
-    private func textures(in view: CubeView) throws -> [CubeFace: TextureResource] {
-        try Dictionary(uniqueKeysWithValues: CubeFace.allCases.compactMap { face -> (CubeFace, TextureResource)? in
-            let panel = try #require(view.cube.children.first { $0.name == face.rawValue } as? ModelEntity)
-            let material = try #require(panel.model?.materials.first as? UnlitMaterial)
-            return material.color.texture.map { (face, $0.resource) }
+    private func textures(in view: CubeView) throws -> [CubeFace: MetalTexture] {
+        try Dictionary(uniqueKeysWithValues: CubeFace.allCases.compactMap { face -> (CubeFace, MetalTexture)? in
+            let panel = try #require(view.cube.children.first { $0.name == face.rawValue })
+            let material = try #require(panel.material)
+            return material.texture.map { (face, $0) }
         })
     }
 
-    private func expectSameTextures(_ expected: [CubeFace: TextureResource], in view: CubeView) throws {
+    private func expectSameTextures(_ expected: [CubeFace: MetalTexture], in view: CubeView) throws {
         let actual = try textures(in: view)
         for face in CubeFace.allCases { #expect(actual[face] === expected[face], "\(face.rawValue) should reuse its live texture") }
     }
 
-    private func expectOnlyChangedFace(_ edited: CubeFace, comparedTo previous: [CubeFace: TextureResource], in view: CubeView) throws {
+    private func expectOnlyChangedFace(_ edited: CubeFace, comparedTo previous: [CubeFace: MetalTexture], in view: CubeView) throws {
         let actual = try textures(in: view)
         for face in CubeFace.allCases {
             if face == edited { #expect(actual[face] !== previous[face]) }

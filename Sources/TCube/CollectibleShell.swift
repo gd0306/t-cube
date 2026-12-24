@@ -1,6 +1,6 @@
-import CubeCore
 import AppKit
-import RealityKit
+import CubeCore
+import Metal
 import simd
 
 /// Active collectible presentation state consumed by `CubeView`.
@@ -35,7 +35,7 @@ final class CollectibleShell {
     static let maxEnvelopeRadius: Float = 0.92
     private(set) static var creationCount: Int = 0
 
-    let entity: Entity
+    let entity: MetalSceneNode
     private(set) var submissions: Int = 0
 
     private struct Frame: Equatable {
@@ -48,43 +48,42 @@ final class CollectibleShell {
     }
 
     private let shader: CollectibleShader
-    private let prePassGroup = ModelSortGroup(depthPass: .prePass)
-    private let postPassGroup: ModelSortGroup
+    private let postPass: MetalSortPass
     private var lastFrame: Frame?
 
     // Direct children of `entity` (6 top-level layers).
-    private let outerHalo: ModelEntity
-    private let innerCore: Entity
-    private let energyShell: Entity
-    private let energyShellFront: ModelEntity
-    private let energyShellBack: ModelEntity
-    private let orbitalRings: Entity
-    private let floatingWings: Entity
-    private let floatingParticles: Entity
+    private let outerHalo: MetalSceneNode
+    private let innerCore: MetalSceneNode
+    private let energyShell: MetalSceneNode
+    private let energyShellFront: MetalSceneNode
+    private let energyShellBack: MetalSceneNode
+    private let orbitalRings: MetalSceneNode
+    private let floatingWings: MetalSceneNode
+    private let floatingParticles: MetalSceneNode
 
-    // Inner-core sub-entities (reused across all theme switches).
-    private let fusionOctahedron: ModelEntity
-    private let fusionHeatHalo: ModelEntity
-    private let arcPlasmaCore: ModelEntity
-    private let arcHoopA: ModelEntity
-    private let arcHoopB: ModelEntity
-    private let prismPolyhedron: ModelEntity
-    private let prismFlare: ModelEntity
-    private let spSingularity: ModelEntity
-    private let spLensingRing: ModelEntity
-    private let spAccretionDisk: ModelEntity
+    // Inner-core sub-nodes (reused across all theme switches).
+    private let fusionOctahedron: MetalSceneNode
+    private let fusionHeatHalo: MetalSceneNode
+    private let arcPlasmaCore: MetalSceneNode
+    private let arcHoopA: MetalSceneNode
+    private let arcHoopB: MetalSceneNode
+    private let prismPolyhedron: MetalSceneNode
+    private let prismFlare: MetalSceneNode
+    private let spSingularity: MetalSceneNode
+    private let spLensingRing: MetalSceneNode
+    private let spAccretionDisk: MetalSceneNode
 
-    // Orbital-ring sub-entities.
-    private let ringPrimary: ModelEntity
-    private let ringSecondary: ModelEntity
+    // Orbital-ring sub-nodes.
+    private let ringPrimary: MetalSceneNode
+    private let ringSecondary: MetalSceneNode
 
-    // Floating-wing sub-entities (SP).
-    private let wings: [ModelEntity]
+    // Floating-wing sub-nodes (SP).
+    private let wings: [MetalSceneNode]
 
     // Pre-merged 1-draw-call particle clusters per density tier.
-    private let particlesSSR: ModelEntity
-    private let particlesUR: ModelEntity
-    private let particlesSP: ModelEntity
+    private let particlesSSR: MetalSceneNode
+    private let particlesUR: MetalSceneNode
+    private let particlesSP: MetalSceneNode
 
     // Dynamic state tracked for accurate envelope inspection.
     private var haloScale: Float = 1
@@ -94,28 +93,25 @@ final class CollectibleShell {
     private var wingBobExtent: Float = 0
     private var particleScale: Float = 1
     private var currentTheme: CollectibleThemeID = .quantumFrost
-    private var cachedOpacity: [ObjectIdentifier: Float] = [:]
 
-    init(sortGroup: ModelSortGroup = ModelSortGroup(depthPass: .postPass)) throws {
+    init(sortPass: MetalSortPass = .postPass) throws {
         self.shader = try CollectibleShader()
-        self.postPassGroup = sortGroup
+        self.postPass = sortPass
         Self.creationCount += 1
 
-        let root = Entity()
-        root.name = "collectible-shell"
+        let root = MetalSceneNode(name: "collectible-shell")
         self.entity = root
 
         // 1. Outer Halo (behind cube, pre-pass, r <= 0.90).
         let haloMaterial = Self.makeSpriteMaterial(texture: Self.haloTexture, tint: .white, readsDepth: false, writesDepth: false)
-        let halo = ModelEntity(mesh: Self.haloDiscMesh, materials: [haloMaterial])
-        halo.name = "outer-halo"
-        halo.components.set(ModelSortGroupComponent(group: prePassGroup, order: 10))
+        let halo = MetalSceneNode(name: "outer-halo", mesh: Self.haloDiscMesh, material: haloMaterial)
+        halo.sortPass = .prePass
+        halo.sortOrder = 10
         self.outerHalo = halo
         root.addChild(halo)
 
         // 2. Inner Core container (pre-pass so front shell always wraps over core).
-        let coreRoot = Entity()
-        coreRoot.name = "inner-core"
+        let coreRoot = MetalSceneNode(name: "inner-core")
         self.innerCore = coreRoot
         root.addChild(coreRoot)
 
@@ -126,9 +122,9 @@ final class CollectibleShell {
             writesDepth: false,
             faceCulling: .back
         )
-        let fusionOcta = ModelEntity(mesh: Self.octahedronMesh, materials: [fusionOctaMat])
-        fusionOcta.name = "fusion-octahedron"
-        fusionOcta.components.set(ModelSortGroupComponent(group: prePassGroup, order: 20))
+        let fusionOcta = MetalSceneNode(name: "fusion-octahedron", mesh: Self.octahedronMesh, material: fusionOctaMat)
+        fusionOcta.sortPass = .prePass
+        fusionOcta.sortOrder = 20
         self.fusionOctahedron = fusionOcta
         coreRoot.addChild(fusionOcta)
 
@@ -139,9 +135,9 @@ final class CollectibleShell {
             writesDepth: false,
             faceCulling: .back
         )
-        let fusionHalo = ModelEntity(mesh: Self.innerGlowSphereMesh, materials: [fusionHaloMat])
-        fusionHalo.name = "fusion-heat-halo"
-        fusionHalo.components.set(ModelSortGroupComponent(group: prePassGroup, order: 21))
+        let fusionHalo = MetalSceneNode(name: "fusion-heat-halo", mesh: Self.innerGlowSphereMesh, material: fusionHaloMat)
+        fusionHalo.sortPass = .prePass
+        fusionHalo.sortOrder = 21
         self.fusionHeatHalo = fusionHalo
         coreRoot.addChild(fusionHalo)
 
@@ -152,9 +148,9 @@ final class CollectibleShell {
             writesDepth: false,
             faceCulling: .back
         )
-        let plasma = ModelEntity(mesh: Self.plasmaSphereMesh, materials: [plasmaMat])
-        plasma.name = "arc-plasma-core"
-        plasma.components.set(ModelSortGroupComponent(group: prePassGroup, order: 20))
+        let plasma = MetalSceneNode(name: "arc-plasma-core", mesh: Self.plasmaSphereMesh, material: plasmaMat)
+        plasma.sortPass = .prePass
+        plasma.sortOrder = 20
         self.arcPlasmaCore = plasma
         coreRoot.addChild(plasma)
 
@@ -164,12 +160,12 @@ final class CollectibleShell {
             readsDepth: true,
             writesDepth: false
         )
-        let hoopA = ModelEntity(mesh: Self.innerArcHoopMesh, materials: [hoopMat])
-        hoopA.name = "arc-hoop-a"
-        hoopA.components.set(ModelSortGroupComponent(group: prePassGroup, order: 21))
-        let hoopB = ModelEntity(mesh: Self.innerArcHoopMesh, materials: [hoopMat])
-        hoopB.name = "arc-hoop-b"
-        hoopB.components.set(ModelSortGroupComponent(group: prePassGroup, order: 22))
+        let hoopA = MetalSceneNode(name: "arc-hoop-a", mesh: Self.innerArcHoopMesh, material: hoopMat)
+        hoopA.sortPass = .prePass
+        hoopA.sortOrder = 21
+        let hoopB = MetalSceneNode(name: "arc-hoop-b", mesh: Self.innerArcHoopMesh, material: hoopMat)
+        hoopB.sortPass = .prePass
+        hoopB.sortOrder = 22
         self.arcHoopA = hoopA
         self.arcHoopB = hoopB
         coreRoot.addChild(hoopA)
@@ -182,9 +178,9 @@ final class CollectibleShell {
             writesDepth: false,
             faceCulling: .back
         )
-        let prism = ModelEntity(mesh: Self.starPolyhedronMesh, materials: [prismMat])
-        prism.name = "prism-polyhedron"
-        prism.components.set(ModelSortGroupComponent(group: prePassGroup, order: 20))
+        let prism = MetalSceneNode(name: "prism-polyhedron", mesh: Self.starPolyhedronMesh, material: prismMat)
+        prism.sortPass = .prePass
+        prism.sortOrder = 20
         self.prismPolyhedron = prism
         coreRoot.addChild(prism)
 
@@ -194,21 +190,24 @@ final class CollectibleShell {
             readsDepth: true,
             writesDepth: false
         )
-        let flare = ModelEntity(mesh: Self.flareBladesMesh, materials: [flareMat])
-        flare.name = "prism-flare"
-        flare.components.set(ModelSortGroupComponent(group: prePassGroup, order: 21))
+        let flare = MetalSceneNode(name: "prism-flare", mesh: Self.flareBladesMesh, material: flareMat)
+        flare.sortPass = .prePass
+        flare.sortOrder = 21
         self.prismFlare = flare
         coreRoot.addChild(flare)
 
-        var voidMat = UnlitMaterial(applyPostProcessToneMap: false)
-        voidMat.color = .init(tint: .black)
-        voidMat.blending = .transparent(opacity: .init(scale: 1.0))
-        voidMat.faceCulling = .back
-        voidMat.readsDepth = true
-        voidMat.writesDepth = true
-        let singularity = ModelEntity(mesh: Self.singularitySphereMesh, materials: [voidMat])
-        singularity.name = "sp-singularity"
-        singularity.components.set(ModelSortGroupComponent(group: prePassGroup, order: 20))
+        let voidMat = MetalMaterial(
+            kind: .unlit,
+            texture: nil,
+            tint: .black,
+            opacity: 1.0,
+            faceCulling: .back,
+            readsDepth: true,
+            writesDepth: true
+        )
+        let singularity = MetalSceneNode(name: "sp-singularity", mesh: Self.singularitySphereMesh, material: voidMat)
+        singularity.sortPass = .prePass
+        singularity.sortOrder = 20
         self.spSingularity = singularity
         coreRoot.addChild(singularity)
 
@@ -218,9 +217,9 @@ final class CollectibleShell {
             readsDepth: true,
             writesDepth: false
         )
-        let lensing = ModelEntity(mesh: Self.lensingRingMesh, materials: [lensingMat])
-        lensing.name = "sp-lensing-ring"
-        lensing.components.set(ModelSortGroupComponent(group: prePassGroup, order: 21))
+        let lensing = MetalSceneNode(name: "sp-lensing-ring", mesh: Self.lensingRingMesh, material: lensingMat)
+        lensing.sortPass = .prePass
+        lensing.sortOrder = 21
         self.spLensingRing = lensing
         coreRoot.addChild(lensing)
 
@@ -230,46 +229,50 @@ final class CollectibleShell {
             readsDepth: true,
             writesDepth: false
         )
-        let accretion = ModelEntity(mesh: Self.accretionDiskMesh, materials: [accretionMat])
-        accretion.name = "sp-accretion-disk"
-        accretion.components.set(ModelSortGroupComponent(group: prePassGroup, order: 22))
+        let accretion = MetalSceneNode(name: "sp-accretion-disk", mesh: Self.accretionDiskMesh, material: accretionMat)
+        accretion.sortPass = .prePass
+        accretion.sortOrder = 22
         self.spAccretionDisk = accretion
         coreRoot.addChild(accretion)
 
         // 3. Translucent Energy Shell (back wall in pre-pass, front shell in post-pass).
-        let shellRoot = Entity()
-        shellRoot.name = "energy-shell"
+        let shellRoot = MetalSceneNode(name: "energy-shell")
         self.energyShell = shellRoot
         root.addChild(shellRoot)
 
-        var shellBackMat = UnlitMaterial(applyPostProcessToneMap: false)
-        shellBackMat.color = .init(tint: .white, texture: .init(shader.textureResource))
-        shellBackMat.blending = .transparent(opacity: .init(scale: 1.0))
-        shellBackMat.faceCulling = .front
-        shellBackMat.readsDepth = false
-        shellBackMat.writesDepth = false
-        let shellBack = ModelEntity(mesh: Self.atlasBodyMesh, materials: [shellBackMat])
-        shellBack.name = "energy-shell-back"
-        shellBack.components.set(ModelSortGroupComponent(group: prePassGroup, order: 15))
-        shellBack.components.set(OpacityComponent(opacity: 0.28))
+        let shellBackMat = MetalMaterial(
+            kind: .unlit,
+            texture: shader.texture,
+            tint: .white,
+            opacity: 1.0,
+            faceCulling: .front,
+            readsDepth: false,
+            writesDepth: false
+        )
+        let shellBack = MetalSceneNode(name: "energy-shell-back", mesh: Self.atlasBodyMesh, material: shellBackMat)
+        shellBack.sortPass = .prePass
+        shellBack.sortOrder = 15
+        shellBack.opacity = 0.28
         self.energyShellBack = shellBack
         shellRoot.addChild(shellBack)
 
-        var shellFrontMat = UnlitMaterial(applyPostProcessToneMap: false)
-        shellFrontMat.color = .init(tint: .white, texture: .init(shader.textureResource))
-        shellFrontMat.blending = .transparent(opacity: .init(scale: 1.0))
-        shellFrontMat.faceCulling = .back
-        shellFrontMat.readsDepth = true
-        shellFrontMat.writesDepth = false
-        let shellFront = ModelEntity(mesh: Self.atlasBodyMesh, materials: [shellFrontMat])
-        shellFront.name = "energy-shell-front"
-        shellFront.components.set(ModelSortGroupComponent(group: postPassGroup, order: 30))
+        let shellFrontMat = MetalMaterial(
+            kind: .unlit,
+            texture: shader.texture,
+            tint: .white,
+            opacity: 1.0,
+            faceCulling: .back,
+            readsDepth: true,
+            writesDepth: false
+        )
+        let shellFront = MetalSceneNode(name: "energy-shell-front", mesh: Self.atlasBodyMesh, material: shellFrontMat)
+        shellFront.sortPass = postPass
+        shellFront.sortOrder = 30
         self.energyShellFront = shellFront
         shellRoot.addChild(shellFront)
 
         // 4. Orbital Rings (post-pass, 1 for SSR, 2 for UR/SP).
-        let ringsRoot = Entity()
-        ringsRoot.name = "orbital-rings"
+        let ringsRoot = MetalSceneNode(name: "orbital-rings")
         self.orbitalRings = ringsRoot
         root.addChild(ringsRoot)
 
@@ -279,9 +282,9 @@ final class CollectibleShell {
             readsDepth: true,
             writesDepth: false
         )
-        let primaryRing = ModelEntity(mesh: Self.primaryRingMesh, materials: [ringMatPrimary])
-        primaryRing.name = "ring-primary"
-        primaryRing.components.set(ModelSortGroupComponent(group: postPassGroup, order: 40))
+        let primaryRing = MetalSceneNode(name: "ring-primary", mesh: Self.primaryRingMesh, material: ringMatPrimary)
+        primaryRing.sortPass = postPass
+        primaryRing.sortOrder = 40
         self.ringPrimary = primaryRing
         ringsRoot.addChild(primaryRing)
 
@@ -291,19 +294,18 @@ final class CollectibleShell {
             readsDepth: true,
             writesDepth: false
         )
-        let secondaryRing = ModelEntity(mesh: Self.secondaryRingMesh, materials: [ringMatSecondary])
-        secondaryRing.name = "ring-secondary"
-        secondaryRing.components.set(ModelSortGroupComponent(group: postPassGroup, order: 41))
+        let secondaryRing = MetalSceneNode(name: "ring-secondary", mesh: Self.secondaryRingMesh, material: ringMatSecondary)
+        secondaryRing.sortPass = postPass
+        secondaryRing.sortOrder = 41
         self.ringSecondary = secondaryRing
         ringsRoot.addChild(secondaryRing)
 
         // 5. Floating Wings (4 diamond blades for SP, r <= 0.90).
-        let wingsRoot = Entity()
-        wingsRoot.name = "floating-wings"
+        let wingsRoot = MetalSceneNode(name: "floating-wings")
         self.floatingWings = wingsRoot
         root.addChild(wingsRoot)
 
-        var createdWings: [ModelEntity] = []
+        var createdWings: [MetalSceneNode] = []
         let wingMat = Self.makeSpriteMaterial(
             texture: Self.wingTexture,
             tint: .white,
@@ -311,44 +313,46 @@ final class CollectibleShell {
             writesDepth: false
         )
         for index in 0..<4 {
-            let wing = ModelEntity(mesh: Self.diamondWingMesh, materials: [wingMat])
-            wing.name = "wing-\(index)"
-            wing.components.set(ModelSortGroupComponent(group: postPassGroup, order: 50 + Int32(index)))
+            let wing = MetalSceneNode(name: "wing-\(index)", mesh: Self.diamondWingMesh, material: wingMat)
+            wing.sortPass = postPass
+            wing.sortOrder = 50 + Int32(index)
             wingsRoot.addChild(wing)
             createdWings.append(wing)
         }
         self.wings = createdWings
 
         // 6. Floating Particles (single pre-merged crossed-quad mesh per density tier).
-        let particlesRoot = Entity()
-        particlesRoot.name = "floating-particles"
+        let particlesRoot = MetalSceneNode(name: "floating-particles")
         self.floatingParticles = particlesRoot
         root.addChild(particlesRoot)
 
-        let pSSR = ModelEntity(
+        let pSSR = MetalSceneNode(
+            name: "particles-ssr",
             mesh: Self.particleMeshSSR,
-            materials: [Self.makeSpriteMaterial(texture: Self.particleSpriteTexture, tint: NSColor(srgbRed: 0.54, green: 0.96, blue: 1.0, alpha: 1), readsDepth: true, writesDepth: false)]
+            material: Self.makeSpriteMaterial(texture: Self.particleSpriteTexture, tint: NSColor(srgbRed: 0.54, green: 0.96, blue: 1.0, alpha: 1), readsDepth: true, writesDepth: false)
         )
-        pSSR.name = "particles-ssr"
-        pSSR.components.set(ModelSortGroupComponent(group: postPassGroup, order: 60))
+        pSSR.sortPass = postPass
+        pSSR.sortOrder = 60
         self.particlesSSR = pSSR
         particlesRoot.addChild(pSSR)
 
-        let pUR = ModelEntity(
+        let pUR = MetalSceneNode(
+            name: "particles-ur",
             mesh: Self.particleMeshUR,
-            materials: [Self.makeSpriteMaterial(texture: Self.particleSpriteTexture, tint: NSColor(srgbRed: 1.0, green: 0.88, blue: 0.56, alpha: 1), readsDepth: true, writesDepth: false)]
+            material: Self.makeSpriteMaterial(texture: Self.particleSpriteTexture, tint: NSColor(srgbRed: 1.0, green: 0.88, blue: 0.56, alpha: 1), readsDepth: true, writesDepth: false)
         )
-        pUR.name = "particles-ur"
-        pUR.components.set(ModelSortGroupComponent(group: postPassGroup, order: 61))
+        pUR.sortPass = postPass
+        pUR.sortOrder = 61
         self.particlesUR = pUR
         particlesRoot.addChild(pUR)
 
-        let pSP = ModelEntity(
+        let pSP = MetalSceneNode(
+            name: "particles-sp",
             mesh: Self.particleMeshSP,
-            materials: [Self.makeSpriteMaterial(texture: Self.particleSpriteTexture, tint: NSColor(srgbRed: 1.0, green: 0.80, blue: 0.42, alpha: 1), readsDepth: true, writesDepth: false)]
+            material: Self.makeSpriteMaterial(texture: Self.particleSpriteTexture, tint: NSColor(srgbRed: 1.0, green: 0.80, blue: 0.42, alpha: 1), readsDepth: true, writesDepth: false)
         )
-        pSP.name = "particles-sp"
-        pSP.components.set(ModelSortGroupComponent(group: postPassGroup, order: 62))
+        pSP.sortPass = postPass
+        pSP.sortOrder = 62
         self.particlesSP = pSP
         particlesRoot.addChild(pSP)
     }
@@ -383,7 +387,8 @@ final class CollectibleShell {
         time: Float,
         orientation: simd_quatf,
         hovered: Bool,
-        contact: SIMD3<Float>?
+        contact: SIMD3<Float>?,
+        commandBuffer: MTLCommandBuffer? = nil
     ) throws {
         let clampedPhase = max(0, min(1, phase))
         let normalizedOrientation = simd_normalize(orientation)
@@ -418,7 +423,7 @@ final class CollectibleShell {
             contactAndActive: SIMD4(contactVec, effectiveContact != nil ? 1 : 0),
             state: SIMD4(time, hovered ? 1 : 0, Float(Self.themeOrdinal(theme)), 1)
         )
-        try shader.encode(uniforms: uniforms)
+        try shader.encode(uniforms: uniforms, into: commandBuffer)
         lastFrame = frame
         submissions += 1
     }
@@ -806,13 +811,11 @@ final class CollectibleShell {
         }
     }
 
-    private func setOpacity(_ opacity: Float, on entity: Entity) {
-        let key = ObjectIdentifier(entity)
-        if let previous = cachedOpacity[key], abs(previous - opacity) <= 0.001 {
+    private func setOpacity(_ opacity: Float, on node: MetalSceneNode) {
+        if abs(node.opacity - opacity) <= 0.001 {
             return
         }
-        cachedOpacity[key] = opacity
-        entity.components.set(OpacityComponent(opacity: opacity))
+        node.opacity = opacity
     }
 
     private func updateOuterHalo(invCube: simd_quatf, tint: NSColor, opacity: Float, scale: Float) {
@@ -898,39 +901,36 @@ final class CollectibleShell {
         }
     }
 
-    // Layer tints depend only on theme. Keep the existing RealityKit materials on animation ticks.
-    private func updateTint(on entity: ModelEntity, color: @autoclosure () -> NSColor) {
+    // Layer tints depend only on theme. Keep existing materials on animation ticks.
+    private func updateTint(on node: MetalSceneNode, color: @autoclosure () -> NSColor) {
         guard lastFrame?.theme != currentTheme else { return }
-        guard var material = entity.model?.materials.first as? UnlitMaterial else { return }
-        material.color = .init(tint: color(), texture: material.color.texture)
-        entity.model?.materials = [material]
+        node.material?.tint = color()
     }
 
-    private func updateTintAndTexture(on entity: ModelEntity, color: @autoclosure () -> NSColor, texture: TextureResource?) {
+    private func updateTintAndTexture(on node: MetalSceneNode, color: @autoclosure () -> NSColor, texture: MetalTexture?) {
         guard lastFrame?.theme != currentTheme else { return }
-        guard var material = entity.model?.materials.first as? UnlitMaterial else { return }
-        material.color = .init(tint: color(), texture: texture.map { .init($0) } ?? material.color.texture)
-        entity.model?.materials = [material]
+        node.material?.tint = color()
+        if let texture {
+            node.material?.texture = texture
+        }
     }
 
     private static func makeSpriteMaterial(
-        texture: TextureResource?,
+        texture: MetalTexture?,
         tint: NSColor,
         readsDepth: Bool,
         writesDepth: Bool,
-        faceCulling: UnlitMaterial.FaceCulling = .none
-    ) -> UnlitMaterial {
-        var material = UnlitMaterial(applyPostProcessToneMap: false)
-        if let texture {
-            material.color = .init(tint: tint, texture: .init(texture))
-        } else {
-            material.color = .init(tint: tint)
-        }
-        material.blending = .transparent(opacity: .init(scale: 1.0))
-        material.faceCulling = faceCulling
-        material.readsDepth = readsDepth
-        material.writesDepth = writesDepth
-        return material
+        faceCulling: MetalMaterial.FaceCulling = .none
+    ) -> MetalMaterial {
+        MetalMaterial(
+            kind: .unlit,
+            texture: texture,
+            tint: tint,
+            opacity: 1.0,
+            faceCulling: faceCulling,
+            readsDepth: readsDepth,
+            writesDepth: writesDepth
+        )
     }
 
     // MARK: - Envelope Metrics & Atlas Order
@@ -950,9 +950,9 @@ final class CollectibleShell {
 
     // MARK: - Shared Procedural Meshes
 
-    private static let atlasBodyMesh: MeshResource = atlasBodyBuild.mesh
+    private static let atlasBodyMesh: MetalMesh? = atlasBodyBuild.mesh
 
-    private static let atlasBodyBuild: (mesh: MeshResource, maxRadius: Float) = {
+    private static let atlasBodyBuild: (mesh: MetalMesh?, maxRadius: Float) = {
         let segments = 18
         let tilePad: Float = 1.5 / Float(CollectibleShader.faceSize)
         var positions: [SIMD3<Float>] = []
@@ -1007,11 +1007,11 @@ final class CollectibleShell {
         return (mesh, maxRadius)
     }()
 
-    private static let haloDiscMesh: MeshResource = {
+    private static let haloDiscMesh: MetalMesh? = {
         makeDiscMesh(name: "collectible-halo-disc", radius: haloDiscRadius, segments: 48)
     }()
 
-    private static let octahedronMesh: MeshResource = {
+    private static let octahedronMesh: MetalMesh? = {
         let r: Float = 0.24
         let top = SIMD3<Float>(0, r, 0)
         let bottom = SIMD3<Float>(0, -r, 0)
@@ -1026,15 +1026,21 @@ final class CollectibleShell {
         return makeFacetedMesh(name: "collectible-octahedron", faces: faces)
     }()
 
-    private static let innerGlowSphereMesh: MeshResource = .generateSphere(radius: 0.30)
-    private static let plasmaSphereMesh: MeshResource = .generateSphere(radius: 0.16)
-    private static let singularitySphereMesh: MeshResource = .generateSphere(radius: 0.185)
+    private static let innerGlowSphereMesh: MetalMesh? = MetalRenderContext.shared.flatMap {
+        MetalMesh.sphere(device: $0.device, name: "collectible-inner-glow-sphere", radius: 0.30)
+    }
+    private static let plasmaSphereMesh: MetalMesh? = MetalRenderContext.shared.flatMap {
+        MetalMesh.sphere(device: $0.device, name: "collectible-plasma-sphere", radius: 0.16)
+    }
+    private static let singularitySphereMesh: MetalMesh? = MetalRenderContext.shared.flatMap {
+        MetalMesh.sphere(device: $0.device, name: "collectible-singularity-sphere", radius: 0.185)
+    }
 
-    private static let innerArcHoopMesh: MeshResource = {
+    private static let innerArcHoopMesh: MetalMesh? = {
         makeAnnulusMesh(name: "collectible-inner-arc-hoop", innerRadius: 0.245, outerRadius: 0.285, segments: 56)
     }()
 
-    private static let starPolyhedronMesh: MeshResource = {
+    private static let starPolyhedronMesh: MetalMesh? = {
         let phi: Float = (1 + sqrt(5)) * 0.5
         let scale: Float = 0.23 / sqrt(1 + phi * phi)
         let raw: [SIMD3<Float>] = [
@@ -1060,7 +1066,7 @@ final class CollectibleShell {
         return makeFacetedMesh(name: "collectible-star-polyhedron", faces: faces)
     }()
 
-    private static let flareBladesMesh: MeshResource = {
+    private static let flareBladesMesh: MetalMesh? = {
         var positions: [SIMD3<Float>] = []
         var normals: [SIMD3<Float>] = []
         var uvs: [SIMD2<Float>] = []
@@ -1092,25 +1098,25 @@ final class CollectibleShell {
         return makeMesh(name: "collectible-flare-blades", positions: positions, normals: normals, uvs: uvs, indices: indices)
     }()
 
-    private static let lensingRingMesh: MeshResource = {
+    private static let lensingRingMesh: MetalMesh? = {
         makeAnnulusMesh(name: "collectible-lensing-ring", innerRadius: 0.175, outerRadius: 0.252, segments: 56)
     }()
 
-    private static let accretionDiskMesh: MeshResource = {
+    private static let accretionDiskMesh: MetalMesh? = {
         makeAnnulusMesh(name: "collectible-accretion-disk", innerRadius: 0.210, outerRadius: 0.425, segments: 72)
     }()
 
-    private static let primaryRingMesh: MeshResource = {
+    private static let primaryRingMesh: MetalMesh? = {
         makeAnnulusMesh(name: "collectible-ring-primary", innerRadius: 0.74, outerRadius: ringPrimaryOuter, segments: 96)
     }()
 
-    private static let secondaryRingMesh: MeshResource = {
+    private static let secondaryRingMesh: MetalMesh? = {
         makeAnnulusMesh(name: "collectible-ring-secondary", innerRadius: 0.79, outerRadius: ringSecondaryOuter, segments: 96)
     }()
 
-    private static let diamondWingMesh: MeshResource = diamondWingBuild.mesh
+    private static let diamondWingMesh: MetalMesh? = diamondWingBuild.mesh
 
-    private static let diamondWingBuild: (mesh: MeshResource, maxRadius: Float) = {
+    private static let diamondWingBuild: (mesh: MetalMesh?, maxRadius: Float) = {
         // Double-sided slender diamond blade oriented along local +Y (outer tip at y = +0.120 -> 0.765 + 0.120 = 0.885 <= 0.90).
         let tip = SIMD3<Float>(0, 0.120, 0)
         let tail = SIMD3<Float>(0, -0.068, 0)
@@ -1130,9 +1136,9 @@ final class CollectibleShell {
     private static let particleClusterUR = makeParticleClusterMesh(name: "collectible-particles-ur", count: 42, rMin: 0.62, rMax: 0.865, halfSize: 0.026, seed: 202)
     private static let particleClusterSP = makeParticleClusterMesh(name: "collectible-particles-sp", count: 72, rMin: 0.60, rMax: 0.870, halfSize: 0.024, seed: 303)
 
-    private static let particleMeshSSR: MeshResource = particleClusterSSR.mesh
-    private static let particleMeshUR: MeshResource = particleClusterUR.mesh
-    private static let particleMeshSP: MeshResource = particleClusterSP.mesh
+    private static let particleMeshSSR: MetalMesh? = particleClusterSSR.mesh
+    private static let particleMeshUR: MetalMesh? = particleClusterUR.mesh
+    private static let particleMeshSP: MetalMesh? = particleClusterSP.mesh
 
     // MARK: - Procedural Geometry Helpers
 
@@ -1142,19 +1148,22 @@ final class CollectibleShell {
         normals: [SIMD3<Float>],
         uvs: [SIMD2<Float>],
         indices: [UInt32]
-    ) -> MeshResource {
-        var descriptor = MeshDescriptor(name: name)
-        descriptor.positions = .init(positions)
-        descriptor.normals = .init(normals)
-        descriptor.textureCoordinates = .init(uvs)
-        descriptor.primitives = .triangles(indices)
-        return try! MeshResource.generate(from: [descriptor])
+    ) -> MetalMesh? {
+        guard let context = MetalRenderContext.shared else { return nil }
+        return MetalMesh(
+            device: context.device,
+            name: name,
+            positions: positions,
+            normals: normals,
+            uvs: uvs,
+            indices: indices
+        )
     }
 
     private static func makeFacetedMesh(
         name: String,
         faces: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)]
-    ) -> MeshResource {
+    ) -> MetalMesh? {
         var positions: [SIMD3<Float>] = []
         var normals: [SIMD3<Float>] = []
         var uvs: [SIMD2<Float>] = []
@@ -1170,7 +1179,7 @@ final class CollectibleShell {
         return makeMesh(name: name, positions: positions, normals: normals, uvs: uvs, indices: indices)
     }
 
-    private static func makeDiscMesh(name: String, radius: Float, segments: Int) -> MeshResource {
+    private static func makeDiscMesh(name: String, radius: Float, segments: Int) -> MetalMesh? {
         var positions: [SIMD3<Float>] = [[0, 0, 0]]
         var normals: [SIMD3<Float>] = [[0, 0, 1]]
         var uvs: [SIMD2<Float>] = [[0.5, 0.5]]
@@ -1188,7 +1197,7 @@ final class CollectibleShell {
         return makeMesh(name: name, positions: positions, normals: normals, uvs: uvs, indices: indices)
     }
 
-    private static func makeAnnulusMesh(name: String, innerRadius: Float, outerRadius: Float, segments: Int) -> MeshResource {
+    private static func makeAnnulusMesh(name: String, innerRadius: Float, outerRadius: Float, segments: Int) -> MetalMesh? {
         var positions: [SIMD3<Float>] = []
         var normals: [SIMD3<Float>] = []
         var uvs: [SIMD2<Float>] = []
@@ -1219,7 +1228,7 @@ final class CollectibleShell {
         rMax: Float,
         halfSize: Float,
         seed: UInt64
-    ) -> (mesh: MeshResource, maxRadius: Float) {
+    ) -> (mesh: MetalMesh?, maxRadius: Float) {
         var positions: [SIMD3<Float>] = []
         var normals: [SIMD3<Float>] = []
         var uvs: [SIMD2<Float>] = []
@@ -1267,7 +1276,7 @@ final class CollectibleShell {
 
     // MARK: - Shared Procedural Sprite Textures
 
-    private static let haloTexture: TextureResource? = buildTexture(width: 128, height: 128) { u, v in
+    private static let haloTexture: MetalTexture? = buildTexture(width: 128, height: 128) { u, v in
         let dx = (u - 0.5) * 2
         let dy = (v - 0.5) * 2
         let r = sqrt(dx * dx + dy * dy)
@@ -1276,7 +1285,7 @@ final class CollectibleShell {
         return (1, 1, 1, min(1, glow))
     }
 
-    private static let particleSpriteTexture: TextureResource? = buildTexture(width: 64, height: 64) { u, v in
+    private static let particleSpriteTexture: MetalTexture? = buildTexture(width: 64, height: 64) { u, v in
         let dx = (u - 0.5) * 2
         let dy = (v - 0.5) * 2
         let r = sqrt(dx * dx + dy * dy)
@@ -1287,7 +1296,7 @@ final class CollectibleShell {
         return (1, 1, 1, alpha)
     }
 
-    private static let ringStreakTexture: TextureResource? = buildTexture(width: 256, height: 32) { u, v in
+    private static let ringStreakTexture: MetalTexture? = buildTexture(width: 256, height: 32) { u, v in
         let radial = exp(-pow((v - 0.5) / 0.24, 2))
         let streak = 0.48 + 0.52 * pow(0.5 + 0.5 * sin(2 * .pi * u * 2), 2.5)
         let filament = exp(-pow((v - 0.5) / 0.08, 2))
@@ -1295,7 +1304,7 @@ final class CollectibleShell {
         return (1, 1, 1, alpha)
     }
 
-    private static let ringGraduatedTexture: TextureResource? = buildTexture(width: 256, height: 32) { u, v in
+    private static let ringGraduatedTexture: MetalTexture? = buildTexture(width: 256, height: 32) { u, v in
         let radial = exp(-pow((v - 0.5) / 0.22, 2))
         let ticks = v > 0.28 && v < 0.72 ? (0.45 + 0.55 * pow(max(0, cos(2 * .pi * u * 36)), 12)) : 1
         let sweep = 0.55 + 0.45 * sin(2 * .pi * (u * 2 + 0.2))
@@ -1303,7 +1312,7 @@ final class CollectibleShell {
         return (1, 1, 1, alpha)
     }
 
-    private static let octaCoreTexture: TextureResource? = buildTexture(width: 128, height: 128) { u, v in
+    private static let octaCoreTexture: MetalTexture? = buildTexture(width: 128, height: 128) { u, v in
         // Dark molten-obsidian interior facets with blazing incandescent solar-gold edges.
         let edgeDist = min(v, min(u + (1 - v) * 0.5, (1 - u) + (1 - v) * 0.5))
         let ridge = exp(-pow(edgeDist / 0.16, 2))
@@ -1314,7 +1323,7 @@ final class CollectibleShell {
         return (r, g, b, 0.96)
     }
 
-    private static let prismCoreTexture: TextureResource? = buildTexture(width: 128, height: 128) { u, v in
+    private static let prismCoreTexture: MetalTexture? = buildTexture(width: 128, height: 128) { u, v in
         let hue = u * 0.75 + v * 0.45
         let r = 0.5 + 0.5 * cos(2 * .pi * hue)
         let g = 0.5 + 0.5 * cos(2 * .pi * (hue + 0.33))
@@ -1325,7 +1334,7 @@ final class CollectibleShell {
     }
 
     /// Pure faceted crystal gem texture (zero rainbow green/magenta bias) for metallic/lunar/solar star cores.
-    private static let crystalCoreTexture: TextureResource? = buildTexture(width: 128, height: 128) { u, v in
+    private static let crystalCoreTexture: MetalTexture? = buildTexture(width: 128, height: 128) { u, v in
         let facetShade = 0.52 + 0.34 * v + 0.14 * cos(2 * .pi * (u - 0.5))
         let edgeDist = min(v, min(u + (1 - v) * 0.5, (1 - u) + (1 - v) * 0.5))
         let rim = exp(-pow(edgeDist / 0.14, 2))
@@ -1334,7 +1343,7 @@ final class CollectibleShell {
         return (lum, lum, min(1.0, lum * 1.02), 0.97)
     }
 
-    private static let flareBladeTexture: TextureResource? = buildTexture(width: 128, height: 128) { u, v in
+    private static let flareBladeTexture: MetalTexture? = buildTexture(width: 128, height: 128) { u, v in
         let dx = abs(u - 0.5) * 2
         let dy = abs(v - 0.5) * 2
         let star = exp(-dx * 8) * max(0, 1 - dy) + exp(-dy * 8) * max(0, 1 - dx)
@@ -1343,13 +1352,13 @@ final class CollectibleShell {
         return (1, 0.96, 0.82, alpha)
     }
 
-    private static let lensingTexture: TextureResource? = buildTexture(width: 128, height: 128) { u, v in
+    private static let lensingTexture: MetalTexture? = buildTexture(width: 128, height: 128) { u, v in
         let radial = exp(-pow((v - 0.55) / 0.22, 2))
         let shimmer = 0.75 + 0.25 * cos(2 * .pi * u * 3)
         return (1, 0.90, 0.62, min(1, radial * shimmer))
     }
 
-    private static let accretionTexture: TextureResource? = buildTexture(width: 256, height: 64) { u, v in
+    private static let accretionTexture: MetalTexture? = buildTexture(width: 256, height: 64) { u, v in
         // v = 0 near singularity (hot gold/white), v = 1 outer accretion edge (violet-indigo fading to 0).
         let envelope = sin(.pi * min(1, max(0, v)))
         let spiral = 0.62 + 0.38 * sin(2 * .pi * (u * 3 - v * 2.5))
@@ -1363,7 +1372,7 @@ final class CollectibleShell {
         return (r, g, b, alpha)
     }
 
-    private static let wingTexture: TextureResource? = buildTexture(width: 128, height: 128) { u, v in
+    private static let wingTexture: MetalTexture? = buildTexture(width: 128, height: 128) { u, v in
         let spine = exp(-pow((u - 0.5) / 0.14, 2))
         let tipGlow = pow(v, 1.5)
         let r = min(1, 0.55 + 0.45 * spine + 0.35 * tipGlow)
@@ -1377,7 +1386,8 @@ final class CollectibleShell {
         width: Int,
         height: Int,
         pixel: (_ u: Double, _ v: Double) -> (r: Double, g: Double, b: Double, a: Double)
-    ) -> TextureResource? {
+    ) -> MetalTexture? {
+        guard let context = MetalRenderContext.shared else { return nil }
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         for y in 0..<height {
             let v = 1 - Double(y) / Double(max(1, height - 1))
@@ -1391,20 +1401,6 @@ final class CollectibleShell {
                 bytes[idx + 3] = UInt8(max(0, min(255, (rgba.a * 255).rounded())))
             }
         }
-        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
-              let cgImage = CGImage(
-                  width: width,
-                  height: height,
-                  bitsPerComponent: 8,
-                  bitsPerPixel: 32,
-                  bytesPerRow: width * 4,
-                  space: CGColorSpaceCreateDeviceRGB(),
-                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
-                  provider: provider,
-                  decode: nil,
-                  shouldInterpolate: true,
-                  intent: .defaultIntent
-              ) else { return nil }
-        return try? TextureResource(image: cgImage, options: .init(semantic: .color))
+        return context.makeTexture(rgbaBytes: bytes, width: width, height: height, srgb: true, premultiplied: false)
     }
 }

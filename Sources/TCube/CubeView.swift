@@ -1,28 +1,43 @@
 import AppKit
-import RealityKit
 import CubeCore
+import Metal
+import MetalKit
 import simd
-import Combine
 
 @MainActor
-final class CubeView: ARView {
+final class CubeView: MTKView, MTKViewDelegate {
+    struct RenderEnvironment {
+        enum Background {
+            case color(NSColor)
+        }
+        var background: Background = .color(.clear)
+        var studioLightBoost: Float = 0
+
+        var clearNSColor: NSColor {
+            switch background {
+            case .color(let color): color
+            }
+        }
+    }
+
     let model: AppModel
-    let cube = Entity()
-    private let anchor = AnchorEntity(world: .zero)
-    private let keyLight = DirectionalLight()
-    private let fillLight = DirectionalLight()
-    private var panels: [CubeFace: ModelEntity] = [:]
+    let sceneRoot = MetalSceneNode(name: "scene-root")
+    let cube = MetalSceneNode(name: "cube")
+    var environment = RenderEnvironment()
+    private let camera = MetalCamera(position: [0, 0, 3.45], fovYDegrees: 32)
+    private var panels: [CubeFace: MetalSceneNode] = [:]
     // At most one signature per live face. Materials own the current textures;
     // replacing a face never retains a history of its old images or resources.
     private var faceArtwork: [CubeFace: CubeTheme.FaceArtwork] = [:]
     private var aura: CubeAura!
-    private var lightUpdates: (any Cancellable)?
     private var lightElapsed: TimeInterval = 0
+    private var lastRenderTimestamp: TimeInterval?
     private var keepRenderingUntil: TimeInterval = 0
     var idlePowerSavingEnabled = false {
         didSet {
             if idlePowerSavingEnabled != oldValue {
                 requestRendering()
+                syncDisplayLinkCadence()
                 updateContinuousAnimationActivity()
             }
         }
@@ -40,14 +55,14 @@ final class CubeView: ARView {
     private(set) var failedCollectiblePresentation: ActiveCollectiblePresentation?
     private(set) var collectibleTime: Float = 0
     private(set) var collectibleContact: SIMD3<Float>?
-    private let collectibleSortGroup = ModelSortGroup(depthPass: .postPass)
     private var surfaceManagedVisible: Bool?
-    var collectibleShellFactory: (ModelSortGroup) throws -> CollectibleShell = { try CollectibleShell(sortGroup: $0) }
+    var collectibleShellFactory: (MetalSortPass) throws -> CollectibleShell = { try CollectibleShell(sortPass: $0) }
     var errorReporter: ((Error) -> Void)?
 
     func afterPreparedFrames(_ completion: @escaping () -> Void) {
         preparedFrames = 2
         framePrepared = completion
+        syncDisplayLinkCadence()
     }
 
     private var effectiveActiveCollectiblePresentation: ActiveCollectiblePresentation? {
@@ -97,27 +112,47 @@ final class CubeView: ARView {
         }
     }
 
+    private func syncDisplayLinkCadence(mode overrideMode: CubeRenderingMode? = nil) {
+        guard animationUpdatesRunning else {
+            if !isPaused { isPaused = true }
+            return
+        }
+        let mode = overrideMode ?? currentRenderingMode
+        let targetFPS: Int
+        switch mode {
+        case .idle:
+            targetFPS = 15
+        case .interactive, .suspended:
+            // While suspended inside the warmup/keepRenderingUntil window, run at 30fps
+            // so prepared frames and static snapshot handoff complete without delay.
+            targetFPS = 30
+        }
+        if preferredFramesPerSecond != targetFPS {
+            preferredFramesPerSecond = targetFPS
+        }
+        if isPaused {
+            isPaused = false
+        }
+    }
+
     func resumeAnimationUpdates() {
         keepRenderingUntil = ProcessInfo.processInfo.systemUptime + 0.65
-        if lightUpdates == nil {
+        if !animationUpdatesRunning {
             lightElapsed = 0
+            lastRenderTimestamp = nil
             animationUpdatesRunning = true
-            lightUpdates = scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
-                MainActor.assumeIsolated {
-                    self?.advanceAnimations(deltaTime: event.deltaTime, reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-                }
-            }
         }
+        syncDisplayLinkCadence()
         updateContinuousAnimationActivity()
     }
 
     func suspendAnimationUpdates() {
-        lightUpdates?.cancel()
-        lightUpdates = nil
         preparedFrames = 0
         framePrepared = nil
         lightElapsed = 0
+        lastRenderTimestamp = nil
         animationUpdatesRunning = false
+        isPaused = true
         updateContinuousAnimationActivity()
     }
 
@@ -153,14 +188,17 @@ final class CubeView: ARView {
     private var slimePointerOrientation: simd_quatf?
     private var panelOrigin = NSPoint.zero
     private(set) var isHovered = false
-    private static let curvedIconMesh: MeshResource? = {
+    private static let curvedIconMesh: MetalMesh? = {
+        guard let context = MetalRenderContext.shared else { return nil }
         let geometry = CurvedFaceGeometry()
-        var descriptor = MeshDescriptor(name: "curved-launcher-icons")
-        descriptor.positions = .init(geometry.positions)
-        descriptor.normals = .init(geometry.normals)
-        descriptor.textureCoordinates = .init(geometry.textureCoordinates)
-        descriptor.primitives = .triangles(geometry.indices)
-        return try? MeshResource.generate(from: [descriptor])
+        return MetalMesh(
+            device: context.device,
+            name: "curved-launcher-icons",
+            positions: geometry.positions,
+            normals: geometry.normals,
+            uvs: geometry.textureCoordinates,
+            indices: geometry.indices
+        )
     }()
     var editRequested: (() -> Void)?
     var faceRequested: ((CubeFace, NSRect) -> Void)?
@@ -170,34 +208,29 @@ final class CubeView: ARView {
 
     init(model: AppModel) {
         self.model = model
-        super.init(frame: NSRect(origin: .zero, size: CubeTheme.windowSize))
-        environment.background = .color(.clear)
-        environment.reverb = .noReverb
+        super.init(frame: NSRect(origin: .zero, size: CubeTheme.windowSize), device: MetalRenderContext.shared?.device)
+        colorPixelFormat = MetalRenderContext.outputPixelFormat
+        depthStencilPixelFormat = MetalRenderContext.depthPixelFormat
+        sampleCount = MetalRenderContext.sampleCount
+        framebufferOnly = true
+        clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         wantsLayer = true
         layer?.isOpaque = false
-        scene.addAnchor(anchor)
-        let camera = PerspectiveCamera()
-        camera.camera.fieldOfViewInDegrees = 32
-        camera.position = [0, 0, 3.45]
-        anchor.addChild(camera)
-        keyLight.light.intensity = 1600
-        keyLight.look(at: .zero, from: [-2, 4, 4], relativeTo: nil)
-        anchor.addChild(keyLight)
-        fillLight.light.intensity = 450
-        fillLight.look(at: .zero, from: [3, -2, 1], relativeTo: nil)
-        anchor.addChild(fillLight)
-        anchor.addChild(cube)
+        colorspace = CGColorSpace(name: CGColorSpace.displayP3)
+        enableSetNeedsDisplay = false
+        isPaused = true
+        preferredFramesPerSecond = 15
+        delegate = self
+
+        sceneRoot.addChild(cube)
         cube.orientation = CubeRotation.snapped(to: .front)
-        let collider = Entity()
-        collider.name = "body"
-        collider.components.set(CollisionComponent(shapes: [.generateBox(size: SIMD3<Float>(repeating: 1))]))
-        cube.addChild(collider)
         aura = CubeAura(parent: cube, appearance: model.displayedAppearance)
         if let mesh = Self.curvedIconMesh {
             for face in CubeFace.allCases {
-                let panel = ModelEntity(mesh: mesh)
-                panel.name = face.rawValue
+                let panel = MetalSceneNode(name: face.rawValue, mesh: mesh)
                 panel.orientation = face.orientation
+                panel.sortPass = .postPass
+                panel.sortOrder = 80
                 panels[face] = panel
                 cube.addChild(panel)
             }
@@ -211,9 +244,92 @@ final class CubeView: ARView {
     @available(*, unavailable)
     required init(frame frameRect: NSRect) { fatalError("Use init(model:)") }
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("Use init(model:)") }
+    required init(coder: NSCoder) { fatalError("Use init(model:)") }
+    override var isOpaque: Bool { false }
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // MARK: - MTKViewDelegate
+
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+
+    func draw(in view: MTKView) {
+        guard animationUpdatesRunning else {
+            isPaused = true
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        let fallbackDT = 1.0 / Double(max(15, preferredFramesPerSecond))
+        let dt = lastRenderTimestamp.map { min(max(now - $0, 1.0 / 120.0), 0.1) } ?? fallbackDT
+        lastRenderTimestamp = now
+
+        guard let context = MetalRenderContext.shared,
+              let commandBuffer = context.commandQueue.makeCommandBuffer() else {
+            advanceAnimations(deltaTime: dt, reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            return
+        }
+
+        advanceAnimations(
+            deltaTime: dt,
+            reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            commandBuffer: commandBuffer
+        )
+
+        guard window?.isVisible == true,
+              let passDescriptor = view.currentRenderPassDescriptor,
+              let drawable = view.currentDrawable else {
+            commandBuffer.commit()
+            return
+        }
+
+        context.encodeScene(
+            root: sceneRoot,
+            camera: camera,
+            viewportSize: view.drawableSize,
+            renderPassDescriptor: passDescriptor,
+            commandBuffer: commandBuffer,
+            clearColor: environment.clearNSColor,
+            studioLightBoost: environment.studioLightBoost
+        )
+        commandBuffer.present(drawable)
+        commandBuffer.commit()
+    }
+
+    // MARK: - Projection, Ray Picking & Snapshots
+
+    func ray(through point: NSPoint) -> (origin: SIMD3<Float>, direction: SIMD3<Float>)? {
+        camera.ray(through: point, in: bounds.size)
+    }
+
+    func project(_ worldPoint: SIMD3<Float>) -> NSPoint? {
+        camera.project(worldPoint, in: bounds.size)
+    }
+
+    func snapshot(saveToHDR: Bool, completion: @escaping (NSImage?) -> Void) {
+        guard let context = MetalRenderContext.shared else {
+            completion(nil)
+            return
+        }
+        let size = bounds.size.width > 0 && bounds.size.height > 0 ? bounds.size : CubeTheme.windowSize
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        let image = context.renderSnapshot(
+            root: sceneRoot,
+            camera: camera,
+            pointSize: size,
+            scaleFactor: scale,
+            clearColor: environment.clearNSColor,
+            studioLightBoost: environment.studioLightBoost,
+            beforeRender: { [weak self] commandBuffer in
+                guard let self, self.collectible != nil else { return }
+                self.drawCollectibleFrame(
+                    at: ProcessInfo.processInfo.systemUptime,
+                    reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                    commandBuffer: commandBuffer
+                )
+            }
+        )
+        completion(image)
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -259,24 +375,25 @@ final class CubeView: ARView {
             let group = model.configuration.group(for: face)
             let artwork = CubeTheme.FaceArtwork(group: group, websiteIconRevision: WebsiteIconCache.shared.revision)
             guard faceArtwork[face] != artwork, let panel = panels[face] else { continue }
-            do {
-                var material = UnlitMaterial(applyPostProcessToneMap: false)
-                if artwork.isEmpty {
-                    material.color = .init(tint: .clear)
-                } else {
-                    guard let image = CubeTheme.faceImage(group: group, ordinal: ordinal,
-                                                         appearance: model.configuration.appearance) else { continue }
-                    let texture = try TextureResource(image: image, options: .init(semantic: .color))
-                    material.color = .init(tint: .white, texture: .init(texture))
-                }
-                material.blending = .transparent(opacity: .init(floatLiteral: 1))
-                material.faceCulling = .back
-                material.writesDepth = false
-                material.readsDepth = collectible == nil
-                panel.model?.materials = [material]
-                panel.components.set(OpacityComponent(opacity: isHovered ? 1 : 0))
-                faceArtwork[face] = artwork
-            } catch { model.report(error) }
+            var material = MetalMaterial(
+                kind: .unlit,
+                texture: nil,
+                tint: .clear,
+                opacity: 1.0,
+                faceCulling: .back,
+                readsDepth: collectible == nil,
+                writesDepth: false
+            )
+            if !artwork.isEmpty {
+                guard let image = CubeTheme.faceImage(group: group, ordinal: ordinal,
+                                                      appearance: model.configuration.appearance),
+                      let texture = MetalRenderContext.shared?.makeTexture(from: image, srgb: true) else { continue }
+                material.texture = texture
+                material.tint = .white
+            }
+            panel.material = material
+            panel.opacity = isHovered ? 1 : 0
+            faceArtwork[face] = artwork
         }
     }
 
@@ -332,6 +449,7 @@ final class CubeView: ARView {
             disposeCollectible(clearingFailure: presentation == nil)
         }
         requestRendering()
+        syncDisplayLinkCadence()
         updateContinuousAnimationActivity()
     }
 
@@ -351,7 +469,7 @@ final class CubeView: ARView {
         failedCollectiblePresentation = nil
         if collectible == nil {
             do {
-                let shell = try collectibleShellFactory(collectibleSortGroup)
+                let shell = try collectibleShellFactory(.postPass)
                 cube.addChild(shell.entity)
                 collectible = shell
             } catch {
@@ -370,9 +488,7 @@ final class CubeView: ARView {
         if presentation.theme != .arcOverdrive {
             collectibleContact = nil
         }
-        cube.findEntity(named: "cube-aura")?.isEnabled = false
-        keyLight.isEnabled = false
-        fillLight.isEnabled = false
+        cube.findNode(named: "cube-aura")?.isEnabled = false
         setPanelsCollectibleOrdering(enabled: true)
         drawCollectibleFrame(
             at: ProcessInfo.processInfo.systemUptime,
@@ -395,28 +511,24 @@ final class CubeView: ARView {
             if failedCollectiblePresentation != nil, appliedAppearance != model.displayedAppearance {
                 applyClassicAppearance(model.displayedAppearance)
             }
-            cube.findEntity(named: "cube-aura")?.isEnabled = true
-            keyLight.isEnabled = true
-            fillLight.isEnabled = true
+            cube.findNode(named: "cube-aura")?.isEnabled = true
             setPanelsCollectibleOrdering(enabled: false)
         }
     }
 
     private func setPanelsCollectibleOrdering(enabled: Bool) {
         for panel in panels.values {
-            if enabled {
-                panel.components.set(ModelSortGroupComponent(group: .planarUIAlwaysInFront, order: 0))
-            } else {
-                panel.components.remove(ModelSortGroupComponent.self)
-            }
-            if var material = panel.model?.materials.first as? UnlitMaterial {
-                material.readsDepth = !enabled
-                panel.model?.materials = [material]
-            }
+            panel.sortPass = enabled ? .planarUI : .postPass
+            panel.sortOrder = enabled ? 0 : 80
+            panel.material?.readsDepth = !enabled
         }
     }
 
-    private func drawCollectibleFrame(at now: TimeInterval, reducedMotion: Bool) {
+    private func drawCollectibleFrame(
+        at now: TimeInterval,
+        reducedMotion: Bool,
+        commandBuffer: MTLCommandBuffer? = nil
+    ) {
         guard let collectible, let presentation = appliedCollectiblePresentation ?? effectiveActiveCollectiblePresentation else { return }
         let phase = presentation.phase(at: now, reducedMotion: reducedMotion)
         let effectiveTime: Float = reducedMotion ? 0 : collectibleTime
@@ -427,7 +539,8 @@ final class CubeView: ARView {
                 time: effectiveTime,
                 orientation: cube.orientation,
                 hovered: isHovered,
-                contact: presentation.theme == .arcOverdrive ? collectibleContact : nil
+                contact: presentation.theme == .arcOverdrive ? collectibleContact : nil,
+                commandBuffer: commandBuffer
             )
         } catch {
             failedCollectiblePresentation = presentation
@@ -436,7 +549,11 @@ final class CubeView: ARView {
         }
     }
 
-    func advanceAnimations(deltaTime: TimeInterval, reducedMotion: Bool) {
+    func advanceAnimations(
+        deltaTime: TimeInterval,
+        reducedMotion: Bool,
+        commandBuffer: MTLCommandBuffer? = nil
+    ) {
         guard window?.isVisible == true else { lightElapsed = 0; return }
         guard deltaTime.isFinite, deltaTime > 0 else { return }
         lightElapsed += min(deltaTime, 0.1)
@@ -465,7 +582,7 @@ final class CubeView: ARView {
                 let hadContact = collectibleContact != nil
                 let previousSubmissions = collectible.submissions
                 collectibleContact = nil
-                drawCollectibleFrame(at: now, reducedMotion: reducedMotion)
+                drawCollectibleFrame(at: now, reducedMotion: reducedMotion, commandBuffer: commandBuffer)
                 if hadContact || collectible.submissions != previousSubmissions {
                     preparedFrames = 2
                     lightElapsed = 0
@@ -475,9 +592,11 @@ final class CubeView: ARView {
             staticFrameRequested()
             return
         }
+        syncDisplayLinkCadence(mode: mode)
         updateContinuousAnimationActivity(interactive: mode == .interactive)
         let interval = mode == .suspended ? 1.0 / 30 : mode.animationInterval
-        guard lightElapsed >= interval else { return }
+        // Allow small CVDisplayLink jitter (~10%) so 15fps callbacks don't skip alternate ticks.
+        guard lightElapsed >= interval * 0.9 else { return }
         let paused = presentationTransitionActive || isHovered || leftTracker.origin != nil || rightTracker.origin != nil ||
             !model.configuration.autoRotatesWhenIdle || (idlePowerSavingEnabled && !isHovered) || reducedMotion
         cube.orientation = idleRotation.advance(from: cube.orientation, deltaTime: lightElapsed, paused: paused)
@@ -496,7 +615,7 @@ final class CubeView: ARView {
             } else {
                 collectibleContact = nil
             }
-            drawCollectibleFrame(at: now, reducedMotion: reducedMotion)
+            drawCollectibleFrame(at: now, reducedMotion: reducedMotion, commandBuffer: commandBuffer)
         } else {
             aura.advance(deltaTime: presentationTransitionActive ? 0 : lightElapsed, hovered: isHovered, reducedMotion: reducedMotion)
             if slimeEnabled && !presentationTransitionActive {
@@ -523,13 +642,14 @@ final class CubeView: ARView {
         requestRendering()
         isHovered = hovered
         if !hovered { updateSlimePointer(atWindowPoint: nil) }
-        for panel in panels.values { panel.components.set(OpacityComponent(opacity: hovered ? 1 : 0)) }
+        for panel in panels.values { panel.opacity = hovered ? 1 : 0 }
         if collectible != nil {
             drawCollectibleFrame(
                 at: ProcessInfo.processInfo.systemUptime,
                 reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             )
         }
+        syncDisplayLinkCadence()
     }
 
     func updateSlimePointer(atWindowPoint point: NSPoint?) {
@@ -576,7 +696,27 @@ final class CubeView: ARView {
     func containsCube(atWindowPoint point: NSPoint) -> Bool {
         if leftTracker.origin != nil || rightTracker.origin != nil { return true }
         let local = convert(point, from: nil)
-        return bounds.contains(local) && !hitTest(local, query: .nearest).isEmpty
+        guard bounds.contains(local), let ray = ray(through: local) else { return false }
+        let origin = cube.convert(position: ray.origin, from: nil)
+        let direction = cube.convert(direction: ray.direction, from: nil)
+        return Self.rayIntersectsUnitBox(origin: origin, direction: direction)
+    }
+
+    private static func rayIntersectsUnitBox(origin: SIMD3<Float>, direction: SIMD3<Float>) -> Bool {
+        var entry = -Float.infinity
+        var exit = Float.infinity
+        for axis in 0..<3 {
+            if abs(direction[axis]) < 1e-7 {
+                guard abs(origin[axis]) <= 0.5 else { return false }
+                continue
+            }
+            let a = (-0.5 - origin[axis]) / direction[axis]
+            let b = (0.5 - origin[axis]) / direction[axis]
+            entry = max(entry, min(a, b))
+            exit = min(exit, max(a, b))
+            guard entry <= exit else { return false }
+        }
+        return exit >= 0
     }
 
     private func pointer(_ event: NSEvent) -> SIMD2<Float> {

@@ -1,8 +1,8 @@
 import AppKit
 import CubeCore
 import ImageIO
-import RealityKit
 import Testing
+import simd
 import UniformTypeIdentifiers
 @testable import TCube
 
@@ -38,16 +38,9 @@ struct ReadmeThemePreviewTests {
         let output = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent(".build/readme-theme-previews", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        let context = try #require(CGContext(data: nil, width: 128, height: 64,
-            bitsPerComponent: 8, bytesPerRow: 128 * 4, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.setFillColor(CGColor(red: 0.88, green: 0.94, blue: 1, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: 128, height: 64))
-        let environmentImage = try #require(context.makeImage())
-        view.environment.lighting.resource = try await EnvironmentResource(equirectangular: environmentImage)
         // Broad, cool studio illumination reveals the unchanged glass shell on dark pages.
         // Keep it out of the runtime app and retain a fully transparent canvas.
-        view.environment.lighting.intensityExponent = 6
+        view.environment.studioLightBoost = 1.0
         func capture() async throws -> CGImage {
             let image: NSImage? = await withCheckedContinuation { continuation in
                 view.snapshot(saveToHDR: false) { continuation.resume(returning: $0) }

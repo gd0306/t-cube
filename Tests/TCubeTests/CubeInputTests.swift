@@ -2,7 +2,6 @@ import AppKit
 import CubeCore
 import Testing
 import simd
-import RealityKit
 @testable import TCube
 
 @MainActor
@@ -79,11 +78,11 @@ struct CubeInputTests {
         let (view, _, _, _, directory) = try fixture()
         defer { try? FileManager.default.removeItem(at: directory) }
         let front = try #require(view.cube.findEntity(named: "front"))
-        #expect(front.components[OpacityComponent.self]?.opacity == 0)
+        #expect(front.opacity == 0)
         view.setHovered(true)
-        #expect(front.components[OpacityComponent.self]?.opacity == 1)
+        #expect(front.opacity == 1)
         view.setHovered(false)
-        #expect(front.components[OpacityComponent.self]?.opacity == 0)
+        #expect(front.opacity == 0)
     }
 
     @Test func nativeHitTestingRoutesPointerEventsToTheCubeInputHandler() throws {

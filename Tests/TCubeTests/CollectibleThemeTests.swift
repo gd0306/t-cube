@@ -1,6 +1,5 @@
 import AppKit
 import CubeCore
-import RealityKit
 import Testing
 import simd
 @testable import TCube
@@ -281,7 +280,7 @@ struct CollectibleThemeTests {
 
         // Launcher panels remain on top and enabled on hover.
         let frontPanel = try #require(view.cube.findEntity(named: "front"))
-        #expect(frontPanel.components[OpacityComponent.self]?.opacity == 1)
+        #expect(frontPanel.opacity == 1)
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["TCUBE_RENDER_PREVIEWS"] == "1"))
@@ -534,12 +533,12 @@ struct CollectibleThemeTests {
         var factoryAttempts = 0
         var shouldFailFactory = true
         var reportedErrors: [Error] = []
-        view.collectibleShellFactory = { sortGroup in
+        view.collectibleShellFactory = { sortPass in
             factoryAttempts += 1
             if shouldFailFactory {
                 throw CollectibleShaderError.metalUnavailable
             }
-            return try CollectibleShell(sortGroup: sortGroup)
+            return try CollectibleShell(sortPass: sortPass)
         }
         view.errorReporter = { error in
             reportedErrors.append(error)
@@ -569,7 +568,7 @@ struct CollectibleThemeTests {
         #expect(view.alphaValue == 1)
         #expect(view.cube.findEntity(named: "cube-aura")?.isEnabled == true)
         let frontPanel = try #require(view.cube.findEntity(named: "front"))
-        #expect(frontPanel.components[ModelSortGroupComponent.self] == nil)
+        #expect(frontPanel.sortPass != .planarUI)
         #expect(!view.requiresContinuousRendering)
 
         // Repeated animation ticks, appearance refreshes, and materialization checks must NOT retry or spam errors.
@@ -583,7 +582,7 @@ struct CollectibleThemeTests {
         #expect(reportedErrors.count == 1)
         #expect(view.collectible == nil)
         #expect(view.cube.findEntity(named: "cube-aura")?.isEnabled == true)
-        #expect(frontPanel.components[ModelSortGroupComponent.self] == nil)
+        #expect(frontPanel.sortPass != .planarUI)
 
         // Switching directly to a different presentation attempts materialization once for that new presentation.
         let secondPresentation = ActiveCollectiblePresentation(theme: .astralPrism, awakeningStart: now + 1, isPreview: true)
@@ -613,7 +612,7 @@ struct CollectibleThemeTests {
         #expect(view.appliedCollectiblePresentation == firstPresentation)
         #expect(view.failedCollectiblePresentation == nil)
         #expect(view.cube.findEntity(named: "cube-aura")?.isEnabled == false)
-        #expect(frontPanel.components[ModelSortGroupComponent.self] != nil)
+        #expect(frontPanel.sortPass == .planarUI)
 
         // Verify CubeSurfaceView integration also keeps classic fallback visible and un-hidden when materialization fails.
         shouldFailFactory = true
@@ -693,6 +692,15 @@ struct CollectibleThemeTests {
             view.advanceAnimations(deltaTime: 1.0 / 30.0, reducedMotion: false)
         }
         #expect(view.collectibleTime > beforeTime)
+        #expect(view.preferredFramesPerSecond == 15)
+        #expect(!view.isPaused)
+
+        view.setHovered(true)
+        view.advanceAnimations(deltaTime: 1.0 / 30.0, reducedMotion: false)
+        #expect(view.preferredFramesPerSecond == 30)
+
+        view.suspendAnimationUpdates()
+        #expect(view.isPaused)
     }
 
     @Test func expandedFaceThemeStyleCoversAllNineteenThemesAndAnimatedTiers() {
@@ -705,7 +713,7 @@ struct CollectibleThemeTests {
         }
     }
 
-    private func descendantCount(of entity: Entity) -> Int {
-        entity.children.reduce(0) { $0 + 1 + descendantCount(of: $1) }
+    private func descendantCount(of node: MetalSceneNode) -> Int {
+        node.children.reduce(0) { $0 + 1 + descendantCount(of: $1) }
     }
 }

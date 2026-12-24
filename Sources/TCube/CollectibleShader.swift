@@ -1,6 +1,5 @@
 import Foundation
 import Metal
-import RealityKit
 import simd
 
 struct CollectibleShaderUniforms {
@@ -35,39 +34,39 @@ final class CollectibleShader {
     private let device: MTLDevice
     private let commandQueue: MTLCommandQueue
     private let pipeline: MTLComputePipelineState
-    private let lowLevelTexture: LowLevelTexture
-    let textureResource: TextureResource
+    private let outputTexture: MTLTexture
+    let texture: MetalTexture
 
     init() throws {
-        guard let device = MTLCreateSystemDefaultDevice(),
-              let commandQueue = device.makeCommandQueue() else {
+        guard let context = MetalRenderContext.shared else {
             throw CollectibleShaderError.metalUnavailable
         }
-        self.device = device
-        self.commandQueue = commandQueue
-        self.pipeline = try Self.sharedPipeline(for: device)
+        self.device = context.device
+        self.commandQueue = context.commandQueue
+        self.pipeline = try Self.sharedPipeline(for: context.device)
 
-        let descriptor = LowLevelTexture.Descriptor(
-            textureType: .type2D,
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba8Unorm,
             width: Self.atlasWidth,
             height: Self.atlasHeight,
-            depth: 1,
-            mipmapLevelCount: 1,
-            arrayLength: 1,
-            textureUsage: [.shaderRead, .shaderWrite]
+            mipmapped: false
         )
-        self.lowLevelTexture = try LowLevelTexture(descriptor: descriptor)
-        self.textureResource = try TextureResource(from: lowLevelTexture)
+        descriptor.usage = [.shaderRead, .shaderWrite]
+        descriptor.storageMode = .private
+        guard let texture = context.device.makeTexture(descriptor: descriptor) else {
+            throw CollectibleShaderError.metalUnavailable
+        }
+        self.outputTexture = texture
+        self.texture = MetalTexture(mtlTexture: texture, isPremultiplied: false, isEncodedSRGB: false)
     }
 
-    func encode(uniforms: CollectibleShaderUniforms) throws {
-        guard let commandBuffer = commandQueue.makeCommandBuffer(),
+    func encode(uniforms: CollectibleShaderUniforms, into externalCommandBuffer: MTLCommandBuffer? = nil) throws {
+        let ownBuffer = externalCommandBuffer == nil
+        guard let commandBuffer = externalCommandBuffer ?? commandQueue.makeCommandBuffer(),
               let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw CollectibleShaderError.metalUnavailable
         }
         var copy = uniforms
-        let outputTexture = lowLevelTexture.replace(using: commandBuffer)
         encoder.setComputePipelineState(pipeline)
         encoder.setTexture(outputTexture, index: 0)
         encoder.setBytes(&copy, length: MemoryLayout<CollectibleShaderUniforms>.stride, index: 0)
@@ -80,7 +79,9 @@ final class CollectibleShader {
         )
         encoder.dispatchThreadgroups(threadgroups, threadsPerThreadgroup: threadgroup)
         encoder.endEncoding()
-        commandBuffer.commit()
+        if ownBuffer {
+            commandBuffer.commit()
+        }
     }
 
     private static func sharedPipeline(for device: MTLDevice) throws -> MTLComputePipelineState {

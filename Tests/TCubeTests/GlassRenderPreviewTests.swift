@@ -1,5 +1,4 @@
 import AppKit
-import RealityKit
 import CubeCore
 import Testing
 import simd
@@ -136,9 +135,9 @@ struct GlassRenderPreviewTests {
         try #require(lightBitmap.representation(using: .png, properties: [:])).write(to: output.appendingPathComponent("soft-body-idle-light.png"))
 
         view.environment.background = .color(galleryBackground)
-        let flow = try #require(view.cube.findEntity(named: "glass-flow") as? ModelEntity)
-        let startingMaterial = try #require(flow.model?.materials.first as? UnlitMaterial)
-        let startingPhase = startingMaterial.textureCoordinateTransform.offset.x
+        let flow = try #require(view.cube.findEntity(named: "glass-flow"))
+        let startingMaterial = try #require(flow.material)
+        let startingPhase = startingMaterial.uvOffset.x
         let pose = view.cube.orientation
         // APNG preserves the shell's partial alpha, unlike GIF's binary transparency.
         let motionURL = output.appendingPathComponent("soft-body-motion.png")
@@ -159,8 +158,8 @@ struct GlassRenderPreviewTests {
         }
         #expect(CGImageDestinationFinalize(destination))
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            let endingMaterial = try #require(flow.model?.materials.first as? UnlitMaterial)
-            #expect(abs(endingMaterial.textureCoordinateTransform.offset.x - startingPhase) > 0.005, "The visible scene must actually advance the light")
+            let endingMaterial = try #require(flow.material)
+            #expect(abs(endingMaterial.uvOffset.x - startingPhase) > 0.005, "The visible scene must actually advance the light")
         }
         #expect(abs(simd_dot(pose.vector, view.cube.orientation.vector)) > 0.99999, "Light animation must not move the user's chosen pose")
 

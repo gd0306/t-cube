@@ -1,5 +1,4 @@
 import AppKit
-import RealityKit
 import CubeCore
 import Testing
 import simd
@@ -21,22 +20,22 @@ struct SlimeInteractionTests {
         let view = CubeView(model: model)
         model.onAppearanceChange = { [weak view] in view?.refreshAppearance() }
         model.onChange = { [weak view] in view?.refreshTextures() }
-        let shell = try #require(view.cube.findEntity(named: "glass-shell") as? ModelEntity)
-        #expect(shell.model?.mesh.lowLevelMesh != nil)
+        let shell = try #require(view.cube.findEntity(named: "glass-shell"))
+        #expect(shell.mesh?.isDynamic == true)
         #expect(model.displayedAppearance.surfaceStyle == .iridescent)
         model.advanceTheme()
-        #expect(shell.model?.mesh.lowLevelMesh != nil)
+        #expect(shell.mesh?.isDynamic == true)
         #expect(view.cube.findEntity(named: "slime-gel")?.isEnabled == true)
         #expect(model.displayedAppearance.surfaceStyle == .aurora)
         model.change { $0.appearance.material = .glass }
-        #expect(shell.model?.mesh.lowLevelMesh == nil)
+        #expect(shell.mesh?.isDynamic != true)
         #expect(model.activeTheme == .auroraFlow)
         #expect(model.displayedAppearance.primaryHex == CubeThemePreset.auroraFlow.primaryHex)
         model.change { $0.appearance.material = .slime }
         #expect(model.activeTheme == .auroraFlow)
         #expect(try store.load().appearance == configuration.appearance)
         model.change { $0.themeCycle.isEnabled = false }
-        #expect(shell.model?.mesh.lowLevelMesh != nil)
+        #expect(shell.mesh?.isDynamic == true)
         #expect(model.displayedAppearance.material == .slime)
         #expect(model.displayedAppearance.surfaceStyle == .moonstone)
         #expect(try store.load().appearance == configuration.appearance)
@@ -52,19 +51,19 @@ struct SlimeInteractionTests {
         defer { window.orderOut(nil); try? FileManager.default.removeItem(at: directory) }
         window.contentView = surface
         window.orderFrontRegardless()
-        let shell = try #require(view.cube.findEntity(named: "glass-shell") as? ModelEntity)
+        let shell = try #require(view.cube.findEntity(named: "glass-shell"))
         let initial = try positions(of: shell)
         let event = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 165, y: 160), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
         surface.input.mouseMoved(with: event)
         for _ in 0..<20 { view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false) }
         #expect(try positions(of: shell) == initial, "Default glass must keep its original rigid surface")
-        #expect(shell.model?.mesh.lowLevelMesh == nil, "Ordinary themes must not allocate a deforming mesh")
+        #expect(shell.mesh?.isDynamic != true, "Ordinary themes must not allocate a deforming mesh")
         #expect(view.cube.findEntity(named: "slime-gel")?.isEnabled != true)
         model.change { $0.appearance.material = .slime }
         view.refreshAppearance()
         let restingSlime = try positions(of: shell)
         for _ in 0..<20 { view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false) }
-        #expect(shell.model?.mesh.lowLevelMesh != nil)
+        #expect(shell.mesh?.isDynamic == true)
         #expect(view.cube.findEntity(named: "slime-gel")?.isEnabled == true)
         #expect(zip(restingSlime, try positions(of: shell)).contains { simd_distance($0, $1) > 0.04 })
         for style in [CubeSurfaceStyle.clear, .iridescent, .moonstone, .aurora] {
@@ -73,7 +72,7 @@ struct SlimeInteractionTests {
             surface.input.mouseMoved(with: event)
             for _ in 0..<20 { view.advanceAnimations(deltaTime: 1.0 / 30, reducedMotion: false) }
             #expect(try positions(of: shell) == initial)
-            #expect(shell.model?.mesh.lowLevelMesh == nil)
+            #expect(shell.mesh?.isDynamic != true)
             #expect(view.cube.findEntity(named: "slime-gel")?.isEnabled != true)
         }
         model.change { $0.appearance.material = .slime }
@@ -96,11 +95,11 @@ struct SlimeInteractionTests {
         defer { window.orderOut(nil); try? FileManager.default.removeItem(at: directory) }
         window.contentView = surface
         window.orderFrontRegardless()
-        let shell = try #require(view.cube.findEntity(named: "glass-shell") as? ModelEntity)
+        let shell = try #require(view.cube.findEntity(named: "glass-shell"))
         let initial = try positions(of: shell)
         let frame = window.frame
         let pose = view.cube.orientation
-        let front = try #require(view.cube.findEntity(named: "front") as? ModelEntity)
+        let front = try #require(view.cube.findEntity(named: "front"))
         let icons = try positions(of: front)
         let event = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 165, y: 160), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
         surface.input.mouseMoved(with: event)
@@ -127,18 +126,8 @@ struct SlimeInteractionTests {
         #expect(try Data(contentsOf: store.url) == saved)
     }
 
-    private func positions(of entity: ModelEntity) throws -> [SIMD3<Float>] {
-        let mesh = try #require(entity.model?.mesh)
-        if let lowLevel = mesh.lowLevelMesh {
-            var result: [SIMD3<Float>] = []
-            lowLevel.withUnsafeBytes(bufferIndex: 0) { bytes in
-                let stride = lowLevel.descriptor.vertexLayouts[0].bufferStride
-                for index in 0..<lowLevel.vertexCapacity {
-                    result.append(bytes.load(fromByteOffset: index * stride, as: SIMD3<Float>.self))
-                }
-            }
-            return result
-        }
-        return mesh.contents.models.flatMap { $0.parts.flatMap { Array($0.positions) } }
+    private func positions(of node: MetalSceneNode) throws -> [SIMD3<Float>] {
+        let mesh = try #require(node.mesh)
+        return mesh.readPositions()
     }
 }

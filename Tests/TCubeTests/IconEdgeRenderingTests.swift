@@ -1,7 +1,6 @@
 import AppKit
 import CubeCore
 import ImageIO
-import RealityKit
 import Testing
 import simd
 @testable import TCube
@@ -31,14 +30,17 @@ struct IconEdgeRenderingTests {
         }
         let image = try #require(synthetic.cgImage(forProposedRect: nil, context: nil, hints: nil))
         let prepared = try #require(IconTexture.preparedImage(from: image))
-        let front = try #require(view.cube.findEntity(named: "front") as? ModelEntity)
-        var material = UnlitMaterial(applyPostProcessToneMap: false)
-        let texture = try await TextureResource(image: prepared, options: .init(semantic: .color))
-        material.color = .init(tint: .white, texture: .init(texture))
-        material.blending = .transparent(opacity: .init(floatLiteral: 1))
-        material.faceCulling = .back
-        material.writesDepth = false
-        front.model?.materials = [material]
+        let front = try #require(view.cube.findEntity(named: "front"))
+        let texture = try #require(MetalRenderContext.shared?.makeTexture(from: prepared, srgb: true))
+        front.material = MetalMaterial(
+            kind: .unlit,
+            texture: texture,
+            tint: .white,
+            opacity: 1.0,
+            faceCulling: .back,
+            readsDepth: true,
+            writesDepth: false
+        )
         window.orderFrontRegardless()
         try await Task.sleep(for: .milliseconds(400))
         let snapshot: NSImage? = await withCheckedContinuation { continuation in
