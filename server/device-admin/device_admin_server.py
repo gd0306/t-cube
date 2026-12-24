@@ -1071,12 +1071,8 @@ class DeviceAdminStore:
 
                 cur.execute(
                     """
-                    INSERT INTO mascot_assignments (device_id, pack_id, assigned_at, note)
+                    INSERT OR REPLACE INTO mascot_assignments (device_id, pack_id, assigned_at, note)
                     VALUES (?, ?, ?, ?)
-                    ON CONFLICT(device_id) DO UPDATE SET
-                        pack_id = excluded.pack_id,
-                        assigned_at = excluded.assigned_at,
-                        note = excluded.note
                     """,
                     (device_id, pack_id, now, note),
                 )
