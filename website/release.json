@@ -1,31 +1,31 @@
 {
-  "version": "0.31.1",
-  "publishedAt": "2026-12-23T16:07:45Z",
-  "refreshedAt": "2026-12-23T16:09:00+00:00",
+  "version": "0.31.2",
+  "publishedAt": "2026-12-24T10:39:35Z",
+  "refreshedAt": "2026-12-24T10:42:00+00:00",
   "assets": [
     {
-      "name": "T-Cube-0.31.1-macos-arm64.dmg",
-      "url": "https://download.gd306.cn/t-cube/0.31.1/T-Cube-0.31.1-macos-arm64.dmg",
-      "size": 9126581,
-      "sha256": "9b997c875f83689df3f16b85207ec98b881665cc780d45446fc436727966312d"
+      "name": "T-Cube-0.31.2-macos-arm64.dmg",
+      "url": "https://download.gd306.cn/t-cube/0.31.2/T-Cube-0.31.2-macos-arm64.dmg",
+      "size": 9138486,
+      "sha256": "85faf24332c6bb3788f54958d59c91ee4e320cef9d598b2dc185b02993038af2"
     },
     {
-      "name": "T-Cube-0.31.1-windows-x64-setup.exe",
-      "url": "https://download.gd306.cn/t-cube/0.31.1/T-Cube-0.31.1-windows-x64-setup.exe",
-      "size": 133693260,
-      "sha256": "1cbfae040388fe14f3ad09cc90d01f99adef2be211743cf8d10638e6edf09985"
+      "name": "T-Cube-0.31.2-windows-x64-setup.exe",
+      "url": "https://download.gd306.cn/t-cube/0.31.2/T-Cube-0.31.2-windows-x64-setup.exe",
+      "size": 133693264,
+      "sha256": "05160870e2e98f0615967fc5e9adb8225ea7514e36e784a393b259375021603e"
     },
     {
       "name": "SHA256SUMS.txt",
-      "url": "https://download.gd306.cn/t-cube/0.31.1/SHA256SUMS.txt",
+      "url": "https://download.gd306.cn/t-cube/0.31.2/SHA256SUMS.txt",
       "size": 198,
-      "sha256": "dd0be44a83be306f2cff888d4ffb8ef25494269efb27ce497d69bd850ea4fefe"
+      "sha256": "d176b7b70e289e1df97ab443a50a7d9eff92141ced7c3d807aaabae4aee1c2b6"
     },
     {
       "name": "SOURCE_COMMIT.txt",
-      "url": "https://download.gd306.cn/t-cube/0.31.1/SOURCE_COMMIT.txt",
+      "url": "https://download.gd306.cn/t-cube/0.31.2/SOURCE_COMMIT.txt",
       "size": 41,
-      "sha256": "36a98102f3d02509f0a0d57af7ce8cfd44940d3adf54050e2cf78b40af1f6408"
+      "sha256": "4d4a7550a35be07b0118db17d044e59a2bd1ccfffd7ca510a446f11b65bb2b47"
     }
   ]
 }

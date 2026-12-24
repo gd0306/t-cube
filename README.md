@@ -15,7 +15,7 @@
   <a href="https://github.com/gd0306/t-cube/actions/workflows/windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/gd0306/t-cube/windows.yml?branch=master&label=Windows%20CI&logo=githubactions&logoColor=white" alt="Windows CI status (master)"></a>
   <a href="https://developer.apple.com/macos/"><img src="https://img.shields.io/badge/macOS-15%2B%20%7C%20Swift%206-FF5722.svg?logo=apple&logoColor=white" alt="macOS 15+"></a>
   <a href="https://www.microsoft.com/windows/"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4.svg?logo=windows&logoColor=white" alt="Windows 10/11"></a>
-  <a href="https://developer.apple.com/augmented-reality/realitykit/"><img src="https://img.shields.io/badge/Rendering-RealityKit%20%2F%20Three.js-8A2BE2.svg" alt="RealityKit & Three.js"></a>
+  <a href="https://developer.apple.com/metal/"><img src="https://img.shields.io/badge/Rendering-Metal%20%2F%20Three.js-8A2BE2.svg" alt="Metal & Three.js"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0"></a>
   <a href="https://github.com/gd0306/t-cube/stargazers"><img src="https://img.shields.io/github/stars/gd0306/t-cube?style=flat&color=3388ff" alt="Stars"></a>
 </p>
@@ -32,16 +32,16 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.31.1` | [T-Cube-0.31.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.31.1/T-Cube-0.31.1-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.31.1` | [T-Cube-0.31.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.31.1/T-Cube-0.31.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
+| **macOS** | `0.31.2` | [T-Cube-0.31.2-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.31.2/T-Cube-0.31.2-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.31.2` | [T-Cube-0.31.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.31.2/T-Cube-0.31.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - `0.31.1` delivers **cross-platform non-power-saving CPU/GPU optimizations** with zero visual regression: lowers passive collectible idle animation cadence to `15fps` on both macOS and Windows while preserving `30fps` hover, interaction, and awakening responsiveness; eliminates per-frame RealityKit `OpacityComponent` writes, idle high-priority QoS assertions, unused audio reverb, and redundant real-time lights on macOS; and removes non-hovered DOM reflows and 80ms full-config JSON polling on Windows. Includes all `0.31.0` **Voice Mode** and **Release What's New Guide** capabilities (hold primary click ~0.42s to speak hands-free, `Enter` to run, `Esc` to cancel, local clipboard intent prediction pills, native Apple Speech on macOS, and on-demand offline `sherpa-onnx` streaming on Windows).
+> - `0.31.2` migrates the macOS 3D desktop cube renderer from RealityKit (`ARView`/`CoreRE`) to a **native single-pass 4x MSAA Metal (`MTKView`) engine** with full `.bgra8Unorm_srgb` + `Display P3` desktop visual parity: cuts non-power-saving continuous idle rotation CPU usage on Apple Silicon from **~22%–30% down to ~4%–5%** (>80% reduction) and memory from **~148 MB to ~91 MB** while preserving classic glass, deformable slime, zero-fringe launcher icons, and all 19 collectible themes. Rebuilt and verified on both macOS and Windows from the same commit, including all `0.31.1` low-power tuning and `0.31.0` **Voice Mode** + **Release What's New Guide** capabilities.
 > - The three starter draws are granted once per device. Reinstalling does not grant them again.
 > - When you launch Analyze Log or Incident Brief from a cube slot, review the text and remove secrets before sending it to your model.
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.1).
-> - macOS (`0.29.0`–`0.31.0`) and Windows (`0.30.1`–`0.31.0`) users can update directly inside the app (**Settings → Startup & Updates → Check for Updates**). Windows users on `0.29.0` or `0.30.0` should install `0.31.1` once manually to switch to the zero-console direct NSIS updater; quit T-Cube first and your existing settings and collectibles are preserved. Applying an AI work face replaces the selected face name and its four slots after confirmation.
-> - See the [release verification record](docs/verification/2026-12-23-0.31.1-release.md).
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.2).
+> - macOS (`0.29.0`–`0.31.1`) and Windows (`0.30.1`–`0.31.1`) users can update directly inside the app (**Settings → Startup & Updates → Check for Updates**). Windows users on `0.29.0` or `0.30.0` should install `0.31.2` once manually to switch to the zero-console direct NSIS updater; quit T-Cube first and your existing settings and collectibles are preserved. Applying an AI work face replaces the selected face name and its four slots after confirmation.
+> - See the [release verification record](docs/verification/2026-12-24-0.31.2-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - Quit any running T-Cube instance before upgrading; your configuration is automatically preserved.
@@ -95,7 +95,7 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 <details>
 <summary><strong>Preview five-tier sci-fi collectible themes (R → SP)</strong></summary>
 <p align="center">
-  <strong>macOS (RealityKit + Metal)</strong><br>
+  <strong>macOS (Native Metal)</strong><br>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/collectibles/macos-5-tiers-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/collectibles/macos-5-tiers-light.png">
@@ -132,11 +132,11 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 
 ### 🧊 3D Aesthetics & Material Physics
 - **Frosted Settings**: Sidebar navigation and immediate appearance saving, with a page-scoped default reset. macOS uses native frosted backgrounds; Windows 11 22H2+ uses Acrylic, while older Windows versions and reduced-transparency/high-contrast modes use solid fallbacks. Windows also has a blue/cyan cube tray icon.
-- **Clear Glass & Slime Materials**: Soft corners, shallow curved faces, and subtle reflections. The macOS 3D cube body uses RealityKit physically based materials; its expanded four-icon panel uses native Clear Liquid Glass on macOS 26+ (with frosted glass fallback on earlier supported systems). Switch to **Slime** material for an elastic jelly body that trails cursor motion and springs back gracefully.
+- **Clear Glass & Slime Materials**: Soft corners, shallow curved faces, and subtle reflections. The macOS 3D cube body uses a native single-pass 4x MSAA Metal renderer; its expanded four-icon panel uses native Clear Liquid Glass on macOS 26+ (with frosted glass fallback on earlier supported systems). Switch to **Slime** material for an elastic jelly body that trails cursor motion and springs back gracefully.
 - **Wandering Idle Rotation**: Slowly drifts through shifting 3D angles at rest. Hovering stops rotation instantly; leaving resumes it. Automatically paused when macOS "Reduce Motion" is enabled. Turn it off under **Appearance → Interaction & Animation → Auto-rotate when idle** on macOS or **Interaction & Placement → Rotate when idle** on Windows.
 - **Hover Zoom**: Smoothly expands when hovered (customizable from 1.1× to 4.0×) and snaps back to resting size when the pointer leaves.
 - **Theme Customization**: Nine theme presets, custom two-color gradients, and optional automatic theme cycling every 10 or 20 seconds with 0.4-second optical crossfades.
-- **Five-Tier Sci-Fi Collectibles & 4-Layer 3D Architecture**: Collect five sci-fi energy themes across **R** (`Quantum Frost` / `量子冰晶`), **SR** (`Fusion Core` / `聚变熔核`), **SSR** (`Arc Overdrive` / `雷霆超载`), **UR** (`Astral Prism` / `星穹棱镜`), and **SP** (`Event Horizon` / `视界奇点`). Both macOS (RealityKit + Metal) and Windows (Three.js WebGL2) assemble up to four 3D layers—an outer radial halo behind `SSR`/`UR`/`SP`, suspended 3D inner cores in `SR`/`SSR`/`UR`/`SP`, a pure-optical soft-glass translucent energy shell on all five tiers (preserving the rounded superellipsoid silhouette with continuous 3D Fresnel glow and studio sheen instead of harsh box edges), plus overflowing orbital rings, four floating wings (`SP`), and `22` / `42` / `72` particles (`SSR`/`UR`/`SP`) strictly bounded within radius `≤ 0.92` (`z = 3.45`, `FOV = 32°`) to prevent transparent-window clipping. Hovering dims the center so curved launcher icons stay crisp (while `Arc Overdrive` arcs track pointer contact), and Reduce Motion skips the `3.4`-second awakening animation straight to the hero pose.
+- **Five-Tier Sci-Fi Collectibles & 4-Layer 3D Architecture**: Collect five sci-fi energy themes across **R** (`Quantum Frost` / `量子冰晶`), **SR** (`Fusion Core` / `聚变熔核`), **SSR** (`Arc Overdrive` / `雷霆超载`), **UR** (`Astral Prism` / `星穹棱镜`), and **SP** (`Event Horizon` / `视界奇点`). Both macOS (native Metal) and Windows (Three.js WebGL2) assemble up to four 3D layers—an outer radial halo behind `SSR`/`UR`/`SP`, suspended 3D inner cores in `SR`/`SSR`/`UR`/`SP`, a pure-optical soft-glass translucent energy shell on all five tiers (preserving the rounded superellipsoid silhouette with continuous 3D Fresnel glow and studio sheen instead of harsh box edges), plus overflowing orbital rings, four floating wings (`SP`), and `22` / `42` / `72` particles (`SSR`/`UR`/`SP`) strictly bounded within radius `≤ 0.92` (`z = 3.45`, `FOV = 32°`) to prevent transparent-window clipping. Hovering dims the center so curved launcher icons stay crisp (while `Arc Overdrive` arcs track pointer contact), and Reduce Motion skips the `3.4`-second awakening animation straight to the hero pose.
 - **Collectible themes and Star-Dome draws**: Open **主题图鉴** in Appearance to preview all five tiers from `R` to `SP`. Your first three draws are included. **星穹祈愿** saves results before the animation. Equip an owned theme, replay its awakening or return to the classic look without losing your collection. An administrative collection reset grants one separate free draw, even at zero balance. A first batch of ten costs nine tickets. Syncing the same reset again does not renew the free draw.
 
 ### ⚡ Six-Face Multi-Type Launcher
@@ -250,7 +250,7 @@ open /Applications/T-Cube.app
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.31.1.dmg
+open build/T-Cube-0.31.2.dmg
 ```
 
 ### Windows (Electron + Three.js)
@@ -338,7 +338,7 @@ env TCUBE_RENDER_PREVIEWS=1 TCUBE_README_THEME_PREVIEWS=1 TCUBE_WEBSITE_PREVIEWS
 ```
 
 - `Sources/CubeCore`: Reusable data models, geometry, hit testing, rotation, theme engines, and collectible catalog/gacha persistence (framework-independent).
-- `Sources/TCube`: macOS application lifecycle, RealityKit 3D rendering (including the 4-layer `CollectibleShell` and Metal `CollectibleShader`), floating windows, display brightness bridges, and SwiftUI settings.
+- `Sources/TCube`: macOS application lifecycle, native Metal (`MTKView`) 3D rendering (including `MetalCubeRenderer`, the 4-layer `CollectibleShell`, and compute `CollectibleShader`), floating windows, display brightness bridges, and SwiftUI settings.
 - `windows/src/`: Reusable TypeScript logic in `core/`, the Electron main process in `main/`, the Win32 bridge in `native/`, and Three.js/widget/settings UI in `renderer/` (plus the offline 5-tier playground in `windows/scripts/theme-lab/`).
 
 Refer to [AGENTS.md](AGENTS.md) for contribution conventions, [the release checklist](docs/releasing.md) for delivery requirements, and [docs/verification/](docs/verification/) for test records and hardware validation boundaries.

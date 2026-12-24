@@ -432,8 +432,8 @@
     "en": "Transparent 3D launcher with shortcut icons following the cube’s curved faces"
   },
   "announcement": {
-    "zh": "✦ T-Cube v0.31.1 已发布 · 语音模式与双端低能耗优化",
-    "en": "✦ T-Cube v0.31.1 is live · Voice Mode & Low-Power Optimization"
+    "zh": "✦ T-Cube v0.31.2 已发布 · macOS 原生 Metal 引擎与低能耗优化",
+    "en": "✦ T-Cube v0.31.2 is live · Native Metal Engine & Low-Power Optimization"
   },
   "featuresBadge": {
     "zh": "核心特性",

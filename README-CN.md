@@ -15,7 +15,7 @@
   <a href="https://github.com/gd0306/t-cube/actions/workflows/windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/gd0306/t-cube/windows.yml?branch=master&label=Windows%20CI&logo=githubactions&logoColor=white" alt="Windows CI 状态（master）"></a>
   <a href="https://developer.apple.com/macos/"><img src="https://img.shields.io/badge/macOS-15%2B%20%7C%20Swift%206-FF5722.svg?logo=apple&logoColor=white" alt="macOS 15+"></a>
   <a href="https://www.microsoft.com/windows/"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4.svg?logo=windows&logoColor=white" alt="Windows 10/11"></a>
-  <a href="https://developer.apple.com/augmented-reality/realitykit/"><img src="https://img.shields.io/badge/渲染引擎-RealityKit%20%2F%20Three.js-8A2BE2.svg" alt="RealityKit & Three.js"></a>
+  <a href="https://developer.apple.com/metal/"><img src="https://img.shields.io/badge/渲染引擎-Metal%20%2F%20Three.js-8A2BE2.svg" alt="Metal & Three.js"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-MITNC--1.0-red.svg" alt="License: MITNC-1.0"></a>
   <a href="https://github.com/gd0306/t-cube/stargazers"><img src="https://img.shields.io/github/stars/gd0306/t-cube?style=flat&color=3388ff" alt="Stars"></a>
 </p>
@@ -32,16 +32,16 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.31.1` | [T-Cube-0.31.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.31.1/T-Cube-0.31.1-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.31.1` | [T-Cube-0.31.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.31.1/T-Cube-0.31.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
+| **macOS** | `0.31.2` | [T-Cube-0.31.2-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.31.2/T-Cube-0.31.2-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.31.2` | [T-Cube-0.31.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.31.2/T-Cube-0.31.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - `0.31.1` 带来**双端非省电模式 CPU/GPU 性能与能耗优化**：在保持完整 3D 画质、语音模式与全 19 款收藏主题效果不变的前提下，将 macOS 与 Windows 佩戴收藏主题的静置空转帧率优化至 `15fps`（悬停、交互与觉醒动画保持 `30fps`），并在 macOS 上消除每帧重复 `OpacityComponent` 写入、移除静置高优 QoS 令牌、关闭无用声场混响与冗余实时光源，在 Windows 上消除非悬停每帧布局回流与 80ms 全量配置序列化。同时完整保留 `0.31.0` 推出的**双端长按立方体语音模式**与**版本新功能向导**（长按约 `0.42s` 松手自由说话、按 `Enter` 执行、`Esc` 取消、纯本地剪贴板 3 建议预测，以及 macOS 原生 Speech 与 Windows 离线 `sherpa-onnx` 流式识别）。
+> - `0.31.2` 将 macOS 3D 桌面立方体渲染引擎从 RealityKit（`ARView`/`CoreRE`）全面迁移至**原生单 Pass 4x MSAA Metal（`MTKView`）渲染管线**，完整对齐 `.bgra8Unorm_srgb` + `Display P3` 桌面光学质感：在 Apple Silicon 非省电模式持续自转下，CPU 占用从 **~22%–30% 直降至 ~4%–5%**（降幅超 80%），内存从 **~148 MB 降至 ~91 MB**，完整保留经典玻璃、弹性史莱姆、零灰边曲面图标与全 19 款收藏主题实机表现。双端由同一源码提交重新打包验签，完整包含 `0.31.1` 双端低能耗调优与 `0.31.0` **双端长按语音模式**及**版本新功能向导**。
 > - 首次领取的 3 次祈愿机会保存在本机，重装不会重复发放。
 > - 从立方体打开「分析日志」或「故障通报」时，请先核对原文，删去密钥等敏感信息，再发送给所选模型。
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.1)。
-> - macOS（`0.29.0`–`0.31.0`）与 Windows（`0.30.1`–`0.31.0`）用户可直接通过应用内「设置 → 启动与更新 → 检查更新」一键升级；Windows `0.29.0` / `0.30.0` 用户建议先手动安装一次 `0.31.1` 以切换到零黑框原生直启更新器（请先退出旧版 T-Cube，已有配置与收藏会完整保留）。套用 AI 工作面时，确认后会替换所选面的名称和四个入口。
-> - 详见[发布验证记录](docs/verification/2026-12-23-0.31.1-release.md)。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.2)。
+> - macOS（`0.29.0`–`0.31.1`）与 Windows（`0.30.1`–`0.31.1`）用户可直接通过应用内「设置 → 启动与更新 → 检查更新」一键升级；Windows `0.29.0` / `0.30.0` 用户建议先手动安装一次 `0.31.2` 以切换到零黑框原生直启更新器（请先退出旧版 T-Cube，已有配置与收藏会完整保留）。套用 AI 工作面时，确认后会替换所选面的名称和四个入口。
+> - 详见[发布验证记录](docs/verification/2026-12-24-0.31.2-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。
@@ -95,7 +95,7 @@
 <details>
 <summary><strong>查看五级科幻收藏主题（R → SP）</strong></summary>
 <p align="center">
-  <strong>macOS（RealityKit + Metal）</strong><br>
+  <strong>macOS（原生 Metal）</strong><br>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/collectibles/macos-5-tiers-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/collectibles/macos-5-tiers-light.png">
@@ -132,11 +132,11 @@
 
 ### 🧊 3D 拟真质感与物理动效
 - **磨砂设置界面**：采用侧栏导航，外观修改立即保存，并可单独恢复本页默认值。macOS 使用原生磨砂背景；Windows 11 22H2+ 使用 Acrylic，旧版 Windows、减少透明度与高对比度模式使用实色回退；Windows 托盘换用蓝青色立方体图标。
-- **通透玻璃与史莱姆材质**：圆角曲面与柔和反光。macOS 的 3D 立方体本体使用 RealityKit 物理材质渲染；点击面展开的四图标面板在 macOS 26+ 使用原生 Clear Liquid Glass，早期支持系统回退为磨砂玻璃。也可随时切换为**史莱姆（Slime）**弹性果冻材质，随鼠标轻微形变牵引并弹润回弹，而表面图标始终稳定清晰。
+- **通透玻璃与史莱姆材质**：圆角曲面与柔和反光。macOS 的 3D 立方体本体使用原生单 Pass 4x MSAA Metal 渲染管线；点击面展开的四图标面板在 macOS 26+ 使用原生 Clear Liquid Glass，早期支持系统回退为磨砂玻璃。也可随时切换为**史莱姆（Slime）**弹性果冻材质，随鼠标轻微形变牵引并弹润回弹，而表面图标始终稳定清晰。
 - **平滑自如的空闲漫游**：静置时以优美平缓的轨迹变换姿态；鼠标移入瞬间静止并显现图标，移出平滑恢复。可在 macOS「外观 → 交互与动画 → 空闲时自动旋转」或 Windows「交互与位置 → 空闲时旋转」中关闭；macOS 开启「减少动态效果」时自动暂停。
 - **平滑悬停放大**：鼠标进入自动平滑放大（支持在 1.1×～4.0× 自由调节），移出即恢复静置尺寸。
 - **丰富的主题与流动光效**：提供 9 款精心调配的预设主题、自定义双色渐变玻璃，并支持 10 秒／20 秒自动主题轮换（轮换过渡时间约 0.4 秒，顺畅无闪烁）。
-- **五级科幻收藏主题与 4 层 3D 架构**：按 **R**（`量子冰晶` / Quantum Frost）、**SR**（`聚变熔核` / Fusion Core）、**SSR**（`雷霆超载` / Arc Overdrive）、**UR**（`星穹棱镜` / Astral Prism）到 **SP**（`视界奇点` / Event Horizon）逐级跃迁。macOS（RealityKit + Metal）与 Windows（Three.js WebGL2）均由 4 层真实 3D 结构组装：`outer-halo` 外溢柔光晕底座（SSR/UR/SP）、`inner-core` 悬浮 3D 能量核（SR/SSR/UR/SP）、全 5 档纯光学软玻璃晶壳 `energy-shell`（沿用原版超椭球圆润轮廓，以连续 3D 菲涅尔光晕与柔和曲率高光塑形，无生硬方框棱线），以及外溢轨道光环、4 枚对称浮游翼（SP）与 `22` / `42` / `72` 颗悬浮粒子（SSR/UR/SP），在 `z = 3.45`、`FOV = 32°` 视口下严格约束包络半径 `≤ 0.92`，任意角度均不裁切边缘。悬停展开快捷图标时自动压暗壳体中心以保图标清晰（`雷霆超载`电弧还会微弱趋近指针接触点）；开启「减少动态效果」时跳过 `3.4` 秒觉醒动画直达英雄静态。
+- **五级科幻收藏主题与 4 层 3D 架构**：按 **R**（`量子冰晶` / Quantum Frost）、**SR**（`聚变熔核` / Fusion Core）、**SSR**（`雷霆超载` / Arc Overdrive）、**UR**（`星穹棱镜` / Astral Prism）到 **SP**（`视界奇点` / Event Horizon）逐级跃迁。macOS（原生 Metal）与 Windows（Three.js WebGL2）均由 4 层真实 3D 结构组装：`outer-halo` 外溢柔光晕底座（SSR/UR/SP）、`inner-core` 悬浮 3D 能量核（SR/SSR/UR/SP）、全 5 档纯光学软玻璃晶壳 `energy-shell`（沿用原版超椭球圆润轮廓，以连续 3D 菲涅尔光晕与柔和曲率高光塑形，无生硬方框棱线），以及外溢轨道光环、4 枚对称浮游翼（SP）与 `22` / `42` / `72` 颗悬浮粒子（SSR/UR/SP），在 `z = 3.45`、`FOV = 32°` 视口下严格约束包络半径 `≤ 0.92`，任意角度均不裁切边缘。悬停展开快捷图标时自动压暗壳体中心以保图标清晰（`雷霆超载`电弧还会微弱趋近指针接触点）；开启「减少动态效果」时跳过 `3.4` 秒觉醒动画直达英雄静态。
 - **收藏主题与星穹祈愿**：在「外观」或「外观与主题」中打开「主题图鉴」，可预览 `R` 到 `SP` 五档主题。首次获得 3 次祈愿机会，抽取结果在动画开始前保存。可佩戴已获得的主题、重播觉醒特效或切回经典外观，切换外观不会删除收藏。管理员重置图鉴后有 1 次独立免费首抽，即使余额为 0 也能使用。若首次直接十连，只消耗 9 次。重复同步同一条重置记录不会重复赠送。
 
 ### ⚡ 六面多功能快捷启动器
@@ -250,7 +250,7 @@ open /Applications/T-Cube.app
 
 # （可选）打包拖拽式 DMG 安装镜像
 bash scripts/build-dmg.sh
-open build/T-Cube-0.31.1.dmg
+open build/T-Cube-0.31.2.dmg
 ```
 
 ### Windows（Electron + Three.js）
@@ -338,7 +338,7 @@ env TCUBE_RENDER_PREVIEWS=1 TCUBE_README_THEME_PREVIEWS=1 TCUBE_WEBSITE_PREVIEWS
 ```
 
 - `Sources/CubeCore`：独立于 UI 框架的跨平台核心逻辑，负责几何计算、配置解析、命中测试、旋转状态、主题引擎及收藏目录与抽卡持久化。
-- `Sources/TCube`：macOS 原生宿主应用，包含 RealityKit 3D 渲染（含 4 层 `CollectibleShell` 与 Metal `CollectibleShader`）、浮动窗口、DDC/CI 显示器亮度控制与 SwiftUI 设置面板。
+- `Sources/TCube`：macOS 原生宿主应用，包含原生 Metal（`MTKView`）3D 渲染（含 `MetalCubeRenderer`、4 层 `CollectibleShell` 与计算着色器 `CollectibleShader`）、浮动窗口、DDC/CI 显示器亮度控制与 SwiftUI 设置面板。
 - `windows/src/`：`core/` 存放可复用的 TypeScript 逻辑，`main/` 为 Electron 主进程，`native/` 为 Win32 原生桥接，`renderer/` 包含 Three.js 渲染、立方体与设置界面（`windows/scripts/theme-lab/` 提供 5 档收藏离线实验页与自动化校验）。
 
 开发规范详见 [AGENTS.md](AGENTS.md)，交付要求见[发布检查流程](docs/releasing.md)，各项测试记录与硬件边界详见 [验证记录](docs/verification/)。
