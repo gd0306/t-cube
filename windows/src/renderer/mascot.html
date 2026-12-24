@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'"
+        />
+        <link rel="stylesheet" href="mascot.css" />
+        <title>T-Cube Mascot</title>
+    </head>
+    <body>
+        <div id="mascot-stage" data-mode="cradle">
+            <div id="mascot-aura" aria-hidden="true"></div>
+            <div id="mascot-sprite-wrap">
+                <img id="mascot-img" draggable="false" alt="T-Cube 桌面玩偶" />
+            </div>
+            <div id="mascot-particles" aria-hidden="true"></div>
+        </div>
+        <script type="module" src="mascot.js"></script>
+    </body>
+</html>

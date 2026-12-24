@@ -1,0 +1,638 @@
+import base64
+import http.client
+import importlib.util
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import threading
+import types
+import unittest
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from device_admin_server import (
+    MASCOT_REQUIRED_POSES,
+    DeviceAdminServer,
+    DeviceAdminStore,
+    compute_mascot_pack_digest,
+    derive_device_id,
+    is_mascot_eligible_version,
+)
+
+
+def make_png_data_url(extra_bytes: int = 16) -> str:
+    raw = b"\x89PNG\r\n\x1a\n" + (b"\x00" * extra_bytes)
+    return "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+
+
+def make_webp_data_url(extra_bytes: int = 16) -> str:
+    raw = b"RIFF" + b"\x24\x00\x00\x00" + b"WEBP" + (b"\x00" * extra_bytes)
+    return "data:image/webp;base64," + base64.b64encode(raw).decode("ascii")
+
+
+def make_valid_assets(extra_bytes: int = 16, use_webp_for_sleepy: bool = True):
+    assets = {}
+    for pose in MASCOT_REQUIRED_POSES:
+        if pose == "sleepy" and use_webp_for_sleepy:
+            assets[pose] = make_webp_data_url(extra_bytes)
+        else:
+            assets[pose] = make_png_data_url(extra_bytes)
+    return assets
+
+
+class MascotVersionEligibilityTests(unittest.TestCase):
+    def test_version_eligibility(self) -> None:
+        self.assertFalse(is_mascot_eligible_version(None))
+        self.assertFalse(is_mascot_eligible_version(""))
+        self.assertFalse(is_mascot_eligible_version("0.31.3"))
+        self.assertFalse(is_mascot_eligible_version("0.32.0"))
+        self.assertFalse(is_mascot_eligible_version("0.31.3-beta.1"))
+        self.assertFalse(is_mascot_eligible_version("0.31.2-mascot.9"))
+        self.assertFalse(is_mascot_eligible_version("0.31.3-mascot"))
+        self.assertFalse(is_mascot_eligible_version("0.31.3-mascot.0"))
+        self.assertFalse(is_mascot_eligible_version("not-a-version"))
+
+        self.assertTrue(is_mascot_eligible_version("0.31.3-mascot.1"))
+        self.assertTrue(is_mascot_eligible_version("0.31.3-mascot.2"))
+        self.assertTrue(is_mascot_eligible_version("0.31.3-mascot.10"))
+        self.assertTrue(is_mascot_eligible_version("0.32.0-mascot.1"))
+        self.assertTrue(is_mascot_eligible_version("1.0.0-mascot.1"))
+
+        # Custom min_version with and without -mascot.N
+        self.assertFalse(is_mascot_eligible_version("0.31.3-mascot.1", "0.31.3-mascot.2"))
+        self.assertTrue(is_mascot_eligible_version("0.31.3-mascot.2", "0.31.3-mascot.2"))
+        self.assertTrue(is_mascot_eligible_version("0.31.3-mascot.10", "0.31.3-mascot.2"))
+        self.assertTrue(is_mascot_eligible_version("0.31.3-mascot.0", "0.31.3"))
+        self.assertTrue(is_mascot_eligible_version("0.31.3-mascot", "0.31.3"))
+        self.assertFalse(is_mascot_eligible_version("0.31.3", "0.31.3"))
+
+
+class MascotServerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.tmpdir.name, "device-admin.db")
+        self.admin_token = "test-admin-token-0123456789abcdef0123456789"
+        self.admin_headers = {"Authorization": f"Bearer {self.admin_token}"}
+        self.store = DeviceAdminStore(self.db_path)
+        self.server = DeviceAdminServer(("127.0.0.1", 0), store=self.store, admin_token=self.admin_token)
+        self.port = self.server.server_address[1]
+        self.base_url = f"http://127.0.0.1:{self.port}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.store.close()
+        self.tmpdir.cleanup()
+
+    def request(self, method: str, path: str, body=None, headers=None):
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        req_headers = {"Content-Type": "application/json"} if data is not None else {}
+        if headers:
+            req_headers.update(headers)
+        req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=req_headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as err:
+            return err.code, json.loads(err.read().decode("utf-8"))
+
+    def sample_pack_payload(self, pack_id: str = "lucky-cat", extra_bytes: int = 16):
+        return {
+            "packId": pack_id,
+            "name": "招财猫挂件",
+            "description": "测试用桌面挂件包",
+            "author": "T-Cube Lab",
+            "version": "1.0.0",
+            "minClientVersion": "0.31.3-mascot.1",
+            "defaultScale": 1.1,
+            "layout": {"cradle_up": {"dx": 0, "dy": -12}},
+            "assets": make_valid_assets(extra_bytes=extra_bytes),
+        }
+
+    def test_pack_validation_and_body_limits(self) -> None:
+        # Requires auth
+        status, _ = self.request("GET", "/v1/admin/mascots")
+        self.assertEqual(status, 401)
+        status, _ = self.request("POST", "/v1/admin/mascots", self.sample_pack_payload())
+        self.assertEqual(status, 401)
+
+        # Invalid packId (uppercase / reserved / too short)
+        for bad_id in ("A", "Bad_Id", "assign", "-starts-dash"):
+            payload = self.sample_pack_payload(pack_id=bad_id)
+            status, err = self.request("POST", "/v1/admin/mascots", payload, self.admin_headers)
+            self.assertEqual(status, 400, bad_id)
+            self.assertEqual(err["error"], "invalid_pack_id")
+
+        # Invalid name
+        payload = self.sample_pack_payload()
+        payload["name"] = ""
+        status, err = self.request("POST", "/v1/admin/mascots", payload, self.admin_headers)
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "invalid_name")
+
+        # Missing required pose
+        payload = self.sample_pack_payload()
+        del payload["assets"]["sleepy"]
+        status, err = self.request("POST", "/v1/admin/mascots", payload, self.admin_headers)
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "missing_poses")
+
+        # Wrong magic bytes (PNG MIME with non-PNG payload)
+        payload = self.sample_pack_payload()
+        payload["assets"]["cradle_up"] = "data:image/png;base64," + base64.b64encode(b"NOT_A_PNG_IMAGE").decode("ascii")
+        status, err = self.request("POST", "/v1/admin/mascots", payload, self.admin_headers)
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "invalid_asset_magic")
+
+        # Wrong magic bytes (WEBP MIME with PNG payload)
+        payload = self.sample_pack_payload()
+        payload["assets"]["sleepy"] = "data:image/webp;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n12345").decode("ascii")
+        status, err = self.request("POST", "/v1/admin/mascots", payload, self.admin_headers)
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "invalid_asset_magic")
+
+        # Single pose > 350 KiB rejected
+        payload = self.sample_pack_payload()
+        payload["assets"]["cradle_up"] = make_png_data_url(extra_bytes=350 * 1024 + 64)
+        status, err = self.request("POST", "/v1/admin/mascots", payload, self.admin_headers)
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "asset_too_large")
+
+        # Large valid pack (> 16 KiB, e.g. ~250 KiB total) accepted on POST /v1/admin/mascots
+        large_payload = self.sample_pack_payload(pack_id="large-pack", extra_bytes=30 * 1024)
+        status, created = self.request("POST", "/v1/admin/mascots", large_payload, self.admin_headers)
+        self.assertEqual(status, 201)
+        self.assertEqual(created["ok"], True)
+        self.assertEqual(created["pack"]["packId"], "large-pack")
+
+        # > 16 KiB body is still rejected on other routes (e.g. /v1/admin/grants and /v1/admin/mascots/assign)
+        oversized_other = {"deviceId": derive_device_id("W", "win-1"), "note": "x" * (17 * 1024)}
+        status, err = self.request("POST", "/v1/admin/mascots/assign", oversized_other, self.admin_headers)
+        self.assertEqual(status, 413)
+        self.assertEqual(err["error"], "body_too_large")
+
+        # > 2.5 MiB body rejected on POST /v1/admin/mascots
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.putrequest("POST", "/v1/admin/mascots")
+            conn.putheader("Authorization", f"Bearer {self.admin_token}")
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Content-Length", str(2_621_440 + 1))
+            conn.endheaders()
+            resp = conn.getresponse()
+            err = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(resp.status, 413)
+            self.assertEqual(err["error"], "body_too_large")
+        finally:
+            conn.close()
+
+    def test_pack_crud_layout_digest_and_audit(self) -> None:
+        payload = self.sample_pack_payload()
+        expected_sha, expected_size = compute_mascot_pack_digest(
+            pack_id=payload["packId"],
+            version=payload["version"],
+            default_scale=payload["defaultScale"],
+            layout=payload["layout"],
+            assets=payload["assets"],
+        )
+
+        # Create
+        status, created = self.request("POST", "/v1/admin/mascots", payload, self.admin_headers)
+        self.assertEqual(status, 201)
+        pack = created["pack"]
+        self.assertEqual(pack["sha256"], expected_sha)
+        self.assertEqual(pack["bytesSize"], expected_size)
+        self.assertEqual(pack["previewDataUrl"], payload["assets"]["cradle_up"])
+        self.assertEqual(pack["assignedCount"], 0)
+        self.assertNotIn("assets", pack)
+
+        # List packs
+        status, listing = self.request("GET", "/v1/admin/mascots", headers=self.admin_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(listing["packs"]), 1)
+        self.assertEqual(listing["assignments"], [])
+        self.assertEqual(listing["packs"][0]["packId"], "lucky-cat")
+        self.assertEqual(listing["packs"][0]["previewDataUrl"], payload["assets"]["cradle_up"])
+
+        # Get single pack includes all 6 assets
+        status, detail = self.request("GET", "/v1/admin/mascots/lucky-cat", headers=self.admin_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(set(detail["pack"]["assets"].keys()), set(MASCOT_REQUIRED_POSES))
+
+        # 404 on missing pack
+        status, err = self.request("GET", "/v1/admin/mascots/missing-pack", headers=self.admin_headers)
+        self.assertEqual(status, 404)
+        self.assertEqual(err["error"], "mascot_pack_not_found")
+
+        # Layout update rejects out-of-range scale
+        status, err = self.request(
+            "POST",
+            "/v1/admin/mascots/lucky-cat/layout",
+            {"defaultScale": 2.5, "layout": {"cradle_up": {"dx": 5}}},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "invalid_default_scale")
+
+        # Valid layout update bumps sha256
+        new_layout = {"cradle_up": {"dx": 4, "dy": -8}}
+        status, updated = self.request(
+            "POST",
+            "/v1/admin/mascots/lucky-cat/layout",
+            {"defaultScale": 1.25, "layout": new_layout},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["pack"]["defaultScale"], 1.25)
+        self.assertEqual(updated["pack"]["layout"], new_layout)
+        self.assertNotEqual(updated["pack"]["sha256"], expected_sha)
+
+        # Delete pack
+        status, deleted = self.request("POST", "/v1/admin/mascots/lucky-cat/delete", {}, self.admin_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(deleted, {"ok": True, "deleted": True})
+
+        # Now missing
+        status, _ = self.request("GET", "/v1/admin/mascots/lucky-cat", headers=self.admin_headers)
+        self.assertEqual(status, 404)
+
+        # Verify audit_log entries
+        conn = sqlite3.connect(self.db_path)
+        try:
+            actions = [row[0] for row in conn.execute("SELECT action FROM audit_log ORDER BY id ASC").fetchall()]
+        finally:
+            conn.close()
+        self.assertIn("mascot_pack_upserted", actions)
+        self.assertIn("mascot_pack_deleted", actions)
+
+    def test_assignment_eligibility_device_enrichment_and_client_sync(self) -> None:
+        # Create a pack
+        payload = self.sample_pack_payload(pack_id="mochi-fox")
+        status, created = self.request("POST", "/v1/admin/mascots", payload, self.admin_headers)
+        self.assertEqual(status, 201)
+        initial_sha = created["pack"]["sha256"]
+
+        mac_dev = derive_device_id("M", "MAC-HW-001")
+        win_unseen = derive_device_id("W", "WIN-HW-UNSEEN")
+        win_old = derive_device_id("W", "WIN-HW-OLD")
+        win_eligible = derive_device_id("W", "WIN-HW-MASCOT")
+
+        # Register devices via client endpoints
+        self.request("POST", "/v1/client/claim", {"deviceId": mac_dev, "appVersion": "0.31.3-mascot.1"})
+        self.request("POST", "/v1/client/claim", {"deviceId": win_old, "appVersion": "0.31.3"})
+        # Register eligible Windows device via /v1/client/mascot (also checks unassigned response)
+        status, res = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {"deviceId": win_eligible, "appVersion": "0.31.3-mascot.1"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(res, {"ok": True, "assigned": False, "unchanged": False, "pack": None})
+
+        # macOS cannot be assigned -> 400 unsupported_platform
+        status, err = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": mac_dev, "packId": "mochi-fox"},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "unsupported_platform")
+
+        # Unknown pack -> 404
+        status, err = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_eligible, "packId": "does-not-exist"},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 404)
+        self.assertEqual(err["error"], "mascot_pack_not_found")
+
+        # Unseen Windows device -> 409 client_version_too_old
+        status, err = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_unseen, "packId": "mochi-fox"},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(err["error"], "client_version_too_old")
+        self.assertIn("0.31.3-mascot.1", err["message"])
+
+        # Windows device on non-mascot 0.31.3 -> 409 client_version_too_old with both versions in message
+        status, err = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_old, "packId": "mochi-fox"},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(err["error"], "client_version_too_old")
+        self.assertIn("0.31.3", err["message"])
+        self.assertIn("0.31.3-mascot.1", err["message"])
+
+        # Eligible Windows device succeeds
+        status, assigned = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_eligible, "packId": "mochi-fox", "note": "首测设备"},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(assigned["ok"], True)
+        self.assertEqual(assigned["assignment"]["deviceId"], win_eligible)
+        self.assertEqual(assigned["assignment"]["packId"], "mochi-fox")
+        self.assertEqual(assigned["assignment"]["packName"], "招财猫挂件")
+        self.assertEqual(assigned["assignment"]["note"], "首测设备")
+        self.assertEqual(assigned["assignment"]["eligible"], True)
+
+        # GET /v1/admin/devices enriches devices cleanly without breaking existing fields
+        status, dev_list = self.request("GET", "/v1/admin/devices", headers=self.admin_headers)
+        self.assertEqual(status, 200)
+        by_id = {d["deviceId"]: d for d in dev_list["devices"]}
+        self.assertEqual(by_id[mac_dev]["mascotEligible"], False)
+        self.assertIsNone(by_id[mac_dev]["assignedMascotPackId"])
+        self.assertEqual(by_id[win_old]["mascotEligible"], False)
+        self.assertIsNone(by_id[win_old]["assignedMascotPackId"])
+        self.assertEqual(by_id[win_eligible]["mascotEligible"], True)
+        self.assertEqual(by_id[win_eligible]["assignedMascotPackId"], "mochi-fox")
+        self.assertEqual(by_id[win_eligible]["assignedMascotName"], "招财猫挂件")
+
+        # Client fetches assigned pack (initial sync)
+        status, sync1 = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {"deviceId": win_eligible, "appVersion": "0.31.3-mascot.1"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(sync1["ok"], True)
+        self.assertEqual(sync1["assigned"], True)
+        self.assertEqual(sync1["unchanged"], False)
+        self.assertEqual(sync1["packId"], "mochi-fox")
+        self.assertEqual(sync1["sha256"], initial_sha)
+        self.assertEqual(sync1["pack"]["schemaVersion"], 1)
+        self.assertEqual(sync1["pack"]["packId"], "mochi-fox")
+        self.assertEqual(set(sync1["pack"]["assets"].keys()), set(MASCOT_REQUIRED_POSES))
+
+        # Client polls again with matching currentSha256 -> unchanged: true, pack: null
+        status, sync2 = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {"deviceId": win_eligible, "appVersion": "0.31.3-mascot.1", "currentSha256": initial_sha},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            sync2,
+            {
+                "ok": True,
+                "assigned": True,
+                "unchanged": True,
+                "packId": "mochi-fox",
+                "sha256": initial_sha,
+                "pack": None,
+            },
+        )
+
+        # Admin edits layout -> sha256 changes -> client receives updated pack
+        status, layout_upd = self.request(
+            "POST",
+            "/v1/admin/mascots/mochi-fox/layout",
+            {"defaultScale": 1.3, "layout": {"cradle_up": {"dx": 10, "dy": -5}}},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        new_sha = layout_upd["pack"]["sha256"]
+        self.assertNotEqual(new_sha, initial_sha)
+
+        status, sync3 = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {"deviceId": win_eligible, "appVersion": "0.31.3-mascot.1", "currentSha256": initial_sha},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(sync3["assigned"], True)
+        self.assertEqual(sync3["unchanged"], False)
+        self.assertEqual(sync3["sha256"], new_sha)
+        self.assertEqual(sync3["pack"]["defaultScale"], 1.3)
+
+        # macOS client always gets assigned: false
+        status, mac_sync = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {"deviceId": mac_dev, "appVersion": "0.31.3-mascot.1"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(mac_sync, {"ok": True, "assigned": False, "unchanged": False, "pack": None})
+
+        # Unassign removes assignment
+        status, unassign = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_eligible, "packId": None},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(unassign, {"ok": True, "assignment": None})
+
+        status, sync4 = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {"deviceId": win_eligible, "currentSha256": new_sha},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(sync4, {"ok": True, "assigned": False, "unchanged": False, "pack": None})
+
+        # Re-assign then delete pack -> cascades assignment removal
+        status, _ = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_eligible, "packId": "mochi-fox"},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        status, _ = self.request("POST", "/v1/admin/mascots/mochi-fox/delete", {}, self.admin_headers)
+        self.assertEqual(status, 200)
+
+        status, listing = self.request("GET", "/v1/admin/mascots", headers=self.admin_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(listing["packs"], [])
+        self.assertEqual(listing["assignments"], [])
+
+
+class MascotAdminBridgeTests(unittest.TestCase):
+    """End-to-end test of website/feedback-server.py mascot bridge against DeviceAdminServer."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._injected_stubs = []
+        if "pymysql" not in sys.modules:
+            pymysql_mod = types.ModuleType("pymysql")
+            pymysql_mod.MySQLError = Exception
+            pymysql_mod.connections = types.SimpleNamespace(Connection=object)
+            cursors_mod = types.ModuleType("pymysql.cursors")
+            cursors_mod.DictCursor = object
+            sys.modules["pymysql"] = pymysql_mod
+            sys.modules["pymysql.cursors"] = cursors_mod
+            cls._injected_stubs = ["pymysql", "pymysql.cursors"]
+
+        repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+        feedback_path = os.path.join(repo_root, "website", "feedback-server.py")
+        spec = importlib.util.spec_from_file_location("feedback_server_for_mascot_test", feedback_path)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cls.feedback_mod = mod
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        for name in cls._injected_stubs:
+            sys.modules.pop(name, None)
+
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.tmpdir.name, "bridge.db")
+        self.admin_token = "bridge-admin-token-0123456789abcdef0123456789"
+        self.store = DeviceAdminStore(self.db_path)
+        self.device_server = DeviceAdminServer(("127.0.0.1", 0), store=self.store, admin_token=self.admin_token)
+        self.device_port = self.device_server.server_address[1]
+        self.device_thread = threading.Thread(target=self.device_server.serve_forever, daemon=True)
+        self.device_thread.start()
+
+        api = self.feedback_mod
+        self.session_ver = "mascot-bridge-session"
+
+        class BridgeHandler(api.FeedbackHandler):
+            def is_admin_authenticated(handler_self, conn=None):
+                return api.verify_admin_token(handler_self.get_admin_cookie(), self.session_ver)
+
+        self.web_server = api.ThreadingHTTPServer(("127.0.0.1", 0), BridgeHandler)
+        self.web_port = self.web_server.server_address[1]
+        self.web_thread = threading.Thread(target=self.web_server.serve_forever, daemon=True)
+        self.web_thread.start()
+
+        self._old_port = os.environ.get("TCUBE_MANAGE_PORT")
+        self._old_token = os.environ.get("TCUBE_MANAGE_ADMIN_TOKEN")
+        os.environ["TCUBE_MANAGE_PORT"] = str(self.device_port)
+        os.environ["TCUBE_MANAGE_ADMIN_TOKEN"] = self.admin_token
+        self.cookie = api.ADMIN_COOKIE_NAME + "=" + api.sign_admin_token(self.session_ver)
+
+    def tearDown(self) -> None:
+        if self._old_port is None:
+            os.environ.pop("TCUBE_MANAGE_PORT", None)
+        else:
+            os.environ["TCUBE_MANAGE_PORT"] = self._old_port
+        if self._old_token is None:
+            os.environ.pop("TCUBE_MANAGE_ADMIN_TOKEN", None)
+        else:
+            os.environ["TCUBE_MANAGE_ADMIN_TOKEN"] = self._old_token
+        self.web_server.shutdown()
+        self.web_server.server_close()
+        self.device_server.shutdown()
+        self.device_server.server_close()
+        self.store.close()
+        self.tmpdir.cleanup()
+
+    def bridge_request(self, method: str, subpath: str, body=None, auth: bool = True, origin: str = "https://tcube.gd306.cn"):
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        headers = {"X-TCube-Admin": "1", "Origin": origin}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        if auth:
+            headers["Cookie"] = self.cookie
+        url = f"http://127.0.0.1:{self.web_port}/api/feedback/admin/manage/{subpath}"
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as err:
+            return err.code, json.loads(err.read().decode("utf-8"))
+
+    def test_mascot_bridge_routes_and_limits(self) -> None:
+        # Unauthenticated blocked
+        status, _ = self.bridge_request("GET", "mascots", auth=False)
+        self.assertEqual(status, 401)
+
+        # Invalid Origin blocked on mutation
+        pack_body = {
+            "packId": "bridge-cat",
+            "name": "桥接测试猫",
+            "version": "1.0.0",
+            "defaultScale": 1.0,
+            "layout": {"cradle_up": {"dx": 0, "dy": 0}},
+            "assets": make_valid_assets(extra_bytes=12 * 1024),  # > 32 KiB total JSON
+        }
+        status, _ = self.bridge_request("POST", "mascots", pack_body, origin="https://evil.invalid")
+        self.assertEqual(status, 403)
+
+        # Disallowed subpaths blocked with 404
+        status, _ = self.bridge_request("GET", "mascots/bridge-cat/layout")
+        self.assertEqual(status, 404)
+        status, _ = self.bridge_request("POST", "mascots/bridge-cat", {})
+        self.assertEqual(status, 404)
+
+        # POST mascots allows > 32 KiB body up to 2.5 MiB
+        status, created = self.bridge_request("POST", "mascots", pack_body)
+        self.assertEqual(status, 201)
+        self.assertEqual(created["pack"]["packId"], "bridge-cat")
+
+        # GET mascots and GET mascots/<packId>
+        status, listing = self.bridge_request("GET", "mascots")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(listing["packs"]), 1)
+
+        status, detail = self.bridge_request("GET", "mascots/bridge-cat")
+        self.assertEqual(status, 200)
+        self.assertEqual(set(detail["pack"]["assets"].keys()), set(MASCOT_REQUIRED_POSES))
+
+        # POST mascots/<packId>/layout
+        status, upd = self.bridge_request(
+            "POST",
+            "mascots/bridge-cat/layout",
+            {"defaultScale": 1.2, "layout": {"cradle_up": {"dx": 2, "dy": -4}}},
+        )
+        self.assertEqual(status, 200)
+        self.assertNotEqual(upd["pack"]["sha256"], created["pack"]["sha256"])
+
+        # Register eligible Windows device directly on device server and assign via bridge
+        win_dev = derive_device_id("W", "BRIDGE-WIN-001")
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.device_port}/v1/client/mascot",
+            data=json.dumps({"deviceId": win_dev, "appVersion": "0.31.3-mascot.1"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertEqual(r.status, 200)
+
+        status, assigned = self.bridge_request(
+            "POST",
+            "mascots/assign",
+            {"deviceId": win_dev, "packId": "bridge-cat", "note": "via bridge"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(assigned["assignment"]["packId"], "bridge-cat")
+
+        # Non-upload mascot route keeps 32 KiB limit
+        status, err = self.bridge_request(
+            "POST",
+            "mascots/assign",
+            {"deviceId": win_dev, "packId": "bridge-cat", "note": "a" * (33 * 1024)},
+        )
+        self.assertEqual(status, 413)
+        self.assertEqual(err["error"], "payload_too_large")
+
+        # POST mascots/<packId>/delete
+        status, deleted = self.bridge_request("POST", "mascots/bridge-cat/delete", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(deleted, {"ok": True, "deleted": True})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -24,9 +24,10 @@
     </script>
     <link rel="stylesheet" href="/style.css?v=20261201-fb1">
     <link rel="stylesheet" href="/feedback.css?v=20261203-fb4">
-    <link rel="stylesheet" href="/feedback-admin.css?v=20261220-ops">
+    <link rel="stylesheet" href="/feedback-admin.css?v=20261224-mascot">
     <script src="/admin-devices.js?v=20261220-ops" defer></script>
-    <script src="/feedback-admin.js?v=20261220-ops" defer></script>
+    <script src="/admin-mascots.js?v=20261224-mascot" defer></script>
+    <script src="/feedback-admin.js?v=20261224-mascot" defer></script>
 </head>
 <body class="admin-page">
     <!-- Auth Gate -->
@@ -82,6 +83,7 @@
                 <a href="#downloads"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>下载统计</a>
                 <a href="#devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H3z M12 17v4m-5 0h10"/></svg>设备管理</a>
                 <a href="#grants"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z M15 7v2m0 2v2m0 2v2"/></svg>权益管理</a>
+                <a href="#mascots" data-view="mascots"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12.5" r="7"/><circle cx="9.5" cy="11.5" r="1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="11.5" r="1" fill="currentColor" stroke="none"/><path d="M9.6 15c.7.8 1.5 1.2 2.4 1.2s1.7-.4 2.4-1.2M12 5.5c0-1.5 1-2.5 2.4-2.5M6.3 7.3 4.5 5.5m13.2 1.8 1.8-1.8"/></svg>桌面玩偶</a>
                 <a href="#feedback"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4z M8 9h8m-8 4h4"/></svg>用户反馈</a>
                 <a href="#settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h10m5 0h3M7 5h5v4H7z M13 15h5v4h-5z"/></svg>系统设置</a>
             </nav>
@@ -173,6 +175,181 @@
                     <a class="primary" href="#devices">选择设备下发</a>
                 </div>
                 <div id="ops-records"></div>
+            </section>
+            <section class="ops-mascots" data-panel="mascots" hidden>
+                <div class="mascot-workspace-grid">
+                    <!-- A. 玩偶素材库与上传区 -->
+                    <section class="fb-glass-card mascot-panel mascot-library" aria-label="玩偶素材库与上传">
+                        <div class="mascot-panel-head">
+                            <div>
+                                <h2>玩偶素材库</h2>
+                                <p class="mascot-sub">上传 .mascot.json 素材包或手动导入 6 姿态分图</p>
+                            </div>
+                            <button type="button" class="mascot-btn" id="mascot-refresh">刷新</button>
+                        </div>
+
+                        <div class="mascot-upload-bar" id="mascot-dropzone">
+                            <input type="file" id="mascot-bundle-input" accept=".json,application/json" hidden>
+                            <button type="button" class="mascot-btn is-primary" id="mascot-upload-bundle-btn">上传 .mascot.json</button>
+                            <button type="button" class="mascot-btn" id="mascot-toggle-manual-btn" aria-expanded="false" aria-controls="mascot-manual-form">手动分图创建</button>
+                            <span class="mascot-drop-hint">支持拖拽 .mascot.json 到此处</span>
+                        </div>
+
+                        <form class="mascot-manual-form" id="mascot-manual-form" hidden>
+                            <div class="mascot-form-grid">
+                                <label>
+                                    <span>素材 ID (packId) *</span>
+                                    <input type="text" id="mascot-f-packid" required pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{1,63}" maxlength="64" placeholder="如 orange-buddy-v1">
+                                </label>
+                                <label>
+                                    <span>显示名称 *</span>
+                                    <input type="text" id="mascot-f-name" required maxlength="60" placeholder="如 橘子奶龙小助手">
+                                </label>
+                                <label>
+                                    <span>版本号</span>
+                                    <input type="text" id="mascot-f-version" value="1.0.0" maxlength="32" placeholder="1.0.0">
+                                </label>
+                                <label>
+                                    <span>最低客户端版本</span>
+                                    <input type="text" id="mascot-f-minver" value="0.31.3-mascot.1" maxlength="40" placeholder="0.31.3-mascot.1">
+                                </label>
+                                <label class="mascot-span-2">
+                                    <span>作者</span>
+                                    <input type="text" id="mascot-f-author" value="T-Cube Lab" maxlength="60" placeholder="T-Cube Lab">
+                                </label>
+                                <label class="mascot-span-2">
+                                    <span>简介</span>
+                                    <input type="text" id="mascot-f-desc" maxlength="240" placeholder="简述玩偶外观与互动特色">
+                                </label>
+                            </div>
+                            <div class="mascot-pose-upload-grid" id="mascot-pose-upload-grid"></div>
+                            <div class="mascot-form-actions">
+                                <span class="mascot-form-status" id="mascot-form-status" role="status"></span>
+                                <button type="button" class="mascot-btn" id="mascot-manual-cancel">取消</button>
+                                <button type="submit" class="mascot-btn is-primary" id="mascot-manual-submit">创建并上传</button>
+                            </div>
+                        </form>
+
+                        <div class="mascot-pack-list" id="mascot-pack-list" aria-live="polite"></div>
+                    </section>
+
+                    <!-- B. 实时互动预览舞台 -->
+                    <section class="fb-glass-card mascot-panel mascot-preview" aria-label="实时互动预览舞台">
+                        <div class="mascot-panel-head">
+                            <div>
+                                <h2 id="mascot-stage-title">实时互动预览舞台</h2>
+                                <p class="mascot-sub" id="mascot-stage-meta">请从左侧选择一个玩偶素材包以预览互动效果</p>
+                            </div>
+                            <div class="mascot-stage-switches" role="group" aria-label="桌面背景主题">
+                                <button type="button" class="mascot-pill-btn is-active" data-stage-bg="dark">深色桌面</button>
+                                <button type="button" class="mascot-pill-btn" data-stage-bg="light">浅色桌面</button>
+                            </div>
+                        </div>
+
+                        <div class="mascot-stage-shell">
+                            <div class="mascot-stage" id="mascot-stage" data-bg="dark" data-pose="cradle_up">
+                                <div class="mascot-stage-wallpaper" aria-hidden="true"></div>
+                                <div class="mascot-stage-dock" aria-hidden="true"></div>
+                                <div class="mascot-stage-badge" id="mascot-stage-pose-badge">未选择</div>
+                                <div class="mascot-stage-empty" id="mascot-stage-empty">尚未选择玩偶素材</div>
+
+                                <div class="mascot-stage-rig" id="mascot-stage-rig" hidden>
+                                    <div class="mascot-ground-shadow" id="mascot-ground-shadow" aria-hidden="true"></div>
+                                    <div class="mascot-cube-wrap" id="mascot-cube-wrap" aria-hidden="true">
+                                        <div class="mascot-cube" id="mascot-cube">
+                                            <div class="mascot-cube-face is-front">
+                                                <div class="mascot-cube-icons">
+                                                    <span class="is-ic1">⌘</span>
+                                                    <span class="is-ic2">✦</span>
+                                                    <span class="is-ic3">⚡</span>
+                                                    <span class="is-ic4">◎</span>
+                                                </div>
+                                            </div>
+                                            <div class="mascot-cube-face is-back"></div>
+                                            <div class="mascot-cube-face is-right"></div>
+                                            <div class="mascot-cube-face is-left"></div>
+                                            <div class="mascot-cube-face is-top"></div>
+                                            <div class="mascot-cube-face is-bottom"></div>
+                                        </div>
+                                    </div>
+                                    <button type="button" class="mascot-sprite-wrap" id="mascot-sprite-btn" title="点击戳一戳玩偶互动" aria-label="点击戳一戳玩偶互动">
+                                        <img id="mascot-sprite-img" alt="玩偶预览" draggable="false">
+                                    </button>
+                                    <div class="mascot-particles" id="mascot-particles" aria-hidden="true"></div>
+                                </div>
+                                <div class="mascot-stage-tip" id="mascot-stage-tip">点击玩偶可「戳一戳」触发惊喜动作</div>
+                            </div>
+                        </div>
+
+                        <div class="mascot-action-bar" id="mascot-action-bar">
+                            <button type="button" class="mascot-action-btn is-active" data-mascot-action="cradle_up">双手托举</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="peek_edge">悬停偷看</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="toss">抛接颠球</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="head_balance">头顶平衡</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="hold_happy">开心大笑</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="sleepy">打瞌睡</button>
+                            <label class="mascot-autodemo-toggle">
+                                <input type="checkbox" id="mascot-auto-demo">
+                                <span>自动互动演示</span>
+                            </label>
+                        </div>
+
+                        <div class="mascot-layout-controls" id="mascot-layout-controls">
+                            <div class="mascot-slider-row">
+                                <label for="mascot-scale-slider">
+                                    <span>玩偶缩放 (defaultScale)</span>
+                                    <strong id="mascot-scale-val">1.00×</strong>
+                                </label>
+                                <input type="range" id="mascot-scale-slider" min="0.65" max="1.35" step="0.01" value="1.00">
+                            </div>
+                            <div class="mascot-slider-row">
+                                <label for="mascot-offsety-slider">
+                                    <span>托举间距 (cubeOffsetY · <em id="mascot-offsety-pose">cradle_up</em>)</span>
+                                    <strong id="mascot-offsety-val">-0.44</strong>
+                                </label>
+                                <input type="range" id="mascot-offsety-slider" min="-0.80" max="0.00" step="0.01" value="-0.44">
+                            </div>
+                            <div class="mascot-layout-actions">
+                                <span class="mascot-layout-hint" id="mascot-layout-hint">拖动滑块可实时校准桌面位置</span>
+                                <button type="button" class="mascot-btn" id="mascot-reset-layout" disabled>重置</button>
+                                <button type="button" class="mascot-btn is-primary" id="mascot-save-layout" disabled>保存布局</button>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+
+                <!-- C. Windows 设备筛选与定向下发 -->
+                <section class="fb-glass-card mascot-panel mascot-dispatch" aria-label="Windows 设备筛选与定向下发">
+                    <div class="mascot-panel-head">
+                        <div>
+                            <h2>Windows 设备筛选与定向下发</h2>
+                            <p class="mascot-sub" id="mascot-dispatch-context">选择一个玩偶素材包后，可定向下发至已升级玩偶版的 Windows 设备</p>
+                        </div>
+                        <button type="button" class="mascot-btn" id="mascot-devices-refresh">刷新设备</button>
+                    </div>
+
+                    <form class="mascot-device-toolbar" id="mascot-device-search-form">
+                        <div class="mascot-search-box">
+                            <input type="search" id="mascot-device-query" maxlength="40" placeholder="搜索 Windows 设备码（默认 TC-W）" aria-label="搜索 Windows 设备码">
+                            <button type="submit" class="mascot-btn is-primary">筛选</button>
+                        </div>
+                        <label class="mascot-filter-check">
+                            <input type="checkbox" id="mascot-eligible-only" checked>
+                            <span>仅显示已升级玩偶版的 Windows 设备</span>
+                        </label>
+                        <span class="mascot-device-summary" id="mascot-device-summary"></span>
+                    </form>
+
+                    <div class="mascot-device-list" id="mascot-device-list" aria-live="polite"></div>
+
+                    <div class="mascot-assignments-wrap">
+                        <div class="mascot-subhead">
+                            <h3>已下发记录</h3>
+                            <span class="mascot-badge-count" id="mascot-assignments-count">0</span>
+                        </div>
+                        <div class="mascot-assignments-list" id="mascot-assignments-list" aria-live="polite"></div>
+                    </div>
+                </section>
             </section>
             <section data-panel="settings" class="ops-settings fb-glass-card" hidden>
                 <h2>管理员账户</h2>

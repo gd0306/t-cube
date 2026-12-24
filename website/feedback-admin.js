@@ -133,6 +133,8 @@
         }
         $(".dl-panel details").open = view === "downloads";
         deviceConsole.show(view);
+        if (view === "mascots") mascotConsole.show();
+        else mascotConsole.hide();
         $("#notice").hidden = true;
         if (view === "overview" || view === "downloads") loadDownloads();
         if (view === "overview") loadOverviewFeedbackStats();
@@ -241,6 +243,7 @@
             requestAnimationFrame(updateThemeIndicator);
         } else {
             deviceConsole.clear();
+            mascotConsole.clear();
             $("#password-dialog").close();
             $("#password-form").reset();
             dlTrend = [];

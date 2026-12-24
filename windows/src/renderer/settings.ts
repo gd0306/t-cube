@@ -6,6 +6,7 @@ import { renderClipboardSyncSettings } from './clipboard-sync-settings';
 import { defaultConfiguration, THEMES } from '../core/configuration';
 import type { AICustomTextAction } from '../shared/ai-assistant';
 import type { CollectibleSnapshot, CollectibleThemeId } from '../shared/collectibles';
+import { formatMascotVersion, resolveMascotPoseUrl, type MascotSnapshot } from '../shared/mascot';
 import { AI_ACTIONS, AI_WORK_FACES, matchAIActionTarget, type BuiltInCubeAIActionId } from '../shared/shortcut-targets';
 import {
     FACES,
@@ -37,6 +38,10 @@ let collectiblesCleanup: (() => void) | null = null;
 let lifecycleCleanup: (() => void) | null = null;
 let collectiblesHandle: CollectiblesSectionHandle | null = null;
 let collectiblesSnapshot: CollectibleSnapshot | null = null;
+let mascotSnapshot: MascotSnapshot | null = null;
+let mascotCardHost: HTMLElement | null = null;
+let mascotSyncFeedback: { text: string; tone: 'ok' | 'error' } | null = null;
+let mascotSyncInFlight = false;
 let lastPreviewThemeId: CollectibleThemeId | null = null;
 let aiCustomActions: AICustomTextAction[] = [];
 function currentPreviewThemeId(viewState = snapshot?.state): CollectibleThemeId | null {
@@ -52,6 +57,14 @@ void window.tcube.getAIState().then(state => { aiCustomActions = state.settings.
 window.tcube.onAIStateChanged(state => { aiCustomActions = state.settings.customTextActions; });
 void window.tcube.getCollectibles?.().then(applyCollectiblesSnapshot).catch(() => {});
 window.tcube.onCollectibles?.(applyCollectiblesSnapshot);
+function applyMascotSnapshot(next: MascotSnapshot) {
+    mascotSnapshot = next;
+    if (page === 'appearance' && mascotCardHost && snapshot) {
+        populateMascotCard(mascotCardHost, preferences?.draft ?? snapshot.state.configuration);
+    }
+}
+void window.tcube.getMascotSnapshot?.().then(applyMascotSnapshot).catch(() => {});
+window.tcube.onMascotSnapshot?.(applyMascotSnapshot);
 const nameDraft = new NameDraft();
 const labels: Record<ThemeId, string> = {
     aurora: '极光',
@@ -441,6 +454,121 @@ function clearCollectibleForClassicAppearance() {
         }) ?? Promise.resolve()).catch(showError);
     }
 }
+function populateMascotCard(host: HTMLElement, config: Configuration) {
+    const snap = mascotSnapshot;
+    const enabled = config.mascotEnabled !== false;
+    const pack = snap?.pack ?? null;
+    const thumbUrl = resolveMascotPoseUrl(pack, 'cradle_up');
+
+    host.replaceChildren();
+    const header = element('div', undefined, 'mascot-card-header');
+    const titleWrap = element('div', undefined, 'mascot-card-heading');
+    titleWrap.append(element('h3', '桌面玩偶陪伴'));
+    titleWrap.append(
+        element(
+            'p',
+            '由管理端按设备下发，透明贴合在立方体下方互动陪伴。',
+            'mascot-card-desc',
+        ),
+    );
+    header.append(titleWrap);
+
+    const toggleLabel = element('label', undefined, 'mascot-card-toggle');
+    const toggle = checkbox(enabled, value => {
+        save(c => {
+            c.mascotEnabled = value;
+        });
+    });
+    toggle.setAttribute('aria-label', '启用桌面玩偶');
+    toggleLabel.append(toggle, element('span', '启用桌面玩偶'));
+    header.append(toggleLabel);
+    host.append(header);
+
+    const body = element('div', undefined, 'mascot-card-body');
+    const thumb = element('div', undefined, 'mascot-card-thumb');
+    if (thumbUrl) {
+        const img = element('img');
+        img.src = thumbUrl;
+        img.alt = pack?.name ?? '桌面玩偶';
+        thumb.append(img);
+    } else {
+        thumb.append(element('span', '🧸', 'mascot-card-placeholder'));
+    }
+
+    const meta = element('div', undefined, 'mascot-card-meta');
+    const nameRow = element('div', undefined, 'mascot-card-name-row');
+    nameRow.append(element('strong', pack ? pack.name : '暂未分配桌面玩偶', 'mascot-card-name'));
+    const versionText = pack ? formatMascotVersion(pack.version) : '';
+    if (versionText) {
+        nameRow.append(element('span', versionText, 'mascot-card-version'));
+    }
+    meta.append(nameRow);
+
+    const statusText = pack
+        ? enabled
+            ? '已下发 · 正在桌面陪伴立方体'
+            : '已下发 · 当前已关闭显示'
+        : snap?.lastError
+            ? snap.lastError
+            : '当前设备尚未分配玩偶，可点击右侧检查下发';
+    meta.append(element('span', statusText, 'mascot-card-status'));
+
+    const actions = element('div', undefined, 'mascot-card-actions');
+    const syncBtn = button(
+        mascotSyncInFlight ? '检查中…' : '检查下发玩偶',
+        () => {
+            if (mascotSyncInFlight || typeof window.tcube.syncMascot !== 'function') return;
+            mascotSyncInFlight = true;
+            mascotSyncFeedback = null;
+            populateMascotCard(host, preferences?.draft ?? config);
+            void window.tcube
+                .syncMascot()
+                .then(result => {
+                    mascotSnapshot = result.snapshot;
+                    if (result.status === 'updated' && result.snapshot.pack) {
+                        mascotSyncFeedback = { text: `已更新「${result.snapshot.pack.name}」`, tone: 'ok' };
+                    } else if (result.status === 'unchanged') {
+                        mascotSyncFeedback = { text: '当前玩偶已是最新', tone: 'ok' };
+                    } else if (result.status === 'unassigned') {
+                        mascotSyncFeedback = { text: '当前设备暂未分配玩偶', tone: 'ok' };
+                    } else {
+                        mascotSyncFeedback = {
+                            text: result.error || '无法连接服务，已保留本地缓存',
+                            tone: 'error',
+                        };
+                    }
+                })
+                .catch(reason => {
+                    mascotSyncFeedback = {
+                        text: formatSettingsError(reason) || '检查下发失败',
+                        tone: 'error',
+                    };
+                })
+                .finally(() => {
+                    mascotSyncInFlight = false;
+                    if (page === 'appearance' && mascotCardHost === host && snapshot) {
+                        populateMascotCard(host, preferences?.draft ?? snapshot.state.configuration);
+                    }
+                });
+        },
+        'mascot-sync-btn',
+    );
+    syncBtn.disabled = mascotSyncInFlight || typeof window.tcube.syncMascot !== 'function';
+    actions.append(syncBtn);
+
+    if (mascotSyncFeedback) {
+        const pill = element(
+            'span',
+            mascotSyncFeedback.text,
+            `device-identity-feedback ${mascotSyncFeedback.tone}`,
+        );
+        pill.setAttribute('role', 'status');
+        actions.append(pill);
+    }
+
+    body.append(thumb, meta, actions);
+    host.append(body);
+}
 function renderAppearance(data: Snapshot) {
     const config = data.state.configuration;
     heading('外观与主题', '选择材质、颜色与动效。修改后立即生效并保存。');
@@ -483,6 +611,12 @@ function renderAppearance(data: Snapshot) {
             handle.destroy();
             if (collectiblesHandle === handle) collectiblesHandle = null;
         };
+    }
+    if (typeof window.tcube.getMascotSnapshot === 'function' || mascotSnapshot) {
+        const card = element('section', undefined, 'settings-group mascot-card');
+        mascotCardHost = card;
+        populateMascotCard(card, config);
+        content.append(card);
     }
     content.append(element('h3', '立方体材质'));
     const material = element('select');
@@ -751,6 +885,7 @@ function render(force = false) {
     syncCleanup = null;
     collectiblesCleanup?.();
     collectiblesCleanup = null;
+    mascotCardHost = null;
     lifecycleCleanup?.();
     lifecycleCleanup = null;
     content.replaceChildren();

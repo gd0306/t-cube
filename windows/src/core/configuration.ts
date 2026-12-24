@@ -22,7 +22,7 @@ export function defaultConfiguration(): Configuration {
         appearance: { ...THEMES.aurora, glowIntensity: 0.55, material: 'glass' },
         themeCycle: { isEnabled: false, themes: ['aurora', 'ocean', 'sunset'], intervalSeconds: 10 },
         hover: { isEnabled: true, multiplier: 4, delaySeconds: 0.18 },
-        expandsFacesOnClick: true, autoRotatesWhenIdle: true, edgeCollapseEnabled: false, hideWhenFullscreen: false, scale: 1, windowPosition: null,
+        expandsFacesOnClick: true, autoRotatesWhenIdle: true, edgeCollapseEnabled: false, hideWhenFullscreen: false, mascotEnabled: true, scale: 1, windowPosition: null,
     };
 }
 
@@ -111,6 +111,7 @@ export function normalizeConfiguration(input: unknown): Configuration {
         autoRotatesWhenIdle: source.autoRotatesWhenIdle === undefined ? true : boolean(source.autoRotatesWhenIdle, 'idle rotation'),
         edgeCollapseEnabled: source.edgeCollapseEnabled === undefined ? false : boolean(source.edgeCollapseEnabled, 'edge collapse'),
         hideWhenFullscreen: source.hideWhenFullscreen === undefined ? false : boolean(source.hideWhenFullscreen, 'fullscreen hiding'),
+        mascotEnabled: source.mascotEnabled === undefined ? true : boolean(source.mascotEnabled, 'mascot enabled'),
         ...(source.summonShortcutEnabled !== undefined ? { summonShortcutEnabled: boolean(source.summonShortcutEnabled, 'summon shortcut') } : {}),
         ...(source.summonNearPointer !== undefined ? { summonNearPointer: boolean(source.summonNearPointer, 'summon near pointer') } : {}),
         ...(source.controlHoldDuration !== undefined ? { controlHoldDuration: number(source.controlHoldDuration, 0.5, 3, 'control hold duration') } : {}),

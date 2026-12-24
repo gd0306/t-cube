@@ -7,6 +7,18 @@ import type { MaintenanceBridge, LifecycleBridge } from './maintenance';
 import type { AIAssistantBridge } from './ai-assistant';
 import type { VoiceBridge } from './voice';
 import type { ReleaseGuideBridge } from './release-guide';
+import type { MascotBridge } from './mascot';
+export type {
+    MascotBridge,
+    MascotCubeOffsetRequest,
+    MascotInteractionEvent,
+    MascotLayout,
+    MascotMode,
+    MascotPack,
+    MascotPose,
+    MascotSnapshot,
+    MascotSyncResult,
+} from './mascot';
 export type {
     CollectibleBatchDrawResult,
     CollectibleBridge,
@@ -52,6 +64,7 @@ export interface Configuration {
     autoRotatesWhenIdle: boolean;
     edgeCollapseEnabled: boolean;
     hideWhenFullscreen: boolean;
+    mascotEnabled?: boolean;
     summonShortcutEnabled?: boolean;
     summonNearPointer?: boolean;
     controlHoldDuration?: number;
@@ -84,7 +97,7 @@ export interface Hit { face: Face; slot: number | null }
 export interface TargetRequest { face: Face; slot: number; kind: 'application' | 'folder' | 'file' }
 export type URLTargetRequest = { face: Face; slot: number } & ({ kind: 'website'; name: string; url: string } | { kind: 'systemSettings'; settingsId: string } | { kind: 'action'; actionId: string; name?: string });
 export interface InstalledApplication { id: string; name: string; detail: string }
-export interface DesktopBridge extends ProductivityBridge, MaintenanceBridge, LifecycleBridge, ClipboardHistoryBridge, AIAssistantBridge, ClipboardSyncBridge, CollectibleBridge, VoiceBridge, ReleaseGuideBridge {
+export interface DesktopBridge extends ProductivityBridge, MaintenanceBridge, LifecycleBridge, ClipboardHistoryBridge, AIAssistantBridge, ClipboardSyncBridge, CollectibleBridge, VoiceBridge, ReleaseGuideBridge, MascotBridge {
     getPerformanceSettings(): Promise<{idlePowerSaving:boolean}>;
     setPerformanceSettings(idlePowerSaving:boolean): Promise<void>;
     getSnapshot(): Promise<Snapshot>;

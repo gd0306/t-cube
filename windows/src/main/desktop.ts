@@ -22,6 +22,8 @@ import { LauncherHost } from './application';
 import { CollectibleStore, WindowsRegistryEntitlementLedger } from './collectible-store';
 import { HttpDeviceGrantClient } from './device-grant-client';
 import { resolveWindowsDeviceId } from './device-identity';
+import { MascotStore } from './mascot-store';
+import { computeMascotBounds, type MascotInteractionEvent, type MascotSnapshot } from '../shared/mascot';
 import { IconCache } from './icons';
 import { CHANNELS, registerIPC } from './ipc';
 import type { WindowRole } from './ipc';
@@ -33,6 +35,7 @@ import type { InstalledApplications } from './applications';
 const EXPANDED_IDLE_DISPOSE_MS = 45_000;
 const EDGE_IDLE_DISPOSE_MS = 45_000;
 const SETTINGS_IDLE_DISPOSE_MS = 120_000;
+const MASCOT_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 export function userDataDirectory(platform: string, appData: string, override = process.env.TCUBE_USER_DATA_DIR): string {
     return override ? path.resolve(override) : path.join(appData, platform === 'darwin' ? 'T-Cube-Windows-Preview' : 'T-Cube');
@@ -43,6 +46,13 @@ export class DesktopApplication {
     host!: LauncherHost;
     widget!: BrowserWindow;
     private widgetFrame!: Rect;
+    mascotWindow: BrowserWindow | null = null;
+    private mascotStore: MascotStore | null = null;
+    private mascotSyncTimer: NodeJS.Timeout | null = null;
+    private mascotCubeOffset: { dx: number; dy: number } = { dx: 0, dy: 0 };
+    private mascotBoundsKey = '';
+    private mascotReady = false;
+    private wasVoiceActive = false;
     settings: BrowserWindow | null = null;
     expanded: BrowserWindow | null = null;
     private tray: Tray | null = null;
@@ -115,6 +125,9 @@ export class DesktopApplication {
             path.join(app.getPath('userData'), 'collectibles.json'),
             { ledger: new WindowsRegistryEntitlementLedger() },
         );
+        this.mascotStore = new MascotStore(
+            path.join(app.getPath('userData'), 'mascots', 'active-mascot.json'),
+        );
         this.host = new LauncherHost(store, {
             platform: process.platform, cursor: () => screen.getCursorScreenPoint(), input: readInputState,
             screens: () => screen.getAllDisplays().map(display => display.workArea),
@@ -124,6 +137,7 @@ export class DesktopApplication {
             },
             displayPositions: new DisplayPositionStore(path.join(app.getPath('userData'),'display-positions.json')),
             collectibles: collectiblesStore,
+            mascotStore: this.mascotStore,
             deviceIdProvider: () => resolveWindowsDeviceId(),
             deviceGrantClient: new HttpDeviceGrantClient(),
             appVersion: app.getVersion(),
@@ -131,18 +145,36 @@ export class DesktopApplication {
                 this.broadcast(CHANNELS.collectibles, snapshot);
                 this.updateTray();
             },
+            mascotChanged: snapshot => {
+                this.syncMascotWindow(snapshot);
+                this.broadcastMascotSnapshot(snapshot);
+            },
+            mascotInteraction: event => {
+                this.sendMascotInteraction(event);
+            },
+            setMascotCubeOffset: offset => {
+                this.applyMascotCubeOffset(offset);
+            },
             revealCollectiblesFile: filePath => { shell.showItemInFolder(filePath); },
             copyText: text => { clipboard.writeText(text); },
             setFrame: frame => {
                 this.widgetFrame = this.roundFrame(frame);
-                this.widget.setBounds(this.widgetFrame, false);
+                this.widget.setBounds(this.effectiveWidgetBounds(), false);
+                this.updateMascotBounds();
             },
             setVisible: visible => {
-                if (!visible) this.widget.hide();
-                else if (process.platform === 'win32') {
+                if (!visible) {
+                    this.mascotCubeOffset = { dx: 0, dy: 0 };
+                    this.widget.hide();
+                    this.syncMascotWindow();
+                } else if (process.platform === 'win32') {
                     showInactiveWithInputRefresh(this.widget, () => this.widgetFrame,
                         () => !this.quitting && !this.host.presentationState.interactionActive);
-                } else this.widget.show();
+                    this.syncMascotWindow();
+                } else {
+                    this.widget.show();
+                    this.syncMascotWindow();
+                }
                 this.updateTray();
             },
             summonShortcutStatus: () => this.summonShortcutStatus(),
@@ -175,7 +207,11 @@ export class DesktopApplication {
                 if (this.widget && !this.widget.isDestroyed()) {
                     this.widget.webContents.setBackgroundThrottling(state.idlePowerSaving === true);
                 }
+                if (this.mascotWindow && !this.mascotWindow.isDestroyed()) {
+                    this.mascotWindow.webContents.setBackgroundThrottling(state.idlePowerSaving === true);
+                }
                 this.broadcast(CHANNELS.state, { ...state, summonShortcut: this.summonShortcutStatus() });
+                this.updateMascotBounds();
             },
             iconsChanged: icons => this.broadcast(CHANNELS.icons, icons), error: message => this.broadcastError(message),
             validateTarget,
@@ -195,7 +231,13 @@ export class DesktopApplication {
         await this.host.initializeCollectibles().catch(error => {
             this.host.reportError(error);
         });
+        await this.host.initializeMascot().catch(() => undefined);
         void this.host.syncCollectibleGrants().catch(() => undefined);
+        void this.host.syncMascot().catch(() => undefined);
+        this.mascotSyncTimer = setInterval(() => {
+            if (!this.quitting) void this.host.syncMascot().catch(() => undefined);
+        }, MASCOT_SYNC_INTERVAL_MS);
+        this.mascotSyncTimer.unref();
         this.office = new OfficeServices({...this.officeOptions,host:this.host,directory:app.getPath('userData'),rendererPath:this.html('library'),
             whenLauncherOperationsIdle:()=>this.whenLauncherOperationsIdle(),historyChanged:()=>this.updateTray(),
             openAISettings:()=>this.showSettings('ai'),
@@ -223,6 +265,7 @@ export class DesktopApplication {
                     this.host.closeExpanded();
                     await this.office?.showCubeAIAction(null,action.title,this.host.geometry.restingFrame,action.instruction);
                 }
+                this.host.notifyMascotVoiceDone();
             },
             createQuickWindow:()=>{
                 const supportsAcrylic=process.platform==='win32'&&Number(release().split('.')[2])>=22621;
@@ -284,6 +327,7 @@ export class DesktopApplication {
         this.widget.setAlwaysOnTop(true, 'floating');
         await this.widget.loadFile(this.html('widget'));
         this.widget.show();
+        this.syncMascotWindow();
         const trayImage = process.platform === 'win32'
             ? path.join(this.directory, 'assets', 'tray.ico')
             : nativeImage.createFromPath(path.join(this.directory, 'assets', 'tray.png')).resize({ width: 24, height: 24 });
@@ -403,13 +447,16 @@ export class DesktopApplication {
                     window.webContents.send(CHANNELS.collectibles, collectibles);
                 }
             }).catch(() => {});
+            window.webContents.send(CHANNELS.mascotSnapshot, this.host.getMascotSnapshot());
+        } else if (role === 'mascot') {
+            window.webContents.send(CHANNELS.mascotSnapshot, this.host.getMascotSnapshot());
         }
     }
     private createWindow(role: WindowRole, options: BrowserWindowConstructorOptions): BrowserWindow {
         const window = new BrowserWindow({ paintWhenInitiallyHidden: false, ...options, show: false, icon: path.join(this.directory, 'assets', 'icon.png'),
             webPreferences: { preload: path.join(this.directory, 'preload.cjs'), sandbox: true, contextIsolation: true,
                 nodeIntegration: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false,
-                backgroundThrottling: role !== 'widget' } });
+                backgroundThrottling: role !== 'widget' && role !== 'mascot' } });
         this.roles.set(window.webContents.id, role);
         window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
         window.webContents.on('will-prevent-unload', event => {
@@ -465,8 +512,143 @@ export class DesktopApplication {
     }
     private broadcast(channel: string, value: unknown): void {
         if (this.widget && !this.widget.isDestroyed()) this.widget.webContents.send(channel, value);
+        if (channel === CHANNELS.state && this.mascotWindow && !this.mascotWindow.isDestroyed() && this.mascotReady) {
+            this.mascotWindow.webContents.send(channel, value);
+        }
         for (const window of [this.settings, this.expanded, this.office?.libraryWindow]) {
             if (window && !window.isDestroyed() && window.isVisible()) window.webContents.send(channel, value);
+        }
+    }
+    private effectiveWidgetBounds(): Rect {
+        return {
+            x: Math.round(this.widgetFrame.x + this.mascotCubeOffset.dx),
+            y: Math.round(this.widgetFrame.y + this.mascotCubeOffset.dy),
+            width: this.widgetFrame.width,
+            height: this.widgetFrame.height,
+        };
+    }
+    private applyMascotCubeOffset(offset: { dx: number; dy: number }): void {
+        this.mascotCubeOffset = { dx: Math.round(offset.dx), dy: Math.round(offset.dy) };
+        if (!this.widget || this.widget.isDestroyed() || !this.widget.isVisible()) return;
+        this.widget.setBounds(this.effectiveWidgetBounds(), false);
+    }
+    private broadcastMascotSnapshot(snapshot: MascotSnapshot): void {
+        if (this.mascotWindow && !this.mascotWindow.isDestroyed() && this.mascotReady) {
+            this.mascotWindow.webContents.send(CHANNELS.mascotSnapshot, snapshot);
+        }
+        if (this.settings && !this.settings.isDestroyed() && this.settings.isVisible()) {
+            this.settings.webContents.send(CHANNELS.mascotSnapshot, snapshot);
+        }
+    }
+    private sendMascotInteraction(event: MascotInteractionEvent): void {
+        if (this.mascotWindow && !this.mascotWindow.isDestroyed() && this.mascotReady && this.mascotWindow.isVisible()) {
+            this.mascotWindow.webContents.send(CHANNELS.mascotInteraction, event);
+        }
+    }
+    private computeCurrentMascotBounds(snapshot: MascotSnapshot): Rect | null {
+        if (!snapshot.pack || !this.host) return null;
+        const baseFrame = this.widgetFrame ?? this.host.geometry.displayFrame;
+        const display = screen.getDisplayMatching(baseFrame);
+        return computeMascotBounds(
+            baseFrame,
+            this.host.snapshot.state.configuration.scale,
+            snapshot.pack.layout,
+            display.workArea,
+        );
+    }
+    private ensureMascotLayering(): void {
+        if (this.mascotWindow && !this.mascotWindow.isDestroyed()) {
+            this.mascotWindow.setAlwaysOnTop(true, 'floating');
+        }
+        if (this.widget && !this.widget.isDestroyed()) {
+            this.widget.setAlwaysOnTop(true, 'floating');
+        }
+    }
+    private updateMascotBounds(): void {
+        if (!this.mascotWindow || this.mascotWindow.isDestroyed() || !this.host) return;
+        const snapshot = this.host.getMascotSnapshot();
+        const bounds = this.computeCurrentMascotBounds(snapshot);
+        if (!bounds) return;
+        const key = `${bounds.x},${bounds.y},${bounds.width},${bounds.height}`;
+        if (key === this.mascotBoundsKey) return;
+        this.mascotBoundsKey = key;
+        this.mascotWindow.setBounds(bounds, false);
+    }
+    private destroyMascotWindow(): void {
+        if (this.mascotWindow && !this.mascotWindow.isDestroyed()) {
+            this.mascotWindow.destroy();
+        }
+        this.mascotWindow = null;
+        this.mascotReady = false;
+        this.mascotBoundsKey = '';
+    }
+    private syncMascotWindow(snapshot = this.host?.getMascotSnapshot()): void {
+        if (!snapshot || !this.host || this.quitting) {
+            this.destroyMascotWindow();
+            return;
+        }
+        if (!snapshot.enabled || !snapshot.pack) {
+            this.applyMascotCubeOffset({ dx: 0, dy: 0 });
+            this.destroyMascotWindow();
+            return;
+        }
+        const visible = this.host.presentationState.visible;
+        if (!visible) {
+            this.applyMascotCubeOffset({ dx: 0, dy: 0 });
+            if (this.mascotWindow && !this.mascotWindow.isDestroyed() && this.mascotWindow.isVisible()) {
+                this.mascotWindow.hide();
+            }
+            return;
+        }
+        const bounds = this.computeCurrentMascotBounds(snapshot);
+        if (!bounds) return;
+        if (!this.mascotWindow || this.mascotWindow.isDestroyed()) {
+            const window = this.createWindow('mascot', {
+                title: 'T-Cube Mascot',
+                ...bounds,
+                frame: false,
+                transparent: true,
+                backgroundColor: '#00000000',
+                resizable: false,
+                hasShadow: false,
+                focusable: false,
+                skipTaskbar: true,
+                alwaysOnTop: true,
+                thickFrame: false,
+            });
+            this.mascotWindow = window;
+            this.mascotReady = false;
+            this.mascotBoundsKey = `${bounds.x},${bounds.y},${bounds.width},${bounds.height}`;
+            window.once('closed', () => {
+                if (this.mascotWindow === window) {
+                    this.mascotWindow = null;
+                    this.mascotReady = false;
+                    this.mascotBoundsKey = '';
+                }
+            });
+            void window.loadFile(this.html('mascot')).then(() => {
+                if (window.isDestroyed() || this.mascotWindow !== window || this.quitting) return;
+                this.mascotReady = true;
+                const latest = this.host.getMascotSnapshot();
+                if (!latest.enabled || !latest.pack) {
+                    this.destroyMascotWindow();
+                    return;
+                }
+                this.syncWindowSnapshot(window, 'mascot');
+                this.updateMascotBounds();
+                if (this.host.presentationState.visible) {
+                    window.showInactive();
+                    this.ensureMascotLayering();
+                }
+            }).catch(error => {
+                if (!window.isDestroyed()) this.host.reportError(error);
+            });
+            return;
+        }
+        this.updateMascotBounds();
+        if (this.mascotReady && !this.mascotWindow.isVisible()) {
+            this.mascotWindow.showInactive();
+            this.ensureMascotLayering();
         }
     }
     private broadcastError(message: string): void {
@@ -499,6 +681,11 @@ export class DesktopApplication {
                 void this.office?.showClipboardQuick().catch(error=>this.host.reportError(error));
             }
             if (now - this.preferenceSample > 1000) { this.reducedMotion = readReducedMotion(); this.preferenceSample = now; }
+            const voiceActive = Boolean(this.office?.isVoiceVisible);
+            if (voiceActive !== this.wasVoiceActive) {
+                this.wasVoiceActive = voiceActive;
+                this.host.notifyMascotVoiceListen(voiceActive);
+            }
             this.updatePresentation(now);
             this.host.poll((now - this.started) / 1000, this.reducedMotion);
         } catch (error) { this.host.reportError(error); }
@@ -787,5 +974,5 @@ export class DesktopApplication {
             { label: '退出 T-Cube', click: () => app.quit() },
         ]));
     }
-    dispose(): void { this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer); this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer); this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer); this.releaseGuideTimer = this.clearTimer(this.releaseGuideTimer); this.applicationCatalog?.releaseCache(); if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.handleSystemSuspend); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); this.host?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
+    dispose(): void { this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer); this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer); this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer); this.releaseGuideTimer = this.clearTimer(this.releaseGuideTimer); if (this.mascotSyncTimer) { clearInterval(this.mascotSyncTimer); this.mascotSyncTimer = null; } this.destroyMascotWindow(); this.applicationCatalog?.releaseCache(); if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.handleSystemSuspend); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); this.host?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
 }

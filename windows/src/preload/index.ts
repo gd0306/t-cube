@@ -132,6 +132,14 @@ const bridge: DesktopBridge = {
     syncCollectibleGrants: () => ipcRenderer.invoke(CHANNELS.syncCollectibleGrants),
     markCollectibleGrantBadgeSeen: () => ipcRenderer.invoke(CHANNELS.markCollectibleGrantBadgeSeen),
     onCollectibles: callback => subscribe(CHANNELS.collectibles, callback),
+    getMascotSnapshot: () => ipcRenderer.invoke(CHANNELS.getMascotSnapshot),
+    syncMascot: () => ipcRenderer.invoke(CHANNELS.syncMascot),
+    onMascotSnapshot: callback => subscribe(CHANNELS.mascotSnapshot, callback),
+    onMascotInteraction: callback => subscribe(CHANNELS.mascotInteraction, callback),
+    beginMascotPointer: button => ipcRenderer.invoke(CHANNELS.beginMascotPointer, button),
+    endMascotPointer: request => ipcRenderer.invoke(CHANNELS.endMascotPointer, request),
+    setMascotCubeOffset: request => ipcRenderer.invoke(CHANNELS.setMascotCubeOffset, request),
+    notifyMascotCubeSpin: delta => ipcRenderer.invoke(CHANNELS.notifyMascotCubeSpin, delta),
     getDroppedPaths: files => files.map(file => webUtils.getPathForFile(file)).filter(Boolean)
 };
 contextBridge.exposeInMainWorld('tcube', bridge);

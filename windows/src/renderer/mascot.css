@@ -1,0 +1,169 @@
+html,
+body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#mascot-stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    pointer-events: none;
+    background: transparent;
+}
+
+#mascot-aura {
+    position: absolute;
+    left: 50%;
+    bottom: 12%;
+    width: 68%;
+    height: 64%;
+    transform: translateX(-50%) scale(0.92);
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        rgba(101, 222, 255, 0.36) 0%,
+        rgba(183, 147, 255, 0.18) 52%,
+        rgba(183, 147, 255, 0) 76%
+    );
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 220ms ease, transform 280ms ease;
+}
+
+#mascot-stage[data-listening='true'] #mascot-aura {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.06);
+    animation: mascot-aura-pulse 1.5s ease-in-out infinite;
+}
+
+#mascot-sprite-wrap {
+    position: relative;
+    width: 92%;
+    height: 92%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    transform-origin: 50% 82%;
+    will-change: transform;
+    pointer-events: none;
+}
+
+#mascot-img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    pointer-events: auto;
+    cursor: grab;
+    touch-action: none;
+    filter: drop-shadow(0 4px 10px rgba(10, 18, 32, 0.2));
+    transition: filter 180ms ease;
+}
+
+#mascot-img:active {
+    cursor: grabbing;
+}
+
+#mascot-img[hidden] {
+    display: none;
+}
+
+#mascot-stage[data-blush='true'] #mascot-img {
+    filter: drop-shadow(0 4px 12px rgba(255, 134, 178, 0.34)) brightness(1.03);
+}
+
+#mascot-particles {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.mascot-particle {
+    position: absolute;
+    left: 50%;
+    top: 42%;
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    font-weight: 800;
+    line-height: 1;
+    pointer-events: none;
+    white-space: nowrap;
+    will-change: transform, opacity;
+    text-shadow: 0 2px 6px rgba(15, 23, 42, 0.28);
+    animation: mascot-particle-float 1150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mascot-particle[data-kind='heart'] {
+    color: #ff6fa8;
+    font-size: 16px;
+}
+
+.mascot-particle[data-kind='sparkle'] {
+    color: #ffd55a;
+    font-size: 16px;
+    animation-duration: 980ms;
+}
+
+.mascot-particle[data-kind='zzz'] {
+    color: #b7d2ff;
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    animation-duration: 2100ms;
+}
+
+.mascot-particle[data-kind='note'] {
+    color: #6ce5ff;
+    font-size: 16px;
+    animation-duration: 1250ms;
+}
+
+.mascot-particle[data-kind='wake'] {
+    color: #ff8f5e;
+    font-size: 17px;
+    animation-duration: 720ms;
+}
+
+@keyframes mascot-aura-pulse {
+    0%, 100% {
+        transform: translateX(-50%) scale(0.98);
+        opacity: 0.72;
+    }
+    50% {
+        transform: translateX(-50%) scale(1.1);
+        opacity: 1;
+    }
+}
+
+@keyframes mascot-particle-float {
+    0% {
+        opacity: 0;
+        transform: translate3d(var(--px, 0px), var(--py, 0px), 0) scale(0.45);
+    }
+    20% {
+        opacity: 1;
+        transform: translate3d(calc(var(--px, 0px) + var(--drift, 0px) * 0.25), calc(var(--py, 0px) - 10px), 0) scale(1.08);
+    }
+    100% {
+        opacity: 0;
+        transform: translate3d(calc(var(--px, 0px) + var(--drift, 0px)), calc(var(--py, 0px) - 38px), 0) scale(0.84);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #mascot-aura,
+    .mascot-particle {
+        animation: none !important;
+        transition: none !important;
+    }
+}

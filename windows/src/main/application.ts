@@ -8,9 +8,11 @@ import type { ConfigurationStore } from '../core/store';
 import type { InputState } from '../native/win32';
 import type { CollectibleBatchDrawResult, CollectibleDrawResult, CollectiblePresentation, CollectibleSnapshot, CollectibleThemeId } from '../shared/collectibles';
 import type { RemoteGrantSyncResult } from '../shared/device-identity';
+import { clampMascotCubeOffset, type MascotCubeOffsetRequest, type MascotInteractionEvent, type MascotSnapshot, type MascotSyncResult } from '../shared/mascot';
 import type { Configuration, Face, Hit, LauncherItem, Placement, Point, Rect, RotationDrag, Snapshot, TargetRequest, URLTargetRequest, ViewState } from '../shared/contracts';
 import type { CollectibleStore } from './collectible-store';
 import type { DeviceGrantClient } from './device-grant-client';
+import type { MascotStore } from './mascot-store';
 
 export interface HostServices {
     platform: string;
@@ -49,6 +51,10 @@ export interface HostServices {
     deviceIdProvider?: () => Promise<string>;
     deviceGrantClient?: DeviceGrantClient;
     appVersion?: string;
+    mascotStore?: MascotStore;
+    mascotChanged?(snapshot: MascotSnapshot): void;
+    mascotInteraction?(event: MascotInteractionEvent): void;
+    setMascotCubeOffset?(offset: { dx: number; dy: number }): void;
 }
 function hasClassicAppearanceChange(previous: Configuration, next: Configuration): boolean {
     if (
@@ -71,7 +77,8 @@ function hasClassicAppearanceChange(previous: Configuration, next: Configuration
     return false;
 }
 interface Gesture {
-    id: number; button: 0 | 2; origin: Point; frame: Rect; movedFrame: Rect;
+    id: number; source: 'widget' | 'mascot'; button: 0 | 2; origin: Point; frame: Rect; movedFrame: Rect;
+    lastPointer: Point; lastSampleAt: number;
     dragged: boolean; moveOnly: boolean; released: boolean; releasedAt: number;
     startedAt: number; voiceTriggered: boolean;
     nativeDownSeen: boolean;
@@ -134,8 +141,12 @@ export class LauncherHost {
     private resolvedDeviceId: string | null = null;
     private deviceIdPromise: Promise<string> | null = null;
     private activeGrantSync: Promise<RemoteGrantSyncResult> | null = null;
+    private readonly mascotStore: MascotStore | null;
+    private mascotCubeOffset: { dx: number; dy: number } = { dx: 0, dy: 0 };
+    private lastSpinPulseAt = 0;
     constructor(private readonly store: ConfigurationStore, private readonly services: HostServices) {
         this.collectibles = services.collectibles ?? null;
+        this.mascotStore = services.mascotStore ?? null;
         this.configuration = store.snapshot;
         const size = 164 * this.configuration.scale;
         this.geometry = new HoverGeometry({ ...(this.configuration.windowPosition ?? { x: 120, y: 120 }), width: size, height: size }, this.configuration.hover, services.screens, () => this.elapsed);
@@ -196,6 +207,11 @@ export class LauncherHost {
     }
     private publish(): void {
         const gesture = this.gesture;
+        const activeInteraction = Boolean(gesture && !gesture.released);
+        if (this.geometry.hovered || activeInteraction || !this.visible || this.presentationHidden
+            || this.expandedFace !== null || this.reducedMotion || this.configuration.mascotEnabled === false) {
+            this.resetMascotCubeOffset();
+        }
         const frame = gesture && !gesture.released && gesture.dragged ? gesture.movedFrame : this.geometry.displayFrame;
         const frameKey = `${frame.x},${frame.y},${frame.width},${frame.height}`;
         if (frameKey !== this.lastFrame) { this.lastFrame = frameKey; this.services.setFrame(frame); }
@@ -287,20 +303,33 @@ export class LauncherHost {
             gesture.moveOnly ||= this.controlHeld;
             const dx = pointer.x - gesture.origin.x, dy = pointer.y - gesture.origin.y;
             if (!gesture.voiceTriggered && Math.hypot(dx, dy) >= 5) gesture.dragged = true;
-            if (!gesture.voiceTriggered && !gesture.dragged && !gesture.moveOnly && gesture.button === 0
+            if (!gesture.voiceTriggered && !gesture.dragged && !gesture.moveOnly && gesture.button === 0 && gesture.source === 'widget'
                 && this.services.voiceHoldEnabled?.()
                 && this.nowMs() - gesture.startedAt >= (this.services.voiceHoldDurationMs ?? 420)) {
                 gesture.voiceTriggered = true;
                 gesture.moveOnly = true;
                 this.services.onVoiceHoldStart?.();
+                this.emitMascotInteraction({ type: 'voice-listen', active: true, timestamp: this.nowMs() });
             }
-            if (gesture.dragged && gesture.button === 2) {
+            if (gesture.dragged && gesture.button === 2 && gesture.source === 'widget') {
                 this.rotationDrag = { id: gesture.id, x: dx, y: dy };
-            } else if (gesture.dragged) {
+                const stepDx = pointer.x - gesture.lastPointer.x;
+                const stepDy = pointer.y - gesture.lastPointer.y;
+                if (Math.hypot(stepDx, stepDy) >= 2) {
+                    this.notifyMascotCubeSpin({ dx: stepDx, dy: stepDy });
+                }
+            } else if (gesture.dragged && gesture.button === 0) {
+                const now = this.nowMs();
+                const dtMs = Math.max(8, now - gesture.lastSampleAt);
+                const vx = ((pointer.x - gesture.lastPointer.x) / dtMs) * 16;
+                const vy = ((pointer.y - gesture.lastPointer.y) / dtMs) * 16;
                 gesture.movedFrame = { ...gesture.frame, x: gesture.frame.x + dx, y: gesture.frame.y + dy };
                 this.services.setFrame(gesture.movedFrame);
                 this.lastFrame = `${gesture.movedFrame.x},${gesture.movedFrame.y},${gesture.movedFrame.width},${gesture.movedFrame.height}`;
+                this.emitMascotInteraction({ type: 'drag-motion', vx, vy, dragging: true, timestamp: now });
+                gesture.lastSampleAt = now;
             }
+            gesture.lastPointer = { ...pointer };
             // After popup deactivation Win32 can report both buttons up throughout
             // a captured drag. Only a matching down-to-up transition proves release.
             if (input.available) {
@@ -317,8 +346,9 @@ export class LauncherHost {
         if (this.position) this.detach(this.savePosition(), true);
     }
     setFallbackControl(held: boolean): void { this.controlHeld = held; this.geometry.setControlHeld(held); this.publish(); }
-    beginPointer(button: 0 | 2): number {
+    beginPointer(button: 0 | 2, source: 'widget' | 'mascot' = 'widget'): number {
         if (this.gesture && !this.gesture.released) return this.gesture.id;
+        this.resetMascotCubeOffset();
         this.closeExpanded();
         const input = this.services.input();
         if (input.available) this.controlHeld = input.controlHeld;
@@ -327,12 +357,20 @@ export class LauncherHost {
         this.geometry.pointerChanged(origin); this.geometry.setControlHeld(this.controlHeld);
         const frame = this.geometry.displayFrame;
         this.geometry.setInteractionActive(true);
-        this.gesture = { id: ++this.sequence, button, origin, frame, movedFrame: frame, dragged: false,
+        const startedAt = this.nowMs();
+        this.gesture = { id: ++this.sequence, source, button, origin, frame, movedFrame: frame,
+            lastPointer: { ...origin }, lastSampleAt: startedAt, dragged: false,
             nativeDownSeen: input.available && (button === 0 ? input.primaryDown : input.secondaryDown),
-            startedAt: this.nowMs(), voiceTriggered: false,
+            startedAt, voiceTriggered: false,
             moveOnly: this.controlHeld, released: false, releasedAt: 0, hit: undefined };
-        this.rotationDrag = button === 2 ? { id: this.sequence, x: 0, y: 0 } : null;
+        this.rotationDrag = button === 2 && source === 'widget' ? { id: this.sequence, x: 0, y: 0 } : null;
         this.publish(); return this.gesture.id;
+    }
+    beginMascotPointer(button: 0 | 2): number {
+        return this.beginPointer(button, 'mascot');
+    }
+    async endMascotPointer(request: { gestureId: number; button: 0 | 2; cancelled?: boolean }): Promise<void> {
+        return this.endPointer({ gestureId: request.gestureId, button: request.button, hit: null, cancelled: request.cancelled });
     }
     async endPointer(request: { gestureId: number; button: 0 | 2; hit: Hit | null; cancelled?: boolean }): Promise<void> {
         const gesture = this.gesture;
@@ -352,6 +390,7 @@ export class LauncherHost {
             this.geometry.commitMovedFrame(gesture.movedFrame);
             // Refresh desired hover against the moved display while hover geometry is still frozen.
             this.geometry.pointerChanged(this.services.cursor());
+            this.emitMascotInteraction({ type: 'drag-end', timestamp: this.nowMs() });
         }
         this.geometry.setInteractionActive(false);
         this.publish();
@@ -372,6 +411,10 @@ export class LauncherHost {
         this.gesture = null;
         if (gesture.dragged || gesture.moveOnly) return;
         if (gesture.button === 2) { this.showSettings(); return; }
+        if (gesture.source === 'mascot') {
+            this.emitMascotInteraction({ type: 'poke', timestamp: this.nowMs() });
+            return;
+        }
         if (!gesture.hit) return;
         if (this.configuration.expandsFacesOnClick) {
             this.expandedFace = gesture.hit.face; this.services.showExpanded(gesture.hit.face); this.publish();
@@ -380,9 +423,11 @@ export class LauncherHost {
     async applyConfiguration(input: Configuration): Promise<void> {
         // Renderers may change preferences, but only explicit target operations can edit groups.
         let classicAppearanceChanged = false;
+        let mascotEnabledChanged = false;
         await this.update(current => {
             const next = normalizeConfiguration({ ...input, groups: current.groups, windowPosition: current.windowPosition });
             classicAppearanceChanged = hasClassicAppearanceChange(current, next);
+            mascotEnabledChanged = (current.mascotEnabled !== false) !== (next.mascotEnabled !== false);
             return next;
         }, { publish: false });
         try {
@@ -394,8 +439,82 @@ export class LauncherHost {
             this.geometry.configure({ width: size, height: size }, this.configuration.hover);
             if (this.displayPositionsInitialized && this.services.displays) this.restoreDisplayFrame();
             if (this.visible && this.pointer && (!this.configuration.hover.isEnabled || this.configuration.hover.delaySeconds === 0)) this.geometry.pointerChanged(this.pointer);
+            if (mascotEnabledChanged) {
+                if (this.configuration.mascotEnabled === false) this.resetMascotCubeOffset();
+                this.services.mascotChanged?.(this.getMascotSnapshot());
+            }
             this.publish();
         }
+    }
+    private resetMascotCubeOffset(): void {
+        if (this.mascotCubeOffset.dx === 0 && this.mascotCubeOffset.dy === 0) return;
+        this.mascotCubeOffset = { dx: 0, dy: 0 };
+        this.services.setMascotCubeOffset?.({ dx: 0, dy: 0 });
+    }
+    private emitMascotInteraction(event: MascotInteractionEvent): void {
+        if (this.configuration.mascotEnabled === false) return;
+        this.services.mascotInteraction?.(event);
+    }
+    getMascotSnapshot(): MascotSnapshot {
+        const enabled = this.configuration.mascotEnabled !== false;
+        if (!this.mascotStore) {
+            return { enabled, pack: null, lastSyncAt: null, lastError: null, syncing: false, storagePath: '' };
+        }
+        return this.mascotStore.snapshot(enabled);
+    }
+    async initializeMascot(): Promise<MascotSnapshot> {
+        if (this.mascotStore) {
+            await this.mascotStore.load();
+        }
+        const snap = this.getMascotSnapshot();
+        this.services.mascotChanged?.(snap);
+        return snap;
+    }
+    async syncMascot(): Promise<MascotSyncResult> {
+        const enabled = this.configuration.mascotEnabled !== false;
+        if (!this.mascotStore) {
+            const snapshot = this.getMascotSnapshot();
+            return { status: 'offline', snapshot, error: '当前环境未配置桌面玩偶服务。' };
+        }
+        const deviceId = await this.resolveDeviceId().catch(() => undefined);
+        if (!deviceId) {
+            const snapshot = this.getMascotSnapshot();
+            return { status: 'offline', snapshot, error: '设备标识暂不可用，无法同步桌面玩偶。' };
+        }
+        const result = await this.mascotStore.sync(deviceId, this.services.appVersion, enabled);
+        if (!result.snapshot.pack) this.resetMascotCubeOffset();
+        this.services.mascotChanged?.(result.snapshot);
+        return result;
+    }
+    setMascotCubeOffset(request: MascotCubeOffsetRequest): void {
+        const blocked =
+            this.configuration.mascotEnabled === false ||
+            this.reducedMotion ||
+            this.geometry.hovered ||
+            Boolean(this.gesture && !this.gesture.released) ||
+            !this.visible ||
+            this.presentationHidden ||
+            this.expandedFace !== null;
+        if (blocked) {
+            this.resetMascotCubeOffset();
+            return;
+        }
+        const next = clampMascotCubeOffset(request);
+        if (next.dx === this.mascotCubeOffset.dx && next.dy === this.mascotCubeOffset.dy) return;
+        this.mascotCubeOffset = next;
+        this.services.setMascotCubeOffset?.({ ...next });
+    }
+    notifyMascotCubeSpin(delta: { dx: number; dy: number }): void {
+        const now = this.nowMs();
+        if (now - this.lastSpinPulseAt < 120) return;
+        this.lastSpinPulseAt = now;
+        this.emitMascotInteraction({ type: 'cube-spin', dx: delta.dx, dy: delta.dy, timestamp: now });
+    }
+    notifyMascotVoiceListen(active: boolean): void {
+        this.emitMascotInteraction({ type: 'voice-listen', active, timestamp: this.nowMs() });
+    }
+    notifyMascotVoiceDone(): void {
+        this.emitMascotInteraction({ type: 'voice-done', timestamp: this.nowMs() });
     }
     private nowMs(): number {
         return this.services.nowMs ? this.services.nowMs() : Date.now();

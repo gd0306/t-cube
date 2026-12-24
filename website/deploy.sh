@@ -5,7 +5,7 @@ TCUBE_SITE_HOST="${TCUBE_SITE_HOST:?Set TCUBE_SITE_HOST to the authorized SSH ta
 DEPLOY_ID="$(date +%Y%m%d-%H%M%S)-$(openssl rand -hex 4)"
 STAGE="$ROOT/.build/website/package-$DEPLOY_ID"
 mkdir -p "$STAGE/public" "$STAGE/ops"
-for file in index.html style.css app.js release.json feedback.html feedback.css feedback.js feedback-admin.html admin-devices.js feedback-admin.css feedback-admin.js; do cp "$ROOT/website/$file" "$STAGE/public/$file"; done
+for file in index.html style.css app.js release.json feedback.html feedback.css feedback.js feedback-admin.html admin-devices.js admin-mascots.js feedback-admin.css feedback-admin.js; do cp "$ROOT/website/$file" "$STAGE/public/$file"; done
 cp -R "$ROOT/website/assets" "$STAGE/public/assets"
 cp "$ROOT/website/refresh-release.py" "$ROOT/website/t-cube-release-refresh.service" "$ROOT/website/t-cube-release-refresh.timer" "$ROOT/website/feedback-server.py" "$ROOT/website/t-cube-feedback.service" "$ROOT/website/feedback-schema.sql" "$STAGE/ops/"
 cp "$ROOT/website/nginx/t-cube-site-https.conf" "$STAGE/ops/t-cube-site.conf"
@@ -171,7 +171,8 @@ upgrade_routes() {
 }
 upgrade_routes t-cube-site.conf \
     9a82e0ef16f14ed2eec7e49818f455f7e196d50500444a4be29c2a9268e37f36 \
-    760fa172ff9bbb6eb2fd2dff423e110de01b72535db72a338c595fafd54eac01
+    760fa172ff9bbb6eb2fd2dff423e110de01b72535db72a338c595fafd54eac01 \
+    ee1d9d8cbb3099f8b6cbcbb8bd6ef94f0c4d0de9dcbf2ea5e53999be45417087
 upgrade_routes t-cube-device-admin.conf \
     bdb5dc7384dcd19b4e0ddb4710bc08c4922e6fd61724bb35ccf4fcea753c2fb7 \
     bf3185852884a13698233a467612a2e2ec2d90cdc61d731eefe885e5ad780c51

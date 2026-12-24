@@ -703,6 +703,7 @@ function end(event: PointerEvent) {
 renderer.domElement.addEventListener('pointerup', end);
 renderer.domElement.addEventListener('pointercancel', end);
 renderer.domElement.addEventListener('lostpointercapture', end);
+let lastMascotSpinSentAt = 0;
 renderer.domElement.addEventListener(
     'wheel',
     (event) => {
@@ -712,6 +713,11 @@ renderer.domElement.addEventListener(
             applyScrollRotation(idle.orientation, delta.dx, delta.dy, delta.precise),
         );
         cube.quaternion.copy(idle.orientation);
+        const now = performance.now();
+        if (now - lastMascotSpinSentAt >= 120) {
+            lastMascotSpinSentAt = now;
+            void window.tcube.notifyMascotCubeSpin?.({ dx: delta.dx, dy: delta.dy })?.catch(() => undefined);
+        }
         requestUpdate();
     },
     { passive: false },

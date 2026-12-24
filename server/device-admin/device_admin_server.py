@@ -9,10 +9,12 @@ Provides:
     management actions (e.g., limited-edition SP serials, targeted themes).
 """
 
+import base64
 import datetime as dt
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -42,9 +44,31 @@ MAX_REASON_LENGTH = 200
 MAX_IDEMPOTENCY_KEY_LENGTH = 128
 MAX_APP_VERSION_LENGTH = 48
 MAX_BODY_BYTES = 16 * 1024
+MAX_MASCOT_BODY_BYTES = 2_621_440
+MAX_MASCOT_POSE_BYTES = 350 * 1024
+MAX_MASCOT_LAYOUT_BYTES = 32 * 1024
 MAX_APPLIED_IDS_PER_CLAIM = 500
 MAX_ACK_IDS = 200
 SESSION_TTL = 12 * 3600
+
+MASCOT_PACK_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{1,47}$")
+MASCOT_RESERVED_PACK_IDS = {"assign"}
+MASCOT_REQUIRED_POSES = (
+    "cradle_up",
+    "hold_idle",
+    "hold_happy",
+    "head_balance",
+    "peek_edge",
+    "sleepy",
+)
+MASCOT_REQUIRED_POSE_SET = frozenset(MASCOT_REQUIRED_POSES)
+MASCOT_DATA_URL_PATTERN = re.compile(r"^data:image/(png|webp);base64,([A-Za-z0-9+/=\s]+)$")
+MASCOT_VERSION_PATTERN = re.compile(
+    r"^v?(\d+)\.(\d+)\.(\d+)(?:-mascot(?:\.(\d+))?)?(?:\+[0-9A-Za-z.-]+)?$"
+)
+DEFAULT_MASCOT_MIN_CLIENT_VERSION = "0.31.3-mascot.1"
+MIN_MASCOT_SCALE = 0.5
+MAX_MASCOT_SCALE = 1.8
 
 
 def utc_now_iso() -> str:
@@ -90,6 +114,176 @@ def normalize_and_validate_device_id(raw: Any) -> Optional[Tuple[str, str]]:
         return None
     platform_name = "macos" if tag == "M" else "windows"
     return (f"TC-{tag}-{g1}-{g2}-{g3}-{check}", platform_name)
+
+
+def parse_mascot_version(raw: Optional[str], *, require_mascot_tag: bool) -> Optional[Tuple[int, int, int, int]]:
+    if not isinstance(raw, str):
+        return None
+    candidate = raw.strip()
+    if not candidate:
+        return None
+    if require_mascot_tag and "-mascot" not in candidate:
+        return None
+    match = MASCOT_VERSION_PATTERN.match(candidate)
+    if not match:
+        return None
+    major = int(match.group(1))
+    minor = int(match.group(2))
+    patch = int(match.group(3))
+    mascot_rev = int(match.group(4)) if match.group(4) is not None else 0
+    return (major, minor, patch, mascot_rev)
+
+
+def is_mascot_eligible_version(
+    app_version: Optional[str],
+    min_version: str = DEFAULT_MASCOT_MIN_CLIENT_VERSION,
+) -> bool:
+    parsed_app = parse_mascot_version(app_version, require_mascot_tag=True)
+    if parsed_app is None:
+        return False
+    parsed_min = parse_mascot_version(min_version, require_mascot_tag=False)
+    if parsed_min is None:
+        return False
+    return parsed_app >= parsed_min
+
+
+def _normalize_canonical_json(value: Any) -> Any:
+    if isinstance(value, bool) or value is None or isinstance(value, str):
+        return value
+    if isinstance(value, float):
+        if value.is_integer():
+            return int(value)
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, dict):
+        return {str(k): _normalize_canonical_json(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_normalize_canonical_json(v) for v in value]
+    return value
+
+
+def compute_mascot_pack_digest(
+    *,
+    pack_id: str,
+    version: str,
+    default_scale: float,
+    layout: Dict[str, Any],
+    assets: Dict[str, str],
+) -> Tuple[str, int]:
+    canonical = _normalize_canonical_json({
+        "packId": pack_id,
+        "version": version,
+        "defaultScale": float(default_scale),
+        "layout": layout,
+        "assets": assets,
+    })
+    raw = json.dumps(canonical, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest(), len(raw)
+
+
+def validate_mascot_scale(raw: Any) -> float:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise DeviceAdminError(
+            HTTPStatus.BAD_REQUEST,
+            "invalid_default_scale",
+            f"defaultScale must be a number between {MIN_MASCOT_SCALE} and {MAX_MASCOT_SCALE}.",
+        )
+    value = float(raw)
+    if not math.isfinite(value) or value < MIN_MASCOT_SCALE or value > MAX_MASCOT_SCALE:
+        raise DeviceAdminError(
+            HTTPStatus.BAD_REQUEST,
+            "invalid_default_scale",
+            f"defaultScale must be between {MIN_MASCOT_SCALE} and {MAX_MASCOT_SCALE}.",
+        )
+    return value
+
+
+def validate_mascot_layout(raw: Any) -> Tuple[Dict[str, Any], str]:
+    if not isinstance(raw, dict):
+        raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_layout", "layout must be a JSON object.")
+    encoded = json.dumps(raw, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    if len(encoded.encode("utf-8")) > MAX_MASCOT_LAYOUT_BYTES:
+        raise DeviceAdminError(
+            HTTPStatus.BAD_REQUEST,
+            "invalid_layout",
+            "layout exceeds 32 KiB limit.",
+        )
+    return raw, encoded
+
+
+def validate_mascot_assets(raw: Any) -> Dict[str, str]:
+    if not isinstance(raw, dict):
+        raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_assets", "assets must be a JSON object.")
+    keys = set(raw.keys())
+    missing = sorted(MASCOT_REQUIRED_POSE_SET - keys)
+    if missing:
+        raise DeviceAdminError(
+            HTTPStatus.BAD_REQUEST,
+            "missing_poses",
+            f"Missing required pose assets: {', '.join(missing)}.",
+        )
+    extra = sorted(keys - MASCOT_REQUIRED_POSE_SET)
+    if extra:
+        raise DeviceAdminError(
+            HTTPStatus.BAD_REQUEST,
+            "unexpected_poses",
+            f"Unexpected pose keys: {', '.join(extra)}.",
+        )
+
+    cleaned: Dict[str, str] = {}
+    for pose in MASCOT_REQUIRED_POSES:
+        val = raw.get(pose)
+        if not isinstance(val, str):
+            raise DeviceAdminError(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_asset",
+                f"Asset '{pose}' must be a data:image/(png|webp);base64,... string.",
+            )
+        match = MASCOT_DATA_URL_PATTERN.match(val.strip())
+        if not match:
+            raise DeviceAdminError(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_asset",
+                f"Asset '{pose}' must be a valid PNG or WEBP base64 data URL.",
+            )
+        img_fmt, b64_raw = match.group(1), re.sub(r"\s+", "", match.group(2))
+        try:
+            decoded = base64.b64decode(b64_raw, validate=True)
+        except Exception as exc:
+            raise DeviceAdminError(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_asset",
+                f"Asset '{pose}' contains invalid base64 data.",
+            ) from exc
+        if len(decoded) == 0:
+            raise DeviceAdminError(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_asset",
+                f"Asset '{pose}' must not be empty.",
+            )
+        if len(decoded) > MAX_MASCOT_POSE_BYTES:
+            raise DeviceAdminError(
+                HTTPStatus.BAD_REQUEST,
+                "asset_too_large",
+                f"Asset '{pose}' exceeds 350 KiB limit.",
+            )
+        if img_fmt == "png":
+            if len(decoded) < 4 or decoded[:4] != b"\x89PNG":
+                raise DeviceAdminError(
+                    HTTPStatus.BAD_REQUEST,
+                    "invalid_asset_magic",
+                    f"Asset '{pose}' does not have valid PNG magic bytes.",
+                )
+        elif img_fmt == "webp":
+            if len(decoded) < 12 or decoded[:4] != b"RIFF" or decoded[8:12] != b"WEBP":
+                raise DeviceAdminError(
+                    HTTPStatus.BAD_REQUEST,
+                    "invalid_asset_magic",
+                    f"Asset '{pose}' does not have valid WEBP magic bytes.",
+                )
+        cleaned[pose] = f"data:image/{img_fmt};base64,{b64_raw}"
+    return cleaned
 
 
 class RateLimiter:
@@ -178,6 +372,31 @@ class DeviceAdminStore:
                     grant_id TEXT,
                     detail_json TEXT NOT NULL DEFAULT '{}',
                     created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS mascot_packs (
+                    pack_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    author TEXT NOT NULL DEFAULT '',
+                    version TEXT NOT NULL DEFAULT '1.0.0',
+                    min_client_version TEXT NOT NULL DEFAULT '0.31.3-mascot.1',
+                    default_scale REAL NOT NULL DEFAULT 1.0,
+                    layout_json TEXT NOT NULL,
+                    assets_json TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    bytes_size INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS mascot_assignments (
+                    device_id TEXT PRIMARY KEY,
+                    pack_id TEXT NOT NULL,
+                    assigned_at TEXT NOT NULL,
+                    note TEXT NOT NULL DEFAULT '',
+                    FOREIGN KEY (device_id) REFERENCES devices(device_id),
+                    FOREIGN KEY (pack_id) REFERENCES mascot_packs(pack_id) ON DELETE CASCADE
                 );
                 """
             )
@@ -323,11 +542,24 @@ class DeviceAdminStore:
                 """SELECT d.device_id AS deviceId, d.platform, d.app_version AS appVersion,
                           d.last_claim_at AS lastClaimAt, d.last_seen_at AS lastSeenAt,
                           (SELECT count(*) FROM grants g WHERE g.device_id=d.device_id
-                           AND g.status='pending') AS pendingCount
-                   FROM devices d """ + where + " ORDER BY d.last_seen_at DESC, d.device_id LIMIT ? OFFSET ?",
+                           AND g.status='pending') AS pendingCount,
+                          ma.pack_id AS assignedMascotPackId,
+                          mp.name AS assignedMascotName
+                   FROM devices d
+                   LEFT JOIN mascot_assignments ma ON ma.device_id = d.device_id
+                   LEFT JOIN mascot_packs mp ON mp.pack_id = ma.pack_id """
+                + where + " ORDER BY d.last_seen_at DESC, d.device_id LIMIT ? OFFSET ?",
                 (*params, limit, offset),
             )
-            return {"total": total, "devices": [dict(row) for row in rows]}
+            devices: List[Dict[str, Any]] = []
+            for row in rows:
+                item = dict(row)
+                item["mascotEligible"] = (
+                    item["platform"] == "windows"
+                    and is_mascot_eligible_version(item["appVersion"])
+                )
+                devices.append(item)
+            return {"total": total, "devices": devices}
 
     def get_device(self, device_id: str) -> Dict[str, Any]:
         with self._lock:
@@ -486,6 +718,455 @@ class DeviceAdminStore:
             finally:
                 cur.close()
 
+    @staticmethod
+    def _serialize_mascot_pack(
+        row: sqlite3.Row,
+        *,
+        assigned_count: int = 0,
+        include_assets: bool = False,
+    ) -> Dict[str, Any]:
+        assets = json.loads(row["assets_json"])
+        layout = json.loads(row["layout_json"])
+        out: Dict[str, Any] = {
+            "packId": row["pack_id"],
+            "name": row["name"],
+            "description": row["description"],
+            "author": row["author"],
+            "version": row["version"],
+            "minClientVersion": row["min_client_version"],
+            "defaultScale": float(row["default_scale"]),
+            "layout": layout,
+            "sha256": row["sha256"],
+            "bytesSize": int(row["bytes_size"]),
+            "previewDataUrl": assets.get("cradle_up", ""),
+            "assignedCount": int(assigned_count),
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+        if include_assets:
+            out["assets"] = assets
+        return out
+
+    def list_mascots(self) -> Dict[str, Any]:
+        with self._lock:
+            cur = self._conn.cursor()
+            try:
+                pack_rows = cur.execute(
+                    """
+                    SELECT p.*,
+                           (SELECT count(*) FROM mascot_assignments a WHERE a.pack_id = p.pack_id) AS assigned_count
+                    FROM mascot_packs p
+                    ORDER BY p.updated_at DESC, p.pack_id ASC
+                    """
+                ).fetchall()
+                assignment_rows = cur.execute(
+                    """
+                    SELECT a.device_id, a.pack_id, a.assigned_at, a.note,
+                           p.name AS pack_name, p.min_client_version,
+                           d.platform, d.app_version, d.last_seen_at
+                    FROM mascot_assignments a
+                    JOIN mascot_packs p ON p.pack_id = a.pack_id
+                    LEFT JOIN devices d ON d.device_id = a.device_id
+                    ORDER BY a.assigned_at DESC, a.device_id ASC
+                    """
+                ).fetchall()
+                packs = [
+                    self._serialize_mascot_pack(r, assigned_count=r["assigned_count"], include_assets=False)
+                    for r in pack_rows
+                ]
+                assignments = [
+                    {
+                        "deviceId": r["device_id"],
+                        "packId": r["pack_id"],
+                        "packName": r["pack_name"],
+                        "assignedAt": r["assigned_at"],
+                        "note": r["note"],
+                        "appVersion": r["app_version"],
+                        "lastSeenAt": r["last_seen_at"],
+                        "eligible": (
+                            r["platform"] == "windows"
+                            and is_mascot_eligible_version(r["app_version"], r["min_client_version"])
+                        ),
+                    }
+                    for r in assignment_rows
+                ]
+                return {"packs": packs, "assignments": assignments}
+            finally:
+                cur.close()
+
+    def get_mascot_pack(self, pack_id: str) -> Dict[str, Any]:
+        with self._lock:
+            cur = self._conn.cursor()
+            try:
+                row = cur.execute(
+                    """
+                    SELECT p.*,
+                           (SELECT count(*) FROM mascot_assignments a WHERE a.pack_id = p.pack_id) AS assigned_count
+                    FROM mascot_packs p
+                    WHERE p.pack_id = ?
+                    """,
+                    (pack_id,),
+                ).fetchone()
+                if row is None:
+                    raise DeviceAdminError(HTTPStatus.NOT_FOUND, "mascot_pack_not_found", "Mascot pack not found.")
+                return self._serialize_mascot_pack(row, assigned_count=row["assigned_count"], include_assets=True)
+            finally:
+                cur.close()
+
+    def upsert_mascot_pack(
+        self,
+        *,
+        pack_id: str,
+        name: str,
+        description: str,
+        author: str,
+        version: str,
+        min_client_version: str,
+        default_scale: float,
+        layout: Dict[str, Any],
+        layout_json: str,
+        assets: Dict[str, str],
+    ) -> Tuple[Dict[str, Any], bool]:
+        sha256, bytes_size = compute_mascot_pack_digest(
+            pack_id=pack_id,
+            version=version,
+            default_scale=default_scale,
+            layout=layout,
+            assets=assets,
+        )
+        if bytes_size > MAX_MASCOT_BODY_BYTES:
+            raise DeviceAdminError(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                "pack_too_large",
+                "Mascot pack payload exceeds 2.5 MiB limit.",
+            )
+        assets_json = json.dumps(assets, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        now = utc_now_iso()
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            try:
+                existing = cur.execute(
+                    "SELECT pack_id FROM mascot_packs WHERE pack_id = ?",
+                    (pack_id,),
+                ).fetchone()
+                created = existing is None
+                if created:
+                    cur.execute(
+                        """
+                        INSERT INTO mascot_packs (
+                            pack_id, name, description, author, version, min_client_version,
+                            default_scale, layout_json, assets_json, sha256, bytes_size,
+                            created_at, updated_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            pack_id, name, description, author, version, min_client_version,
+                            float(default_scale), layout_json, assets_json, sha256, bytes_size,
+                            now, now,
+                        ),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        UPDATE mascot_packs
+                        SET name = ?, description = ?, author = ?, version = ?, min_client_version = ?,
+                            default_scale = ?, layout_json = ?, assets_json = ?, sha256 = ?,
+                            bytes_size = ?, updated_at = ?
+                        WHERE pack_id = ?
+                        """,
+                        (
+                            name, description, author, version, min_client_version,
+                            float(default_scale), layout_json, assets_json, sha256,
+                            bytes_size, now, pack_id,
+                        ),
+                    )
+                cur.execute(
+                    "INSERT INTO audit_log (action, device_id, grant_id, detail_json, created_at) VALUES (?, NULL, NULL, ?, ?)",
+                    (
+                        "mascot_pack_upserted",
+                        json.dumps(
+                            {
+                                "packId": pack_id,
+                                "version": version,
+                                "sha256": sha256,
+                                "bytesSize": bytes_size,
+                                "created": created,
+                            },
+                            ensure_ascii=False,
+                        ),
+                        now,
+                    ),
+                )
+                row = cur.execute(
+                    """
+                    SELECT p.*,
+                           (SELECT count(*) FROM mascot_assignments a WHERE a.pack_id = p.pack_id) AS assigned_count
+                    FROM mascot_packs p
+                    WHERE p.pack_id = ?
+                    """,
+                    (pack_id,),
+                ).fetchone()
+                cur.execute("COMMIT")
+                return self._serialize_mascot_pack(row, assigned_count=row["assigned_count"], include_assets=False), created
+            except Exception:
+                cur.execute("ROLLBACK")
+                raise
+            finally:
+                cur.close()
+
+    def update_mascot_layout(
+        self,
+        *,
+        pack_id: str,
+        layout: Dict[str, Any],
+        layout_json: str,
+        default_scale: Optional[float],
+    ) -> Dict[str, Any]:
+        now = utc_now_iso()
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            try:
+                existing = cur.execute("SELECT * FROM mascot_packs WHERE pack_id = ?", (pack_id,)).fetchone()
+                if existing is None:
+                    raise DeviceAdminError(HTTPStatus.NOT_FOUND, "mascot_pack_not_found", "Mascot pack not found.")
+                new_scale = float(existing["default_scale"]) if default_scale is None else float(default_scale)
+                assets = json.loads(existing["assets_json"])
+                sha256, bytes_size = compute_mascot_pack_digest(
+                    pack_id=pack_id,
+                    version=existing["version"],
+                    default_scale=new_scale,
+                    layout=layout,
+                    assets=assets,
+                )
+                cur.execute(
+                    """
+                    UPDATE mascot_packs
+                    SET default_scale = ?, layout_json = ?, sha256 = ?, bytes_size = ?, updated_at = ?
+                    WHERE pack_id = ?
+                    """,
+                    (new_scale, layout_json, sha256, bytes_size, now, pack_id),
+                )
+                cur.execute(
+                    "INSERT INTO audit_log (action, device_id, grant_id, detail_json, created_at) VALUES (?, NULL, NULL, ?, ?)",
+                    (
+                        "mascot_pack_layout_updated",
+                        json.dumps({"packId": pack_id, "defaultScale": new_scale, "sha256": sha256}, ensure_ascii=False),
+                        now,
+                    ),
+                )
+                row = cur.execute(
+                    """
+                    SELECT p.*,
+                           (SELECT count(*) FROM mascot_assignments a WHERE a.pack_id = p.pack_id) AS assigned_count
+                    FROM mascot_packs p
+                    WHERE p.pack_id = ?
+                    """,
+                    (pack_id,),
+                ).fetchone()
+                cur.execute("COMMIT")
+                return self._serialize_mascot_pack(row, assigned_count=row["assigned_count"], include_assets=False)
+            except Exception:
+                cur.execute("ROLLBACK")
+                raise
+            finally:
+                cur.close()
+
+    def delete_mascot_pack(self, pack_id: str) -> None:
+        now = utc_now_iso()
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            try:
+                existing = cur.execute("SELECT pack_id, name FROM mascot_packs WHERE pack_id = ?", (pack_id,)).fetchone()
+                if existing is None:
+                    raise DeviceAdminError(HTTPStatus.NOT_FOUND, "mascot_pack_not_found", "Mascot pack not found.")
+                cur.execute("DELETE FROM mascot_assignments WHERE pack_id = ?", (pack_id,))
+                removed_assignments = cur.rowcount if cur.rowcount is not None and cur.rowcount > 0 else 0
+                cur.execute("DELETE FROM mascot_packs WHERE pack_id = ?", (pack_id,))
+                cur.execute(
+                    "INSERT INTO audit_log (action, device_id, grant_id, detail_json, created_at) VALUES (?, NULL, NULL, ?, ?)",
+                    (
+                        "mascot_pack_deleted",
+                        json.dumps(
+                            {"packId": pack_id, "name": existing["name"], "removedAssignments": removed_assignments},
+                            ensure_ascii=False,
+                        ),
+                        now,
+                    ),
+                )
+                cur.execute("COMMIT")
+            except Exception:
+                cur.execute("ROLLBACK")
+                raise
+            finally:
+                cur.close()
+
+    def assign_mascot(
+        self,
+        *,
+        device_id: str,
+        platform: str,
+        pack_id: Optional[str],
+        note: str,
+    ) -> Optional[Dict[str, Any]]:
+        now = utc_now_iso()
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            try:
+                if pack_id is None:
+                    prev = cur.execute(
+                        "SELECT pack_id FROM mascot_assignments WHERE device_id = ?",
+                        (device_id,),
+                    ).fetchone()
+                    cur.execute("DELETE FROM mascot_assignments WHERE device_id = ?", (device_id,))
+                    cur.execute(
+                        "INSERT INTO audit_log (action, device_id, grant_id, detail_json, created_at) VALUES (?, ?, NULL, ?, ?)",
+                        (
+                            "mascot_unassigned",
+                            device_id,
+                            json.dumps({"previousPackId": prev["pack_id"] if prev else None}, ensure_ascii=False),
+                            now,
+                        ),
+                    )
+                    cur.execute("COMMIT")
+                    return None
+
+                if platform != "windows":
+                    raise DeviceAdminError(
+                        HTTPStatus.BAD_REQUEST,
+                        "unsupported_platform",
+                        "桌面挂件仅支持 Windows 设备。",
+                    )
+
+                pack = cur.execute(
+                    "SELECT pack_id, name, min_client_version FROM mascot_packs WHERE pack_id = ?",
+                    (pack_id,),
+                ).fetchone()
+                if pack is None:
+                    raise DeviceAdminError(HTTPStatus.NOT_FOUND, "mascot_pack_not_found", "Mascot pack not found.")
+
+                dev = cur.execute(
+                    "SELECT device_id, platform, app_version FROM devices WHERE device_id = ?",
+                    (device_id,),
+                ).fetchone()
+                min_ver = pack["min_client_version"]
+                if dev is None:
+                    raise DeviceAdminError(
+                        HTTPStatus.CONFLICT,
+                        "client_version_too_old",
+                        f"设备尚未上报客户端版本（当前版本：未上报），无法分配桌面挂件；要求客户端版本 >= {min_ver}（含 -mascot 实验版）。",
+                    )
+                cur_ver = dev["app_version"]
+                if not is_mascot_eligible_version(cur_ver, min_ver):
+                    cur_ver_label = cur_ver if cur_ver else "未知"
+                    raise DeviceAdminError(
+                        HTTPStatus.CONFLICT,
+                        "client_version_too_old",
+                        f"设备当前客户端版本为 {cur_ver_label}，低于该挂件包要求的最低版本 {min_ver}（需安装含 -mascot 的实验版）。",
+                    )
+
+                cur.execute(
+                    """
+                    INSERT INTO mascot_assignments (device_id, pack_id, assigned_at, note)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(device_id) DO UPDATE SET
+                        pack_id = excluded.pack_id,
+                        assigned_at = excluded.assigned_at,
+                        note = excluded.note
+                    """,
+                    (device_id, pack_id, now, note),
+                )
+                cur.execute(
+                    "INSERT INTO audit_log (action, device_id, grant_id, detail_json, created_at) VALUES (?, ?, NULL, ?, ?)",
+                    (
+                        "mascot_assigned",
+                        device_id,
+                        json.dumps({"packId": pack_id, "note": note}, ensure_ascii=False),
+                        now,
+                    ),
+                )
+                cur.execute("COMMIT")
+                return {
+                    "deviceId": device_id,
+                    "packId": pack_id,
+                    "packName": pack["name"],
+                    "assignedAt": now,
+                    "note": note,
+                    "appVersion": cur_ver,
+                    "eligible": True,
+                }
+            except Exception:
+                cur.execute("ROLLBACK")
+                raise
+            finally:
+                cur.close()
+
+    def get_client_mascot(
+        self,
+        *,
+        device_id: str,
+        platform: str,
+        app_version: Optional[str],
+        current_sha256: Optional[str],
+    ) -> Dict[str, Any]:
+        now = utc_now_iso()
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            try:
+                self._ensure_device(cur, device_id, platform, now, app_version=app_version)
+                if platform != "windows":
+                    cur.execute("COMMIT")
+                    return {"assigned": False, "unchanged": False, "pack": None}
+                row = cur.execute(
+                    """
+                    SELECT p.*
+                    FROM mascot_assignments a
+                    JOIN mascot_packs p ON p.pack_id = a.pack_id
+                    WHERE a.device_id = ?
+                    """,
+                    (device_id,),
+                ).fetchone()
+                cur.execute("COMMIT")
+                if row is None:
+                    return {"assigned": False, "unchanged": False, "pack": None}
+                if current_sha256 and hmac.compare_digest(current_sha256, row["sha256"]):
+                    return {
+                        "assigned": True,
+                        "unchanged": True,
+                        "packId": row["pack_id"],
+                        "sha256": row["sha256"],
+                        "pack": None,
+                    }
+                return {
+                    "assigned": True,
+                    "unchanged": False,
+                    "packId": row["pack_id"],
+                    "sha256": row["sha256"],
+                    "pack": {
+                        "schemaVersion": 1,
+                        "packId": row["pack_id"],
+                        "name": row["name"],
+                        "description": row["description"],
+                        "author": row["author"],
+                        "version": row["version"],
+                        "minClientVersion": row["min_client_version"],
+                        "defaultScale": float(row["default_scale"]),
+                        "layout": json.loads(row["layout_json"]),
+                        "sha256": row["sha256"],
+                        "assets": json.loads(row["assets_json"]),
+                    },
+                }
+            except Exception:
+                cur.execute("ROLLBACK")
+                raise
+            finally:
+                cur.close()
+
 
 class DeviceAdminServer(socketserver.ThreadingMixIn, HTTPServer):
     daemon_threads = True
@@ -541,7 +1222,7 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
         self.close_connection = True  # An early rejection may leave an unread request body.
         self._send_json(status, {"ok": False, "error": code, "message": message})
 
-    def _read_json_body(self) -> Dict[str, Any]:
+    def _read_json_body(self, max_bytes: int = MAX_BODY_BYTES) -> Dict[str, Any]:
         length_header = self.headers.get("Content-Length")
         if length_header is None:
             raise DeviceAdminError(HTTPStatus.LENGTH_REQUIRED, "length_required", "Content-Length header is required.")
@@ -549,8 +1230,9 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
             length = int(length_header)
         except ValueError as exc:
             raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_content_length", "Invalid Content-Length.") from exc
-        if length < 0 or length > MAX_BODY_BYTES:
-            raise DeviceAdminError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body_too_large", "Request body exceeds 16 KiB limit.")
+        if length < 0 or length > max_bytes:
+            limit_desc = "16 KiB" if max_bytes == MAX_BODY_BYTES else f"{max_bytes} bytes"
+            raise DeviceAdminError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body_too_large", f"Request body exceeds {limit_desc} limit.")
         raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
             parsed = json.loads(raw.decode("utf-8"))
@@ -671,6 +1353,24 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, {"ok": True, "grants": grants})
                 return
 
+            if path == "/v1/admin/mascots":
+                self._require_admin()
+                result = self.server.store.list_mascots()
+                self._send_json(HTTPStatus.OK, {"ok": True, **result})
+                return
+
+            if path.startswith("/v1/admin/mascots/"):
+                self._require_admin()
+                pack_id = urllib.parse.unquote(path[len("/v1/admin/mascots/"):])
+                if "/" in pack_id:
+                    self._send_error(HTTPStatus.NOT_FOUND, "not_found", "Endpoint not found.")
+                    return
+                if not MASCOT_PACK_ID_PATTERN.fullmatch(pack_id) or pack_id in MASCOT_RESERVED_PACK_IDS:
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_pack_id", "Invalid packId format.")
+                pack = self.server.store.get_mascot_pack(pack_id)
+                self._send_json(HTTPStatus.OK, {"ok": True, "pack": pack})
+                return
+
             if path.startswith("/v1/admin/devices/"):
                 self._require_admin()
                 raw_dev = urllib.parse.unquote(path[len("/v1/admin/devices/"):])
@@ -771,6 +1471,184 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
                     raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_grant_id", "Invalid grantId.")
                 revoked = self.server.store.revoke_grant(grant_id)
                 self._send_json(HTTPStatus.OK, {"ok": True, "grant": revoked})
+                return
+
+            if path == "/v1/admin/mascots":
+                self._require_admin()
+                body = self._read_json_body(max_bytes=MAX_MASCOT_BODY_BYTES)
+
+                raw_pack_id = body.get("packId")
+                if (
+                    not isinstance(raw_pack_id, str)
+                    or not MASCOT_PACK_ID_PATTERN.fullmatch(raw_pack_id.strip())
+                    or raw_pack_id.strip() in MASCOT_RESERVED_PACK_IDS
+                ):
+                    raise DeviceAdminError(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_pack_id",
+                        "packId must match ^[a-z0-9][a-z0-9_-]{1,47}$ and cannot be a reserved name.",
+                    )
+                pack_id = raw_pack_id.strip()
+
+                raw_name = body.get("name")
+                if not isinstance(raw_name, str) or not (1 <= len(raw_name.strip()) <= 60):
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_name", "name must be 1-60 characters.")
+                name = raw_name.strip()
+
+                raw_desc = body.get("description", "")
+                if raw_desc is None:
+                    raw_desc = ""
+                if not isinstance(raw_desc, str) or len(raw_desc.strip()) > 500:
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_description", "description must be a string <= 500 chars.")
+                description = raw_desc.strip()
+
+                raw_author = body.get("author", "")
+                if raw_author is None:
+                    raw_author = ""
+                if not isinstance(raw_author, str) or len(raw_author.strip()) > 80:
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_author", "author must be a string <= 80 chars.")
+                author = raw_author.strip()
+
+                raw_version = body.get("version", "1.0.0")
+                if raw_version is None or (isinstance(raw_version, str) and not raw_version.strip()):
+                    raw_version = "1.0.0"
+                if not isinstance(raw_version, str) or len(raw_version.strip()) > 32:
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_version", "version must be a string <= 32 chars.")
+                version = raw_version.strip()
+
+                raw_min_ver = body.get("minClientVersion", DEFAULT_MASCOT_MIN_CLIENT_VERSION)
+                if raw_min_ver is None or (isinstance(raw_min_ver, str) and not raw_min_ver.strip()):
+                    min_client_version = DEFAULT_MASCOT_MIN_CLIENT_VERSION
+                elif (
+                    not isinstance(raw_min_ver, str)
+                    or len(raw_min_ver.strip()) > MAX_APP_VERSION_LENGTH
+                    or parse_mascot_version(raw_min_ver.strip(), require_mascot_tag=False) is None
+                ):
+                    raise DeviceAdminError(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_min_client_version",
+                        "minClientVersion must be a valid version string (e.g. 0.31.3-mascot.1).",
+                    )
+                else:
+                    min_client_version = raw_min_ver.strip()
+
+                raw_scale = body.get("defaultScale", 1.0)
+                default_scale = validate_mascot_scale(1.0 if raw_scale is None else raw_scale)
+
+                raw_layout = body.get("layout", {})
+                layout, layout_json = validate_mascot_layout({} if raw_layout is None else raw_layout)
+                assets = validate_mascot_assets(body.get("assets"))
+
+                pack, created = self.server.store.upsert_mascot_pack(
+                    pack_id=pack_id,
+                    name=name,
+                    description=description,
+                    author=author,
+                    version=version,
+                    min_client_version=min_client_version,
+                    default_scale=default_scale,
+                    layout=layout,
+                    layout_json=layout_json,
+                    assets=assets,
+                )
+                status = HTTPStatus.CREATED if created else HTTPStatus.OK
+                self._send_json(status, {"ok": True, "pack": pack})
+                return
+
+            if path == "/v1/admin/mascots/assign":
+                self._require_admin()
+                body = self._read_json_body()
+                validated = normalize_and_validate_device_id(body.get("deviceId"))
+                if not validated:
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_device_id", "Invalid deviceId format or checksum.")
+                device_id, platform = validated
+
+                raw_pack_id = body.get("packId")
+                pack_id_val: Optional[str]
+                if raw_pack_id is None or (isinstance(raw_pack_id, str) and not raw_pack_id.strip()):
+                    pack_id_val = None
+                elif isinstance(raw_pack_id, str) and MASCOT_PACK_ID_PATTERN.fullmatch(raw_pack_id.strip()) and raw_pack_id.strip() not in MASCOT_RESERVED_PACK_IDS:
+                    pack_id_val = raw_pack_id.strip()
+                else:
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_pack_id", "Invalid packId format.")
+
+                raw_note = body.get("note", "")
+                if raw_note is None:
+                    raw_note = ""
+                if not isinstance(raw_note, str) or len(raw_note) > MAX_REASON_LENGTH:
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_note", f"note must be a string <= {MAX_REASON_LENGTH} chars.")
+                note = raw_note.strip()
+
+                assignment = self.server.store.assign_mascot(
+                    device_id=device_id,
+                    platform=platform,
+                    pack_id=pack_id_val,
+                    note=note,
+                )
+                self._send_json(HTTPStatus.OK, {"ok": True, "assignment": assignment})
+                return
+
+            if path.startswith("/v1/admin/mascots/") and path.endswith("/layout"):
+                self._require_admin()
+                body = self._read_json_body()
+                pack_id = urllib.parse.unquote(path[len("/v1/admin/mascots/"):-len("/layout")])
+                if "/" in pack_id or not MASCOT_PACK_ID_PATTERN.fullmatch(pack_id) or pack_id in MASCOT_RESERVED_PACK_IDS:
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_pack_id", "Invalid packId format.")
+                if "layout" not in body:
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_layout", "layout is required.")
+                layout, layout_json = validate_mascot_layout(body.get("layout"))
+                default_scale_opt: Optional[float] = None
+                if "defaultScale" in body and body["defaultScale"] is not None:
+                    default_scale_opt = validate_mascot_scale(body["defaultScale"])
+                pack = self.server.store.update_mascot_layout(
+                    pack_id=pack_id,
+                    layout=layout,
+                    layout_json=layout_json,
+                    default_scale=default_scale_opt,
+                )
+                self._send_json(HTTPStatus.OK, {"ok": True, "pack": pack})
+                return
+
+            if path.startswith("/v1/admin/mascots/") and path.endswith("/delete"):
+                self._require_admin()
+                if self.headers.get("Content-Length") is not None:
+                    self._read_json_body()
+                pack_id = urllib.parse.unquote(path[len("/v1/admin/mascots/"):-len("/delete")])
+                if "/" in pack_id or not MASCOT_PACK_ID_PATTERN.fullmatch(pack_id) or pack_id in MASCOT_RESERVED_PACK_IDS:
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_pack_id", "Invalid packId format.")
+                self.server.store.delete_mascot_pack(pack_id)
+                self._send_json(HTTPStatus.OK, {"ok": True, "deleted": True})
+                return
+
+            if path == "/v1/client/mascot":
+                self._require_client_rate_limit()
+                body = self._read_json_body()
+                validated = normalize_and_validate_device_id(body.get("deviceId"))
+                if not validated:
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_device_id", "Invalid deviceId format or checksum.")
+                device_id, platform = validated
+
+                raw_ver = body.get("appVersion")
+                app_version: Optional[str] = None
+                if raw_ver is not None:
+                    if not isinstance(raw_ver, str) or len(raw_ver.strip()) > MAX_APP_VERSION_LENGTH:
+                        raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_app_version", "Invalid appVersion.")
+                    app_version = raw_ver.strip() or None
+
+                raw_sha = body.get("currentSha256")
+                current_sha256: Optional[str] = None
+                if raw_sha is not None:
+                    if not isinstance(raw_sha, str) or len(raw_sha.strip()) > 128:
+                        raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_sha256", "Invalid currentSha256.")
+                    current_sha256 = raw_sha.strip() or None
+
+                result = self.server.store.get_client_mascot(
+                    device_id=device_id,
+                    platform=platform,
+                    app_version=app_version,
+                    current_sha256=current_sha256,
+                )
+                self._send_json(HTTPStatus.OK, {"ok": True, **result})
                 return
 
             if path == "/v1/client/claim":

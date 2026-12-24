@@ -41,6 +41,8 @@ PLATFORM_MAP = {
 VALID_PLATFORMS = ("ALL", "Win", "Mac")
 
 MAX_BODY_BYTES = 32 * 1024
+MAX_MASCOT_BODY_BYTES = 2_621_440
+MAX_MASCOT_RESPONSE_BYTES = 16 * 1024 * 1024
 FEEDBACK_SCHEMA_VERSION = 3
 RELEASE_PATH = os.environ.get("TCUBE_RELEASE_PATH", "/var/www/html/t-cube/release.json")
 ADMIN_ALLOWED_ORIGIN = "https://tcube.gd306.cn"
@@ -540,7 +542,9 @@ class FeedbackHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def read_json_body(self) -> Tuple[Optional[Dict[str, Any]], Optional[Tuple[int, str]]]:
+    def read_json_body(
+        self, max_bytes: int = MAX_BODY_BYTES
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[Tuple[int, str]]]:
         length_header = self.headers.get("Content-Length", "0")
         try:
             length = int(length_header)
@@ -548,7 +552,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             return None, (HTTPStatus.BAD_REQUEST, "invalid_content_length")
         if length <= 0:
             return None, (HTTPStatus.BAD_REQUEST, "empty_body")
-        if length > MAX_BODY_BYTES:
+        if length > max_bytes:
             return None, (HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload_too_large")
         raw = self.rfile.read(length)
         try:
@@ -966,17 +970,26 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             return self.send_json(401, {"error": "unauthorized"})
         path = parsed.path[len("/api/feedback/admin/manage/"):]
         payload = None
+        is_mascot_route = path == "mascots" or path.startswith("mascots/")
+        timeout_sec = 20 if (self.command == "POST" and path == "mascots") or is_mascot_route else 8
         if self.command == "GET":
-            if not re.fullmatch(r"devices(?:/TC-[MW]-(?:[A-Z0-9]{4}-){3}[A-Z0-9])?|grants", path):
+            if not re.fullmatch(
+                r"devices(?:/TC-[MW]-(?:[A-Z0-9]{4}-){3}[A-Z0-9])?|grants|mascots(?:/[a-z0-9][a-z0-9_-]{1,47})?",
+                path,
+            ):
                 return self.send_json(404, {"error": "not_found"})
             if parsed.query:
                 path += "?" + urlencode(parse_qs(parsed.query), doseq=True)
         else:
-            if not re.fullmatch(r"grants(?:/grt_[a-f0-9]{24}/revoke)?", path):
+            if not re.fullmatch(
+                r"grants(?:/grt_[a-f0-9]{24}/revoke)?|mascots(?:/assign|/[a-z0-9][a-z0-9_-]{1,47}/(?:layout|delete))?",
+                path,
+            ):
                 return self.send_json(404, {"error": "not_found"})
             if not self.is_valid_admin_mutation(require_json=True):
                 return self.send_json(403, {"error": "invalid_origin"})
-            data, error = self.read_json_body()
+            max_req_bytes = MAX_MASCOT_BODY_BYTES if path == "mascots" else MAX_BODY_BYTES
+            data, error = self.read_json_body(max_bytes=max_req_bytes)
             if error:
                 return self.send_json(error[0], {"error": error[1]})
             if path == "grants":
@@ -990,7 +1003,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
         token = os.environ.get("TCUBE_MANAGE_ADMIN_TOKEN", "").strip()
         if not token:
             return self.send_json(503, {"error": "admin_not_configured"})
-        upstream = HTTPConnection("127.0.0.1", int(os.environ.get("TCUBE_MANAGE_PORT", "8790")), timeout=8)
+        upstream = HTTPConnection("127.0.0.1", int(os.environ.get("TCUBE_MANAGE_PORT", "8790")), timeout=timeout_sec)
         try:
             upstream.request(self.command, "/v1/admin/" + path, payload, {
                 "Authorization": "Bearer " + token, "Content-Type": "application/json",
@@ -998,7 +1011,13 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             response = upstream.getresponse()
             if response.status in (401, 403) or response.status >= 500:
                 return self.send_json(502, {"error": "device_service_unavailable"})
-            self.send_json(response.status, json.loads(response.read()))
+            if is_mascot_route:
+                raw_resp = response.read(MAX_MASCOT_RESPONSE_BYTES + 1)
+                if len(raw_resp) > MAX_MASCOT_RESPONSE_BYTES:
+                    return self.send_json(502, {"error": "device_service_unavailable"})
+            else:
+                raw_resp = response.read()
+            self.send_json(response.status, json.loads(raw_resp))
         except (OSError, HTTPException, ValueError):
             self.send_json(502, {"error": "device_service_unavailable"})
         finally:
