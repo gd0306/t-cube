@@ -180,9 +180,10 @@ export class DesktopApplication {
             setFrame: frame => {
                 this.widgetFrame = this.roundFrame(frame);
                 this.widget.setBounds(this.effectiveWidgetBounds(), false);
-                if (this.host.activeDragSource === 'widget') {
+                const dragSource = this.host?.activeDragSource ?? null;
+                if (dragSource === 'widget') {
                     this.handleWidgetDragPosition(false);
-                } else if (this.host.activeDragSource === 'mascot') {
+                } else if (dragSource === 'mascot') {
                     this.stopMascotChase(false);
                     this.syncMascotWindowBounds();
                 } else if (this.mascotChase.isActive) {
