@@ -10,10 +10,17 @@
         <title>T-Cube Mascot</title>
     </head>
     <body>
-        <div id="mascot-stage" data-mode="cradle">
+        <div id="mascot-stage" data-mode="stand" data-menu-side="right">
             <div id="mascot-aura" aria-hidden="true"></div>
             <div id="mascot-sprite-wrap">
                 <img id="mascot-img" draggable="false" alt="T-Cube 桌面玩偶" />
+            </div>
+            <div id="mascot-menu" role="toolbar" aria-label="玩偶快捷互动" data-open="false" hidden>
+                <button type="button" class="mascot-menu-btn" data-action="dance">💃 跳支舞</button>
+                <button type="button" class="mascot-menu-btn" data-action="toss">🤹 抛接</button>
+                <button type="button" class="mascot-menu-btn" data-action="head_balance">🍊 顶头</button>
+                <button type="button" class="mascot-menu-btn" data-action="poke_giggle">💕 摸摸头</button>
+                <button type="button" class="mascot-menu-btn" data-action="sleep_toggle">💤 哄睡</button>
             </div>
             <div id="mascot-particles" aria-hidden="true"></div>
         </div>

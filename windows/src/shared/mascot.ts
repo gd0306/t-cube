@@ -1,6 +1,11 @@
 import type { Rect } from './contracts';
 
 export const MASCOT_POSES = [
+    'stand_idle',
+    'stand_blink',
+    'run_right',
+    'dance_a',
+    'dance_b',
     'cradle_up',
     'hold_idle',
     'hold_happy',
@@ -11,11 +16,20 @@ export const MASCOT_POSES = [
 
 export type MascotPose = typeof MASCOT_POSES[number];
 
+export interface MascotAnchorOffset {
+    cubeOffsetX?: number;
+    cubeOffsetY?: number;
+    mascotOffsetX?: number;
+    mascotOffsetY?: number;
+}
+
 export interface MascotLayout {
     defaultScale: number;
     offsetX: number;
     offsetY: number;
     overlapRatio: number;
+    mascotWidthRatio?: number;
+    anchors?: Record<string, MascotAnchorOffset>;
 }
 
 export const DEFAULT_MASCOT_LAYOUT: Readonly<MascotLayout> = {
@@ -25,8 +39,10 @@ export const DEFAULT_MASCOT_LAYOUT: Readonly<MascotLayout> = {
     overlapRatio: 0.18,
 };
 
-export const MASCOT_BASE_WIDTH = 176;
+export const MASCOT_BASE_WIDTH = 268;
 export const MASCOT_BASE_HEIGHT = 160;
+export const MASCOT_EDGE_PEEK_WIDTH = 92;
+export const MASCOT_EDGE_PEEK_HEIGHT = 112;
 export const MASCOT_MIN_OFFSET_DY = -48;
 export const MASCOT_MAX_OFFSET_DY = 28;
 export const MASCOT_MIN_OFFSET_DX = -16;
@@ -34,6 +50,16 @@ export const MASCOT_MAX_OFFSET_DX = 16;
 export const MASCOT_SLEEPY_TIMEOUT_MS = 75_000;
 export const MASCOT_AUTO_PLAY_MIN_MS = 18_000;
 export const MASCOT_AUTO_PLAY_MAX_MS = 32_000;
+export const MASCOT_BLINK_MIN_MS = 2_400;
+export const MASCOT_BLINK_MAX_MS = 4_800;
+export const MASCOT_STROLL_MIN_MS = 12_000;
+export const MASCOT_STROLL_MAX_MS = 22_000;
+export const MASCOT_DANCE_DURATION_MS = 6_500;
+export const MASCOT_CHASE_THRESHOLD_PX = 36;
+export const MASCOT_CHASE_SURPRISE_MS = 220;
+export const MASCOT_CHASE_SPEED_PX_PER_SEC = 400;
+export const MASCOT_CHASE_MIN_DURATION_MS = 350;
+export const MASCOT_CHASE_MAX_DURATION_MS = 2_200;
 
 export interface MascotPack {
     id: string;
@@ -62,6 +88,8 @@ export interface MascotSyncResult {
     error: string | null;
 }
 
+export type MascotQuickAction = 'dance' | 'toss' | 'head_balance' | 'poke_giggle' | 'sleep_toggle';
+
 export type MascotInteractionEvent =
     | { type: 'cube-spin'; dx: number; dy: number; timestamp: number }
     | { type: 'drag-motion'; vx: number; vy: number; dragging: boolean; timestamp: number }
@@ -69,7 +97,18 @@ export type MascotInteractionEvent =
     | { type: 'voice-listen'; active: boolean; timestamp: number }
     | { type: 'voice-done'; timestamp: number }
     | { type: 'poke'; timestamp: number }
-    | { type: 'wake'; timestamp: number };
+    | { type: 'wake'; timestamp: number }
+    | {
+        type: 'chase';
+        active: boolean;
+        dirX?: -1 | 1;
+        progress?: number;
+        arrived?: boolean;
+        phase?: 'surprised' | 'running';
+        timestamp: number;
+    }
+    | { type: 'edge-peek'; edge: 'left' | 'right' | null; timestamp: number }
+    | { type: 'menu-side'; side: 'left' | 'right'; timestamp: number };
 
 export interface MascotCubeOffsetRequest {
     dy: number;
@@ -85,6 +124,7 @@ export interface MascotBridge {
     endMascotPointer(request: { gestureId: number; button: 0 | 2; cancelled?: boolean }): Promise<void>;
     setMascotCubeOffset(request: MascotCubeOffsetRequest): Promise<void>;
     notifyMascotCubeSpin(delta: { dx: number; dy: number }): Promise<void>;
+    restoreFromMascotEdgePeek(): Promise<void>;
 }
 
 export function isMascotPose(value: unknown): value is MascotPose {
@@ -96,12 +136,45 @@ export function clamp(value: number, min: number, max: number): number {
     return Math.max(min, Math.min(max, value));
 }
 
+function sanitizeAnchors(raw: unknown): Record<string, MascotAnchorOffset> | undefined {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const out: Record<string, MascotAnchorOffset> = {};
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+        const entry = value as Record<string, unknown>;
+        const anchor: MascotAnchorOffset = {};
+        if (typeof entry.cubeOffsetX === 'number' && Number.isFinite(entry.cubeOffsetX)) {
+            anchor.cubeOffsetX = entry.cubeOffsetX;
+        }
+        if (typeof entry.cubeOffsetY === 'number' && Number.isFinite(entry.cubeOffsetY)) {
+            anchor.cubeOffsetY = entry.cubeOffsetY;
+        }
+        if (typeof entry.mascotOffsetX === 'number' && Number.isFinite(entry.mascotOffsetX)) {
+            anchor.mascotOffsetX = entry.mascotOffsetX;
+        }
+        if (typeof entry.mascotOffsetY === 'number' && Number.isFinite(entry.mascotOffsetY)) {
+            anchor.mascotOffsetY = entry.mascotOffsetY;
+        }
+        if (Object.keys(anchor).length > 0) {
+            out[key] = anchor;
+        }
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function normalizeMascotLayout(raw?: Partial<MascotLayout> | null): MascotLayout {
+    const anchors = sanitizeAnchors(raw?.anchors);
+    const widthRatio =
+        typeof raw?.mascotWidthRatio === 'number' && Number.isFinite(raw.mascotWidthRatio)
+            ? clamp(raw.mascotWidthRatio, 0.4, 2)
+            : undefined;
     return {
         defaultScale: clamp(raw?.defaultScale ?? DEFAULT_MASCOT_LAYOUT.defaultScale, 0.5, 2),
         offsetX: clamp(raw?.offsetX ?? DEFAULT_MASCOT_LAYOUT.offsetX, -120, 120),
         offsetY: clamp(raw?.offsetY ?? DEFAULT_MASCOT_LAYOUT.offsetY, -120, 120),
         overlapRatio: clamp(raw?.overlapRatio ?? DEFAULT_MASCOT_LAYOUT.overlapRatio, 0, 0.4),
+        ...(widthRatio !== undefined ? { mascotWidthRatio: widthRatio } : {}),
+        ...(anchors ? { anchors } : {}),
     };
 }
 
@@ -119,12 +192,27 @@ export function formatMascotVersion(version?: string | number | null): string {
     return trimmed.startsWith('v') || trimmed.startsWith('V') ? trimmed : `v${trimmed}`;
 }
 
+const POSE_FALLBACKS: Record<MascotPose, readonly MascotPose[]> = {
+    stand_idle: ['hold_idle', 'cradle_up'],
+    stand_blink: ['sleepy', 'stand_idle', 'hold_idle', 'cradle_up'],
+    run_right: ['stand_idle', 'hold_idle', 'cradle_up'],
+    dance_a: ['hold_happy', 'cradle_up', 'stand_idle'],
+    dance_b: ['head_balance', 'hold_happy', 'cradle_up', 'stand_idle'],
+    cradle_up: ['hold_idle', 'stand_idle'],
+    hold_idle: ['stand_idle', 'cradle_up'],
+    hold_happy: ['cradle_up', 'hold_idle', 'stand_idle'],
+    peek_edge: ['stand_idle', 'hold_idle', 'cradle_up'],
+    head_balance: ['cradle_up', 'hold_idle', 'stand_idle'],
+    sleepy: ['stand_blink', 'hold_idle', 'cradle_up'],
+};
+
 export function resolveMascotPoseUrl(pack: MascotPack | null | undefined, pose: MascotPose): string | null {
     if (!pack) return null;
     const direct = pack.poses[pose];
     if (direct) return direct;
-    if (pose !== 'cradle_up' && pack.poses.cradle_up) return pack.poses.cradle_up;
-    if (pose !== 'hold_idle' && pack.poses.hold_idle) return pack.poses.hold_idle;
+    for (const fallback of POSE_FALLBACKS[pose]) {
+        if (pack.poses[fallback]) return pack.poses[fallback]!;
+    }
     for (const candidate of MASCOT_POSES) {
         if (pack.poses[candidate]) return pack.poses[candidate]!;
     }
@@ -133,7 +221,8 @@ export function resolveMascotPoseUrl(pack: MascotPack | null | undefined, pose: 
 
 /**
  * Computes the companion mascot window bounds anchored directly beneath the base widget frame.
- * The top edge overlaps the cube's bottom slightly so raised palms visibly cradle the cube.
+ * Transparent side gutters inside the widened window remain click-through on Windows while
+ * keeping the mascot sprite centered directly beneath the cube.
  */
 export function computeMascotBounds(
     widgetFrame: Rect,
@@ -143,7 +232,7 @@ export function computeMascotBounds(
 ): Rect {
     const safeScale = clamp(cubeScale, 0.65, 1.6);
     const normalized = normalizeMascotLayout(layout);
-    const width = Math.max(72, Math.round(MASCOT_BASE_WIDTH * safeScale * normalized.defaultScale));
+    const width = Math.max(96, Math.round(MASCOT_BASE_WIDTH * safeScale * normalized.defaultScale));
     const height = Math.max(64, Math.round(MASCOT_BASE_HEIGHT * safeScale * normalized.defaultScale));
     const overlap = Math.round(Math.min(widgetFrame.height * normalized.overlapRatio, height * 0.24));
 
@@ -162,16 +251,276 @@ export function computeMascotBounds(
     return { x, y, width, height };
 }
 
-export type MascotParticleKind = 'heart' | 'sparkle' | 'zzz' | 'note' | 'wake';
+/**
+ * Determines which side of the mascot sprite has better room for the hover quick-action pill.
+ */
+export function computeMascotMenuSide(mascotBounds: Rect, workArea: Rect): 'left' | 'right' {
+    const centerX = mascotBounds.x + mascotBounds.width / 2;
+    const spaceRight = workArea.x + workArea.width - centerX;
+    const spaceLeft = centerX - workArea.x;
+    return spaceRight < 180 && spaceLeft > spaceRight ? 'left' : 'right';
+}
+
+/**
+ * Computes compact mascot window bounds tucked tightly against the collapsed screen edge
+ * beside the 10x56 edge handle, so ~56px of the mascot's face and peeking paw protrude out.
+ */
+export function computeMascotEdgePeekBounds(
+    edgeHandle: Rect,
+    edge: 'left' | 'right',
+    cubeScale: number,
+    layout: MascotLayout,
+    workArea: Rect,
+): Rect {
+    const safeScale = clamp(cubeScale, 0.75, 1.35);
+    const normalized = normalizeMascotLayout(layout);
+    const layoutFactor = clamp(normalized.defaultScale, 0.8, 1.25);
+    const width = Math.max(72, Math.round(MASCOT_EDGE_PEEK_WIDTH * safeScale * layoutFactor));
+    const height = Math.max(84, Math.round(MASCOT_EDGE_PEEK_HEIGHT * safeScale * layoutFactor));
+
+    const x = edge === 'left' ? workArea.x : workArea.x + workArea.width - width;
+    const idealY = Math.round(edgeHandle.y + edgeHandle.height / 2 - height / 2);
+    const maxY = Math.max(workArea.y, workArea.y + workArea.height - height);
+    const y = Math.round(clamp(idealY, workArea.y, maxY));
+
+    return { x, y, width, height };
+}
+
+export interface MascotChaseStepResult {
+    bounds: Rect;
+    phase: 'idle' | 'surprised' | 'running' | 'arrived';
+    dirX: -1 | 1;
+    progress: number;
+    event: Extract<MascotInteractionEvent, { type: 'chase' }> | null;
+}
+
+/**
+ * Pure deterministic controller for smooth mascot scampering after an independently dragged cube.
+ */
+export class MascotChaseController {
+    private phase: 'idle' | 'surprised' | 'running' = 'idle';
+    private currentBounds: Rect | null = null;
+    private startBounds: Rect | null = null;
+    private targetBounds: Rect | null = null;
+    private phaseElapsedMs = 0;
+    private runDurationMs = MASCOT_CHASE_MIN_DURATION_MS;
+    private dirX: -1 | 1 = 1;
+
+    get isActive(): boolean {
+        return this.phase !== 'idle';
+    }
+
+    get currentPhase(): 'idle' | 'surprised' | 'running' {
+        return this.phase;
+    }
+
+    get bounds(): Rect | null {
+        return this.currentBounds ? { ...this.currentBounds } : null;
+    }
+
+    reset(bounds?: Rect | null): void {
+        this.phase = 'idle';
+        this.currentBounds = bounds ? { ...bounds } : null;
+        this.startBounds = null;
+        this.targetBounds = null;
+        this.phaseElapsedMs = 0;
+        this.runDurationMs = MASCOT_CHASE_MIN_DURATION_MS;
+    }
+
+    private computeDuration(distancePx: number, allowShort: boolean): number {
+        const rawMs = (distancePx / MASCOT_CHASE_SPEED_PX_PER_SEC) * 1000;
+        if (allowShort && distancePx < MASCOT_CHASE_THRESHOLD_PX) {
+            return clamp(rawMs, 160, MASCOT_CHASE_MIN_DURATION_MS);
+        }
+        return clamp(rawMs, MASCOT_CHASE_MIN_DURATION_MS, MASCOT_CHASE_MAX_DURATION_MS);
+    }
+
+    /**
+     * Starts a chase if distance >= threshold (or on drag release), or seamlessly retargets mid-chase.
+     * Returns an initial event if the chase just transitioned into the surprised/running phase.
+     */
+    startOrRetarget(
+        currentBounds: Rect,
+        targetBounds: Rect,
+        now: number,
+        allowBelowThreshold = false,
+    ): Extract<MascotInteractionEvent, { type: 'chase' }> | null {
+        const from = this.currentBounds ?? currentBounds;
+        const dx = targetBounds.x - from.x;
+        const dy = targetBounds.y - from.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < 1 && from.width === targetBounds.width && from.height === targetBounds.height) {
+            return null;
+        }
+        if (Math.abs(dx) >= 2) {
+            this.dirX = dx >= 0 ? 1 : -1;
+        }
+
+        if (this.phase === 'running') {
+            this.startBounds = { ...from };
+            this.currentBounds = { ...from };
+            this.targetBounds = { ...targetBounds };
+            this.phaseElapsedMs = 0;
+            this.runDurationMs = this.computeDuration(dist, true);
+            return {
+                type: 'chase',
+                active: true,
+                phase: 'running',
+                dirX: this.dirX,
+                progress: 0,
+                timestamp: now,
+            };
+        }
+
+        if (this.phase === 'surprised') {
+            this.targetBounds = { ...targetBounds };
+            this.runDurationMs = this.computeDuration(dist, false);
+            return null;
+        }
+
+        if (dist < MASCOT_CHASE_THRESHOLD_PX && !allowBelowThreshold) {
+            return null;
+        }
+
+        this.currentBounds = { ...from };
+        this.startBounds = { ...from };
+        this.targetBounds = { ...targetBounds };
+        this.phaseElapsedMs = 0;
+        this.runDurationMs = this.computeDuration(dist, allowBelowThreshold);
+
+        if (dist >= MASCOT_CHASE_THRESHOLD_PX) {
+            this.phase = 'surprised';
+            return {
+                type: 'chase',
+                active: true,
+                phase: 'surprised',
+                dirX: this.dirX,
+                progress: 0,
+                timestamp: now,
+            };
+        }
+
+        this.phase = 'running';
+        return {
+            type: 'chase',
+            active: true,
+            phase: 'running',
+            dirX: this.dirX,
+            progress: 0,
+            timestamp: now,
+        };
+    }
+
+    step(dtMs: number, now: number): MascotChaseStepResult {
+        const dt = clamp(dtMs, 0, 250);
+        if (this.phase === 'idle' || !this.currentBounds || !this.startBounds || !this.targetBounds) {
+            return {
+                bounds: this.currentBounds ? { ...this.currentBounds } : { x: 0, y: 0, width: 0, height: 0 },
+                phase: 'idle',
+                dirX: this.dirX,
+                progress: 1,
+                event: null,
+            };
+        }
+
+        this.phaseElapsedMs += dt;
+
+        if (this.phase === 'surprised') {
+            if (this.phaseElapsedMs >= MASCOT_CHASE_SURPRISE_MS) {
+                this.phase = 'running';
+                this.phaseElapsedMs = 0;
+                this.startBounds = { ...this.currentBounds };
+                return {
+                    bounds: { ...this.currentBounds },
+                    phase: 'running',
+                    dirX: this.dirX,
+                    progress: 0,
+                    event: {
+                        type: 'chase',
+                        active: true,
+                        phase: 'running',
+                        dirX: this.dirX,
+                        progress: 0,
+                        timestamp: now,
+                    },
+                };
+            }
+            return {
+                bounds: { ...this.currentBounds },
+                phase: 'surprised',
+                dirX: this.dirX,
+                progress: 0,
+                event: null,
+            };
+        }
+
+        const progress = clamp(this.phaseElapsedMs / Math.max(1, this.runDurationMs), 0, 1);
+        const ease = 1 - (1 - progress) * (1 - progress);
+        const lerp = (a: number, b: number) => Math.round(a + (b - a) * ease);
+
+        const nextBounds: Rect = {
+            x: lerp(this.startBounds.x, this.targetBounds.x),
+            y: lerp(this.startBounds.y, this.targetBounds.y),
+            width: lerp(this.startBounds.width, this.targetBounds.width),
+            height: lerp(this.startBounds.height, this.targetBounds.height),
+        };
+        this.currentBounds = nextBounds;
+
+        if (progress >= 1) {
+            const finalBounds = { ...this.targetBounds };
+            this.currentBounds = finalBounds;
+            this.phase = 'idle';
+            this.startBounds = null;
+            this.targetBounds = null;
+            return {
+                bounds: finalBounds,
+                phase: 'arrived',
+                dirX: this.dirX,
+                progress: 1,
+                event: {
+                    type: 'chase',
+                    active: false,
+                    arrived: true,
+                    dirX: this.dirX,
+                    progress: 1,
+                    timestamp: now,
+                },
+            };
+        }
+
+        return {
+            bounds: { ...nextBounds },
+            phase: 'running',
+            dirX: this.dirX,
+            progress,
+            event: {
+                type: 'chase',
+                active: true,
+                phase: 'running',
+                dirX: this.dirX,
+                progress,
+                timestamp: now,
+            },
+        };
+    }
+}
+
+export type MascotParticleKind = 'heart' | 'sparkle' | 'zzz' | 'note' | 'note2' | 'wake' | 'dust';
 
 export interface MascotParticleSpec {
     kind: MascotParticleKind;
-    symbol: '♥' | '✦' | 'Zzz' | '♪' | '!';
+    symbol: '♥' | '✦' | 'Zzz' | '♪' | '♫' | '!' | '💨';
     offsetX: number;
     offsetY: number;
 }
 
 export type MascotMode =
+    | 'stand'
+    | 'stroll'
+    | 'dance'
+    | 'chase'
+    | 'edge_peek'
     | 'cradle'
     | 'peek'
     | 'toss'
@@ -208,21 +557,54 @@ export interface MascotEnvironmentState {
 }
 
 /**
- * Pure deterministic 7-interaction state machine for the desktop mascot companion.
- * Drives pose selection, spring targets, cube vertical/horizontal bounce offsets, and micro-particles.
+ * Pure deterministic interaction state machine for the desktop mascot companion.
+ * Supports relaxed stand + natural blinking + stroll, 4-phase disco dance, chase scamper,
+ * edge-collapse peeking, hover quick-actions, toss/head-balance, voice, poke, and sleepy mode.
  */
 export class MascotStateMachine {
-    private mode: MascotMode = 'cradle';
+    private mode: MascotMode = 'stand';
     private modeElapsedMs = 0;
     private idleElapsedMs = 0;
     private breathingElapsedMs = 0;
     private nextAutoPlayMs: number;
-    private nextAutoKind: 'toss' | 'head_balance' = 'toss';
+    private autoPlayIndex = 0;
+    private nextStrollMs: number;
+
+    // Blinking timers
+    private blinkCountdownMs: number;
+    private blinkRemainingMs = 0;
+    private doubleBlinkPending = false;
+    private doubleBlinkGapMs = 0;
+
+    // Stroll state
+    private strollDir: -1 | 1 = 1;
+    private strollWalkMs = 640;
+    private strollDustEmitted = false;
+    private strollMidDustEmitted = false;
+
+    // Dance state
+    private danceParticleTimerMs = 0;
+    private danceFinaleEmitted = false;
+    private dancePhase3Emitted = false;
+
+    // Chase state
+    private chaseDir: -1 | 1 = 1;
+    private chasePhase: 'surprised' | 'running' | 'arrived' = 'running';
+    private chaseDustTimerMs = 0;
+    private chaseDustToggle = false;
+    private chaseArrivedElapsedMs = 0;
+
+    // Edge peek state
+    private edgePeekEdge: 'left' | 'right' | null = null;
+
+    // Toss & head balance state
     private tossPeakPx = 30;
     private tossSparkled = false;
     private balanceDurationMs = 7_500;
     private balanceCheerSparkled = false;
     private balanceWobbleSparkled = false;
+
+    // Ambient / reaction state
     private sleepyParticleTimerMs = 0;
     private voiceParticleTimerMs = 0;
     private voiceListening = false;
@@ -244,14 +626,28 @@ export class MascotStateMachine {
 
     constructor(private readonly random: () => number = Math.random) {
         this.nextAutoPlayMs = this.rollAutoPlayDelay();
+        this.nextStrollMs = this.rollStrollDelay();
+        this.blinkCountdownMs = this.rollBlinkDelay();
     }
 
     get currentMode(): MascotMode {
         return this.mode;
     }
 
+    get edgePeekSide(): 'left' | 'right' | null {
+        return this.edgePeekEdge;
+    }
+
     private rollAutoPlayDelay(): number {
         return MASCOT_AUTO_PLAY_MIN_MS + this.random() * (MASCOT_AUTO_PLAY_MAX_MS - MASCOT_AUTO_PLAY_MIN_MS);
+    }
+
+    private rollStrollDelay(): number {
+        return MASCOT_STROLL_MIN_MS + this.random() * (MASCOT_STROLL_MAX_MS - MASCOT_STROLL_MIN_MS);
+    }
+
+    private rollBlinkDelay(): number {
+        return MASCOT_BLINK_MIN_MS + this.random() * (MASCOT_BLINK_MAX_MS - MASCOT_BLINK_MIN_MS);
     }
 
     private emitParticle(kind: MascotParticleKind, offsetX = 0, offsetY = 0): void {
@@ -261,7 +657,9 @@ export class MascotStateMachine {
             sparkle: '✦',
             zzz: 'Zzz',
             note: '♪',
+            note2: '♫',
             wake: '!',
+            dust: '💨',
         };
         this.pendingParticles.push({ kind, symbol: symbolMap[kind], offsetX, offsetY });
     }
@@ -272,65 +670,245 @@ export class MascotStateMachine {
         this.modeElapsedMs = 0;
     }
 
+    private restMode(): MascotMode {
+        if (this.edgePeekEdge) return 'edge_peek';
+        if (this.env.hovered) return 'peek';
+        if (this.voiceListening) return 'voice_listen';
+        return 'stand';
+    }
+
     private wakeFromSleep(): void {
         this.idleElapsedMs = 0;
         if (this.mode === 'sleepy') {
             this.wakeHopMs = 340;
             this.emitParticle('wake', 18, -26);
-            this.enterMode('cradle');
+            this.enterMode(this.edgePeekEdge ? 'edge_peek' : 'stand');
         }
+    }
+
+    private advanceBlink(dtMs: number): boolean {
+        if (this.env.reducedMotion || this.env.idlePowerSaving) {
+            this.blinkRemainingMs = 0;
+            this.doubleBlinkPending = false;
+            this.doubleBlinkGapMs = 0;
+            return false;
+        }
+        if (this.blinkRemainingMs > 0) {
+            this.blinkRemainingMs = Math.max(0, this.blinkRemainingMs - dtMs);
+            if (this.blinkRemainingMs === 0) {
+                if (this.doubleBlinkPending) {
+                    this.doubleBlinkPending = false;
+                    this.doubleBlinkGapMs = 110;
+                } else {
+                    this.blinkCountdownMs = this.rollBlinkDelay();
+                }
+            }
+            return this.blinkRemainingMs > 0;
+        }
+        if (this.doubleBlinkGapMs > 0) {
+            this.doubleBlinkGapMs = Math.max(0, this.doubleBlinkGapMs - dtMs);
+            if (this.doubleBlinkGapMs === 0) {
+                this.blinkRemainingMs = 135;
+                return true;
+            }
+            return false;
+        }
+        this.blinkCountdownMs -= dtMs;
+        if (this.blinkCountdownMs <= 0) {
+            this.blinkRemainingMs = 130 + this.random() * 30;
+            this.doubleBlinkPending = this.random() < 0.22;
+            return true;
+        }
+        return false;
     }
 
     setEnvironment(next: Partial<MascotEnvironmentState>): void {
         const wasHovered = this.env.hovered;
         this.env = { ...this.env, ...next };
 
+        if (this.edgePeekEdge) {
+            this.dragging = false;
+            this.dragTiltDeg = 0;
+            this.dragLiftY = 0;
+            this.enterMode('edge_peek');
+            return;
+        }
+
         if (!this.env.visible) {
             this.dragging = false;
             this.dragTiltDeg = 0;
             this.dragLiftY = 0;
-            this.enterMode('cradle');
+            this.enterMode('stand');
             return;
         }
 
-        if (this.env.reducedMotion && (this.mode === 'toss' || this.mode === 'head_balance')) {
-            this.enterMode('cradle');
+        if (
+            this.env.reducedMotion &&
+            (this.mode === 'toss' || this.mode === 'head_balance' || this.mode === 'dance' || this.mode === 'stroll')
+        ) {
+            this.enterMode('stand');
         }
 
         if (this.env.hovered && !wasHovered) {
             this.wakeFromSleep();
             this.idleElapsedMs = 0;
             this.peekPopMs = 0;
-            this.enterMode('peek');
+            if (this.mode !== 'chase') {
+                this.enterMode('peek');
+            }
         } else if (!this.env.hovered && wasHovered) {
             this.idleElapsedMs = 0;
             if (this.mode === 'peek') {
                 this.peekPopMs = this.env.reducedMotion ? 0 : 280;
-                this.enterMode(this.voiceListening ? 'voice_listen' : 'cradle');
+                this.enterMode(this.voiceListening ? 'voice_listen' : 'stand');
             }
         }
     }
 
-    startToss(peakPx = 30): void {
-        if (this.env.reducedMotion || this.env.hovered || this.dragging) return;
+    startToss(peakPx = 30, force = false): void {
+        if (this.env.reducedMotion || this.dragging || this.edgePeekEdge) return;
+        if (!force && this.env.hovered) return;
         this.wakeFromSleep();
+        this.idleElapsedMs = 0;
+        this.nextStrollMs = this.rollStrollDelay();
         this.tossPeakPx = clamp(peakPx, 16, 44);
         this.tossSparkled = false;
         this.enterMode('toss');
     }
 
-    startHeadBalance(durationMs?: number): void {
-        if (this.env.reducedMotion || this.env.hovered || this.dragging) return;
+    startHeadBalance(durationMs?: number, force = false): void {
+        if (this.env.reducedMotion || this.dragging || this.edgePeekEdge) return;
+        if (!force && this.env.hovered) return;
         this.wakeFromSleep();
+        this.idleElapsedMs = 0;
+        this.nextStrollMs = this.rollStrollDelay();
         this.balanceDurationMs = clamp(durationMs ?? (6_000 + this.random() * 3_000), 4_000, 10_000);
         this.balanceCheerSparkled = false;
         this.balanceWobbleSparkled = false;
         this.enterMode('head_balance');
     }
 
+    startDance(force = false): void {
+        if (this.env.reducedMotion || this.dragging || this.edgePeekEdge) return;
+        if (!force && this.env.hovered) return;
+        this.wakeFromSleep();
+        this.idleElapsedMs = 0;
+        this.nextStrollMs = this.rollStrollDelay();
+        this.danceParticleTimerMs = 0;
+        this.danceFinaleEmitted = false;
+        this.dancePhase3Emitted = false;
+        this.enterMode('dance');
+        this.emitParticle('note', -16, -24);
+    }
+
+    startStroll(dir?: -1 | 1): void {
+        if (this.env.reducedMotion || this.env.hovered || this.dragging || this.edgePeekEdge) return;
+        this.wakeFromSleep();
+        const steps = 3 + Math.floor(this.random() * 3); // 3-5 tiny footsteps
+        this.strollDir = dir ?? (this.random() < 0.5 ? -1 : 1);
+        this.strollWalkMs = steps * 150;
+        this.strollDustEmitted = false;
+        this.strollMidDustEmitted = false;
+        this.nextStrollMs = this.rollStrollDelay();
+        this.enterMode('stroll');
+    }
+
+    startPokeGiggle(): void {
+        if (this.edgePeekEdge) return;
+        this.wakeFromSleep();
+        this.idleElapsedMs = 0;
+        this.nextStrollMs = this.rollStrollDelay();
+        this.enterMode('poke_giggle');
+        this.modeElapsedMs = 0;
+        this.emitParticle('heart', -16, -20);
+        this.emitParticle('heart', 14, -28);
+        this.emitParticle('heart', 2, -34);
+    }
+
+    startSleep(): void {
+        if (this.dragging || this.edgePeekEdge) return;
+        this.sleepyParticleTimerMs = 0;
+        this.enterMode('sleepy');
+        this.emitParticle('zzz', 16, -26);
+    }
+
+    triggerAction(action: MascotQuickAction): void {
+        if (this.edgePeekEdge || this.dragging || this.mode === 'chase') return;
+        switch (action) {
+            case 'dance':
+                this.startDance(true);
+                break;
+            case 'toss':
+                this.startToss(32, true);
+                break;
+            case 'head_balance':
+                this.startHeadBalance(undefined, true);
+                break;
+            case 'poke_giggle':
+                this.startPokeGiggle();
+                break;
+            case 'sleep_toggle':
+                if (this.mode === 'sleepy') {
+                    this.wakeFromSleep();
+                } else {
+                    this.startSleep();
+                }
+                break;
+        }
+    }
+
     handleEvent(event: MascotInteractionEvent): void {
         switch (event.type) {
+            case 'edge-peek': {
+                this.edgePeekEdge = event.edge;
+                if (event.edge) {
+                    this.dragging = false;
+                    this.dragTiltDeg = 0;
+                    this.dragLiftY = 0;
+                    this.enterMode('edge_peek');
+                } else if (this.mode === 'edge_peek') {
+                    this.idleElapsedMs = 0;
+                    this.enterMode(this.restMode());
+                }
+                break;
+            }
+            case 'menu-side': {
+                break;
+            }
+            case 'chase': {
+                if (this.edgePeekEdge) break;
+                if (event.active) {
+                    this.wakeFromSleep();
+                    this.idleElapsedMs = 0;
+                    this.dragging = false;
+                    if (event.dirX === -1 || event.dirX === 1) this.chaseDir = event.dirX;
+                    const nextPhase = event.phase ?? 'running';
+                    const enteringSurprised =
+                        nextPhase === 'surprised' && (this.mode !== 'chase' || this.chasePhase !== 'surprised');
+                    this.chasePhase = nextPhase;
+                    this.chaseArrivedElapsedMs = 0;
+                    if (this.mode !== 'chase') {
+                        this.chaseDustTimerMs = 0;
+                        this.enterMode('chase');
+                    }
+                    if (enteringSurprised) {
+                        this.modeElapsedMs = 0;
+                        this.emitParticle('wake', this.chaseDir * 16, -28);
+                    }
+                } else if (event.arrived) {
+                    if (event.dirX === -1 || event.dirX === 1) this.chaseDir = event.dirX;
+                    this.chasePhase = 'arrived';
+                    this.chaseArrivedElapsedMs = 0;
+                    this.enterMode('chase');
+                    this.emitParticle('sparkle', -18, -24);
+                    this.emitParticle('sparkle', 20, -28);
+                } else if (this.mode === 'chase') {
+                    this.enterMode(this.restMode());
+                }
+                break;
+            }
             case 'drag-motion': {
+                if (this.edgePeekEdge) break;
                 this.wakeFromSleep();
                 this.idleElapsedMs = 0;
                 this.dragging = event.dragging;
@@ -349,14 +927,15 @@ export class MascotStateMachine {
                 this.idleElapsedMs = 0;
                 if (!this.env.reducedMotion) this.landingBounceMs = 360;
                 if (this.mode === 'drag') {
-                    this.enterMode(this.env.hovered ? 'peek' : this.voiceListening ? 'voice_listen' : 'cradle');
+                    this.enterMode(this.restMode());
                 }
                 break;
             }
             case 'cube-spin': {
+                if (this.edgePeekEdge) break;
                 this.wakeFromSleep();
                 this.idleElapsedMs = 0;
-                if (!this.dragging && !this.env.hovered && !this.voiceListening) {
+                if (!this.dragging && !this.env.hovered && !this.voiceListening && this.mode !== 'chase') {
                     this.spinWiggleDir = event.dx >= 0 ? 1 : -1;
                     this.enterMode('spin_react');
                     this.modeElapsedMs = 0;
@@ -365,6 +944,7 @@ export class MascotStateMachine {
             }
             case 'voice-listen': {
                 this.voiceListening = event.active;
+                if (this.edgePeekEdge) break;
                 if (event.active) {
                     this.wakeFromSleep();
                     this.idleElapsedMs = 0;
@@ -372,12 +952,13 @@ export class MascotStateMachine {
                     this.enterMode('voice_listen');
                     this.emitParticle('note', 22, -24);
                 } else if (this.mode === 'voice_listen') {
-                    this.enterMode(this.env.hovered ? 'peek' : 'cradle');
+                    this.enterMode(this.restMode());
                 }
                 break;
             }
             case 'voice-done': {
                 this.voiceListening = false;
+                if (this.edgePeekEdge) break;
                 this.wakeFromSleep();
                 this.idleElapsedMs = 0;
                 this.enterMode('voice_cheer');
@@ -386,21 +967,20 @@ export class MascotStateMachine {
                 break;
             }
             case 'poke': {
+                if (this.edgePeekEdge) break;
                 const wasSleeping = this.mode === 'sleepy';
                 this.wakeFromSleep();
                 this.idleElapsedMs = 0;
                 if (wasSleeping || this.env.reducedMotion || this.env.hovered) {
-                    this.enterMode('poke_giggle');
-                    this.emitParticle('heart', -14, -22);
-                    this.emitParticle('heart', 16, -28);
+                    this.startPokeGiggle();
                     break;
                 }
                 const roll = this.random();
-                if (roll < 0.42) {
-                    this.enterMode('poke_giggle');
-                    this.emitParticle('heart', -16, -20);
-                    this.emitParticle('heart', 14, -28);
-                } else if (roll < 0.74) {
+                if (roll < 0.36) {
+                    this.startPokeGiggle();
+                } else if (roll < 0.58) {
+                    this.startDance();
+                } else if (roll < 0.80) {
                     this.startToss(38);
                 } else {
                     this.startHeadBalance();
@@ -424,31 +1004,35 @@ export class MascotStateMachine {
 
         const canAdvanceIdle =
             this.env.visible &&
+            !this.edgePeekEdge &&
             !this.env.hovered &&
             !this.env.interactionActive &&
             !this.dragging &&
             !this.voiceListening &&
-            this.mode === 'cradle';
+            (this.mode === 'stand' || this.mode === 'cradle');
 
         if (canAdvanceIdle) {
             this.idleElapsedMs += clampedDt;
             if (this.idleElapsedMs >= MASCOT_SLEEPY_TIMEOUT_MS) {
-                this.sleepyParticleTimerMs = 0;
-                this.enterMode('sleepy');
-                this.emitParticle('zzz', 16, -26);
+                this.startSleep();
             } else if (!this.env.reducedMotion && !this.env.idlePowerSaving) {
                 this.nextAutoPlayMs -= clampedDt;
+                this.nextStrollMs -= clampedDt;
                 if (this.nextAutoPlayMs <= 0) {
-                    const kind = this.nextAutoKind;
-                    this.nextAutoKind = kind === 'toss' ? 'head_balance' : 'toss';
+                    const order = ['toss', 'head_balance', 'dance'] as const;
+                    const kind = order[this.autoPlayIndex % order.length];
+                    this.autoPlayIndex++;
                     this.nextAutoPlayMs = this.rollAutoPlayDelay();
                     if (kind === 'toss') this.startToss(30);
-                    else this.startHeadBalance();
+                    else if (kind === 'head_balance') this.startHeadBalance();
+                    else this.startDance();
+                } else if (this.nextStrollMs <= 0) {
+                    this.startStroll();
                 }
             }
         }
 
-        let pose: MascotPose = 'cradle_up';
+        let pose: MascotPose = 'stand_idle';
         let translateX = 0;
         let translateY = 0;
         let rotateDeg = 0;
@@ -460,15 +1044,226 @@ export class MascotStateMachine {
         let listeningAura = false;
 
         switch (this.mode) {
+            case 'stand':
             case 'cradle': {
-                const cyclePhase = (this.breathingElapsedMs % 14_000) / 14_000;
-                pose = cyclePhase > 0.66 && cyclePhase < 0.92 ? 'hold_idle' : 'cradle_up';
+                const blinking = this.advanceBlink(clampedDt);
+                pose = blinking ? 'stand_blink' : 'stand_idle';
                 if (!this.env.reducedMotion && !this.env.idlePowerSaving) {
                     const breath = Math.sin((this.breathingElapsedMs / 3200) * Math.PI * 2);
                     scaleX = 1 + breath * 0.022;
                     scaleY = 1 - breath * 0.024;
                     translateY = breath * 1.4;
+                    // Occasional curious gentle head tilt (±4°)
+                    const tiltWave = Math.sin((this.breathingElapsedMs / 7600) * Math.PI * 2);
+                    if (Math.abs(tiltWave) > 0.62) {
+                        const t = (Math.abs(tiltWave) - 0.62) / 0.38;
+                        rotateDeg = Math.sign(tiltWave) * t * 4;
+                    }
                 }
+                break;
+            }
+            case 'stroll': {
+                const t = this.modeElapsedMs;
+                const walkOutEnd = this.strollWalkMs;
+                const pauseEnd = walkOutEnd + 420;
+                const walkBackEnd = pauseEnd + this.strollWalkMs;
+                const settleEnd = walkBackEnd + 240;
+
+                if (t < walkOutEnd) {
+                    pose = 'run_right';
+                    const u = clamp(t / Math.max(1, walkOutEnd), 0, 1);
+                    const hopPhase = (t / 120) * Math.PI;
+                    translateX = this.strollDir * 14 * u;
+                    translateY = -Math.abs(Math.sin(hopPhase)) * 4.5;
+                    rotateDeg = this.strollDir * Math.sin(hopPhase) * 4.5;
+                    scaleX = this.strollDir;
+                    if (!this.strollDustEmitted && u > 0.15) {
+                        this.strollDustEmitted = true;
+                        this.emitParticle('dust', -this.strollDir * 18, 16);
+                    }
+                } else if (t < pauseEnd) {
+                    const pt = t - walkOutEnd;
+                    pose = pt >= 130 && pt <= 270 ? 'stand_blink' : 'stand_idle';
+                    translateX = this.strollDir * 14;
+                    scaleX = this.strollDir;
+                    rotateDeg = this.strollDir * 3;
+                } else if (t < walkBackEnd) {
+                    pose = 'run_right';
+                    const u = clamp((t - pauseEnd) / Math.max(1, this.strollWalkMs), 0, 1);
+                    const hopPhase = ((t - pauseEnd) / 120) * Math.PI;
+                    translateX = this.strollDir * 14 * (1 - u);
+                    translateY = -Math.abs(Math.sin(hopPhase)) * 4.5;
+                    rotateDeg = -this.strollDir * Math.sin(hopPhase) * 4.5;
+                    scaleX = -this.strollDir;
+                    if (!this.strollMidDustEmitted && u > 0.2) {
+                        this.strollMidDustEmitted = true;
+                        this.emitParticle('sparkle', this.strollDir * 14, -18);
+                    }
+                } else if (t < settleEnd) {
+                    const st = t - walkBackEnd;
+                    pose = st >= 40 && st <= 180 ? 'stand_blink' : 'stand_idle';
+                    translateX = 0;
+                    scaleX = 1;
+                } else {
+                    this.enterMode(this.restMode());
+                }
+                break;
+            }
+            case 'dance': {
+                const t = this.modeElapsedMs;
+                const phase1End = 1700;
+                const phase2End = 3400;
+                const phase3End = 5000;
+                const finaleEnd = MASCOT_DANCE_DURATION_MS;
+
+                if (t < phase1End) {
+                    // Phase 1 (0-1.7s, Groove Sway)
+                    const u = t / phase1End;
+                    const beat = Math.floor(t / 425);
+                    pose = beat % 3 === 0 ? 'dance_a' : beat % 3 === 1 ? 'stand_idle' : 'dance_b';
+                    const sway = Math.sin(u * Math.PI * 4);
+                    translateX = sway * 10;
+                    translateY = -Math.abs(sway) * 5;
+                    rotateDeg = sway * 8;
+                    scaleX = beat % 2 === 0 ? 1 : -1;
+                    scaleY = 1 + Math.abs(sway) * 0.04;
+                    cubeOffsetX = Math.round(sway * 5);
+                    cubeOffsetY = Math.round(-Math.abs(sway) * 5);
+                    this.danceParticleTimerMs += clampedDt;
+                    if (this.danceParticleTimerMs >= 520) {
+                        this.danceParticleTimerMs = 0;
+                        this.emitParticle('note', (this.random() - 0.5) * 34, -26);
+                    }
+                } else if (t < phase2End) {
+                    // Phase 2 (1.7-3.4s, Patter Hop + Cube Disco Sync)
+                    const pt = t - phase1End;
+                    const hopPhase = (pt / 140) * Math.PI;
+                    const beat = Math.floor(pt / 280);
+                    pose = beat % 2 === 0 ? 'cradle_up' : 'hold_happy';
+                    translateY = -Math.abs(Math.sin(hopPhase)) * 7;
+                    translateX = Math.sin(pt / 280 * Math.PI) * 5;
+                    rotateDeg = Math.sin(hopPhase * 0.5) * 7;
+                    scaleX = 1 + 0.05 * Math.cos(hopPhase);
+                    scaleY = 1 - 0.05 * Math.cos(hopPhase);
+                    cubeOffsetX = Math.round(Math.sin((pt / 280) * Math.PI) * 12);
+                    cubeOffsetY = Math.round(-16 * Math.abs(Math.sin(hopPhase)));
+                    this.danceParticleTimerMs += clampedDt;
+                    if (this.danceParticleTimerMs >= 420) {
+                        this.danceParticleTimerMs = 0;
+                        this.emitParticle(beat % 2 === 0 ? 'note' : 'note2', (this.random() - 0.5) * 38, -28);
+                    }
+                } else if (t < phase3End) {
+                    // Phase 3 (3.4-5.0s, Spin & Wiggle)
+                    const pt = t - phase2End;
+                    const u = clamp(pt / (phase3End - phase2End), 0, 1);
+                    if (!this.dancePhase3Emitted) {
+                        this.dancePhase3Emitted = true;
+                        this.emitParticle('note2', -20, -24);
+                        this.emitParticle('sparkle', 20, -26);
+                    }
+                    pose = Math.floor(u * 4) % 2 === 0 ? 'dance_a' : 'dance_b';
+                    // Smooth 360° horizontal spin illusion (1 -> 0.12 -> -1 -> 0.12 -> 1)
+                    const rawCos = Math.cos(u * Math.PI * 2);
+                    scaleX = (rawCos >= 0 ? 1 : -1) * Math.max(0.12, Math.abs(rawCos));
+                    scaleY = 1 + 0.06 * Math.sin(u * Math.PI * 2);
+                    translateY = -Math.abs(Math.sin(u * Math.PI * 2)) * 9;
+                    rotateDeg = Math.sin(u * Math.PI * 4) * 9;
+                    cubeOffsetX = Math.round(Math.sin(u * Math.PI * 4) * 10);
+                    cubeOffsetY = Math.round(-12 * Math.abs(Math.sin(u * Math.PI * 2)));
+                    this.danceParticleTimerMs += clampedDt;
+                    if (this.danceParticleTimerMs >= 320) {
+                        this.danceParticleTimerMs = 0;
+                        this.emitParticle(
+                            this.random() < 0.5 ? 'sparkle' : 'note2',
+                            (this.random() - 0.5) * 44,
+                            -22 - this.random() * 14,
+                        );
+                    }
+                } else if (t < finaleEnd) {
+                    // Phase 4 (5.0-6.5s, Finale Bow & Heart)
+                    const u = clamp((t - phase3End) / (finaleEnd - phase3End), 0, 1);
+                    pose = 'hold_happy';
+                    blush = true;
+                    if (!this.danceFinaleEmitted) {
+                        this.danceFinaleEmitted = true;
+                        this.emitParticle('heart', -18, -24);
+                        this.emitParticle('heart', 18, -30);
+                        this.emitParticle('sparkle', 0, -34);
+                    }
+                    const bounce = Math.sin(u * Math.PI * 2) * (1 - u * 0.7);
+                    translateY = -Math.abs(bounce) * 7;
+                    scaleX = 1 + 0.08 * bounce;
+                    scaleY = 1 - 0.06 * bounce;
+                    rotateDeg = Math.sin(u * Math.PI) * 5 * (1 - u);
+                    cubeOffsetY = Math.round(-10 * Math.sin(u * Math.PI) * (1 - u));
+                    cubeOffsetX = 0;
+                } else {
+                    this.enterMode(this.restMode());
+                }
+                break;
+            }
+            case 'chase': {
+                if (this.chasePhase === 'surprised') {
+                    pose = 'stand_idle';
+                    const u = clamp(this.modeElapsedMs / MASCOT_CHASE_SURPRISE_MS, 0, 1);
+                    const hop = Math.sin(u * Math.PI);
+                    translateY = -8 * hop;
+                    scaleX = this.chaseDir * (1 - 0.06 * hop);
+                    scaleY = 1 + 0.09 * hop;
+                    rotateDeg = -this.chaseDir * 5 * hop;
+                } else if (this.chasePhase === 'running') {
+                    pose = 'run_right';
+                    const stepPhase = (this.modeElapsedMs / 115) * Math.PI;
+                    scaleX = this.chaseDir;
+                    scaleY = 1 + Math.sin(stepPhase * 2) * 0.04;
+                    translateY = -Math.abs(Math.sin(stepPhase)) * 6.5;
+                    rotateDeg = this.chaseDir * (6 + Math.sin(stepPhase) * 3);
+                    this.chaseDustTimerMs += clampedDt;
+                    if (this.chaseDustTimerMs >= 180) {
+                        this.chaseDustTimerMs = 0;
+                        this.chaseDustToggle = !this.chaseDustToggle;
+                        this.emitParticle(
+                            this.chaseDustToggle ? 'dust' : 'sparkle',
+                            -this.chaseDir * 22,
+                            14,
+                        );
+                    }
+                } else {
+                    // Arrived celebration: cute braking lean + hold_happy ^ ^
+                    this.chaseArrivedElapsedMs += clampedDt;
+                    const t = this.chaseArrivedElapsedMs;
+                    pose = 'hold_happy';
+                    blush = true;
+                    if (t < 220) {
+                        const u = t / 220;
+                        rotateDeg = -this.chaseDir * 10 * (1 - u);
+                        scaleX = this.chaseDir * (1 + 0.09 * (1 - u));
+                        scaleY = 1 - 0.09 * (1 - u);
+                        translateY = 4 * (1 - u);
+                    } else if (t < 720) {
+                        const u = (t - 220) / 500;
+                        const hop = Math.sin(u * Math.PI * 2) * (1 - u);
+                        translateY = -Math.abs(hop) * 6;
+                        scaleX = 1 + 0.06 * hop;
+                        scaleY = 1 - 0.05 * hop;
+                    } else {
+                        this.enterMode(this.restMode());
+                    }
+                }
+                break;
+            }
+            case 'edge_peek': {
+                const blinking = this.advanceBlink(clampedDt);
+                pose = blinking ? 'stand_blink' : 'peek_edge';
+                const isLeft = this.edgePeekEdge !== 'right';
+                const sway = !this.env.reducedMotion ? Math.sin((this.breathingElapsedMs / 2600) * Math.PI * 2) * 1.6 : 0;
+                scaleX = isLeft ? 1 : -1;
+                scaleY = 1;
+                rotateDeg = (isLeft ? 22 : -22) + sway;
+                translateX = isLeft ? -18 : 18;
+                translateY = !this.env.reducedMotion ? Math.sin((this.breathingElapsedMs / 3200) * Math.PI * 2) * 1.5 : 0;
+                cubeOffsetX = 0;
+                cubeOffsetY = 0;
                 break;
             }
             case 'peek': {
@@ -499,7 +1294,6 @@ export class MascotStateMachine {
                 } else if (t < flightEnd) {
                     pose = 'cradle_up';
                     const u = (t - windupEnd) / flightDuration;
-                    // Smooth parabolic trajectory: 0 -> -tossPeakPx -> 0
                     cubeOffsetY = Math.round(-this.tossPeakPx * 4 * u * (1 - u));
                     const stretch = Math.sin(u * Math.PI);
                     scaleX = 1 - 0.05 * stretch;
@@ -519,7 +1313,7 @@ export class MascotStateMachine {
                     scaleY = 1 - 0.11 * squat;
                     translateY = 4 * Math.max(0, squat);
                 } else {
-                    this.enterMode('cradle');
+                    this.enterMode(this.restMode());
                 }
                 break;
             }
@@ -533,7 +1327,6 @@ export class MascotStateMachine {
                 if (t < entryEnd) {
                     pose = 'head_balance';
                     const u = t / entryEnd;
-                    // Gentle hop up (-8px) then settle down onto head (+12px)
                     const hop = -8 * Math.sin(u * Math.PI) + 12 * u * u;
                     cubeOffsetY = Math.round(hop);
                     scaleX = 1 + 0.04 * Math.sin(u * Math.PI);
@@ -560,7 +1353,6 @@ export class MascotStateMachine {
                 } else if (t < this.balanceDurationMs) {
                     pose = 'cradle_up';
                     const u = (t - tossBackStart) / (this.balanceDurationMs - tossBackStart);
-                    // Toss back up from +12 -> -16 -> 0
                     const arc = 12 * (1 - u) - 18 * Math.sin(u * Math.PI);
                     cubeOffsetY = Math.round(arc);
                     scaleX = 1 - 0.05 * Math.sin(u * Math.PI);
@@ -578,7 +1370,7 @@ export class MascotStateMachine {
                     scaleX = 1 + 0.08 * bounce;
                     scaleY = 1 - 0.08 * bounce;
                 } else {
-                    this.enterMode('cradle');
+                    this.enterMode(this.restMode());
                 }
                 break;
             }
@@ -603,7 +1395,7 @@ export class MascotStateMachine {
                     scaleY = 1 - 0.03 * Math.abs(wiggle);
                 }
                 if (this.modeElapsedMs >= 520) {
-                    this.enterMode('cradle');
+                    this.enterMode(this.restMode());
                 }
                 break;
             }
@@ -634,7 +1426,7 @@ export class MascotStateMachine {
                     scaleY = 1 - 0.05 * hop;
                 }
                 if (this.modeElapsedMs >= 1100) {
-                    this.enterMode(this.env.hovered ? 'peek' : 'cradle');
+                    this.enterMode(this.restMode());
                 }
                 break;
             }
@@ -650,7 +1442,7 @@ export class MascotStateMachine {
                     scaleY = 1 - 0.06 * Math.abs(giggle);
                 }
                 if (this.modeElapsedMs >= 1200) {
-                    this.enterMode(this.env.hovered ? 'peek' : 'cradle');
+                    this.enterMode(this.restMode());
                 }
                 break;
             }
@@ -673,7 +1465,7 @@ export class MascotStateMachine {
         }
 
         // Overlay spring landing bounce, wake startled hop, and unhover pop-up.
-        if (!this.env.reducedMotion) {
+        if (!this.env.reducedMotion && this.mode !== 'edge_peek') {
             if (this.landingBounceMs > 0) {
                 const u = 1 - this.landingBounceMs / 360;
                 const s = Math.exp(-u * 6) * Math.sin(u * Math.PI * 2.5);
@@ -697,7 +1489,7 @@ export class MascotStateMachine {
             }
         }
 
-        if (this.env.reducedMotion) {
+        if (this.env.reducedMotion && this.mode !== 'edge_peek') {
             translateX = 0;
             translateY = 0;
             rotateDeg = 0;
@@ -711,7 +1503,7 @@ export class MascotStateMachine {
         const active =
             this.env.visible &&
             !this.env.reducedMotion &&
-            (this.mode !== 'cradle' ||
+            (this.mode !== 'stand' && this.mode !== 'cradle' ||
                 !this.env.idlePowerSaving ||
                 this.landingBounceMs > 0 ||
                 this.wakeHopMs > 0 ||

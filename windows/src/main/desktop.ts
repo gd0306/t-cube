@@ -23,7 +23,14 @@ import { CollectibleStore, WindowsRegistryEntitlementLedger } from './collectibl
 import { HttpDeviceGrantClient } from './device-grant-client';
 import { resolveWindowsDeviceId } from './device-identity';
 import { MascotStore } from './mascot-store';
-import { computeMascotBounds, type MascotInteractionEvent, type MascotSnapshot } from '../shared/mascot';
+import {
+    computeMascotBounds,
+    computeMascotEdgePeekBounds,
+    computeMascotMenuSide,
+    MascotChaseController,
+    type MascotInteractionEvent,
+    type MascotSnapshot,
+} from '../shared/mascot';
 import { IconCache } from './icons';
 import { CHANNELS, registerIPC } from './ipc';
 import type { WindowRole } from './ipc';
@@ -35,7 +42,7 @@ import type { InstalledApplications } from './applications';
 const EXPANDED_IDLE_DISPOSE_MS = 45_000;
 const EDGE_IDLE_DISPOSE_MS = 45_000;
 const SETTINGS_IDLE_DISPOSE_MS = 120_000;
-const MASCOT_SYNC_INTERVAL_MS = 5 * 60 * 1000;
+const MASCOT_SYNC_INTERVAL_MS = 60_000;
 
 export function userDataDirectory(platform: string, appData: string, override = process.env.TCUBE_USER_DATA_DIR): string {
     return override ? path.resolve(override) : path.join(appData, platform === 'darwin' ? 'T-Cube-Windows-Preview' : 'T-Cube');
@@ -51,6 +58,12 @@ export class DesktopApplication {
     private mascotSyncTimer: NodeJS.Timeout | null = null;
     private mascotCubeOffset: { dx: number; dy: number } = { dx: 0, dy: 0 };
     private mascotBoundsKey = '';
+    private mascotCurrentBounds: Rect | null = null;
+    private mascotMenuSide: 'left' | 'right' = 'right';
+    private readonly mascotChase = new MascotChaseController();
+    private mascotChaseTimer: NodeJS.Timeout | null = null;
+    private mascotChaseLastTick = 0;
+    private mascotEdgePeek: { edge: 'left' | 'right'; handle: Rect; workArea: Rect } | null = null;
     private mascotReady = false;
     private wasVoiceActive = false;
     settings: BrowserWindow | null = null;
@@ -155,12 +168,28 @@ export class DesktopApplication {
             setMascotCubeOffset: offset => {
                 this.applyMascotCubeOffset(offset);
             },
+            onWidgetDragEnd: frame => {
+                this.widgetFrame = this.roundFrame(frame);
+                this.handleWidgetDragPosition(true);
+            },
+            restoreFromMascotEdgePeek: () => {
+                this.restoreFromMascotEdgePeek();
+            },
             revealCollectiblesFile: filePath => { shell.showItemInFolder(filePath); },
             copyText: text => { clipboard.writeText(text); },
             setFrame: frame => {
                 this.widgetFrame = this.roundFrame(frame);
                 this.widget.setBounds(this.effectiveWidgetBounds(), false);
-                this.updateMascotBounds();
+                if (this.host.activeDragSource === 'widget') {
+                    this.handleWidgetDragPosition(false);
+                } else if (this.host.activeDragSource === 'mascot') {
+                    this.stopMascotChase(false);
+                    this.syncMascotWindowBounds();
+                } else if (this.mascotChase.isActive) {
+                    this.handleWidgetDragPosition(false);
+                } else {
+                    this.syncMascotWindowBounds();
+                }
             },
             setVisible: visible => {
                 if (!visible) {
@@ -211,7 +240,7 @@ export class DesktopApplication {
                     this.mascotWindow.webContents.setBackgroundThrottling(state.idlePowerSaving === true);
                 }
                 this.broadcast(CHANNELS.state, { ...state, summonShortcut: this.summonShortcutStatus() });
-                this.updateMascotBounds();
+                this.syncMascotWindowBounds();
             },
             iconsChanged: icons => this.broadcast(CHANNELS.icons, icons), error: message => this.broadcastError(message),
             validateTarget,
@@ -340,7 +369,7 @@ export class DesktopApplication {
         this.tray.on('click', () => this.toggleWidget());
         this.timer = setTimeout(() => this.tick(), 16);
         void this.host.refreshIcons().catch(error => this.host.reportError(error));
-        const refreshDisplays = () => { this.displayInput?.cancel(); this.scheduleDisplayInputRefresh(); this.presentation.reset(); this.fullscreenSample = 0; this.handleFrame = ''; this.edgeReady = false; this.edgeShape = null; this.hideEdgeWindow(); void this.host.refreshDisplays().catch(error => this.host.reportError(error)); };
+        const refreshDisplays = () => { this.displayInput?.cancel(); this.scheduleDisplayInputRefresh(); this.presentation.reset(); this.fullscreenSample = 0; this.handleFrame = ''; this.edgeReady = false; this.edgeShape = null; this.hideEdgeWindow(); this.setMascotEdgePeek(null); this.stopMascotChase(false); void this.host.refreshDisplays().catch(error => this.host.reportError(error)); };
         screen.on('display-added', refreshDisplays);
         screen.on('display-removed', refreshDisplays);
         screen.on('display-metrics-changed', refreshDisplays);
@@ -450,6 +479,16 @@ export class DesktopApplication {
             window.webContents.send(CHANNELS.mascotSnapshot, this.host.getMascotSnapshot());
         } else if (role === 'mascot') {
             window.webContents.send(CHANNELS.mascotSnapshot, this.host.getMascotSnapshot());
+            window.webContents.send(CHANNELS.mascotInteraction, {
+                type: 'menu-side',
+                side: this.mascotMenuSide,
+                timestamp: Date.now(),
+            } satisfies MascotInteractionEvent);
+            window.webContents.send(CHANNELS.mascotInteraction, {
+                type: 'edge-peek',
+                edge: this.mascotEdgePeek?.edge ?? null,
+                timestamp: Date.now(),
+            } satisfies MascotInteractionEvent);
         }
     }
     private createWindow(role: WindowRole, options: BrowserWindowConstructorOptions): BrowserWindow {
@@ -540,47 +579,171 @@ export class DesktopApplication {
             this.settings.webContents.send(CHANNELS.mascotSnapshot, snapshot);
         }
     }
-    private sendMascotInteraction(event: MascotInteractionEvent): void {
-        if (this.mascotWindow && !this.mascotWindow.isDestroyed() && this.mascotReady && this.mascotWindow.isVisible()) {
-            this.mascotWindow.webContents.send(CHANNELS.mascotInteraction, event);
-        }
+    private sendMascotInteraction(event: MascotInteractionEvent, allowHidden = false): void {
+        if (!this.mascotWindow || this.mascotWindow.isDestroyed() || !this.mascotReady) return;
+        if (!allowHidden && !this.mascotWindow.isVisible()) return;
+        this.mascotWindow.webContents.send(CHANNELS.mascotInteraction, event);
     }
-    private computeCurrentMascotBounds(snapshot: MascotSnapshot): Rect | null {
+    private computeCurrentMascotBounds(snapshot: MascotSnapshot): { bounds: Rect; workArea: Rect } | null {
         if (!snapshot.pack || !this.host) return null;
+        if (this.mascotEdgePeek) {
+            return {
+                bounds: computeMascotEdgePeekBounds(
+                    this.mascotEdgePeek.handle,
+                    this.mascotEdgePeek.edge,
+                    this.host.snapshot.state.configuration.scale,
+                    snapshot.pack.layout,
+                    this.mascotEdgePeek.workArea,
+                ),
+                workArea: this.mascotEdgePeek.workArea,
+            };
+        }
         const baseFrame = this.widgetFrame ?? this.host.geometry.displayFrame;
         const display = screen.getDisplayMatching(baseFrame);
-        return computeMascotBounds(
-            baseFrame,
-            this.host.snapshot.state.configuration.scale,
-            snapshot.pack.layout,
-            display.workArea,
-        );
+        return {
+            bounds: computeMascotBounds(
+                baseFrame,
+                this.host.snapshot.state.configuration.scale,
+                snapshot.pack.layout,
+                display.workArea,
+            ),
+            workArea: display.workArea,
+        };
     }
     private ensureMascotLayering(): void {
         if (this.mascotWindow && !this.mascotWindow.isDestroyed()) {
             this.mascotWindow.setAlwaysOnTop(true, 'floating');
         }
-        if (this.widget && !this.widget.isDestroyed()) {
+        if (this.widget && !this.widget.isDestroyed() && this.widget.isVisible()) {
             this.widget.setAlwaysOnTop(true, 'floating');
         }
     }
-    private updateMascotBounds(): void {
-        if (!this.mascotWindow || this.mascotWindow.isDestroyed() || !this.host) return;
-        const snapshot = this.host.getMascotSnapshot();
-        const bounds = this.computeCurrentMascotBounds(snapshot);
-        if (!bounds) return;
+    private applyMascotWindowBounds(bounds: Rect, workArea: Rect): void {
+        if (!this.mascotWindow || this.mascotWindow.isDestroyed()) return;
+        this.mascotCurrentBounds = { ...bounds };
         const key = `${bounds.x},${bounds.y},${bounds.width},${bounds.height}`;
-        if (key === this.mascotBoundsKey) return;
-        this.mascotBoundsKey = key;
-        this.mascotWindow.setBounds(bounds, false);
+        if (key !== this.mascotBoundsKey) {
+            this.mascotBoundsKey = key;
+            this.mascotWindow.setBounds(bounds, false);
+        }
+        const nextSide = computeMascotMenuSide(bounds, workArea);
+        if (nextSide !== this.mascotMenuSide) {
+            this.mascotMenuSide = nextSide;
+            this.sendMascotInteraction({ type: 'menu-side', side: nextSide, timestamp: Date.now() }, true);
+        }
+    }
+    private syncMascotWindowBounds(snapshot = this.host?.getMascotSnapshot()): void {
+        if (!this.mascotWindow || this.mascotWindow.isDestroyed() || !this.host || !snapshot) return;
+        const computed = this.computeCurrentMascotBounds(snapshot);
+        if (!computed) return;
+        if (this.mascotChase.isActive && !this.mascotEdgePeek) {
+            const current = this.mascotCurrentBounds ?? this.mascotWindow.getBounds();
+            const ev = this.mascotChase.startOrRetarget(current, computed.bounds, Date.now(), true);
+            if (ev) this.sendMascotInteraction(ev);
+            return;
+        }
+        this.mascotChase.reset(computed.bounds);
+        this.applyMascotWindowBounds(computed.bounds, computed.workArea);
+    }
+    private stopMascotChase(notifyCancel = true): void {
+        if (this.mascotChaseTimer) {
+            clearInterval(this.mascotChaseTimer);
+            this.mascotChaseTimer = null;
+        }
+        const wasActive = this.mascotChase.isActive;
+        this.mascotChase.reset(this.mascotCurrentBounds);
+        if (notifyCancel && wasActive) {
+            this.sendMascotInteraction({ type: 'chase', active: false, arrived: false, timestamp: Date.now() });
+        }
+    }
+    private handleWidgetDragPosition(isRelease: boolean): void {
+        if (!this.mascotWindow || this.mascotWindow.isDestroyed() || !this.host || this.mascotEdgePeek) return;
+        const snapshot = this.host.getMascotSnapshot();
+        if (!snapshot.enabled || !snapshot.pack || !this.host.presentationState.visible) return;
+        const computed = this.computeCurrentMascotBounds(snapshot);
+        if (!computed) return;
+        if (this.reducedMotion) {
+            if (isRelease) {
+                this.stopMascotChase(false);
+                this.applyMascotWindowBounds(computed.bounds, computed.workArea);
+            }
+            return;
+        }
+        const current = this.mascotCurrentBounds ?? this.mascotWindow.getBounds();
+        const event = this.mascotChase.startOrRetarget(current, computed.bounds, Date.now(), isRelease);
+        if (event) this.sendMascotInteraction(event);
+        if (this.mascotChase.isActive) {
+            if (!this.mascotChaseTimer) {
+                this.mascotChaseLastTick = Date.now();
+                this.mascotChaseTimer = setInterval(() => this.stepMascotChase(), 32);
+                this.mascotChaseTimer.unref();
+            }
+        } else if (isRelease) {
+            this.applyMascotWindowBounds(computed.bounds, computed.workArea);
+        }
+    }
+    private stepMascotChase(): void {
+        if (
+            this.quitting ||
+            !this.mascotWindow ||
+            this.mascotWindow.isDestroyed() ||
+            !this.mascotChase.isActive ||
+            this.mascotEdgePeek ||
+            !this.host
+        ) {
+            this.stopMascotChase(false);
+            return;
+        }
+        const now = Date.now();
+        const dt = Math.max(8, now - this.mascotChaseLastTick);
+        this.mascotChaseLastTick = now;
+        const result = this.mascotChase.step(dt, now);
+        const workArea = screen.getDisplayMatching(result.bounds).workArea;
+        this.applyMascotWindowBounds(result.bounds, workArea);
+        if (result.event) this.sendMascotInteraction(result.event);
+        if (result.phase === 'arrived' || result.phase === 'idle') {
+            this.stopMascotChase(false);
+            this.syncMascotWindowBounds();
+        }
+    }
+    private setMascotEdgePeek(next: { edge: 'left' | 'right'; handle: Rect; workArea: Rect } | null): void {
+        const prev = this.mascotEdgePeek;
+        const same =
+            prev === next ||
+            (prev !== null &&
+                next !== null &&
+                prev.edge === next.edge &&
+                prev.handle.x === next.handle.x &&
+                prev.handle.y === next.handle.y &&
+                prev.handle.width === next.handle.width &&
+                prev.handle.height === next.handle.height);
+        if (same) return;
+        this.mascotEdgePeek = next;
+        if (next) {
+            this.stopMascotChase(false);
+            this.applyMascotCubeOffset({ dx: 0, dy: 0 });
+        }
+        this.syncMascotWindow();
+        this.sendMascotInteraction({ type: 'edge-peek', edge: next?.edge ?? null, timestamp: Date.now() }, true);
+    }
+    private restoreFromMascotEdgePeek(): void {
+        if (!this.host || this.quitting) return;
+        this.setMascotEdgePeek(null);
+        this.presentation.reset();
+        this.wasCollapsed = false;
+        this.hideEdgeWindow();
+        this.host.setPresentationHidden(false);
+        this.syncMascotWindow();
     }
     private destroyMascotWindow(): void {
+        this.stopMascotChase(false);
         if (this.mascotWindow && !this.mascotWindow.isDestroyed()) {
             this.mascotWindow.destroy();
         }
         this.mascotWindow = null;
         this.mascotReady = false;
         this.mascotBoundsKey = '';
+        this.mascotCurrentBounds = null;
     }
     private syncMascotWindow(snapshot = this.host?.getMascotSnapshot()): void {
         if (!snapshot || !this.host || this.quitting) {
@@ -592,16 +755,19 @@ export class DesktopApplication {
             this.destroyMascotWindow();
             return;
         }
-        const visible = this.host.presentationState.visible;
+        const edgePeeking = this.mascotEdgePeek !== null && this.host.manualVisible;
+        const visible = this.host.presentationState.visible || edgePeeking;
         if (!visible) {
+            this.stopMascotChase(false);
             this.applyMascotCubeOffset({ dx: 0, dy: 0 });
             if (this.mascotWindow && !this.mascotWindow.isDestroyed() && this.mascotWindow.isVisible()) {
                 this.mascotWindow.hide();
             }
             return;
         }
-        const bounds = this.computeCurrentMascotBounds(snapshot);
-        if (!bounds) return;
+        const computed = this.computeCurrentMascotBounds(snapshot);
+        if (!computed) return;
+        const { bounds, workArea } = computed;
         if (!this.mascotWindow || this.mascotWindow.isDestroyed()) {
             const window = this.createWindow('mascot', {
                 title: 'T-Cube Mascot',
@@ -619,11 +785,16 @@ export class DesktopApplication {
             this.mascotWindow = window;
             this.mascotReady = false;
             this.mascotBoundsKey = `${bounds.x},${bounds.y},${bounds.width},${bounds.height}`;
+            this.mascotCurrentBounds = { ...bounds };
+            this.mascotMenuSide = computeMascotMenuSide(bounds, workArea);
+            this.mascotChase.reset(bounds);
             window.once('closed', () => {
                 if (this.mascotWindow === window) {
+                    this.stopMascotChase(false);
                     this.mascotWindow = null;
                     this.mascotReady = false;
                     this.mascotBoundsKey = '';
+                    this.mascotCurrentBounds = null;
                 }
             });
             void window.loadFile(this.html('mascot')).then(() => {
@@ -635,8 +806,8 @@ export class DesktopApplication {
                     return;
                 }
                 this.syncWindowSnapshot(window, 'mascot');
-                this.updateMascotBounds();
-                if (this.host.presentationState.visible) {
+                this.syncMascotWindowBounds(latest);
+                if (this.host.presentationState.visible || (this.mascotEdgePeek !== null && this.host.manualVisible)) {
                     window.showInactive();
                     this.ensureMascotLayering();
                 }
@@ -645,7 +816,7 @@ export class DesktopApplication {
             });
             return;
         }
-        this.updateMascotBounds();
+        this.syncMascotWindowBounds(snapshot);
         if (this.mascotReady && !this.mascotWindow.isVisible()) {
             this.mascotWindow.showInactive();
             this.ensureMascotLayering();
@@ -701,7 +872,7 @@ export class DesktopApplication {
     private updatePresentation(now: number): void {
         const state = this.host.presentationState;
         if (!state.edgeCollapseEnabled && !state.hideWhenFullscreen) {
-            this.presentation.reset(); this.wasCollapsed = false; this.host.setPresentationHidden(false);
+            this.presentation.reset(); this.wasCollapsed = false; this.setMascotEdgePeek(null); this.host.setPresentationHidden(false);
             if (this.edgeWindow) { this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer); this.edgeWindow.destroy(); this.edgeWindow = null; this.handleFrame = ''; this.edgeReady = false; this.edgeShape = null; }
             this.fullscreenFrame = null; this.fullscreenSample = 0; return;
         }
@@ -719,8 +890,19 @@ export class DesktopApplication {
         if (result.handle) {
             this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer);
             const ready = this.showEdgeHandle(result.handle);
+            if (ready && this.host.manualVisible) {
+                const workArea = screen.getDisplayMatching(result.handle).workArea;
+                const edge: 'left' | 'right' = Math.abs(result.handle.x - workArea.x) <= 2 ? 'left' : 'right';
+                this.setMascotEdgePeek({ edge, handle: result.handle, workArea });
+            } else {
+                this.setMascotEdgePeek(null);
+            }
             this.host.setPresentationHidden(ready && this.host.manualVisible);
-        } else { this.hideEdgeWindow(); this.host.setPresentationHidden(!result.visible && this.host.manualVisible); }
+        } else {
+            this.hideEdgeWindow();
+            this.setMascotEdgePeek(null);
+            this.host.setPresentationHidden(!result.visible && this.host.manualVisible);
+        }
     }
     private showEdgeHandle(frame: Rect): boolean {
         if (!this.edgeWindow) {
@@ -760,7 +942,7 @@ export class DesktopApplication {
         } catch (error) { if (!window.isDestroyed()) this.host.reportError(error); }
     }
     private revealManually(): void {
-        this.presentation.reveal(); this.wasCollapsed = false; this.hideEdgeWindow(); this.host.setPresentationHidden(false); this.host.setVisible(true);
+        this.setMascotEdgePeek(null); this.presentation.reveal(); this.wasCollapsed = false; this.hideEdgeWindow(); this.host.setPresentationHidden(false); this.host.setVisible(true);
     }
     showSettings(page?: string): void {
         if (page) this.pendingSettingsPage = page;
@@ -808,7 +990,7 @@ export class DesktopApplication {
         }
         this.host?.closeExpanded();
         this.office?.dismissCubeAI();
-        if (this.host) { this.presentation.reset(); this.wasCollapsed = false; this.hideEdgeWindow(); this.host.setPresentationHidden(false); }
+        if (this.host) { this.setMascotEdgePeek(null); this.presentation.reset(); this.wasCollapsed = false; this.hideEdgeWindow(); this.host.setPresentationHidden(false); }
     }
     private showExpanded(_face: Face): void {
         const frame = this.widget.getBounds(), work = screen.getDisplayMatching(frame).workArea;
@@ -879,21 +1061,21 @@ export class DesktopApplication {
                 const cursor = screen.getCursorScreenPoint(), frame = this.host.geometry.restingFrame;
                 const dist = Math.hypot(cursor.x - (frame.x + frame.width / 2), cursor.y - (frame.y + frame.height / 2));
                 if (dist > 120) {
-                    this.presentation.reveal(); this.wasCollapsed = false; this.edgeWindow?.hide(); this.host.setPresentationHidden(false);
+                    this.setMascotEdgePeek(null); this.presentation.reveal(); this.wasCollapsed = false; this.edgeWindow?.hide(); this.host.setPresentationHidden(false);
                     void this.host.summonNear(cursor).catch(error => this.host.reportError(error));
                     return;
                 }
             }
             this.toggleWidget();
         } else if (nearPointer) {
-            this.presentation.reveal(); this.wasCollapsed = false; this.edgeWindow?.hide(); this.host.setPresentationHidden(false);
+            this.setMascotEdgePeek(null); this.presentation.reveal(); this.wasCollapsed = false; this.edgeWindow?.hide(); this.host.setPresentationHidden(false);
             void this.host.summonNear(screen.getCursorScreenPoint()).catch(error => this.host.reportError(error));
         } else {
             this.revealManually();
         }
     }
     private toggleWidget(): void {
-        if (this.host.snapshot.state.visible) { this.wasCollapsed = false; this.host.setVisible(false); this.hideEdgeWindow(); } else this.revealManually();
+        if (this.host.snapshot.state.visible) { this.setMascotEdgePeek(null); this.wasCollapsed = false; this.host.setVisible(false); this.hideEdgeWindow(); } else this.revealManually();
     }
     private scheduleDisplayInputRefresh(delayMs = 400): void {
         if (this.quitting || !this.displayInputService) return;

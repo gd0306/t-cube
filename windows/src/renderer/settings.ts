@@ -458,7 +458,7 @@ function populateMascotCard(host: HTMLElement, config: Configuration) {
     const snap = mascotSnapshot;
     const enabled = config.mascotEnabled !== false;
     const pack = snap?.pack ?? null;
-    const thumbUrl = resolveMascotPoseUrl(pack, 'cradle_up');
+    const thumbUrl = resolveMascotPoseUrl(pack, 'stand_idle');
 
     host.replaceChildren();
     const header = element('div', undefined, 'mascot-card-header');
@@ -467,7 +467,7 @@ function populateMascotCard(host: HTMLElement, config: Configuration) {
     titleWrap.append(
         element(
             'p',
-            '由管理端按设备下发，透明贴合在立方体下方互动陪伴。',
+            '由管理端按设备下发，透明贴合在立方体下方互动陪伴；悬停玩偶可快速触发跳舞、抛接、顶头、摸摸头与哄睡。',
             'mascot-card-desc',
         ),
     );

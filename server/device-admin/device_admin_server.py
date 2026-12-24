@@ -44,7 +44,7 @@ MAX_REASON_LENGTH = 200
 MAX_IDEMPOTENCY_KEY_LENGTH = 128
 MAX_APP_VERSION_LENGTH = 48
 MAX_BODY_BYTES = 16 * 1024
-MAX_MASCOT_BODY_BYTES = 2_621_440
+MAX_MASCOT_BODY_BYTES = 3_670_016
 MAX_MASCOT_POSE_BYTES = 350 * 1024
 MAX_MASCOT_LAYOUT_BYTES = 32 * 1024
 MAX_APPLIED_IDS_PER_CLAIM = 500
@@ -61,7 +61,17 @@ MASCOT_REQUIRED_POSES = (
     "peek_edge",
     "sleepy",
 )
+MASCOT_OPTIONAL_POSES = (
+    "stand_idle",
+    "stand_blink",
+    "run_right",
+    "dance_a",
+    "dance_b",
+)
 MASCOT_REQUIRED_POSE_SET = frozenset(MASCOT_REQUIRED_POSES)
+MASCOT_OPTIONAL_POSE_SET = frozenset(MASCOT_OPTIONAL_POSES)
+MASCOT_ALLOWED_POSES = MASCOT_REQUIRED_POSES + MASCOT_OPTIONAL_POSES
+MASCOT_ALLOWED_POSE_SET = frozenset(MASCOT_ALLOWED_POSES)
 MASCOT_DATA_URL_PATTERN = re.compile(r"^data:image/(png|webp);base64,([A-Za-z0-9+/=\s]+)$")
 MASCOT_VERSION_PATTERN = re.compile(
     r"^v?(\d+)\.(\d+)\.(\d+)(?:-mascot(?:\.(\d+))?)?(?:\+[0-9A-Za-z.-]+)?$"
@@ -223,7 +233,7 @@ def validate_mascot_assets(raw: Any) -> Dict[str, str]:
             "missing_poses",
             f"Missing required pose assets: {', '.join(missing)}.",
         )
-    extra = sorted(keys - MASCOT_REQUIRED_POSE_SET)
+    extra = sorted(keys - MASCOT_ALLOWED_POSE_SET)
     if extra:
         raise DeviceAdminError(
             HTTPStatus.BAD_REQUEST,
@@ -232,7 +242,9 @@ def validate_mascot_assets(raw: Any) -> Dict[str, str]:
         )
 
     cleaned: Dict[str, str] = {}
-    for pose in MASCOT_REQUIRED_POSES:
+    for pose in MASCOT_ALLOWED_POSES:
+        if pose not in raw:
+            continue
         val = raw.get(pose)
         if not isinstance(val, str):
             raise DeviceAdminError(
@@ -738,7 +750,7 @@ class DeviceAdminStore:
             "layout": layout,
             "sha256": row["sha256"],
             "bytesSize": int(row["bytes_size"]),
-            "previewDataUrl": assets.get("cradle_up", ""),
+            "previewDataUrl": assets.get("stand_idle") or assets.get("cradle_up") or "",
             "assignedCount": int(assigned_count),
             "createdAt": row["created_at"],
             "updatedAt": row["updated_at"],
@@ -838,7 +850,7 @@ class DeviceAdminStore:
             raise DeviceAdminError(
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 "pack_too_large",
-                "Mascot pack payload exceeds 2.5 MiB limit.",
+                "Mascot pack payload exceeds 3.5 MiB limit.",
             )
         assets_json = json.dumps(assets, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
         now = utc_now_iso()

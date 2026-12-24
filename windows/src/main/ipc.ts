@@ -34,7 +34,8 @@ export const CHANNELS = {
     beginMascotPointer: 'tcube:mascot-pointer-begin',
     endMascotPointer: 'tcube:mascot-pointer-end',
     setMascotCubeOffset: 'tcube:mascot-cube-offset',
-    notifyMascotCubeSpin: 'tcube:mascot-cube-spin'
+    notifyMascotCubeSpin: 'tcube:mascot-cube-spin',
+    restoreFromMascotEdgePeek: 'tcube:mascot-edge-restore'
 } as const;
 export type WindowRole = 'widget' | 'mascot' | 'settings' | 'expanded' | 'library' | 'clipboard-quick' | 'cube-ai' | 'voice' | 'release-guide';
 interface Sender { id: number; mainFrame: unknown }
@@ -62,7 +63,8 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
     const untracked = new Set<string>([CHANNELS.getSnapshot, CHANNELS.listApplications, CHANNELS.applicationIcons,
         CHANNELS.launch, CHANNELS.launchFace, CHANNELS.showSettings, CHANNELS.quit, CHANNELS.closeExpanded,
         CHANNELS.getCollectibles, CHANNELS.revealCollectiblesFile, CHANNELS.copyDeviceId,
-        CHANNELS.getMascotSnapshot, CHANNELS.setMascotCubeOffset, CHANNELS.notifyMascotCubeSpin]);
+        CHANNELS.getMascotSnapshot, CHANNELS.setMascotCubeOffset, CHANNELS.notifyMascotCubeSpin,
+        CHANNELS.restoreFromMascotEdgePeek]);
     const handle = (name: string, roles: WindowRole[], operation: (value: unknown) => unknown) => {
         ipc.handle(name, async (event, value) => {
             const role = roleForSender(event.sender);
@@ -204,6 +206,10 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
         if (typeof request.dx !== 'number' || !Number.isFinite(request.dx)) invalid();
         if (typeof request.dy !== 'number' || !Number.isFinite(request.dy)) invalid();
         return host.notifyMascotCubeSpin({ dx: request.dx as number, dy: request.dy as number });
+    });
+    handle(CHANNELS.restoreFromMascotEdgePeek, ['mascot'], value => {
+        noPayload(value);
+        return host.restoreFromMascotEdgePeek();
     });
     return async () => {
         while (pendingMutations.size) await Promise.allSettled([...pendingMutations]);

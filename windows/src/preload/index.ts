@@ -140,6 +140,7 @@ const bridge: DesktopBridge = {
     endMascotPointer: request => ipcRenderer.invoke(CHANNELS.endMascotPointer, request),
     setMascotCubeOffset: request => ipcRenderer.invoke(CHANNELS.setMascotCubeOffset, request),
     notifyMascotCubeSpin: delta => ipcRenderer.invoke(CHANNELS.notifyMascotCubeSpin, delta),
+    restoreFromMascotEdgePeek: () => ipcRenderer.invoke(CHANNELS.restoreFromMascotEdgePeek),
     getDroppedPaths: files => files.map(file => webUtils.getPathForFile(file)).filter(Boolean)
 };
 contextBridge.exposeInMainWorld('tcube', bridge);

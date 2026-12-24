@@ -172,7 +172,8 @@ upgrade_routes() {
 upgrade_routes t-cube-site.conf \
     9a82e0ef16f14ed2eec7e49818f455f7e196d50500444a4be29c2a9268e37f36 \
     760fa172ff9bbb6eb2fd2dff423e110de01b72535db72a338c595fafd54eac01 \
-    ee1d9d8cbb3099f8b6cbcbb8bd6ef94f0c4d0de9dcbf2ea5e53999be45417087
+    ee1d9d8cbb3099f8b6cbcbb8bd6ef94f0c4d0de9dcbf2ea5e53999be45417087 \
+    706bd0e52dc8cf45154f72d705ce0a09dbf08771929b1ae4dce916a5f9125126
 upgrade_routes t-cube-device-admin.conf \
     bdb5dc7384dcd19b4e0ddb4710bc08c4922e6fd61724bb35ccf4fcea753c2fb7 \
     bf3185852884a13698233a467612a2e2ec2d90cdc61d731eefe885e5ad780c51

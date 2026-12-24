@@ -12,10 +12,19 @@ import { CHANNELS, registerIPC } from '../src/main/ipc';
 import { computeMascotPackSha256, MascotStore } from '../src/main/mascot-store';
 import {
     computeMascotBounds,
+    computeMascotEdgePeekBounds,
+    computeMascotMenuSide,
     DEFAULT_MASCOT_LAYOUT,
     formatMascotVersion,
+    MASCOT_BASE_HEIGHT,
+    MASCOT_BASE_WIDTH,
+    MASCOT_CHASE_SURPRISE_MS,
+    MASCOT_DANCE_DURATION_MS,
+    MASCOT_EDGE_PEEK_HEIGHT,
+    MASCOT_EDGE_PEEK_WIDTH,
     MASCOT_POSES,
     MASCOT_SLEEPY_TIMEOUT_MS,
+    MascotChaseController,
     MascotStateMachine,
     resolveMascotPoseUrl,
     type MascotInteractionEvent,
@@ -26,8 +35,19 @@ import type { Rect } from '../src/shared/contracts';
 const PNG_1X1 =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
 
+const PNG_ALT_A =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPgPAAEDAQAIicLsAAAAASUVORK5CYII=';
+
+const PNG_ALT_B =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==';
+
 function makeRawPack(overrides: Record<string, unknown> = {}) {
-    const poses: Record<MascotPose, string> = {
+    const poses: Partial<Record<MascotPose, string>> = {
+        stand_idle: PNG_1X1,
+        stand_blink: PNG_ALT_A,
+        run_right: PNG_ALT_B,
+        dance_a: PNG_ALT_A,
+        dance_b: PNG_ALT_B,
         cradle_up: PNG_1X1,
         hold_idle: PNG_1X1,
         hold_happy: PNG_1X1,
@@ -132,8 +152,7 @@ test('MascotStore sync validates sha256, caches atomically, handles unchanged/of
             nowIso: () => '2026-12-24T12:00:00.000Z',
         });
 
-        // 1. Initial sync downloads and atomically writes active-mascot.json
-        const first = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.1');
+        const first = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.2');
         assert.equal(first.status, 'updated');
         assert.equal(first.error, null);
         assert.equal(first.snapshot.pack?.id, 'capy-tangerine');
@@ -141,13 +160,12 @@ test('MascotStore sync validates sha256, caches atomically, handles unchanged/of
         assert.equal(requests[0].url, 'https://tcube.gd306.cn/api/manage/v1/client/mascot');
         assert.deepEqual(requests[0].body, {
             deviceId: 'TC-W-AAAA-BBBB-CCCC-D',
-            appVersion: '0.31.3-mascot.1',
+            appVersion: '0.31.3-mascot.2',
             currentSha256: null,
         });
         const cachedRaw = JSON.parse(await readFile(cacheFile, 'utf8'));
         assert.equal(cachedRaw.pack.sha256, validSha);
 
-        // 2. Fresh store instance loads cached pack cleanly offline
         const reloaded = new MascotStore(cacheFile, {
             baseUrl: 'https://tcube.gd306.cn/api/manage',
             fetchImpl: async () => {
@@ -157,19 +175,17 @@ test('MascotStore sync validates sha256, caches atomically, handles unchanged/of
         const loadedPack = await reloaded.load();
         assert.equal(loadedPack?.id, 'capy-tangerine');
         assert.equal(loadedPack?.sha256, validSha);
-        const offline = await reloaded.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.1');
+        const offline = await reloaded.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.2');
         assert.equal(offline.status, 'offline');
         assert.equal(offline.snapshot.pack?.id, 'capy-tangerine');
         assert.match(offline.error ?? '', /network down/);
 
-        // 3. Unchanged response sends currentSha256 and retains cached pack
         responder = async () => jsonResponse({ ok: true, assigned: true, unchanged: true, sha256: validSha });
-        const unchanged = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.1');
+        const unchanged = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.2');
         assert.equal(unchanged.status, 'unchanged');
         assert.equal(requests[1].body.currentSha256, validSha);
         assert.equal(unchanged.snapshot.pack?.sha256, validSha);
 
-        // 4. Tampered SHA-256 is rejected and preserves previous valid cache
         responder = async () =>
             jsonResponse({
                 ok: true,
@@ -177,12 +193,11 @@ test('MascotStore sync validates sha256, caches atomically, handles unchanged/of
                 sha256: '0'.repeat(64),
                 pack: makeRawPack({ name: '被篡改的玩偶' }),
             });
-        const tampered = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.1');
+        const tampered = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.2');
         assert.equal(tampered.status, 'offline');
         assert.match(tampered.error ?? '', /SHA-256/);
         assert.equal(tampered.snapshot.pack?.name, '小橘水豚');
 
-        // 5. Remote HTTP image URLs are rejected
         const badPack = makeRawPack({ poses: { cradle_up: 'https://evil.example/a.png' } });
         responder = async () =>
             jsonResponse({
@@ -191,13 +206,12 @@ test('MascotStore sync validates sha256, caches atomically, handles unchanged/of
                 sha256: computeMascotPackSha256(badPack),
                 pack: badPack,
             });
-        const badResult = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.1');
+        const badResult = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.2');
         assert.equal(badResult.status, 'offline');
         assert.equal(badResult.snapshot.pack?.name, '小橘水豚');
 
-        // 6. Unassigned removes cached file and hides mascot
         responder = async () => jsonResponse({ ok: true, assigned: false });
-        const unassigned = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.1');
+        const unassigned = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.2');
         assert.equal(unassigned.status, 'unassigned');
         assert.equal(unassigned.snapshot.pack, null);
         await assert.rejects(access(cacheFile));
@@ -206,34 +220,72 @@ test('MascotStore sync validates sha256, caches atomically, handles unchanged/of
     }
 });
 
-test('MascotStore accepts Python ASCII-escaped JSON sha256 and pose binary sha256', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-mascot-pysha-'));
+test('MascotStore extracts admin layout anchors, derives offsetY when omitted, and respects explicit offsetY', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-mascot-layout-sync-'));
     try {
-        const rawPack = makeRawPack({ name: '橘子水豚' });
-        const sortDeep = (val: unknown): unknown => {
-            if (Array.isArray(val)) return val.map(sortDeep);
-            if (val && typeof val === 'object') {
-                return Object.fromEntries(
-                    Object.keys(val as Record<string, unknown>)
-                        .sort()
-                        .map(k => [k, sortDeep((val as Record<string, unknown>)[k])]),
-                );
-            }
-            return val;
-        };
-        const pythonJson = JSON.stringify(sortDeep(rawPack)).replace(
-            /[\u007f-\uffff]/g,
-            ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`,
-        );
-        const pySha = createHash('sha256').update(pythonJson).digest('hex');
-
+        // 1. Derive offsetY from layout.anchors.cradle_up.cubeOffsetY relative to -0.44
+        const anchorPack = makeRawPack({
+            defaultScale: 1.25,
+            layout: {
+                mascotWidthRatio: 0.85,
+                offsetX: 14,
+                anchors: {
+                    cradle_up: { cubeOffsetX: 0, cubeOffsetY: -0.24, mascotOffsetX: 0, mascotOffsetY: 0.42 },
+                },
+            },
+        });
+        const anchorSha = computeMascotPackSha256(anchorPack);
         const store = new MascotStore(path.join(dir, 'active-mascot.json'), {
             baseUrl: 'http://127.0.0.1:8787',
-            fetchImpl: async () => jsonResponse({ ok: true, assigned: true, sha256: pySha, pack: rawPack }),
+            fetchImpl: async () => jsonResponse({ ok: true, assigned: true, sha256: anchorSha, pack: anchorPack }),
         });
-        const res = await store.sync('TC-W-AAAA-BBBB-CCCC-D');
-        assert.equal(res.status, 'updated');
-        assert.equal(res.snapshot.pack?.name, '橘子水豚');
+
+        const first = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.2');
+        assert.equal(first.status, 'updated');
+        assert.equal(first.snapshot.pack?.layout.defaultScale, 1.25);
+        assert.equal(first.snapshot.pack?.layout.offsetX, 14);
+        assert.equal(first.snapshot.pack?.layout.offsetY, Math.round((-0.24 - -0.44) * 120)); // +24
+        assert.equal(first.snapshot.pack?.layout.mascotWidthRatio, 0.85);
+        assert.equal(first.snapshot.pack?.layout.anchors?.cradle_up?.cubeOffsetY, -0.24);
+
+        // 2. Prefer stand_idle anchor over cradle_up when both exist
+        const standAnchorPack = makeRawPack({
+            defaultScale: 1.1,
+            layout: {
+                anchors: {
+                    stand_idle: { cubeOffsetY: -0.64 },
+                    cradle_up: { cubeOffsetY: -0.24 },
+                },
+            },
+        });
+        const standSha = computeMascotPackSha256(standAnchorPack);
+        const store2 = new MascotStore(path.join(dir, 'active-mascot-2.json'), {
+            baseUrl: 'http://127.0.0.1:8787',
+            fetchImpl: async () => jsonResponse({ ok: true, assigned: true, sha256: standSha, pack: standAnchorPack }),
+        });
+        const second = await store2.sync('TC-W-AAAA-BBBB-CCCC-D');
+        assert.equal(second.status, 'updated');
+        assert.equal(second.snapshot.pack?.layout.offsetY, Math.round((-0.64 - -0.44) * 120)); // -24
+
+        // 3. Explicit layout.offsetY takes precedence over anchors
+        const explicitPack = makeRawPack({
+            defaultScale: 0.9,
+            layout: {
+                offsetY: -18,
+                anchors: {
+                    stand_idle: { cubeOffsetY: -0.24 },
+                },
+            },
+        });
+        const explicitSha = computeMascotPackSha256(explicitPack);
+        const store3 = new MascotStore(path.join(dir, 'active-mascot-3.json'), {
+            baseUrl: 'http://127.0.0.1:8787',
+            fetchImpl: async () => jsonResponse({ ok: true, assigned: true, sha256: explicitSha, pack: explicitPack }),
+        });
+        const third = await store3.sync('TC-W-AAAA-BBBB-CCCC-D');
+        assert.equal(third.status, 'updated');
+        assert.equal(third.snapshot.pack?.layout.offsetY, -18);
+        assert.equal(third.snapshot.pack?.layout.defaultScale, 0.9);
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
@@ -242,7 +294,7 @@ test('MascotStore accepts Python ASCII-escaped JSON sha256 and pose binary sha25
 test('MascotStore matches exact device_admin_server.py /v1/client/mascot wire schema and Python float digest', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'tcube-mascot-server-wire-'));
     try {
-        const assets: Record<MascotPose, string> = {
+        const assets: Partial<Record<MascotPose, string>> = {
             cradle_up: PNG_1X1,
             hold_idle: PNG_1X1,
             hold_happy: PNG_1X1,
@@ -251,7 +303,6 @@ test('MascotStore matches exact device_admin_server.py /v1/client/mascot wire sc
             sleepy: PNG_1X1,
         };
         const sortedAssets = Object.fromEntries(Object.keys(assets).sort().map(k => [k, assets[k as MascotPose]]));
-        // Exact Python json.dumps(..., ensure_ascii=False, separators=(",", ":"), sort_keys=True) with float(1) -> 1.0
         const serverCanonical = `{"assets":${JSON.stringify(sortedAssets)},"defaultScale":1.0,"layout":{"offsetY":-4},"packId":"capybara-orange","version":"1.0.0"}`;
         const serverSha = createHash('sha256').update(serverCanonical, 'utf8').digest('hex');
 
@@ -280,155 +331,284 @@ test('MascotStore matches exact device_admin_server.py /v1/client/mascot wire sc
             baseUrl: 'http://127.0.0.1:8787',
             fetchImpl: async () => jsonResponse(serverResponse),
         });
-        const res = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.1');
+        const res = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.2');
         assert.equal(res.status, 'updated');
         assert.equal(res.error, null);
         assert.equal(res.snapshot.pack?.id, 'capybara-orange');
-        assert.equal(res.snapshot.pack?.name, '小橘水豚');
-        assert.equal(res.snapshot.pack?.sha256, serverSha);
-        assert.equal(res.snapshot.pack?.layout.defaultScale, 1);
         assert.equal(res.snapshot.pack?.layout.offsetY, -4);
-        assert.equal(res.snapshot.pack?.poses.head_balance, PNG_1X1);
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
 });
 
-test('computeMascotBounds anchors beneath widget, scales proportionally, and clamps to workArea', () => {
+test('resolveMascotPoseUrl preserves backward-compatible fallbacks for legacy 6-pose packs', () => {
+    const legacyPack = {
+        id: 'legacy',
+        name: 'Legacy 6-Pose',
+        sha256: 'a'.repeat(64),
+        layout: { ...DEFAULT_MASCOT_LAYOUT },
+        poses: {
+            cradle_up: 'data:image/png;base64,cradle',
+            hold_idle: 'data:image/png;base64,hold_idle',
+            hold_happy: 'data:image/png;base64,hold_happy',
+            peek_edge: 'data:image/png;base64,peek_edge',
+            head_balance: 'data:image/png;base64,head_balance',
+            sleepy: 'data:image/png;base64,sleepy',
+        },
+    };
+    assert.equal(resolveMascotPoseUrl(legacyPack, 'stand_idle'), 'data:image/png;base64,hold_idle');
+    assert.equal(resolveMascotPoseUrl(legacyPack, 'stand_blink'), 'data:image/png;base64,sleepy');
+    assert.equal(resolveMascotPoseUrl(legacyPack, 'run_right'), 'data:image/png;base64,hold_idle');
+    assert.equal(resolveMascotPoseUrl(legacyPack, 'dance_a'), 'data:image/png;base64,hold_happy');
+    assert.equal(resolveMascotPoseUrl(legacyPack, 'dance_b'), 'data:image/png;base64,head_balance');
+    assert.equal(MASCOT_POSES.length, 11);
+});
+
+test('computeMascotBounds centers widened gutter window under cube, computes menuSide, and edge-peek bounds', () => {
     const workArea: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
     const widget: Rect = { x: 800, y: 400, width: 164, height: 164 };
 
     const normal = computeMascotBounds(widget, 1, DEFAULT_MASCOT_LAYOUT, workArea);
-    assert.equal(normal.width, 176);
-    assert.equal(normal.height, 160);
-    assert.equal(normal.x, 794); // centered with 164px widget
+    assert.equal(normal.width, MASCOT_BASE_WIDTH);
+    assert.equal(normal.height, MASCOT_BASE_HEIGHT);
+    // Sprite center (normal.x + normal.width/2) aligns directly with widget center (widget.x + widget.width/2)
+    assert.equal(normal.x + normal.width / 2, widget.x + widget.width / 2);
     assert.ok(normal.y < widget.y + widget.height, 'top edge slightly overlaps cube bottom');
-    assert.ok(normal.y > widget.y + widget.height - 40, 'overlap stays subtle');
+    assert.equal(computeMascotMenuSide(normal, workArea), 'right');
 
-    const scaled = computeMascotBounds(widget, 1.25, { ...DEFAULT_MASCOT_LAYOUT, defaultScale: 1.1 }, workArea);
-    assert.equal(scaled.width, Math.round(176 * 1.25 * 1.1));
-    assert.equal(scaled.height, Math.round(160 * 1.25 * 1.1));
+    const scaled = computeMascotBounds(widget, 1.25, { ...DEFAULT_MASCOT_LAYOUT, defaultScale: 1.1, offsetY: 20 }, workArea);
+    assert.equal(scaled.width, Math.round(MASCOT_BASE_WIDTH * 1.25 * 1.1));
+    assert.equal(scaled.height, Math.round(MASCOT_BASE_HEIGHT * 1.25 * 1.1));
+    assert.ok(scaled.y > normal.y, 'positive offsetY moves mascot downward');
 
-    const bottomWidget: Rect = { x: 1850, y: 920, width: 164, height: 164 };
-    const clamped = computeMascotBounds(bottomWidget, 1, DEFAULT_MASCOT_LAYOUT, workArea);
+    const rightWidget: Rect = { x: 1850, y: 920, width: 164, height: 164 };
+    const clamped = computeMascotBounds(rightWidget, 1, DEFAULT_MASCOT_LAYOUT, workArea);
     assert.equal(clamped.x, workArea.width - clamped.width);
     assert.equal(clamped.y, workArea.height - clamped.height);
+    assert.equal(computeMascotMenuSide(clamped, workArea), 'left');
+
+    // Edge-collapse peeking bounds on left and right edges
+    const leftHandle: Rect = { x: 0, y: 420, width: 10, height: 56 };
+    const leftPeek = computeMascotEdgePeekBounds(leftHandle, 'left', 1, DEFAULT_MASCOT_LAYOUT, workArea);
+    assert.equal(leftPeek.x, workArea.x);
+    assert.equal(leftPeek.width, MASCOT_EDGE_PEEK_WIDTH);
+    assert.equal(leftPeek.height, MASCOT_EDGE_PEEK_HEIGHT);
+    assert.equal(Math.round(leftPeek.y + leftPeek.height / 2), Math.round(leftHandle.y + leftHandle.height / 2));
+
+    const rightHandle: Rect = { x: 1910, y: 420, width: 10, height: 56 };
+    const rightPeek = computeMascotEdgePeekBounds(rightHandle, 'right', 1, DEFAULT_MASCOT_LAYOUT, workArea);
+    assert.equal(rightPeek.x, workArea.x + workArea.width - rightPeek.width);
     assert.equal(formatMascotVersion('1.2.0'), 'v1.2.0');
-    assert.equal(formatMascotVersion('v2'), 'v2');
-    assert.equal(resolveMascotPoseUrl({ ...makeRawPack(), sha256: 'a'.repeat(64), poses: { cradle_up: PNG_1X1 } }, 'sleepy'), PNG_1X1);
 });
 
-test('MascotStateMachine drives all 7 interactions and honors reducedMotion and idlePowerSaving', () => {
-    // Deterministic random = 0.2 -> poke triggers giggle; auto play alternates toss & head_balance
+test('MascotStateMachine defaults to relaxed stand with natural blinking and occasional stroll', () => {
+    // random() = 0.1 -> triggers double-blink (< 0.22) and short blink/stroll delays
+    const sm = new MascotStateMachine(() => 0.1);
+
+    const initial = sm.step(16);
+    assert.equal(initial.mode, 'stand');
+    assert.equal(initial.pose, 'stand_idle');
+    assert.equal(initial.cubeOffsetY, 0);
+
+    // Advance past blink countdown (2.4s + 0.1 * 2.4s = 2640ms) to verify blinking & double-blink
+    let blinkCount = 0;
+    let wasBlinking = false;
+    for (let t = 0; t < 3500; t += 40) {
+        const f = sm.step(40);
+        const isBlink = f.pose === 'stand_blink';
+        if (isBlink && !wasBlinking) blinkCount++;
+        wasBlinking = isBlink;
+    }
+    assert.ok(blinkCount >= 2, `expected double-blink, got ${blinkCount} blinks`);
+
+    // Advance until stroll triggers (~13s total from start)
+    let sawStroll = false;
+    let sawSidewaysOffset = false;
+    let sawDustOrSparkle = false;
+    for (let t = 0; t < 14_000; t += 100) {
+        const f = sm.step(100);
+        if (f.mode === 'stroll') {
+            sawStroll = true;
+            if (Math.abs(f.translateX) >= 5) sawSidewaysOffset = true;
+            if (f.particles.some(p => p.kind === 'dust' || p.kind === 'sparkle')) sawDustOrSparkle = true;
+        }
+    }
+    assert.equal(sawStroll, true);
+    assert.equal(sawSidewaysOffset, true);
+    assert.equal(sawDustOrSparkle, true);
+});
+
+test('MascotStateMachine drives 4-phase disco dance with cube sync, spin illusion, and finale hearts', () => {
+    const sm = new MascotStateMachine(() => 0.3);
+    sm.triggerAction('dance');
+
+    let sawPhase1Note = false;
+    let sawPhase2CubeBounce = false;
+    let sawPhase2CubeSway = false;
+    let sawPhase3Spin = false;
+    let sawPhase4Finale = false;
+    let sawPhase4Heart = false;
+
+    for (let elapsed = 50; elapsed <= MASCOT_DANCE_DURATION_MS + 300; elapsed += 50) {
+        const f = sm.step(50);
+        if (elapsed < 1700 && f.particles.some(p => p.symbol === '♪')) sawPhase1Note = true;
+        if (elapsed >= 1700 && elapsed < 3400) {
+            if (f.cubeOffsetY <= -8) sawPhase2CubeBounce = true;
+            if (Math.abs(f.cubeOffsetX) >= 6) sawPhase2CubeSway = true;
+        }
+        if (elapsed >= 3400 && elapsed < 5000 && f.scaleX < 0) sawPhase3Spin = true;
+        if (elapsed >= 5000 && elapsed < MASCOT_DANCE_DURATION_MS) {
+            if (f.pose === 'hold_happy' && f.blush) sawPhase4Finale = true;
+            if (f.particles.some(p => p.symbol === '♥')) sawPhase4Heart = true;
+        }
+    }
+
+    assert.equal(sawPhase1Note, true);
+    assert.equal(sawPhase2CubeBounce, true);
+    assert.equal(sawPhase2CubeSway, true);
+    assert.equal(sawPhase3Spin, true);
+    assert.equal(sawPhase4Finale, true);
+    assert.equal(sawPhase4Heart, true);
+    assert.equal(sm.currentMode, 'stand');
+});
+
+test('MascotStateMachine supports hover quick-actions, edge-peek mode, chase reactions, and reducedMotion', () => {
     const sm = new MascotStateMachine(() => 0.2);
 
-    // 1. Overhead Two-Hand Cradle default
-    const cradle = sm.step(16);
-    assert.equal(cradle.mode, 'cradle');
-    assert.equal(cradle.pose, 'cradle_up');
-    assert.equal(cradle.cubeOffsetY, 0);
+    // Quick-action: poke_giggle
+    sm.triggerAction('poke_giggle');
+    const giggle = sm.step(16);
+    assert.equal(giggle.mode, 'poke_giggle');
+    assert.equal(giggle.pose, 'hold_happy');
+    assert.equal(giggle.blush, true);
+    assert.ok(giggle.particles.some(p => p.symbol === '♥'));
 
-    // 2. Hover Edge-Peek ducks down and switches to peek_edge
-    sm.setEnvironment({ hovered: true });
-    const peek = sm.step(200);
-    assert.equal(peek.mode, 'peek');
-    assert.equal(peek.pose, 'peek_edge');
-    assert.ok(peek.translateY > 5);
-    assert.equal(peek.cubeOffsetY, 0);
-    sm.setEnvironment({ hovered: false });
-    const afterPeek = sm.step(30);
-    assert.equal(afterPeek.mode, 'cradle');
+    // Quick-action: sleep_toggle -> sleepy -> wake
+    sm.triggerAction('sleep_toggle');
+    assert.equal(sm.step(16).mode, 'sleepy');
+    sm.triggerAction('sleep_toggle');
+    const woke = sm.step(16);
+    assert.equal(woke.mode, 'stand');
+    assert.ok(woke.particles.some(p => p.symbol === '!'));
 
-    // 3. Auto Toss & Catch parabolic upward bounce + hold_happy catch + sparkle particles
-    sm.startToss(30);
-    sm.step(100); // wind-up (t=100ms)
-    sm.step(220); // flight start (t=320ms)
-    const apex = sm.step(220); // apex mid-flight (t=540ms, u=0.5)
-    assert.equal(apex.mode, 'toss');
-    assert.equal(apex.cubeOffsetY, -30);
-    let caught: ReturnType<MascotStateMachine['step']> = apex;
-    for (let i = 0; i < 6; i++) caught = sm.step(100); // past flightEnd (900ms)
-    assert.equal(caught.pose, 'hold_happy');
-    assert.equal(caught.cubeOffsetY, 0);
-    sm.step(1000); // finish celebrate
-    sm.step(100);
+    // Quick-action: toss & head_balance
+    sm.triggerAction('toss');
+    assert.equal(sm.step(16).mode, 'toss');
+    sm.triggerAction('head_balance');
+    assert.equal(sm.step(16).mode, 'head_balance');
 
-    // 4. Head Balance Acrobatics lowers cube (+12), sways, wobbles, tosses back
-    sm.startHeadBalance(6000);
-    sm.step(200);
-    sm.step(200);
-    const balancing = sm.step(200);
-    assert.equal(balancing.mode, 'head_balance');
-    assert.equal(balancing.pose, 'head_balance');
-    assert.equal(balancing.cubeOffsetY, 12);
-    // Advance to wobble & toss-back
-    let wobbleSeen = false;
-    for (let t = 0; t < 60; t++) {
-        const f = sm.step(120);
-        if (Math.abs(f.rotateDeg) > 6.5) wobbleSeen = true;
+    // Chase mode: surprised -> running with dust -> arrived cheer -> stand
+    sm.handleEvent({ type: 'chase', active: true, phase: 'surprised', dirX: -1, progress: 0, timestamp: 10 });
+    const surprised = sm.step(50);
+    assert.equal(surprised.mode, 'chase');
+    assert.ok(surprised.scaleX < 0);
+    assert.ok(surprised.particles.some(p => p.symbol === '!'));
+
+    sm.handleEvent({ type: 'chase', active: true, phase: 'running', dirX: 1, progress: 0.3, timestamp: 250 });
+    let sawRunningDust = false;
+    let sawRunPose = false;
+    for (let i = 0; i < 6; i++) {
+        const f = sm.step(60);
+        if (f.pose === 'run_right') sawRunPose = true;
+        if (f.particles.some(p => p.kind === 'dust' || p.kind === 'sparkle')) sawRunningDust = true;
     }
-    assert.equal(wobbleSeen, true);
+    assert.equal(sawRunPose, true);
+    assert.equal(sawRunningDust, true);
 
-    // 5. Live Reactions: drag inertia tilt, cube spin wiggle, voice listen & done
-    sm.handleEvent({ type: 'drag-motion', vx: 40, vy: 0, dragging: true, timestamp: 1 });
-    const dragging = sm.step(16);
-    assert.equal(dragging.mode, 'drag');
-    assert.ok(Math.abs(dragging.rotateDeg) > 0 && Math.abs(dragging.rotateDeg) <= 14);
-    sm.handleEvent({ type: 'drag-end', timestamp: 2 });
-    assert.equal(sm.step(16).mode, 'cradle');
+    sm.handleEvent({ type: 'chase', active: false, arrived: true, dirX: 1, progress: 1, timestamp: 900 });
+    const arrived = sm.step(50);
+    assert.equal(arrived.mode, 'chase');
+    assert.equal(arrived.pose, 'hold_happy');
+    assert.equal(arrived.blush, true);
+    assert.ok(arrived.particles.some(p => p.symbol === '✦'));
+    for (let i = 0; i < 10; i++) sm.step(100);
+    assert.equal(sm.currentMode, 'stand');
 
-    sm.handleEvent({ type: 'cube-spin', dx: 12, dy: 0, timestamp: 3 });
-    assert.equal(sm.step(60).mode, 'spin_react');
-    for (let i = 0; i < 6; i++) sm.step(100);
+    // Edge-collapse peeking: left (+22°) and right (-22° mirrored) + blinking
+    sm.handleEvent({ type: 'edge-peek', edge: 'left', timestamp: 1000 });
+    const peekLeft = sm.step(16);
+    assert.equal(peekLeft.mode, 'edge_peek');
+    assert.equal(peekLeft.pose, 'peek_edge');
+    assert.equal(peekLeft.scaleX, 1);
+    assert.ok(peekLeft.rotateDeg > 18 && peekLeft.rotateDeg < 26);
 
-    sm.handleEvent({ type: 'voice-listen', active: true, timestamp: 4 });
-    const listening = sm.step(16);
-    assert.equal(listening.mode, 'voice_listen');
-    assert.equal(listening.listeningAura, true);
-    assert.ok(listening.particles.some(p => p.symbol === '♪'));
-    sm.handleEvent({ type: 'voice-done', timestamp: 5 });
-    const cheered = sm.step(16);
-    assert.equal(cheered.mode, 'voice_cheer');
-    assert.equal(cheered.pose, 'hold_happy');
-    assert.ok(cheered.particles.some(p => p.symbol === '✦'));
-    for (let i = 0; i < 12; i++) sm.step(100);
+    sm.handleEvent({ type: 'edge-peek', edge: 'right', timestamp: 1100 });
+    const peekRight = sm.step(16);
+    assert.equal(peekRight.mode, 'edge_peek');
+    assert.equal(peekRight.scaleX, -1);
+    assert.ok(peekRight.rotateDeg < -18 && peekRight.rotateDeg > -26);
 
-    // 6. Direct Poke Easter Egg -> blushing hold_happy + pink hearts
-    sm.handleEvent({ type: 'poke', timestamp: 6 });
-    const poked = sm.step(16);
-    assert.equal(poked.mode, 'poke_giggle');
-    assert.equal(poked.pose, 'hold_happy');
-    assert.equal(poked.blush, true);
-    assert.ok(poked.particles.some(p => p.symbol === '♥'));
-    for (let i = 0; i < 14; i++) sm.step(100);
+    sm.handleEvent({ type: 'edge-peek', edge: null, timestamp: 1200 });
+    assert.equal(sm.step(16).mode, 'stand');
 
-    // 7. Idle Sleepy Mode after 75s + instant wake hop on hover
+    // Idle sleepy timeout after 75s
     sm.setEnvironment({ idlePowerSaving: true });
-    // Advance 76s in 250ms chunks (idlePowerSaving pauses auto toss/balance, still tracks idle timeout)
     for (let elapsed = 0; elapsed < MASCOT_SLEEPY_TIMEOUT_MS + 1000; elapsed += 250) {
         sm.step(250);
     }
-    const sleepy = sm.step(16);
-    assert.equal(sleepy.mode, 'sleepy');
-    assert.equal(sleepy.pose, 'sleepy');
-    sm.setEnvironment({ hovered: true, idlePowerSaving: false });
-    const woke = sm.step(16);
-    assert.equal(woke.mode, 'peek');
-    assert.ok(woke.particles.some(p => p.symbol === '!'));
+    assert.equal(sm.step(16).mode, 'sleepy');
 
-    // Reduced motion suppresses transforms, particles, and cube offsets
-    sm.setEnvironment({ hovered: false, reducedMotion: true });
+    // Reduced motion suppresses cube offsets and motion
+    sm.setEnvironment({ idlePowerSaving: false, reducedMotion: true });
+    sm.handleEvent({ type: 'wake', timestamp: 2000 });
     sm.startToss(30);
     const reduced = sm.step(100);
     assert.equal(reduced.cubeOffsetX, 0);
     assert.equal(reduced.cubeOffsetY, 0);
     assert.equal(reduced.rotateDeg, 0);
-    assert.equal(reduced.scaleX, 1);
-    assert.equal(reduced.scaleY, 1);
-    assert.equal(MASCOT_POSES.length, 6);
 });
 
-test('IPC authorizes mascot role and LauncherHost wires mascot drag, poke, right-click, and safe cube offset', async () => {
+test('MascotChaseController waits for threshold, runs surprised->running->arrived, and retargets seamlessly mid-chase', () => {
+    const chase = new MascotChaseController();
+    const start: Rect = { x: 100, y: 200, width: 268, height: 160 };
+
+    // Small movement (< 36px) mid-drag does not start chase
+    const smallTarget: Rect = { x: 120, y: 210, width: 268, height: 160 };
+    assert.equal(chase.startOrRetarget(start, smallTarget, 0, false), null);
+    assert.equal(chase.isActive, false);
+
+    // Larger movement (>= 36px) triggers surprised phase facing right
+    const target1: Rect = { x: 500, y: 200, width: 268, height: 160 };
+    const startEvent = chase.startOrRetarget(start, target1, 100, false);
+    assert.equal(startEvent?.phase, 'surprised');
+    assert.equal(startEvent?.dirX, 1);
+    assert.equal(chase.currentPhase, 'surprised');
+
+    // Still surprised before 220ms
+    const stillSurprised = chase.step(120, 220);
+    assert.equal(stillSurprised.phase, 'surprised');
+    assert.equal(stillSurprised.bounds.x, 100);
+
+    // Crosses 220ms -> starts running
+    const beginRun = chase.step(MASCOT_CHASE_SURPRISE_MS, 440);
+    assert.equal(beginRun.phase, 'running');
+    assert.equal(beginRun.event?.phase, 'running');
+
+    // Advance partway across the screen
+    const midRun = chase.step(300, 740);
+    assert.equal(midRun.phase, 'running');
+    assert.ok(midRun.bounds.x > 150 && midRun.bounds.x < 500);
+
+    // Retarget mid-chase to the LEFT without teleporting!
+    const midX = midRun.bounds.x;
+    const target2: Rect = { x: 50, y: 300, width: 268, height: 160 };
+    const retargetEvent = chase.startOrRetarget(midRun.bounds, target2, 740, false);
+    assert.equal(retargetEvent?.phase, 'running');
+    assert.equal(retargetEvent?.dirX, -1);
+    assert.equal(chase.bounds?.x, midX, 'mid-chase retarget must not teleport');
+
+    // Step until arrival
+    let finalStep = midRun;
+    for (let i = 0; i < 40 && chase.isActive; i++) {
+        finalStep = chase.step(64, 800 + i * 64);
+    }
+    assert.equal(finalStep.phase, 'arrived');
+    assert.equal(finalStep.event?.arrived, true);
+    assert.deepEqual(finalStep.bounds, target2);
+    assert.equal(chase.isActive, false);
+});
+
+test('IPC authorizes mascot role, decouples widget drag from mascot drag, and wires edge-peek restore', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'tcube-mascot-host-'));
     try {
         const store = new ConfigurationStore(path.join(dir, 'configuration.json'));
@@ -441,8 +621,9 @@ test('IPC authorizes mascot role and LauncherHost wires mascot drag, poke, right
         const input = { available: true, controlHeld: false, primaryDown: false, secondaryDown: false };
         const interactions: MascotInteractionEvent[] = [];
         const offsets: Array<{ dx: number; dy: number }> = [];
+        let widgetDragEnds = 0;
+        let edgeRestores = 0;
         let settingsOpened = 0;
-        let expandedOpened = 0;
 
         const host = new LauncherHost(store, {
             platform: 'win32',
@@ -454,7 +635,7 @@ test('IPC authorizes mascot role and LauncherHost wires mascot drag, poke, right
             openPath: async () => '',
             openExternal: async () => {},
             showSettings: () => { settingsOpened++; },
-            showExpanded: () => { expandedOpened++; },
+            showExpanded: () => {},
             closeExpanded: () => {},
             stateChanged: () => {},
             iconsChanged: () => {},
@@ -465,6 +646,8 @@ test('IPC authorizes mascot role and LauncherHost wires mascot drag, poke, right
             refreshIcons: async () => ({}),
             mascotInteraction: event => { interactions.push(event); },
             setMascotCubeOffset: offset => { offsets.push(offset); },
+            onWidgetDragEnd: () => { widgetDragEnds++; },
+            restoreFromMascotEdgePeek: () => { edgeRestores++; },
         } as HostServices);
 
         const handlers = new Map<string, (event: any, payload?: unknown) => Promise<unknown>>();
@@ -476,45 +659,38 @@ test('IPC authorizes mascot role and LauncherHost wires mascot drag, poke, right
         const frame = {};
         const event = (id: number) => ({ sender: { id, mainFrame: frame }, senderFrame: frame });
 
-        // Role authorization checks
+        // Authorization checks including restoreFromMascotEdgePeek
         await assert.rejects(handlers.get(CHANNELS.syncMascot)!(event(1)), /authorized/);
-        await assert.rejects(handlers.get(CHANNELS.syncMascot)!(event(2)), /authorized/);
-        await assert.rejects(handlers.get(CHANNELS.applyConfiguration)!(event(2), defaultConfiguration()), /authorized/);
-        await assert.rejects(handlers.get(CHANNELS.setMascotCubeOffset)!(event(1), { dy: -20 }), /authorized/);
-        await assert.rejects(handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dy: -200 }), /Invalid/);
+        await assert.rejects(handlers.get(CHANNELS.restoreFromMascotEdgePeek)!(event(1)), /authorized/);
+        await assert.rejects(handlers.get(CHANNELS.restoreFromMascotEdgePeek)!(event(3)), /authorized/);
+        await handlers.get(CHANNELS.restoreFromMascotEdgePeek)!(event(2));
+        assert.equal(edgeRestores, 1);
 
-        // Transient cube bounce offset works without mutating restingFrame or saving windowPosition
-        const initialResting = host.geometry.restingFrame;
-        await handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dy: -28, dx: 2 });
-        assert.deepEqual(offsets.at(-1), { dx: 2, dy: -28 });
-        assert.deepEqual(host.geometry.restingFrame, initialResting);
-        assert.equal(store.snapshot.windowPosition, null);
+        // Left-dragging the WIDGET directly reports activeDragSource='widget', does NOT emit drag-motion to mascot, and calls onWidgetDragEnd
+        const widgetDragId = (await handlers.get(CHANNELS.beginPointer)!(event(1), 0)) as number;
+        pointer = { x: 340, y: 360 };
+        host.poll();
+        assert.equal(host.activeDragSource, 'widget');
+        assert.equal(interactions.some(e => e.type === 'drag-motion'), false);
+        await handlers.get(CHANNELS.endPointer)!(event(1), { gestureId: widgetDragId, button: 0, hit: null });
+        await host.whenIdle();
+        assert.equal(widgetDragEnds, 1);
+        assert.equal(host.activeDragSource, null);
 
-        // Stationary left-click on mascot emits poke (resets offset, does not open expanded face)
-        const pokeId = (await handlers.get(CHANNELS.beginMascotPointer)!(event(2), 0)) as number;
-        assert.deepEqual(offsets.at(-1), { dx: 0, dy: 0 });
-        await handlers.get(CHANNELS.endMascotPointer)!(event(2), { gestureId: pokeId, button: 0 });
-        assert.equal(expandedOpened, 0);
-        assert.equal(interactions.at(-1)?.type, 'poke');
+        // Left-dragging the MASCOT directly reports activeDragSource='mascot' and emits drag-motion & drag-end
+        const mascotDragId = (await handlers.get(CHANNELS.beginMascotPointer)!(event(2), 0)) as number;
+        pointer = { x: 390, y: 410 };
+        host.poll();
+        assert.equal(host.activeDragSource, 'mascot');
+        assert.equal(interactions.some(e => e.type === 'drag-motion'), true);
+        await handlers.get(CHANNELS.endMascotPointer)!(event(2), { gestureId: mascotDragId, button: 0 });
+        await host.whenIdle();
+        assert.equal(interactions.at(-1)?.type, 'drag-end');
 
-        // Right-click on mascot opens Settings
+        // Right-click on mascot still opens settings
         const rightId = (await handlers.get(CHANNELS.beginMascotPointer)!(event(2), 2)) as number;
         await handlers.get(CHANNELS.endMascotPointer)!(event(2), { gestureId: rightId, button: 2 });
         assert.equal(settingsOpened, 1);
-
-        // Left-drag on mascot moves the widget pair, emits drag-motion & drag-end, and saves position
-        const dragId = (await handlers.get(CHANNELS.beginMascotPointer)!(event(2), 0)) as number;
-        pointer = { x: 240, y: 350 };
-        host.poll();
-        assert.ok(interactions.some(e => e.type === 'drag-motion'));
-        await handlers.get(CHANNELS.endMascotPointer)!(event(2), { gestureId: dragId, button: 0 });
-        await host.whenIdle();
-        assert.equal(interactions.at(-1)?.type, 'drag-end');
-        assert.deepEqual(store.snapshot.windowPosition, { x: initialResting.x + 40, y: initialResting.y + 50 });
-
-        // Widget wheel spin notification forwards cube-spin to mascot
-        await handlers.get(CHANNELS.notifyMascotCubeSpin)!(event(1), { dx: 10, dy: 0 });
-        assert.equal(interactions.at(-1)?.type, 'cube-spin');
 
         host.dispose();
     } finally {

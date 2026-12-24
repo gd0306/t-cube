@@ -15,7 +15,9 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from device_admin_server import (
+    MASCOT_OPTIONAL_POSES,
     MASCOT_REQUIRED_POSES,
+    MAX_MASCOT_BODY_BYTES,
     DeviceAdminServer,
     DeviceAdminStore,
     compute_mascot_pack_digest,
@@ -164,8 +166,12 @@ class MascotServerTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(err["error"], "asset_too_large")
 
-        # Large valid pack (> 16 KiB, e.g. ~250 KiB total) accepted on POST /v1/admin/mascots
-        large_payload = self.sample_pack_payload(pack_id="large-pack", extra_bytes=30 * 1024)
+        # Large valid 11-pose pack (> 2.5 MiB and <= 3.5 MiB) accepted on POST /v1/admin/mascots
+        large_payload = self.sample_pack_payload(pack_id="large-pack", extra_bytes=200 * 1024)
+        for pose in MASCOT_OPTIONAL_POSES:
+            large_payload["assets"][pose] = make_png_data_url(extra_bytes=200 * 1024)
+        self.assertGreater(len(json.dumps(large_payload).encode("utf-8")), 2_621_440)
+        self.assertLessEqual(len(json.dumps(large_payload).encode("utf-8")), MAX_MASCOT_BODY_BYTES)
         status, created = self.request("POST", "/v1/admin/mascots", large_payload, self.admin_headers)
         self.assertEqual(status, 201)
         self.assertEqual(created["ok"], True)
@@ -177,13 +183,13 @@ class MascotServerTests(unittest.TestCase):
         self.assertEqual(status, 413)
         self.assertEqual(err["error"], "body_too_large")
 
-        # > 2.5 MiB body rejected on POST /v1/admin/mascots
+        # > 3.5 MiB body rejected on POST /v1/admin/mascots
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         try:
             conn.putrequest("POST", "/v1/admin/mascots")
             conn.putheader("Authorization", f"Bearer {self.admin_token}")
             conn.putheader("Content-Type", "application/json")
-            conn.putheader("Content-Length", str(2_621_440 + 1))
+            conn.putheader("Content-Length", str(MAX_MASCOT_BODY_BYTES + 1))
             conn.endheaders()
             resp = conn.getresponse()
             err = json.loads(resp.read().decode("utf-8"))
@@ -191,6 +197,112 @@ class MascotServerTests(unittest.TestCase):
             self.assertEqual(err["error"], "body_too_large")
         finally:
             conn.close()
+
+    def test_optional_extended_poses_and_offset_layout(self) -> None:
+        # Unknown pose key rejected cleanly
+        bad_payload = self.sample_pack_payload(pack_id="bad-pose-pack")
+        bad_payload["assets"]["fly_away"] = make_png_data_url(16)
+        status, err = self.request("POST", "/v1/admin/mascots", bad_payload, self.admin_headers)
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "unexpected_poses")
+
+        # Invalid magic bytes in an optional pose rejected cleanly
+        bad_magic = self.sample_pack_payload(pack_id="bad-opt-magic")
+        bad_magic["assets"]["stand_idle"] = "data:image/png;base64," + base64.b64encode(b"FAKE_IMG").decode("ascii")
+        status, err = self.request("POST", "/v1/admin/mascots", bad_magic, self.admin_headers)
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "invalid_asset_magic")
+
+        # Optional pose > 350 KiB rejected cleanly
+        big_opt = self.sample_pack_payload(pack_id="big-opt-pose")
+        big_opt["assets"]["dance_a"] = make_png_data_url(extra_bytes=350 * 1024 + 64)
+        status, err = self.request("POST", "/v1/admin/mascots", big_opt, self.admin_headers)
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "asset_too_large")
+
+        # Valid 11-pose pack (6 required + 5 optional, mixing PNG and WEBP)
+        payload = self.sample_pack_payload(pack_id="lively-fox", extra_bytes=24)
+        stand_idle_url = make_png_data_url(extra_bytes=48)
+        payload["assets"]["stand_idle"] = stand_idle_url
+        payload["assets"]["stand_blink"] = make_png_data_url(extra_bytes=32)
+        payload["assets"]["run_right"] = make_webp_data_url(extra_bytes=32)
+        payload["assets"]["dance_a"] = make_png_data_url(extra_bytes=32)
+        payload["assets"]["dance_b"] = make_webp_data_url(extra_bytes=32)
+        payload["layout"] = {
+            "mascotWidthRatio": 0.78,
+            "offsetX": -6,
+            "offsetY": 12,
+            "anchors": {
+                "stand_idle": {"cubeOffsetX": 0, "cubeOffsetY": -0.5, "mascotOffsetX": 0, "mascotOffsetY": 0.42},
+                "cradle_up": {"cubeOffsetX": 0, "cubeOffsetY": -0.48, "mascotOffsetX": 0, "mascotOffsetY": 0.42},
+            },
+        }
+
+        status, created = self.request("POST", "/v1/admin/mascots", payload, self.admin_headers)
+        self.assertEqual(status, 201)
+        # previewDataUrl prefers stand_idle over cradle_up
+        self.assertEqual(created["pack"]["previewDataUrl"], stand_idle_url)
+        initial_sha = created["pack"]["sha256"]
+
+        # GET /v1/admin/mascots also returns stand_idle as previewDataUrl
+        status, listing = self.request("GET", "/v1/admin/mascots", headers=self.admin_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(listing["packs"][0]["previewDataUrl"], stand_idle_url)
+
+        # GET detail returns all 11 poses
+        status, detail = self.request("GET", "/v1/admin/mascots/lively-fox", headers=self.admin_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            set(detail["pack"]["assets"].keys()),
+            set(MASCOT_REQUIRED_POSES) | set(MASCOT_OPTIONAL_POSES),
+        )
+
+        # Update layout with offsetX / offsetY / anchors / defaultScale
+        updated_layout = {
+            "mascotWidthRatio": 0.78,
+            "offsetX": 14,
+            "offsetY": -18,
+            "anchors": {
+                "stand_idle": {"cubeOffsetX": 0, "cubeOffsetY": -0.4, "mascotOffsetX": 0, "mascotOffsetY": 0.42},
+                "cradle_up": {"cubeOffsetX": 0, "cubeOffsetY": -0.38, "mascotOffsetX": 0, "mascotOffsetY": 0.42},
+            },
+        }
+        status, upd = self.request(
+            "POST",
+            "/v1/admin/mascots/lively-fox/layout",
+            {"defaultScale": 1.32, "layout": updated_layout},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(upd["pack"]["defaultScale"], 1.32)
+        self.assertEqual(upd["pack"]["layout"]["offsetX"], 14)
+        self.assertEqual(upd["pack"]["layout"]["offsetY"], -18)
+        self.assertEqual(upd["pack"]["layout"]["anchors"]["stand_idle"]["cubeOffsetY"], -0.4)
+        self.assertNotEqual(upd["pack"]["sha256"], initial_sha)
+
+        # Verify Windows client sync receives all 11 poses and updated offsetX / offsetY layout
+        win_dev = derive_device_id("W", "WIN-LIVELY-001")
+        self.request("POST", "/v1/client/mascot", {"deviceId": win_dev, "appVersion": "0.31.3-mascot.1"})
+        status, _ = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_dev, "packId": "lively-fox"},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        status, sync = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {"deviceId": win_dev, "appVersion": "0.31.3-mascot.1"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(sync["pack"]["defaultScale"], 1.32)
+        self.assertEqual(sync["pack"]["layout"]["offsetX"], 14)
+        self.assertEqual(sync["pack"]["layout"]["offsetY"], -18)
+        self.assertEqual(
+            set(sync["pack"]["assets"].keys()),
+            set(MASCOT_REQUIRED_POSES) | set(MASCOT_OPTIONAL_POSES),
+        )
 
     def test_pack_crud_layout_digest_and_audit(self) -> None:
         payload = self.sample_pack_payload()

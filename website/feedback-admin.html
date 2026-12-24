@@ -24,9 +24,9 @@
     </script>
     <link rel="stylesheet" href="/style.css?v=20261201-fb1">
     <link rel="stylesheet" href="/feedback.css?v=20261203-fb4">
-    <link rel="stylesheet" href="/feedback-admin.css?v=20261224-mascot">
+    <link rel="stylesheet" href="/feedback-admin.css?v=20261224-mascot2">
     <script src="/admin-devices.js?v=20261220-ops" defer></script>
-    <script src="/admin-mascots.js?v=20261224-mascot" defer></script>
+    <script src="/admin-mascots.js?v=20261224-mascot2" defer></script>
     <script src="/feedback-admin.js?v=20261224-mascot" defer></script>
 </head>
 <body class="admin-page">
@@ -183,7 +183,7 @@
                         <div class="mascot-panel-head">
                             <div>
                                 <h2>玩偶素材库</h2>
-                                <p class="mascot-sub">上传 .mascot.json 素材包或手动导入 6 姿态分图</p>
+                                <p class="mascot-sub">上传 .mascot.json 素材包或手动导入 6 必填 + 5 可选扩展姿态分图</p>
                             </div>
                             <button type="button" class="mascot-btn" id="mascot-refresh">刷新</button>
                         </div>
@@ -192,14 +192,14 @@
                             <input type="file" id="mascot-bundle-input" accept=".json,application/json" hidden>
                             <button type="button" class="mascot-btn is-primary" id="mascot-upload-bundle-btn">上传 .mascot.json</button>
                             <button type="button" class="mascot-btn" id="mascot-toggle-manual-btn" aria-expanded="false" aria-controls="mascot-manual-form">手动分图创建</button>
-                            <span class="mascot-drop-hint">支持拖拽 .mascot.json 到此处</span>
+                            <span class="mascot-drop-hint">支持拖拽 .mascot.json 到此处（单包上限 3.5 MB）</span>
                         </div>
 
                         <form class="mascot-manual-form" id="mascot-manual-form" hidden>
                             <div class="mascot-form-grid">
                                 <label>
                                     <span>素材 ID (packId) *</span>
-                                    <input type="text" id="mascot-f-packid" required pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{1,63}" maxlength="64" placeholder="如 orange-buddy-v1">
+                                    <input type="text" id="mascot-f-packid" required pattern="[a-z0-9][a-z0-9_\-]{1,47}" maxlength="48" placeholder="如 orange-buddy-v1">
                                 </label>
                                 <label>
                                     <span>显示名称 *</span>
@@ -222,7 +222,12 @@
                                     <input type="text" id="mascot-f-desc" maxlength="240" placeholder="简述玩偶外观与互动特色">
                                 </label>
                             </div>
+                            <div class="mascot-pose-section-title">基础必填姿态（6 张）</div>
                             <div class="mascot-pose-upload-grid" id="mascot-pose-upload-grid"></div>
+                            <details class="mascot-optional-poses" id="mascot-optional-poses">
+                                <summary>可选扩展姿态（5 张：自然眨眼 / 奔跑追击 / 舞蹈动作）</summary>
+                                <div class="mascot-pose-upload-grid" id="mascot-optional-pose-upload-grid"></div>
+                            </details>
                             <div class="mascot-form-actions">
                                 <span class="mascot-form-status" id="mascot-form-status" role="status"></span>
                                 <button type="button" class="mascot-btn" id="mascot-manual-cancel">取消</button>
@@ -247,7 +252,7 @@
                         </div>
 
                         <div class="mascot-stage-shell">
-                            <div class="mascot-stage" id="mascot-stage" data-bg="dark" data-pose="cradle_up">
+                            <div class="mascot-stage" id="mascot-stage" data-bg="dark" data-pose="stand_idle">
                                 <div class="mascot-stage-wallpaper" aria-hidden="true"></div>
                                 <div class="mascot-stage-dock" aria-hidden="true"></div>
                                 <div class="mascot-stage-badge" id="mascot-stage-pose-badge">未选择</div>
@@ -273,7 +278,9 @@
                                         </div>
                                     </div>
                                     <button type="button" class="mascot-sprite-wrap" id="mascot-sprite-btn" title="点击戳一戳玩偶互动" aria-label="点击戳一戳玩偶互动">
-                                        <img id="mascot-sprite-img" alt="玩偶预览" draggable="false">
+                                        <span class="mascot-sprite-flip" id="mascot-sprite-flip">
+                                            <img id="mascot-sprite-img" alt="玩偶预览" draggable="false">
+                                        </span>
                                     </button>
                                     <div class="mascot-particles" id="mascot-particles" aria-hidden="true"></div>
                                 </div>
@@ -282,11 +289,14 @@
                         </div>
 
                         <div class="mascot-action-bar" id="mascot-action-bar">
-                            <button type="button" class="mascot-action-btn is-active" data-mascot-action="cradle_up">双手托举</button>
+                            <button type="button" class="mascot-action-btn is-active" data-mascot-action="stand_idle">放松眨眼</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="dance">💃 可爱舞蹈</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="chase">🏃 小碎步追击</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="cradle_up">双手托举</button>
                             <button type="button" class="mascot-action-btn" data-mascot-action="peek_edge">悬停偷看</button>
-                            <button type="button" class="mascot-action-btn" data-mascot-action="toss">抛接颠球</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="toss">抛接杂技</button>
                             <button type="button" class="mascot-action-btn" data-mascot-action="head_balance">头顶平衡</button>
-                            <button type="button" class="mascot-action-btn" data-mascot-action="hold_happy">开心大笑</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="hold_happy">摸摸头</button>
                             <button type="button" class="mascot-action-btn" data-mascot-action="sleepy">打瞌睡</button>
                             <label class="mascot-autodemo-toggle">
                                 <input type="checkbox" id="mascot-auto-demo">
@@ -297,17 +307,34 @@
                         <div class="mascot-layout-controls" id="mascot-layout-controls">
                             <div class="mascot-slider-row">
                                 <label for="mascot-scale-slider">
-                                    <span>玩偶缩放 (defaultScale)</span>
+                                    <span>玩偶整体缩放 (defaultScale)</span>
                                     <strong id="mascot-scale-val">1.00×</strong>
                                 </label>
-                                <input type="range" id="mascot-scale-slider" min="0.65" max="1.35" step="0.01" value="1.00">
+                                <input type="range" id="mascot-scale-slider" min="0.65" max="1.45" step="0.02" value="1.00">
                             </div>
                             <div class="mascot-slider-row">
                                 <label for="mascot-offsety-slider">
-                                    <span>托举间距 (cubeOffsetY · <em id="mascot-offsety-pose">cradle_up</em>)</span>
-                                    <strong id="mascot-offsety-val">-0.44</strong>
+                                    <span>玩偶与立方体垂直间距 (layout.offsetY · <em id="mascot-offsety-pose">stand_idle</em>)</span>
+                                    <strong id="mascot-offsety-val">0 px</strong>
                                 </label>
-                                <input type="range" id="mascot-offsety-slider" min="-0.80" max="0.00" step="0.01" value="-0.44">
+                                <input type="range" id="mascot-offsety-slider" min="-48" max="48" step="2" value="0">
+                                <div class="mascot-slider-scale-hints">
+                                    <span>-48 px 靠得更近/重叠更多</span>
+                                    <span>0 px 默认</span>
+                                    <span>+48 px 离立方体稍远一点</span>
+                                </div>
+                            </div>
+                            <div class="mascot-slider-row">
+                                <label for="mascot-offsetx-slider">
+                                    <span>玩偶水平微调偏移 (layout.offsetX)</span>
+                                    <strong id="mascot-offsetx-val">0 px</strong>
+                                </label>
+                                <input type="range" id="mascot-offsetx-slider" min="-48" max="48" step="2" value="0">
+                                <div class="mascot-slider-scale-hints">
+                                    <span>-48 px 偏左</span>
+                                    <span>0 px 居中</span>
+                                    <span>+48 px 偏右</span>
+                                </div>
                             </div>
                             <div class="mascot-layout-actions">
                                 <span class="mascot-layout-hint" id="mascot-layout-hint">拖动滑块可实时校准桌面位置</span>

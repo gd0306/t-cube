@@ -55,6 +55,8 @@ export interface HostServices {
     mascotChanged?(snapshot: MascotSnapshot): void;
     mascotInteraction?(event: MascotInteractionEvent): void;
     setMascotCubeOffset?(offset: { dx: number; dy: number }): void;
+    onWidgetDragEnd?(frame: Rect): void;
+    restoreFromMascotEdgePeek?(): void;
 }
 function hasClassicAppearanceChange(previous: Configuration, next: Configuration): boolean {
     if (
@@ -95,6 +97,11 @@ export class LauncherHost {
     private visible = true;
     private presentationHidden = false;
     get manualVisible(): boolean { return this.visible; }
+    get activeDragSource(): 'widget' | 'mascot' | null {
+        const gesture = this.gesture;
+        if (!gesture || gesture.released || !gesture.dragged || gesture.button !== 0) return null;
+        return gesture.source;
+    }
     /** Sample before Ctrl shrinks hover geometry; callers latch this reservation until release. */
     get controlHoldReserved(): boolean {
         if (!this.visible || this.presentationHidden) return false;
@@ -326,7 +333,9 @@ export class LauncherHost {
                 gesture.movedFrame = { ...gesture.frame, x: gesture.frame.x + dx, y: gesture.frame.y + dy };
                 this.services.setFrame(gesture.movedFrame);
                 this.lastFrame = `${gesture.movedFrame.x},${gesture.movedFrame.y},${gesture.movedFrame.width},${gesture.movedFrame.height}`;
-                this.emitMascotInteraction({ type: 'drag-motion', vx, vy, dragging: true, timestamp: now });
+                if (gesture.source === 'mascot') {
+                    this.emitMascotInteraction({ type: 'drag-motion', vx, vy, dragging: true, timestamp: now });
+                }
                 gesture.lastSampleAt = now;
             }
             gesture.lastPointer = { ...pointer };
@@ -390,7 +399,11 @@ export class LauncherHost {
             this.geometry.commitMovedFrame(gesture.movedFrame);
             // Refresh desired hover against the moved display while hover geometry is still frozen.
             this.geometry.pointerChanged(this.services.cursor());
-            this.emitMascotInteraction({ type: 'drag-end', timestamp: this.nowMs() });
+            if (gesture.source === 'mascot') {
+                this.emitMascotInteraction({ type: 'drag-end', timestamp: this.nowMs() });
+            } else {
+                this.services.onWidgetDragEnd?.(this.geometry.restingFrame);
+            }
         }
         this.geometry.setInteractionActive(false);
         this.publish();
@@ -515,6 +528,9 @@ export class LauncherHost {
     }
     notifyMascotVoiceDone(): void {
         this.emitMascotInteraction({ type: 'voice-done', timestamp: this.nowMs() });
+    }
+    restoreFromMascotEdgePeek(): void {
+        this.services.restoreFromMascotEdgePeek?.();
     }
     private nowMs(): number {
         return this.services.nowMs ? this.services.nowMs() : Date.now();

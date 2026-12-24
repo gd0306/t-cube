@@ -5,31 +5,51 @@ const mascotConsole = (() => {
     const API_BASE = '/api/feedback/admin/manage/';
     const DEFAULT_MIN_VERSION = '0.31.3-mascot.1';
 
-    const POSES = [
+    const REQUIRED_POSES = [
         { key: 'cradle_up', label: '双手托举', short: '托举' },
         { key: 'hold_idle', label: '默认待机', short: '待机' },
-        { key: 'hold_happy', label: '开心大笑', short: '开心' },
+        { key: 'hold_happy', label: '摸摸头 / 开心', short: '开心' },
         { key: 'head_balance', label: '头顶平衡', short: '头顶平衡' },
         { key: 'peek_edge', label: '悬停偷看', short: '偷看' },
         { key: 'sleepy', label: '打瞌睡', short: '打瞌睡' }
     ];
 
-    const POSE_LABELS = Object.fromEntries(POSES.map(p => [p.key, p.label]));
+    const OPTIONAL_POSES = [
+        { key: 'stand_idle', label: '放松待机', short: '放松待机' },
+        { key: 'stand_blink', label: '自然眨眼', short: '眨眼' },
+        { key: 'run_right', label: '小碎步奔跑', short: '奔跑' },
+        { key: 'dance_a', label: '舞蹈动作 A', short: '舞蹈 A' },
+        { key: 'dance_b', label: '舞蹈动作 B', short: '舞蹈 B' }
+    ];
+
+    const ALL_POSES = [...REQUIRED_POSES, ...OPTIONAL_POSES];
+    const POSE_LABELS = Object.fromEntries(ALL_POSES.map(p => [p.key, p.label]));
 
     const DEFAULT_LAYOUT = {
         mascotWidthRatio: 0.78,
+        offsetX: 0,
+        offsetY: 0,
         anchors: {
             cradle_up: { cubeOffsetX: 0, cubeOffsetY: -0.44, mascotOffsetX: 0, mascotOffsetY: 0.42 },
             hold_idle: { cubeOffsetX: 0, cubeOffsetY: -0.46, mascotOffsetX: 0, mascotOffsetY: 0.42 },
             hold_happy: { cubeOffsetX: 0, cubeOffsetY: -0.50, mascotOffsetX: 0, mascotOffsetY: 0.40 },
             head_balance: { cubeOffsetX: 0, cubeOffsetY: -0.46, mascotOffsetX: 0, mascotOffsetY: 0.42 },
             peek_edge: { cubeOffsetX: 0, cubeOffsetY: -0.18, mascotOffsetX: 0, mascotOffsetY: 0.48 },
-            sleepy: { cubeOffsetX: 0, cubeOffsetY: -0.40, mascotOffsetX: 0, mascotOffsetY: 0.44 }
+            sleepy: { cubeOffsetX: 0, cubeOffsetY: -0.40, mascotOffsetX: 0, mascotOffsetY: 0.44 },
+            stand_idle: { cubeOffsetX: 0, cubeOffsetY: -0.46, mascotOffsetX: 0, mascotOffsetY: 0.42 },
+            stand_blink: { cubeOffsetX: 0, cubeOffsetY: -0.46, mascotOffsetX: 0, mascotOffsetY: 0.42 },
+            run_right: { cubeOffsetX: 0, cubeOffsetY: -0.42, mascotOffsetX: 0, mascotOffsetY: 0.44 },
+            dance_a: { cubeOffsetX: 0, cubeOffsetY: -0.48, mascotOffsetX: 0, mascotOffsetY: 0.42 },
+            dance_b: { cubeOffsetX: 0, cubeOffsetY: -0.48, mascotOffsetX: 0, mascotOffsetY: 0.42 }
         }
     };
 
-    const DATA_URL_RE = /^data:image\/(png|webp|jpeg|gif);base64,[A-Za-z0-9+/=]+$/i;
-    const PACK_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$/;
+    const DATA_URL_RE = /^data:image\/(png|webp|jpeg|gif);base64,[A-Za-z0-9+/=\s]+$/i;
+    const PACK_ID_RE = /^[a-z0-9][a-z0-9_-]{1,47}$/;
+    const SCALE_MIN = 0.65;
+    const SCALE_MAX = 1.45;
+    const OFFSET_MIN = -48;
+    const OFFSET_MAX = 48;
 
     const state = {
         generation: 0,
@@ -45,13 +65,19 @@ const mascotConsole = (() => {
         draftScale: 1.0,
         draftLayout: cloneLayout(DEFAULT_LAYOUT),
         layoutDirty: false,
-        activeAction: 'cradle_up',
-        activePose: 'cradle_up',
+        activeAction: 'stand_idle',
+        activePose: 'stand_idle',
         stageBg: 'dark',
         autoDemoTimer: null,
         autoDemoStep: 0,
         sleepyTimer: null,
         tossResetTimer: null,
+        blinkTimer: null,
+        blinkResetTimer: null,
+        danceTimer: null,
+        danceSpinTimer: null,
+        danceBeat: 0,
+        chaseTimers: [],
         pokeIndex: 0,
         noticeTimer: null,
         manualFiles: new Map(),
@@ -62,7 +88,7 @@ const mascotConsole = (() => {
         const src = layout && typeof layout === 'object' ? layout : {};
         const srcAnchors = src.anchors && typeof src.anchors === 'object' ? src.anchors : {};
         const anchors = {};
-        for (const pose of POSES) {
+        for (const pose of ALL_POSES) {
             const def = DEFAULT_LAYOUT.anchors[pose.key];
             const raw = srcAnchors[pose.key] && typeof srcAnchors[pose.key] === 'object' ? srcAnchors[pose.key] : {};
             anchors[pose.key] = {
@@ -72,10 +98,16 @@ const mascotConsole = (() => {
                 mascotOffsetY: finiteOr(raw.mascotOffsetY, def.mascotOffsetY)
             };
         }
-        return {
+        const out = {
             mascotWidthRatio: clamp(finiteOr(src.mascotWidthRatio, DEFAULT_LAYOUT.mascotWidthRatio), 0.4, 1.2),
+            offsetX: Math.round(clamp(finiteOr(src.offsetX ?? src.offset_x, 0), OFFSET_MIN, OFFSET_MAX)),
+            offsetY: Math.round(clamp(finiteOr(src.offsetY ?? src.offset_y, 0), OFFSET_MIN, OFFSET_MAX)),
             anchors
         };
+        if (Number.isFinite(Number(src.overlapRatio ?? src.overlap_ratio))) {
+            out.overlapRatio = clamp(Number(src.overlapRatio ?? src.overlap_ratio), 0, 0.4);
+        }
+        return out;
     }
 
     function finiteOr(value, fallback) {
@@ -88,7 +120,7 @@ const mascotConsole = (() => {
     }
 
     function safeImageUrl(url) {
-        return typeof url === 'string' && DATA_URL_RE.test(url) ? url : '';
+        return typeof url === 'string' && DATA_URL_RE.test(url.trim()) ? url.trim() : '';
     }
 
     function node(tag, text = '', cls = '') {
@@ -112,13 +144,18 @@ const mascotConsole = (() => {
         return Math.max(1, Math.round(n / 1024)) + ' KB';
     }
 
-    function notify(message) {
+    function formatSignedPx(value) {
+        const n = Math.round(Number(value) || 0);
+        return (n > 0 ? `+${n}` : `${n}`) + ' px';
+    }
+
+    function notify(message, durationMs = 4500) {
         const el = $('notice');
         if (!el) return;
         clearTimeout(state.noticeTimer);
         el.textContent = message;
         el.hidden = false;
-        state.noticeTimer = setTimeout(() => { el.hidden = true; }, 4500);
+        state.noticeTimer = setTimeout(() => { el.hidden = true; }, durationMs);
     }
 
     function parseVersion(ver) {
@@ -196,24 +233,33 @@ const mascotConsole = (() => {
         }
         if (!response.ok || data.ok === false) {
             const errors = {
-                invalid_pack: '素材包格式不正确，请检查字段与 6 张姿态图片',
-                invalid_pack_id: 'packId 格式无效（仅允许字母、数字、点、下划线和短横线）',
+                invalid_pack: '素材包格式不正确，请检查字段与姿态图片',
+                invalid_pack_id: 'packId 格式无效（仅允许 2–48 位小写字母、数字、下划线和短横线）',
                 pack_not_found: '未找到该玩偶素材包',
+                mascot_pack_not_found: '未找到该玩偶素材包',
+                missing_poses: '缺少必填的 6 张基础姿态图片',
+                unexpected_poses: '包含未识别的姿态键名，请检查素材包格式',
+                invalid_asset: '姿态图片必须为有效的 PNG 或 WebP base64 数据',
+                invalid_asset_magic: '姿态图片内容与声明的 PNG/WebP 格式不符',
+                asset_too_large: '单张姿态图片超过 350 KiB 上限，请适当压缩后重试',
                 invalid_device_id: '设备标识码无效',
                 device_not_eligible: '该设备尚未升级至支持桌面玩偶的 Windows 版本',
-                payload_too_large: '素材包体积过大，请压缩 PNG/WebP 图片后重试',
+                client_version_too_old: '该设备尚未升级至支持桌面玩偶的 Windows 版本',
+                unsupported_platform: '桌面玩偶仅支持 Windows 设备',
+                payload_too_large: '素材包体积超过 3.5 MB 上限，请压缩 PNG/WebP 图片后重试',
+                body_too_large: '素材包体积超过 3.5 MB 上限，请压缩 PNG/WebP 图片后重试',
+                pack_too_large: '素材包体积超过 3.5 MB 上限，请压缩 PNG/WebP 图片后重试',
                 admin_not_configured: '服务器尚未配置管理员令牌'
             };
-            throw new Error(errors[data.error] || data.message || `请求失败 (${response.status})`);
+            throw new Error(data.message || errors[data.error] || `请求失败 (${response.status})`);
         }
         return data;
     }
 
-    // --- Manual 6-Pose Form Setup ---
-    function buildManualPosePickers() {
-        const grid = $('mascot-pose-upload-grid');
+    // --- Manual Pose Form Setup (6 required + 5 optional extended) ---
+    function appendPosePickers(grid, poses) {
         if (!grid || grid.childElementCount > 0) return;
-        for (const pose of POSES) {
+        for (const pose of poses) {
             const card = node('label', '', 'mascot-pose-picker');
             card.dataset.poseKey = pose.key;
 
@@ -238,6 +284,11 @@ const mascotConsole = (() => {
             card.append(thumb, info, input);
             grid.appendChild(card);
         }
+    }
+
+    function buildManualPosePickers() {
+        appendPosePickers($('mascot-pose-upload-grid'), REQUIRED_POSES);
+        appendPosePickers($('mascot-optional-pose-upload-grid'), OPTIONAL_POSES);
     }
 
     function readFileAsDataUrl(file) {
@@ -282,11 +333,12 @@ const mascotConsole = (() => {
         if (!form) return;
         form.reset();
         state.manualFiles.clear();
-        const grid = $('mascot-pose-upload-grid');
-        if (grid) {
+        for (const gridId of ['mascot-pose-upload-grid', 'mascot-optional-pose-upload-grid']) {
+            const grid = $(gridId);
+            if (!grid) continue;
             for (const card of grid.querySelectorAll('.mascot-pose-picker')) {
                 const key = card.dataset.poseKey;
-                const pose = POSES.find(p => p.key === key);
+                const pose = ALL_POSES.find(p => p.key === key);
                 card.classList.remove('is-loaded');
                 const thumb = card.querySelector('.mascot-pose-thumb');
                 if (thumb) {
@@ -296,6 +348,8 @@ const mascotConsole = (() => {
                 if (nameEl) nameEl.textContent = '未选择 PNG/WebP';
             }
         }
+        const optionalGroup = $('mascot-optional-poses');
+        if (optionalGroup) optionalGroup.open = false;
         const status = $('mascot-form-status');
         if (status) status.textContent = '';
     }
@@ -337,7 +391,7 @@ const mascotConsole = (() => {
             const packId = String(parsed.packId || '').trim();
             const name = String(parsed.name || '').trim();
             if (!PACK_ID_RE.test(packId)) {
-                throw new Error('packId 缺失或格式不正确');
+                throw new Error('packId 缺失或格式不正确（需为 2–48 位小写字母、数字、下划线或短横线）');
             }
             if (!name) {
                 throw new Error('素材包缺少 name 字段');
@@ -345,13 +399,23 @@ const mascotConsole = (() => {
             const rawAssets = parsed.assets && typeof parsed.assets === 'object' ? parsed.assets : {};
             const assets = {};
             const missing = [];
-            for (const pose of POSES) {
+            for (const pose of REQUIRED_POSES) {
                 const url = safeImageUrl(rawAssets[pose.key]);
                 if (!url) missing.push(pose.key);
                 else assets[pose.key] = url;
             }
             if (missing.length) {
-                throw new Error(`素材包缺少有效的姿态图片：${missing.join(', ')}`);
+                throw new Error(`素材包缺少有效的必填姿态图片：${missing.join(', ')}`);
+            }
+            for (const pose of OPTIONAL_POSES) {
+                if (rawAssets[pose.key] === undefined || rawAssets[pose.key] === null || rawAssets[pose.key] === '') {
+                    continue;
+                }
+                const url = safeImageUrl(rawAssets[pose.key]);
+                if (!url) {
+                    throw new Error(`可选扩展姿态「${pose.key}」不是有效的 PNG/WebP 图片数据`);
+                }
+                assets[pose.key] = url;
             }
             const payload = {
                 schemaVersion: 1,
@@ -361,7 +425,7 @@ const mascotConsole = (() => {
                 author: String(parsed.author || 'T-Cube Lab').trim(),
                 version: String(parsed.version || '1.0.0').trim(),
                 minClientVersion: String(parsed.minClientVersion || DEFAULT_MIN_VERSION).trim(),
-                defaultScale: clamp(finiteOr(parsed.defaultScale, 1.0), 0.65, 1.35),
+                defaultScale: clamp(finiteOr(parsed.defaultScale, 1.0), SCALE_MIN, SCALE_MAX),
                 layout: cloneLayout(parsed.layout),
                 assets
             };
@@ -382,7 +446,7 @@ const mascotConsole = (() => {
         const description = $('mascot-f-desc').value.trim();
 
         if (!PACK_ID_RE.test(packId)) {
-            status.textContent = 'packId 需为 2-64 位字母、数字、点、下划线或短横线';
+            status.textContent = 'packId 需为 2–48 位小写字母、数字、下划线或短横线';
             return;
         }
         if (!name) {
@@ -391,14 +455,18 @@ const mascotConsole = (() => {
         }
         const assets = {};
         const missing = [];
-        for (const pose of POSES) {
+        for (const pose of REQUIRED_POSES) {
             const url = state.manualFiles.get(pose.key);
             if (!url) missing.push(pose.label);
             else assets[pose.key] = url;
         }
         if (missing.length) {
-            status.textContent = `请先选择全部 6 张姿态图，缺少：${missing.join('、')}`;
+            status.textContent = `请先选择全部 6 张必填姿态图，缺少：${missing.join('、')}`;
             return;
+        }
+        for (const pose of OPTIONAL_POSES) {
+            const url = state.manualFiles.get(pose.key);
+            if (url) assets[pose.key] = url;
         }
 
         status.textContent = '正在上传素材包…';
@@ -430,7 +498,7 @@ const mascotConsole = (() => {
         list.replaceChildren();
 
         if (!state.packs.length) {
-            list.appendChild(node('p', '暂无已上传的玩偶素材包。可点击上方按钮上传 .mascot.json 或手动导入 6 张分图。', 'mascot-empty'));
+            list.appendChild(node('p', '暂无已上传的玩偶素材包。可点击上方按钮上传 .mascot.json 或手动导入姿态分图。', 'mascot-empty'));
             return;
         }
 
@@ -513,7 +581,7 @@ const mascotConsole = (() => {
         }
     }
 
-    async function loadPacks(preferredId) {
+    async function loadPacks(preferredId, { preserveAction = false } = {}) {
         const rev = ++state.packRevision;
         const list = $('mascot-pack-list');
         if (list && !state.packs.length) {
@@ -535,7 +603,7 @@ const mascotConsole = (() => {
             renderAssignments();
 
             if (targetId) {
-                await selectPack(targetId, true);
+                await selectPack(targetId, true, { preserveAction });
             } else {
                 state.selectedPackId = null;
                 state.selectedPack = null;
@@ -549,7 +617,7 @@ const mascotConsole = (() => {
         }
     }
 
-    async function selectPack(packId, forceFetch = false) {
+    async function selectPack(packId, forceFetch = false, { preserveAction = false } = {}) {
         if (!packId) return;
         if (!forceFetch && state.selectedPackId === packId && state.selectedPack?.packId === packId) return;
         const rev = ++state.detailRevision;
@@ -559,19 +627,19 @@ const mascotConsole = (() => {
 
         const meta = state.packs.find(p => p.packId === packId);
         $('mascot-stage-title').textContent = meta ? `预览：${meta.name}` : '实时互动预览舞台';
-        $('mascot-stage-meta').textContent = '正在加载 6 姿态高清素材…';
+        $('mascot-stage-meta').textContent = '正在加载姿态高清素材…';
 
         try {
             const data = await request(`mascots/${encodeURIComponent(packId)}`);
             if (rev !== state.detailRevision) return;
             const pack = data.pack || data;
             state.selectedPack = pack;
-            state.draftScale = clamp(finiteOr(pack.defaultScale, 1.0), 0.65, 1.35);
+            state.draftScale = clamp(finiteOr(pack.defaultScale, 1.0), SCALE_MIN, SCALE_MAX);
             state.draftLayout = cloneLayout(pack.layout);
             state.layoutDirty = false;
             updateDispatchContext();
             renderStageReady();
-            setStageAction('cradle_up', { stopDemo: true });
+            setStageAction(preserveAction ? state.activeAction : 'stand_idle', { stopDemo: !preserveAction });
             renderDevices();
         } catch (err) {
             if (rev !== state.detailRevision) return;
@@ -581,9 +649,35 @@ const mascotConsole = (() => {
     }
 
     // --- Part B: Interactive Live Preview Stage ---
+    function stopActionLoops() {
+        clearInterval(state.sleepyTimer);
+        state.sleepyTimer = null;
+        clearTimeout(state.tossResetTimer);
+        state.tossResetTimer = null;
+        clearTimeout(state.blinkTimer);
+        state.blinkTimer = null;
+        clearTimeout(state.blinkResetTimer);
+        state.blinkResetTimer = null;
+        clearInterval(state.danceTimer);
+        state.danceTimer = null;
+        clearTimeout(state.danceSpinTimer);
+        state.danceSpinTimer = null;
+        for (const t of state.chaseTimers) {
+            clearTimeout(t);
+            clearInterval(t);
+        }
+        state.chaseTimers = [];
+        $('mascot-sprite-flip')?.classList.remove('is-flipped');
+        $('mascot-stage-rig')?.classList.remove(
+            'is-standing', 'is-blinking', 'is-dancing', 'is-dance-spin',
+            'is-chasing', 'is-chase-right', 'is-chase-catch-right', 'is-chase-left', 'is-chase-catch-left',
+            'is-tossing', 'is-balancing', 'is-happy', 'is-sleepy', 'is-peeking', 'is-cradle', 'is-poked'
+        );
+    }
+
     function renderStageEmpty() {
         stopAutoDemo();
-        stopSleepyBubbles();
+        stopActionLoops();
         $('mascot-stage-title').textContent = '实时互动预览舞台';
         $('mascot-stage-meta').textContent = '请从左侧选择一个玩偶素材包以预览互动效果';
         $('mascot-stage-empty').hidden = false;
@@ -597,7 +691,10 @@ const mascotConsole = (() => {
         const pack = state.selectedPack;
         if (!pack) return renderStageEmpty();
         $('mascot-stage-title').textContent = pack.name || pack.packId;
+        const poseCount = pack.assets && typeof pack.assets === 'object' ? Object.keys(pack.assets).length : 0;
         const parts = [pack.packId, `v${pack.version || '1.0.0'}`];
+        if (poseCount) parts.push(`${poseCount} 姿态`);
+        if (pack.sha256) parts.push(`#${String(pack.sha256).slice(0, 8)}`);
         if (pack.description) parts.push(pack.description);
         $('mascot-stage-meta').textContent = parts.join(' · ');
         $('mascot-stage-empty').hidden = true;
@@ -607,10 +704,49 @@ const mascotConsole = (() => {
 
     function getAssetForPose(poseKey) {
         const assets = state.selectedPack?.assets || {};
+        if (poseKey === 'stand_idle') {
+            return safeImageUrl(assets.stand_idle) ||
+                safeImageUrl(assets.hold_idle) ||
+                safeImageUrl(assets.cradle_up) ||
+                safeImageUrl(state.selectedPack?.previewDataUrl);
+        }
+        if (poseKey === 'stand_blink') {
+            return safeImageUrl(assets.stand_blink) || getAssetForPose('stand_idle');
+        }
+        if (poseKey === 'run_right') {
+            return safeImageUrl(assets.run_right) ||
+                safeImageUrl(assets.cradle_up) ||
+                safeImageUrl(assets.hold_idle) ||
+                safeImageUrl(state.selectedPack?.previewDataUrl);
+        }
+        if (poseKey === 'dance_a') {
+            return safeImageUrl(assets.dance_a) ||
+                safeImageUrl(assets.dance_b) ||
+                safeImageUrl(assets.hold_happy) ||
+                safeImageUrl(assets.cradle_up) ||
+                safeImageUrl(state.selectedPack?.previewDataUrl);
+        }
+        if (poseKey === 'dance_b') {
+            return safeImageUrl(assets.dance_b) ||
+                safeImageUrl(assets.dance_a) ||
+                safeImageUrl(assets.cradle_up) ||
+                safeImageUrl(assets.hold_happy) ||
+                safeImageUrl(state.selectedPack?.previewDataUrl);
+        }
         return safeImageUrl(assets[poseKey]) ||
             safeImageUrl(assets.cradle_up) ||
             safeImageUrl(assets.hold_idle) ||
             safeImageUrl(state.selectedPack?.previewDataUrl);
+    }
+
+    function setSpritePose(poseKey) {
+        const img = $('mascot-sprite-img');
+        if (!img || !state.selectedPack) return;
+        const src = getAssetForPose(poseKey);
+        if (src && img.src !== src) {
+            img.src = src;
+        }
+        img.alt = `${state.selectedPack.name || '玩偶'} · ${POSE_LABELS[poseKey] || poseKey}`;
     }
 
     function applyStageGeometry() {
@@ -621,8 +757,10 @@ const mascotConsole = (() => {
         if (!rig || !cubeWrap || !spriteBtn || !img || !state.selectedPack) return;
 
         const poseKey = state.activePose;
-        const anchor = state.draftLayout.anchors[poseKey] || DEFAULT_LAYOUT.anchors.cradle_up;
-        const unitPct = 37.2; // maps normalized anchor offsets into 360px stage cleanly
+        const anchor = state.draftLayout.anchors[poseKey] || DEFAULT_LAYOUT.anchors.stand_idle;
+        const offsetX = Math.round(clamp(finiteOr(state.draftLayout.offsetX, 0), OFFSET_MIN, OFFSET_MAX));
+        const offsetY = Math.round(clamp(finiteOr(state.draftLayout.offsetY, 0), OFFSET_MIN, OFFSET_MAX));
+        const unitPct = 37.2;
 
         const cubeX = 50 + anchor.cubeOffsetX * unitPct;
         const cubeY = 50 + anchor.cubeOffsetY * unitPct;
@@ -632,87 +770,241 @@ const mascotConsole = (() => {
         cubeWrap.style.left = `${cubeX.toFixed(2)}%`;
         cubeWrap.style.top = `${cubeY.toFixed(2)}%`;
 
-        spriteBtn.style.left = `${mascotX.toFixed(2)}%`;
-        spriteBtn.style.top = `${mascotY.toFixed(2)}%`;
+        const mascotShiftY = Math.round(offsetY * 0.58);
+        spriteBtn.style.left = `calc(${mascotX.toFixed(2)}% + ${offsetX}px)`;
+        spriteBtn.style.top = `calc(${mascotY.toFixed(2)}% + ${mascotShiftY}px)`;
 
         const widthRatio = state.draftLayout.mascotWidthRatio || DEFAULT_LAYOUT.mascotWidthRatio;
         const mascotPx = Math.round(184 * widthRatio);
         rig.style.setProperty('--mascot-base-size', `${mascotPx}px`);
         rig.style.setProperty('--mascot-scale', state.draftScale.toFixed(2));
 
-        const src = getAssetForPose(poseKey);
-        if (src && img.src !== src) {
-            img.src = src;
-        }
-        img.alt = `${state.selectedPack.name || '玩偶'} · ${POSE_LABELS[poseKey] || poseKey}`;
+        setSpritePose(poseKey);
     }
 
     function syncLayoutSliders() {
         const scaleSlider = $('mascot-scale-slider');
-        const offsetSlider = $('mascot-offsety-slider');
+        const offsetYSlider = $('mascot-offsety-slider');
+        const offsetXSlider = $('mascot-offsetx-slider');
         const saveBtn = $('mascot-save-layout');
         const resetBtn = $('mascot-reset-layout');
         const hasPack = Boolean(state.selectedPack);
 
         scaleSlider.disabled = !hasPack;
-        offsetSlider.disabled = !hasPack;
+        offsetYSlider.disabled = !hasPack;
+        offsetXSlider.disabled = !hasPack;
         saveBtn.disabled = !hasPack || !state.layoutDirty;
         resetBtn.disabled = !hasPack || !state.layoutDirty;
 
-        const poseKey = state.activePose || 'cradle_up';
-        const anchor = state.draftLayout.anchors[poseKey] || DEFAULT_LAYOUT.anchors.cradle_up;
+        const poseKey = state.activePose || 'stand_idle';
+        const offsetY = Math.round(clamp(finiteOr(state.draftLayout.offsetY, 0), OFFSET_MIN, OFFSET_MAX));
+        const offsetX = Math.round(clamp(finiteOr(state.draftLayout.offsetX, 0), OFFSET_MIN, OFFSET_MAX));
 
         scaleSlider.value = state.draftScale.toFixed(2);
         $('mascot-scale-val').textContent = `${state.draftScale.toFixed(2)}×`;
 
-        offsetSlider.value = clamp(anchor.cubeOffsetY, -0.80, 0.00).toFixed(2);
-        $('mascot-offsety-val').textContent = anchor.cubeOffsetY.toFixed(2);
+        offsetYSlider.value = String(offsetY);
+        $('mascot-offsety-val').textContent = formatSignedPx(offsetY);
         $('mascot-offsety-pose').textContent = poseKey;
 
+        offsetXSlider.value = String(offsetX);
+        $('mascot-offsetx-val').textContent = formatSignedPx(offsetX);
+
         $('mascot-layout-hint').textContent = state.layoutDirty
-            ? '有未保存的布局调整，点击「保存布局」写入服务端'
-            : '拖动滑块可实时校准桌面位置';
+            ? '有未保存的布局调整，点击「保存布局」写入服务端并同步 Windows 端'
+            : '拖动滑块可实时校准缩放与偏移位置';
     }
 
-    function spawnParticles(kind, count = 6) {
+    function spawnParticles(kind, count = 6, opts = {}) {
         const layer = $('mascot-particles');
         if (!layer) return;
         const sets = {
             heart: ['♥', '♥', '♡'],
             sparkle: ['✦', '✨', '★', '✧'],
-            zzz: ['Z', 'z', 'Zz']
+            zzz: ['Z', 'z', 'Zz'],
+            note: ['♪', '♫', '✦'],
+            dust: ['💨']
         };
         const glyphs = sets[kind] || sets.sparkle;
         for (let i = 0; i < count; i++) {
             const el = node('span', glyphs[i % glyphs.length], `mascot-particle is-${kind}`);
-            const x = kind === 'zzz' ? (56 + Math.random() * 18) : (26 + Math.random() * 48);
-            const y = kind === 'zzz' ? (44 + Math.random() * 14) : (24 + Math.random() * 42);
-            const drift = ((Math.random() - 0.5) * 44).toFixed(1) + 'px';
+            let x;
+            let y;
+            let drift;
+            if (kind === 'zzz') {
+                x = 56 + Math.random() * 18;
+                y = 44 + Math.random() * 14;
+                drift = ((Math.random() - 0.5) * 44).toFixed(1) + 'px';
+            } else if (kind === 'dust') {
+                const baseX = typeof opts.xPct === 'number' ? opts.xPct : 50;
+                const dir = opts.dir === 'right' ? 1 : -1;
+                x = baseX + (Math.random() - 0.5) * 8;
+                y = 74 + Math.random() * 10;
+                drift = (dir * (26 + Math.random() * 24)).toFixed(1) + 'px';
+            } else if (kind === 'note') {
+                x = 20 + Math.random() * 60;
+                y = 30 + Math.random() * 34;
+                drift = ((Math.random() - 0.5) * 54).toFixed(1) + 'px';
+            } else {
+                const cx = typeof opts.xPct === 'number' ? opts.xPct : 50;
+                x = clamp(cx + (Math.random() - 0.5) * 34, 14, 86);
+                y = 24 + Math.random() * 38;
+                drift = ((Math.random() - 0.5) * 44).toFixed(1) + 'px';
+            }
             const delay = (i * 85) + 'ms';
             el.style.left = `${x.toFixed(1)}%`;
             el.style.top = `${y.toFixed(1)}%`;
             el.style.setProperty('--drift-x', drift);
             el.style.animationDelay = delay;
             layer.appendChild(el);
-            setTimeout(() => el.remove(), 1700 + i * 90);
+            setTimeout(() => el.remove(), 1750 + i * 90);
         }
     }
 
-    function stopSleepyBubbles() {
-        clearInterval(state.sleepyTimer);
-        state.sleepyTimer = null;
-    }
-
     function startSleepyBubbles() {
-        stopSleepyBubbles();
         spawnParticles('zzz', 2);
         state.sleepyTimer = setInterval(() => {
             if (!state.activeView || state.activeAction !== 'sleepy') {
-                stopSleepyBubbles();
+                clearInterval(state.sleepyTimer);
+                state.sleepyTimer = null;
                 return;
             }
             spawnParticles('zzz', 2);
         }, 1450);
+    }
+
+    function startBlinkLoop() {
+        const hasBlinkAsset = Boolean(safeImageUrl(state.selectedPack?.assets?.stand_blink));
+        const scheduleNext = () => {
+            const delay = 2500 + Math.random() * 2000; // 2.5s - 4.5s natural blink interval
+            state.blinkTimer = setTimeout(() => {
+                if (!state.activeView || state.activeAction !== 'stand_idle' || !state.selectedPack) return;
+                const rig = $('mascot-stage-rig');
+                const doSingleBlink = (afterBlink) => {
+                    if (hasBlinkAsset) {
+                        setSpritePose('stand_blink');
+                    } else if (rig) {
+                        rig.classList.remove('is-blinking');
+                        void rig.offsetWidth;
+                        rig.classList.add('is-blinking');
+                    }
+                    state.blinkResetTimer = setTimeout(() => {
+                        if (!state.activeView || state.activeAction !== 'stand_idle') return;
+                        setSpritePose('stand_idle');
+                        rig?.classList.remove('is-blinking');
+                        afterBlink();
+                    }, 155);
+                };
+                const doubleBlink = Math.random() < 0.2;
+                doSingleBlink(() => {
+                    if (doubleBlink) {
+                        state.blinkTimer = setTimeout(() => {
+                            if (!state.activeView || state.activeAction !== 'stand_idle') return;
+                            doSingleBlink(scheduleNext);
+                        }, 130);
+                    } else {
+                        scheduleNext();
+                    }
+                });
+            }, delay);
+        };
+        scheduleNext();
+    }
+
+    function startDanceLoop() {
+        const rig = $('mascot-stage-rig');
+        state.danceBeat = 0;
+        setSpritePose('dance_a');
+        spawnParticles('note', 3);
+
+        state.danceTimer = setInterval(() => {
+            if (!state.activeView || state.activeAction !== 'dance' || !state.selectedPack) {
+                clearInterval(state.danceTimer);
+                state.danceTimer = null;
+                return;
+            }
+            state.danceBeat++;
+            const pose = state.danceBeat % 2 === 0 ? 'dance_a' : 'dance_b';
+            setSpritePose(pose);
+
+            if (state.danceBeat % 2 === 1) {
+                spawnParticles('note', 2);
+            }
+            if (state.danceBeat % 4 === 0 && rig) {
+                rig.classList.remove('is-dance-spin');
+                void rig.offsetWidth;
+                rig.classList.add('is-dance-spin');
+                spawnParticles('sparkle', 3);
+                clearTimeout(state.danceSpinTimer);
+                state.danceSpinTimer = setTimeout(() => {
+                    rig.classList.remove('is-dance-spin');
+                }, 560);
+            }
+        }, 420);
+    }
+
+    function startChaseLoop() {
+        const rig = $('mascot-stage-rig');
+        const flipEl = $('mascot-sprite-flip');
+        if (!rig) return;
+
+        const clearChaseClasses = () => {
+            rig.classList.remove('is-chase-right', 'is-chase-catch-right', 'is-chase-left', 'is-chase-catch-left');
+        };
+
+        const runCycle = () => {
+            if (!state.activeView || state.activeAction !== 'chase' || !state.selectedPack) return;
+
+            // Phase 1: Cube slides right, mascot scampers right with dust puffs
+            clearChaseClasses();
+            flipEl?.classList.remove('is-flipped');
+            setSpritePose('run_right');
+            rig.classList.add('is-chase-right');
+            spawnParticles('dust', 2, { xPct: 42, dir: 'left' });
+            state.chaseTimers.push(setTimeout(() => {
+                if (state.activeAction === 'chase') spawnParticles('dust', 2, { xPct: 56, dir: 'left' });
+            }, 340));
+
+            // Phase 2: Happy catch on the right
+            state.chaseTimers.push(setTimeout(() => {
+                if (!state.activeView || state.activeAction !== 'chase') return;
+                clearChaseClasses();
+                setSpritePose('hold_happy');
+                rig.classList.add('is-chase-catch-right');
+                spawnParticles('heart', 3, { xPct: 72 });
+                spawnParticles('sparkle', 2, { xPct: 72 });
+            }, 1050));
+
+            // Phase 3: Cube darts left, mascot flips left and scampers after it
+            state.chaseTimers.push(setTimeout(() => {
+                if (!state.activeView || state.activeAction !== 'chase') return;
+                clearChaseClasses();
+                flipEl?.classList.add('is-flipped');
+                setSpritePose('run_right');
+                rig.classList.add('is-chase-left');
+                spawnParticles('dust', 2, { xPct: 60, dir: 'right' });
+                state.chaseTimers.push(setTimeout(() => {
+                    if (state.activeAction === 'chase') spawnParticles('dust', 2, { xPct: 44, dir: 'right' });
+                }, 340));
+            }, 1850));
+
+            // Phase 4: Happy catch on the left
+            state.chaseTimers.push(setTimeout(() => {
+                if (!state.activeView || state.activeAction !== 'chase') return;
+                clearChaseClasses();
+                flipEl?.classList.remove('is-flipped');
+                setSpritePose('hold_happy');
+                rig.classList.add('is-chase-catch-left');
+                spawnParticles('heart', 3, { xPct: 28 });
+                spawnParticles('sparkle', 2, { xPct: 28 });
+            }, 2900));
+
+            // Loop next cycle
+            state.chaseTimers.push(setTimeout(runCycle, 3950));
+        };
+
+        rig.classList.add('is-chasing');
+        runCycle();
     }
 
     function triggerTossAnimation() {
@@ -720,7 +1012,6 @@ const mascotConsole = (() => {
         if (!rig) return;
         clearTimeout(state.tossResetTimer);
         rig.classList.remove('is-tossing');
-        // Force reflow so repeated clicks re-trigger the CSS keyframe smoothly
         void rig.offsetWidth;
         rig.classList.add('is-tossing');
         spawnParticles('sparkle', 7);
@@ -731,18 +1022,17 @@ const mascotConsole = (() => {
 
     function setStageAction(action, { stopDemo = true, badgeOverride = '' } = {}) {
         if (stopDemo) stopAutoDemo();
-        stopSleepyBubbles();
-        clearTimeout(state.tossResetTimer);
+        stopActionLoops();
         $('mascot-particles')?.replaceChildren();
 
         const stage = $('mascot-stage');
         const rig = $('mascot-stage-rig');
-        if (rig) {
-            rig.classList.remove('is-tossing', 'is-balancing', 'is-happy', 'is-sleepy', 'is-peeking', 'is-cradle', 'is-poked');
-        }
 
         state.activeAction = action;
         const poseMap = {
+            stand_idle: 'stand_idle',
+            dance: 'dance_a',
+            chase: 'run_right',
             cradle_up: 'cradle_up',
             hold_idle: 'hold_idle',
             peek_edge: 'peek_edge',
@@ -751,17 +1041,21 @@ const mascotConsole = (() => {
             hold_happy: 'hold_happy',
             sleepy: 'sleepy'
         };
+        const hasBlink = Boolean(safeImageUrl(state.selectedPack?.assets?.stand_blink));
         const badgeMap = {
+            stand_idle: hasBlink ? '放松待机 · 自然眨眼' : '放松待机',
+            dance: '💃 可爱舞蹈',
+            chase: '🏃 小碎步追击',
             cradle_up: '双手托举',
             hold_idle: '默认待机',
             peek_edge: '悬停偷看',
-            toss: '抛接颠球',
+            toss: '抛接杂技',
             head_balance: '头顶平衡',
-            hold_happy: '开心大笑',
-            sleepy: '打瞌睡'
+            hold_happy: '摸摸头 · 开心 ♥',
+            sleepy: '打瞌睡 · Zzz'
         };
 
-        state.activePose = poseMap[action] || 'cradle_up';
+        state.activePose = poseMap[action] || 'stand_idle';
         if (stage) stage.dataset.pose = action;
         $('mascot-stage-pose-badge').textContent = badgeOverride || badgeMap[action] || state.activePose;
 
@@ -774,7 +1068,15 @@ const mascotConsole = (() => {
 
         if (!state.selectedPack || !rig) return;
 
-        if (action === 'toss') {
+        if (action === 'stand_idle') {
+            rig.classList.add('is-standing');
+            startBlinkLoop();
+        } else if (action === 'dance') {
+            rig.classList.add('is-dancing');
+            startDanceLoop();
+        } else if (action === 'chase') {
+            startChaseLoop();
+        } else if (action === 'toss') {
             triggerTossAnimation();
         } else if (action === 'head_balance') {
             rig.classList.add('is-balancing');
@@ -805,7 +1107,7 @@ const mascotConsole = (() => {
             stopAutoDemo();
             return;
         }
-        const sequence = ['toss', 'head_balance', 'hold_idle'];
+        const sequence = ['stand_idle', 'dance', 'chase', 'toss', 'head_balance', 'hold_happy'];
         state.autoDemoStep = 0;
         const runStep = () => {
             if (!state.activeView || !state.selectedPack) {
@@ -817,14 +1119,16 @@ const mascotConsole = (() => {
             setStageAction(next, { stopDemo: false });
         };
         runStep();
-        state.autoDemoTimer = setInterval(runStep, 3200);
+        state.autoDemoTimer = setInterval(runStep, 4200);
     }
 
     function handlePokeMascot() {
         if (!state.selectedPack) return;
         const pokeActions = [
-            { action: 'hold_happy', label: '戳一戳 · 开心冒爱心 ♥' },
-            { action: 'toss', label: '戳一戳 · 抛接颠球 ✦' },
+            { action: 'hold_happy', label: '戳一戳 · 摸摸头冒爱心 ♥' },
+            { action: 'dance', label: '戳一戳 · 💃 开心跳舞 ♫' },
+            { action: 'toss', label: '戳一戳 · 抛接杂技 ✦' },
+            { action: 'chase', label: '戳一戳 · 🏃 小碎步追击！' },
             { action: 'head_balance', label: '戳一戳 · 头顶平衡！' }
         ];
         const chosen = pokeActions[state.pokeIndex % pokeActions.length];
@@ -838,6 +1142,19 @@ const mascotConsole = (() => {
         }
     }
 
+    function applyOffsetYToAnchors(offsetY) {
+        for (const pose of ALL_POSES) {
+            const def = DEFAULT_LAYOUT.anchors[pose.key];
+            if (!state.draftLayout.anchors[pose.key]) {
+                state.draftLayout.anchors[pose.key] = { ...def };
+            }
+            // Negative offsetY => closer / more overlap (cubeOffsetY moves closer to 0)
+            // Positive offsetY => further apart (cubeOffsetY moves more negative)
+            const nextCubeOffsetY = clamp(def.cubeOffsetY - (offsetY / OFFSET_MAX) * 0.16, -0.80, 0.00);
+            state.draftLayout.anchors[pose.key].cubeOffsetY = Number(nextCubeOffsetY.toFixed(3));
+        }
+    }
+
     async function saveLayout() {
         if (!state.selectedPack) return;
         const btn = $('mascot-save-layout');
@@ -847,17 +1164,29 @@ const mascotConsole = (() => {
                 defaultScale: Number(state.draftScale.toFixed(2)),
                 layout: cloneLayout(state.draftLayout)
             };
-            await request(`mascots/${encodeURIComponent(state.selectedPack.packId)}/layout`, payload);
-            state.selectedPack.defaultScale = payload.defaultScale;
-            state.selectedPack.layout = cloneLayout(payload.layout);
-            const meta = state.packs.find(p => p.packId === state.selectedPack.packId);
-            if (meta) {
-                meta.defaultScale = payload.defaultScale;
-                meta.layout = cloneLayout(payload.layout);
+            const res = await request(`mascots/${encodeURIComponent(state.selectedPack.packId)}/layout`, payload);
+            const updated = res.pack || {};
+            state.selectedPack = {
+                ...state.selectedPack,
+                ...updated,
+                defaultScale: updated.defaultScale ?? payload.defaultScale,
+                layout: cloneLayout(updated.layout || payload.layout)
+            };
+            const metaIdx = state.packs.findIndex(p => p.packId === state.selectedPack.packId);
+            if (metaIdx >= 0) {
+                state.packs[metaIdx] = { ...state.packs[metaIdx], ...updated };
             }
+            state.draftScale = clamp(finiteOr(state.selectedPack.defaultScale, 1.0), SCALE_MIN, SCALE_MAX);
+            state.draftLayout = cloneLayout(state.selectedPack.layout);
             state.layoutDirty = false;
+            renderPackList();
+            renderStageReady();
+            applyStageGeometry();
             syncLayoutSliders();
-            notify(`已保存「${state.selectedPack.name}」的缩放与托举布局`);
+            notify(
+                '布局已保存（校验和已刷新），Windows 端将在 1 分钟内自动生效，或在「设置 → 外观」点击「检查下发玩偶」立即刷新',
+                6500
+            );
         } catch (err) {
             notify(err.message || '保存布局失败');
             btn.disabled = false;
@@ -866,7 +1195,7 @@ const mascotConsole = (() => {
 
     function resetLayout() {
         if (!state.selectedPack) return;
-        state.draftScale = clamp(finiteOr(state.selectedPack.defaultScale, 1.0), 0.65, 1.35);
+        state.draftScale = clamp(finiteOr(state.selectedPack.defaultScale, 1.0), SCALE_MIN, SCALE_MAX);
         state.draftLayout = cloneLayout(state.selectedPack.layout);
         state.layoutDirty = false;
         applyStageGeometry();
@@ -1077,7 +1406,7 @@ const mascotConsole = (() => {
             } else {
                 notify(`已撤回 ${deviceId} 的桌面玩偶下发`);
             }
-            await Promise.all([loadPacks(state.selectedPackId), loadDevices()]);
+            await Promise.all([loadPacks(state.selectedPackId, { preserveAction: true }), loadDevices()]);
         } catch (err) {
             notify(err.message || (packId ? '下发玩偶失败' : '撤回下发失败'));
         } finally {
@@ -1092,7 +1421,7 @@ const mascotConsole = (() => {
         buildManualPosePickers();
 
         $('mascot-refresh')?.addEventListener('click', () => {
-            loadPacks(state.selectedPackId);
+            loadPacks(state.selectedPackId, { preserveAction: true });
             loadDevices();
         });
 
@@ -1162,18 +1491,24 @@ const mascotConsole = (() => {
         $('mascot-sprite-btn')?.addEventListener('click', handlePokeMascot);
 
         $('mascot-scale-slider')?.addEventListener('input', event => {
-            state.draftScale = clamp(Number(event.target.value), 0.65, 1.35);
+            state.draftScale = clamp(Number(event.target.value), SCALE_MIN, SCALE_MAX);
             state.layoutDirty = true;
             applyStageGeometry();
             syncLayoutSliders();
         });
 
         $('mascot-offsety-slider')?.addEventListener('input', event => {
-            const poseKey = state.activePose || 'cradle_up';
-            if (!state.draftLayout.anchors[poseKey]) {
-                state.draftLayout.anchors[poseKey] = { ...DEFAULT_LAYOUT.anchors.cradle_up };
-            }
-            state.draftLayout.anchors[poseKey].cubeOffsetY = clamp(Number(event.target.value), -0.80, 0.00);
+            const val = Math.round(clamp(Number(event.target.value), OFFSET_MIN, OFFSET_MAX));
+            state.draftLayout.offsetY = val;
+            applyOffsetYToAnchors(val);
+            state.layoutDirty = true;
+            applyStageGeometry();
+            syncLayoutSliders();
+        });
+
+        $('mascot-offsetx-slider')?.addEventListener('input', event => {
+            const val = Math.round(clamp(Number(event.target.value), OFFSET_MIN, OFFSET_MAX));
+            state.draftLayout.offsetX = val;
             state.layoutDirty = true;
             applyStageGeometry();
             syncLayoutSliders();
@@ -1197,7 +1532,7 @@ const mascotConsole = (() => {
         if (view && view !== 'mascots') {
             state.activeView = false;
             stopAutoDemo();
-            stopSleepyBubbles();
+            stopActionLoops();
             return;
         }
         state.activeView = true;
@@ -1208,7 +1543,7 @@ const mascotConsole = (() => {
     function hide() {
         state.activeView = false;
         stopAutoDemo();
-        stopSleepyBubbles();
+        stopActionLoops();
     }
 
     function clear() {
@@ -1218,8 +1553,7 @@ const mascotConsole = (() => {
         state.deviceRevision++;
         state.activeView = false;
         stopAutoDemo();
-        stopSleepyBubbles();
-        clearTimeout(state.tossResetTimer);
+        stopActionLoops();
         state.packs = [];
         state.assignments = [];
         state.devices = [];

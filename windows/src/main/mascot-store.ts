@@ -5,6 +5,7 @@ import { DEFAULT_MANAGE_BASE_URL } from './device-grant-client';
 import {
     MASCOT_POSES,
     normalizeMascotLayout,
+    type MascotAnchorOffset,
     type MascotLayout,
     type MascotPack,
     type MascotPose,
@@ -172,6 +173,32 @@ function extractPoses(rawPack: Record<string, unknown>): Partial<Record<MascotPo
     return poses;
 }
 
+function extractAnchors(raw: unknown): Record<string, MascotAnchorOffset> | undefined {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const result: Record<string, MascotAnchorOffset> = {};
+    for (const [key, entry] of Object.entries(raw as Record<string, unknown>)) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+        const obj = entry as Record<string, unknown>;
+        const anchor: MascotAnchorOffset = {};
+        if (typeof obj.cubeOffsetX === 'number' && Number.isFinite(obj.cubeOffsetX)) {
+            anchor.cubeOffsetX = obj.cubeOffsetX;
+        }
+        if (typeof obj.cubeOffsetY === 'number' && Number.isFinite(obj.cubeOffsetY)) {
+            anchor.cubeOffsetY = obj.cubeOffsetY;
+        }
+        if (typeof obj.mascotOffsetX === 'number' && Number.isFinite(obj.mascotOffsetX)) {
+            anchor.mascotOffsetX = obj.mascotOffsetX;
+        }
+        if (typeof obj.mascotOffsetY === 'number' && Number.isFinite(obj.mascotOffsetY)) {
+            anchor.mascotOffsetY = obj.mascotOffsetY;
+        }
+        if (Object.keys(anchor).length > 0) {
+            result[key] = anchor;
+        }
+    }
+    return Object.keys(result).length > 0 ? result : undefined;
+}
+
 function extractLayout(rawPack: Record<string, unknown>): MascotLayout {
     const layoutObj =
         rawPack.layout && typeof rawPack.layout === 'object' && !Array.isArray(rawPack.layout)
@@ -186,11 +213,23 @@ function extractLayout(rawPack: Record<string, unknown>): MascotLayout {
         return undefined;
     };
 
+    const anchors = extractAnchors(layoutObj.anchors ?? rawPack.anchors);
+    const explicitOffsetY = readNum('offsetY', 'offset_y');
+    let offsetY = explicitOffsetY;
+    if (offsetY === undefined && anchors) {
+        const cubeOffsetY = anchors.stand_idle?.cubeOffsetY ?? anchors.cradle_up?.cubeOffsetY;
+        if (typeof cubeOffsetY === 'number' && Number.isFinite(cubeOffsetY)) {
+            offsetY = Math.round((cubeOffsetY - -0.44) * 120);
+        }
+    }
+
     return normalizeMascotLayout({
         defaultScale: readNum('defaultScale', 'default_scale', 'scale'),
         offsetX: readNum('offsetX', 'offset_x'),
-        offsetY: readNum('offsetY', 'offset_y'),
+        offsetY,
         overlapRatio: readNum('overlapRatio', 'overlap_ratio'),
+        mascotWidthRatio: readNum('mascotWidthRatio', 'mascot_width_ratio'),
+        anchors,
     });
 }
 

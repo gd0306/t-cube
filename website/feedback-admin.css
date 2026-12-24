@@ -800,6 +800,32 @@ html[data-theme="light"] .adm-contact-label {
     border-color: var(--ink);
 }
 
+.mascot-pose-section-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-secondary);
+    letter-spacing: 0.02em;
+}
+
+.mascot-optional-poses {
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 10px 12px;
+    background: color-mix(in srgb, var(--wash) 24%, var(--paper));
+}
+
+.mascot-optional-poses summary {
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ink);
+    user-select: none;
+}
+
+.mascot-optional-poses[open] summary {
+    margin-bottom: 10px;
+}
+
 .mascot-pose-upload-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1201,7 +1227,7 @@ html[data-theme="light"] .adm-contact-label {
     perspective: 540px;
     z-index: 6;
     pointer-events: none;
-    transition: left 0.26s cubic-bezier(0.22, 1, 0.36, 1), top 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: left 0.26s cubic-bezier(0.22, 1, 0.36, 1), top 0.26s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .mascot-stage-rig.is-peeking .mascot-cube-wrap {
@@ -1283,7 +1309,18 @@ html[data-theme="light"] .adm-contact-label {
     padding: 0;
     background: transparent;
     cursor: pointer;
-    transition: left 0.26s cubic-bezier(0.22, 1, 0.36, 1), top 0.26s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s ease;
+    transition: left 0.26s cubic-bezier(0.22, 1, 0.36, 1), top 0.26s cubic-bezier(0.22, 1, 0.36, 1), transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mascot-sprite-flip {
+    display: block;
+    width: 100%;
+    height: 100%;
+    transition: transform 0.16s ease;
+}
+
+.mascot-sprite-flip.is-flipped {
+    transform: scaleX(-1);
 }
 
 .mascot-sprite-wrap:hover img {
@@ -1300,6 +1337,119 @@ html[data-theme="light"] .adm-contact-label {
 }
 
 /* Pose Animations */
+.mascot-stage-rig.is-standing .mascot-cube {
+    animation: mascot-cube-float 3.6s ease-in-out infinite;
+}
+
+.mascot-stage-rig.is-standing .mascot-sprite-wrap img {
+    animation: mascot-breathe 3.6s ease-in-out infinite;
+}
+
+.mascot-stage-rig.is-blinking .mascot-sprite-wrap img {
+    animation: mascot-blink-pulse 0.16s ease-in-out;
+}
+
+.mascot-stage-rig.is-dancing .mascot-sprite-wrap img {
+    transform-origin: center bottom;
+    animation: mascot-dance-groove 1.68s ease-in-out infinite;
+}
+
+.mascot-stage-rig.is-dancing.is-dance-spin .mascot-sprite-wrap img {
+    animation: mascot-dance-spin 0.56s cubic-bezier(0.25, 0.85, 0.35, 1);
+}
+
+.mascot-stage-rig.is-dancing .mascot-cube {
+    animation: mascot-cube-dance 0.84s ease-in-out infinite;
+}
+
+.mascot-stage-rig.is-dancing .mascot-ground-shadow {
+    animation: mascot-shadow-dance 0.84s ease-in-out infinite;
+}
+
+/* Chase choreography */
+.mascot-stage-rig.is-chasing .mascot-cube-wrap {
+    transition: left 0.26s ease, top 0.26s ease, transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mascot-stage-rig.is-chasing .mascot-sprite-wrap {
+    transition: left 0.26s ease, top 0.26s ease, transform 0.82s cubic-bezier(0.26, 0.9, 0.32, 1);
+}
+
+.mascot-stage-rig.is-chase-right .mascot-cube-wrap {
+    transform: translate(-50%, -50%) translate(82px, 6px);
+}
+
+.mascot-stage-rig.is-chase-right .mascot-cube {
+    animation: mascot-cube-scoot 0.65s ease-in-out infinite;
+}
+
+.mascot-stage-rig.is-chase-right .mascot-sprite-wrap {
+    transform: translate(-50%, -50%) translateX(62px) scale(var(--mascot-scale));
+}
+
+.mascot-stage-rig.is-chase-right .mascot-sprite-wrap img,
+.mascot-stage-rig.is-chase-left .mascot-sprite-wrap img {
+    transform-origin: center bottom;
+    animation: mascot-scamper-steps 0.24s ease-in-out infinite;
+}
+
+.mascot-stage-rig.is-chase-right .mascot-ground-shadow {
+    transform: translateX(calc(-50% + 62px)) scaleX(0.92);
+}
+
+.mascot-stage-rig.is-chase-catch-right .mascot-cube-wrap {
+    transform: translate(-50%, -50%) translate(74px, -6px);
+}
+
+.mascot-stage-rig.is-chase-catch-right .mascot-cube {
+    animation: mascot-cube-float 1.1s ease-in-out infinite;
+}
+
+.mascot-stage-rig.is-chase-catch-right .mascot-sprite-wrap {
+    transform: translate(-50%, -50%) translateX(72px) scale(var(--mascot-scale));
+}
+
+.mascot-stage-rig.is-chase-catch-right .mascot-sprite-wrap img,
+.mascot-stage-rig.is-chase-catch-left .mascot-sprite-wrap img {
+    animation: mascot-happy-bounce 0.62s ease-in-out infinite;
+}
+
+.mascot-stage-rig.is-chase-catch-right .mascot-ground-shadow {
+    transform: translateX(calc(-50% + 72px)) scaleX(1.04);
+}
+
+.mascot-stage-rig.is-chase-left .mascot-cube-wrap {
+    transform: translate(-50%, -50%) translate(-82px, 6px);
+}
+
+.mascot-stage-rig.is-chase-left .mascot-cube {
+    animation: mascot-cube-scoot 0.65s ease-in-out infinite reverse;
+}
+
+.mascot-stage-rig.is-chase-left .mascot-sprite-wrap {
+    transform: translate(-50%, -50%) translateX(-62px) scale(var(--mascot-scale));
+}
+
+.mascot-stage-rig.is-chase-left .mascot-ground-shadow {
+    transform: translateX(calc(-50% - 62px)) scaleX(0.92);
+}
+
+.mascot-stage-rig.is-chase-catch-left .mascot-cube-wrap {
+    transform: translate(-50%, -50%) translate(-74px, -6px);
+}
+
+.mascot-stage-rig.is-chase-catch-left .mascot-cube {
+    animation: mascot-cube-float 1.1s ease-in-out infinite;
+}
+
+.mascot-stage-rig.is-chase-catch-left .mascot-sprite-wrap {
+    transform: translate(-50%, -50%) translateX(-72px) scale(var(--mascot-scale));
+}
+
+.mascot-stage-rig.is-chase-catch-left .mascot-ground-shadow {
+    transform: translateX(calc(-50% - 72px)) scaleX(1.04);
+}
+
 .mascot-stage-rig.is-cradle .mascot-cube {
     animation: mascot-cube-float 3.2s ease-in-out infinite;
 }
@@ -1381,6 +1531,54 @@ html[data-theme="light"] .adm-contact-label {
 @keyframes mascot-breathe {
     0%, 100% { transform: scaleY(1) translateY(0); }
     50% { transform: scaleY(1.025) translateY(-2px); }
+}
+
+@keyframes mascot-blink-pulse {
+    0%, 100% { transform: scaleY(1); }
+    50% { transform: scaleY(0.96) translateY(1px); }
+}
+
+@keyframes mascot-dance-groove {
+    0%   { transform: translate(0, 0) rotate(0deg) scale(1, 1); }
+    12%  { transform: translate(-14px, -10px) rotate(-10deg) scale(0.96, 1.06); }
+    25%  { transform: translate(-18px, 3px) rotate(-6deg) scale(1.07, 0.92); }
+    38%  { transform: translate(0, -18px) rotate(12deg) scale(0.94, 1.08); }
+    50%  { transform: translate(14px, -9px) rotate(10deg) scale(0.96, 1.06); }
+    62%  { transform: translate(18px, 3px) rotate(6deg) scale(1.07, 0.92); }
+    75%  { transform: translate(0, -16px) rotate(-12deg) scale(0.94, 1.08); }
+    88%  { transform: translate(-7px, -5px) rotate(-4deg) scale(1.02, 0.98); }
+    100% { transform: translate(0, 0) rotate(0deg) scale(1, 1); }
+}
+
+@keyframes mascot-dance-spin {
+    0%   { transform: translateY(0) rotateY(0deg) scale(1, 1); }
+    25%  { transform: translateY(-16px) rotateY(140deg) scale(0.95, 1.08); }
+    60%  { transform: translateY(-18px) rotateY(320deg) scale(0.96, 1.06); }
+    85%  { transform: translateY(3px) rotateY(360deg) scale(1.06, 0.93); }
+    100% { transform: translateY(0) rotateY(360deg) scale(1, 1); }
+}
+
+@keyframes mascot-cube-dance {
+    0%, 100% { transform: rotateX(-16deg) rotateY(24deg) translateY(0) scale(1); }
+    25%      { transform: rotateX(-10deg) rotateY(44deg) translateY(-14px) scale(1.06); }
+    50%      { transform: rotateX(-19deg) rotateY(8deg) translateY(2px) scale(0.96); }
+    75%      { transform: rotateX(-10deg) rotateY(48deg) translateY(-16px) scale(1.06); }
+}
+
+@keyframes mascot-shadow-dance {
+    0%, 100% { transform: translateX(-50%) scaleX(1); opacity: 0.95; }
+    35%      { transform: translateX(-50%) scaleX(0.8); opacity: 0.65; }
+    60%      { transform: translateX(-50%) scaleX(1.1); opacity: 1; }
+}
+
+@keyframes mascot-scamper-steps {
+    0%, 100% { transform: translateY(0) rotate(-4deg) scale(1.03, 0.96); }
+    50%      { transform: translateY(-10px) rotate(6deg) scale(0.95, 1.06); }
+}
+
+@keyframes mascot-cube-scoot {
+    0%, 100% { transform: rotateX(-14deg) rotateY(18deg) rotateZ(-6deg) translateY(0); }
+    50%      { transform: rotateX(-18deg) rotateY(42deg) rotateZ(6deg) translateY(-8px); }
 }
 
 @keyframes mascot-peek-wiggle {
@@ -1475,6 +1673,28 @@ html[data-theme="light"] .adm-contact-label {
     font-size: 15px;
     font-family: ui-rounded, system-ui, sans-serif;
     animation-duration: 1.75s;
+}
+
+.mascot-particle.is-note {
+    color: #c084fc;
+    font-size: 19px;
+    text-shadow: 0 2px 12px rgba(192, 132, 252, 0.6);
+    animation-duration: 1.55s;
+}
+
+.mascot-stage[data-bg="light"] .mascot-particle.is-note {
+    color: #9333ea;
+}
+
+.mascot-particle.is-dust {
+    font-size: 16px;
+    animation: mascot-dust-puff 0.9s ease-out forwards;
+}
+
+@keyframes mascot-dust-puff {
+    0%   { opacity: 0; transform: translate(0, 0) scale(0.55); }
+    22%  { opacity: 0.95; transform: translate(calc(var(--drift-x, -18px) * 0.4), -6px) scale(1.05); }
+    100% { opacity: 0; transform: translate(var(--drift-x, -36px), -18px) scale(1.3); }
 }
 
 .mascot-stage[data-bg="light"] .mascot-particle.is-zzz {
@@ -1578,6 +1798,16 @@ html[data-theme="light"] .adm-contact-label {
     width: 100%;
     accent-color: var(--ink);
     cursor: pointer;
+}
+
+.mascot-slider-scale-hints {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    opacity: 0.85;
 }
 
 .mascot-layout-actions {
@@ -1775,7 +2005,33 @@ html[data-theme="light"] .adm-contact-label {
 
 @media (max-width: 640px) {
     .mascot-form-grid,
-    .mascot-pose-upload-grid {
+    .mascot-pose-section-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-secondary);
+    letter-spacing: 0.02em;
+}
+
+.mascot-optional-poses {
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 10px 12px;
+    background: color-mix(in srgb, var(--wash) 24%, var(--paper));
+}
+
+.mascot-optional-poses summary {
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ink);
+    user-select: none;
+}
+
+.mascot-optional-poses[open] summary {
+    margin-bottom: 10px;
+}
+
+.mascot-pose-upload-grid {
         grid-template-columns: minmax(0, 1fr);
     }
     .mascot-form-grid .mascot-span-2 {
