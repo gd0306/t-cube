@@ -467,7 +467,7 @@ function populateMascotCard(host: HTMLElement, config: Configuration) {
     titleWrap.append(
         element(
             'p',
-            '由管理端按设备下发，透明贴合在立方体下方互动陪伴；悬停玩偶可快速触发跳舞、抛接、顶头、摸摸头与哄睡。',
+            '由管理端按设备下发，支持多帧序列动画与立方体联动；悬停气泡框可触发拍篮球、跳舞、抛接、顶头、摸摸头与哄睡。',
             'mascot-card-desc',
         ),
     );

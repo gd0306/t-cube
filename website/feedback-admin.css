@@ -1036,6 +1036,26 @@ html[data-theme="light"] .adm-contact-label {
     color: var(--ink);
 }
 
+.mascot-badge-pill.is-anim {
+    background: linear-gradient(135deg, rgba(249, 115, 22, 0.16), rgba(168, 85, 247, 0.16));
+    border-color: rgba(249, 115, 22, 0.42);
+    color: #c2410c;
+    font-weight: 700;
+}
+
+[data-theme="dark"] .mascot-badge-pill.is-anim {
+    background: linear-gradient(135deg, rgba(251, 146, 60, 0.22), rgba(192, 132, 252, 0.22));
+    border-color: rgba(251, 146, 60, 0.48);
+    color: #fdba74;
+}
+
+.mascot-stage-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
 .mascot-pack-actions {
     flex-shrink: 0;
 }
@@ -1366,6 +1386,40 @@ html[data-theme="light"] .adm-contact-label {
     animation: mascot-shadow-dance 0.84s ease-in-out infinite;
 }
 
+.mascot-stage-rig.is-multiframe.is-standing .mascot-sprite-wrap img {
+    animation: mascot-breathe-subtle 3.6s ease-in-out infinite;
+}
+
+.mascot-stage-rig.is-multiframe.is-dancing .mascot-sprite-wrap img {
+    transform-origin: center bottom;
+    animation: mascot-multiframe-dance 0.62s ease-in-out infinite;
+}
+
+/* Basketball Dribble choreography */
+.mascot-stage-rig.is-dribbling .mascot-cube-wrap {
+    z-index: 11;
+    transform: translate(-50%, -50%) translate(var(--dribble-cube-x, 54px), var(--dribble-cube-y, 82px)) scale(var(--dribble-cube-sx, 1), var(--dribble-cube-sy, 1));
+    transition: left 0.26s ease, top 0.26s ease, transform 0.085s cubic-bezier(0.25, 0.85, 0.35, 1);
+}
+
+.mascot-stage-rig.is-dribbling.is-dribble-crossover .mascot-cube-wrap {
+    transition: left 0.26s ease, top 0.26s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mascot-stage-rig.is-dribbling .mascot-cube {
+    transform: rotateX(-14deg) rotateY(calc(24deg + var(--dribble-cube-rot, 0deg))) scale(0.76);
+    transition: transform 0.095s ease-out;
+}
+
+.mascot-stage-rig.is-dribbling .mascot-sprite-wrap img {
+    transform-origin: center bottom;
+    animation: mascot-dribble-rhythm 0.42s ease-in-out infinite;
+}
+
+.mascot-stage-rig.is-dribbling .mascot-ground-shadow {
+    animation: mascot-shadow-dance 0.42s ease-in-out infinite;
+}
+
 /* Chase choreography */
 .mascot-stage-rig.is-chasing .mascot-cube-wrap {
     transition: left 0.26s ease, top 0.26s ease, transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
@@ -1391,6 +1445,11 @@ html[data-theme="light"] .adm-contact-label {
 .mascot-stage-rig.is-chase-left .mascot-sprite-wrap img {
     transform-origin: center bottom;
     animation: mascot-scamper-steps 0.24s ease-in-out infinite;
+}
+
+.mascot-stage-rig.is-multiframe.is-chase-right .mascot-sprite-wrap img,
+.mascot-stage-rig.is-multiframe.is-chase-left .mascot-sprite-wrap img {
+    animation: mascot-multiframe-stride 0.32s ease-in-out infinite;
 }
 
 .mascot-stage-rig.is-chase-right .mascot-ground-shadow {
@@ -1531,6 +1590,26 @@ html[data-theme="light"] .adm-contact-label {
 @keyframes mascot-breathe {
     0%, 100% { transform: scaleY(1) translateY(0); }
     50% { transform: scaleY(1.025) translateY(-2px); }
+}
+
+@keyframes mascot-breathe-subtle {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-2px); }
+}
+
+@keyframes mascot-multiframe-dance {
+    0%, 100% { transform: translateY(0) scale(1, 1); }
+    50%      { transform: translateY(-5px) scale(0.985, 1.02); }
+}
+
+@keyframes mascot-multiframe-stride {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-4px); }
+}
+
+@keyframes mascot-dribble-rhythm {
+    0%, 100% { transform: translateY(0) scale(1, 1); }
+    50%      { transform: translateY(2px) scale(1.02, 0.98); }
 }
 
 @keyframes mascot-blink-pulse {
@@ -2005,33 +2084,7 @@ html[data-theme="light"] .adm-contact-label {
 
 @media (max-width: 640px) {
     .mascot-form-grid,
-    .mascot-pose-section-title {
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--text-secondary);
-    letter-spacing: 0.02em;
-}
-
-.mascot-optional-poses {
-    border: 1px solid var(--border-strong);
-    border-radius: 12px;
-    padding: 10px 12px;
-    background: color-mix(in srgb, var(--wash) 24%, var(--paper));
-}
-
-.mascot-optional-poses summary {
-    cursor: pointer;
-    font-size: 12.5px;
-    font-weight: 700;
-    color: var(--ink);
-    user-select: none;
-}
-
-.mascot-optional-poses[open] summary {
-    margin-bottom: 10px;
-}
-
-.mascot-pose-upload-grid {
+    .mascot-pose-upload-grid {
         grid-template-columns: minmax(0, 1fr);
     }
     .mascot-form-grid .mascot-span-2 {

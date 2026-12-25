@@ -45,6 +45,7 @@ MAX_IDEMPOTENCY_KEY_LENGTH = 128
 MAX_APP_VERSION_LENGTH = 48
 MAX_BODY_BYTES = 16 * 1024
 MAX_MASCOT_BODY_BYTES = 3_670_016
+MAX_MASCOT_PACK_BYTES = MAX_MASCOT_BODY_BYTES
 MAX_MASCOT_POSE_BYTES = 350 * 1024
 MAX_MASCOT_LAYOUT_BYTES = 32 * 1024
 MAX_APPLIED_IDS_PER_CLAIM = 500
@@ -67,12 +68,32 @@ MASCOT_OPTIONAL_POSES = (
     "run_right",
     "dance_a",
     "dance_b",
+    "dribble",
+    "dance",
+    "chase_run",
 )
+OPTIONAL_MASCOT_POSES = MASCOT_OPTIONAL_POSES
 MASCOT_REQUIRED_POSE_SET = frozenset(MASCOT_REQUIRED_POSES)
 MASCOT_OPTIONAL_POSE_SET = frozenset(MASCOT_OPTIONAL_POSES)
 MASCOT_ALLOWED_POSES = MASCOT_REQUIRED_POSES + MASCOT_OPTIONAL_POSES
 MASCOT_ALLOWED_POSE_SET = frozenset(MASCOT_ALLOWED_POSES)
-MASCOT_DATA_URL_PATTERN = re.compile(r"^data:image/(png|webp);base64,([A-Za-z0-9+/=\s]+)$")
+MASCOT_ALLOWED_ANIMATIONS = (
+    "stand_idle",
+    "chase_run",
+    "dribble",
+    "dance",
+    "toss",
+    "head_balance",
+    "poke_giggle",
+    "sleepy",
+    "peek_edge",
+)
+MASCOT_ALLOWED_ANIMATION_SET = frozenset(MASCOT_ALLOWED_ANIMATIONS)
+MIN_MASCOT_ANIMATION_FPS = 1.0
+MAX_MASCOT_ANIMATION_FPS = 24.0
+MIN_MASCOT_ANIMATION_FRAMES = 1
+MAX_MASCOT_ANIMATION_FRAMES = 24
+MASCOT_DATA_URL_PATTERN = re.compile(r"^data:image/(png|webp|jpeg);base64,([A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
 MASCOT_VERSION_PATTERN = re.compile(
     r"^v?(\d+)\.(\d+)\.(\d+)(?:-mascot(?:\.(\d+))?)?(?:\+[0-9A-Za-z.-]+)?$"
 )
@@ -180,14 +201,18 @@ def compute_mascot_pack_digest(
     default_scale: float,
     layout: Dict[str, Any],
     assets: Dict[str, str],
+    animations: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, int]:
-    canonical = _normalize_canonical_json({
+    payload: Dict[str, Any] = {
         "packId": pack_id,
         "version": version,
         "defaultScale": float(default_scale),
         "layout": layout,
         "assets": assets,
-    })
+    }
+    if animations:
+        payload["animations"] = animations
+    canonical = _normalize_canonical_json(payload)
     raw = json.dumps(canonical, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
     return hashlib.sha256(raw).hexdigest(), len(raw)
 
@@ -222,6 +247,66 @@ def validate_mascot_layout(raw: Any) -> Tuple[Dict[str, Any], str]:
     return raw, encoded
 
 
+def validate_mascot_image_data_url(val: Any, label: str) -> str:
+    if not isinstance(val, str):
+        raise DeviceAdminError(
+            HTTPStatus.BAD_REQUEST,
+            "invalid_asset",
+            f"Asset '{label}' must be a data:image/(png|webp|jpeg);base64,... string.",
+        )
+    match = MASCOT_DATA_URL_PATTERN.match(val.strip())
+    if not match:
+        raise DeviceAdminError(
+            HTTPStatus.BAD_REQUEST,
+            "invalid_asset",
+            f"Asset '{label}' must be a valid PNG, WEBP, or JPEG base64 data URL.",
+        )
+    img_fmt = match.group(1).lower()
+    b64_raw = re.sub(r"\s+", "", match.group(2))
+    try:
+        decoded = base64.b64decode(b64_raw, validate=True)
+    except Exception as exc:
+        raise DeviceAdminError(
+            HTTPStatus.BAD_REQUEST,
+            "invalid_asset",
+            f"Asset '{label}' contains invalid base64 data.",
+        ) from exc
+    if len(decoded) == 0:
+        raise DeviceAdminError(
+            HTTPStatus.BAD_REQUEST,
+            "invalid_asset",
+            f"Asset '{label}' must not be empty.",
+        )
+    if len(decoded) > MAX_MASCOT_POSE_BYTES:
+        raise DeviceAdminError(
+            HTTPStatus.BAD_REQUEST,
+            "asset_too_large",
+            f"Asset '{label}' exceeds 350 KiB limit.",
+        )
+    if img_fmt == "png":
+        if len(decoded) < 4 or decoded[:4] != b"\x89PNG":
+            raise DeviceAdminError(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_asset_magic",
+                f"Asset '{label}' does not have valid PNG magic bytes.",
+            )
+    elif img_fmt == "webp":
+        if len(decoded) < 12 or decoded[:4] != b"RIFF" or decoded[8:12] != b"WEBP":
+            raise DeviceAdminError(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_asset_magic",
+                f"Asset '{label}' does not have valid WEBP magic bytes.",
+            )
+    elif img_fmt == "jpeg":
+        if len(decoded) < 3 or decoded[:3] != b"\xff\xd8\xff":
+            raise DeviceAdminError(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_asset_magic",
+                f"Asset '{label}' does not have valid JPEG magic bytes.",
+            )
+    return f"data:image/{img_fmt};base64,{b64_raw}"
+
+
 def validate_mascot_assets(raw: Any) -> Dict[str, str]:
     if not isinstance(raw, dict):
         raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_assets", "assets must be a JSON object.")
@@ -245,56 +330,83 @@ def validate_mascot_assets(raw: Any) -> Dict[str, str]:
     for pose in MASCOT_ALLOWED_POSES:
         if pose not in raw:
             continue
-        val = raw.get(pose)
-        if not isinstance(val, str):
+        cleaned[pose] = validate_mascot_image_data_url(raw.get(pose), pose)
+    return cleaned
+
+
+def validate_mascot_animations(raw: Any) -> Dict[str, Dict[str, Any]]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise DeviceAdminError(
+            HTTPStatus.BAD_REQUEST,
+            "invalid_animations",
+            "animations must be a JSON object.",
+        )
+    extra = sorted(set(raw.keys()) - MASCOT_ALLOWED_ANIMATION_SET)
+    if extra:
+        raise DeviceAdminError(
+            HTTPStatus.BAD_REQUEST,
+            "invalid_animations",
+            f"Unexpected animation keys: {', '.join(extra)}.",
+        )
+
+    cleaned: Dict[str, Dict[str, Any]] = {}
+    for anim_key in MASCOT_ALLOWED_ANIMATIONS:
+        if anim_key not in raw:
+            continue
+        entry = raw.get(anim_key)
+        if not isinstance(entry, dict):
             raise DeviceAdminError(
                 HTTPStatus.BAD_REQUEST,
-                "invalid_asset",
-                f"Asset '{pose}' must be a data:image/(png|webp);base64,... string.",
+                "invalid_animations",
+                f"Animation '{anim_key}' must be a JSON object.",
             )
-        match = MASCOT_DATA_URL_PATTERN.match(val.strip())
-        if not match:
+        raw_fps = entry.get("fps")
+        if isinstance(raw_fps, bool) or not isinstance(raw_fps, (int, float)):
             raise DeviceAdminError(
                 HTTPStatus.BAD_REQUEST,
-                "invalid_asset",
-                f"Asset '{pose}' must be a valid PNG or WEBP base64 data URL.",
+                "invalid_animations",
+                f"Animation '{anim_key}' fps must be a number between 1 and 24.",
             )
-        img_fmt, b64_raw = match.group(1), re.sub(r"\s+", "", match.group(2))
-        try:
-            decoded = base64.b64decode(b64_raw, validate=True)
-        except Exception as exc:
+        fps_f = float(raw_fps)
+        if not math.isfinite(fps_f) or fps_f < MIN_MASCOT_ANIMATION_FPS or fps_f > MAX_MASCOT_ANIMATION_FPS:
             raise DeviceAdminError(
                 HTTPStatus.BAD_REQUEST,
-                "invalid_asset",
-                f"Asset '{pose}' contains invalid base64 data.",
-            ) from exc
-        if len(decoded) == 0:
-            raise DeviceAdminError(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_asset",
-                f"Asset '{pose}' must not be empty.",
+                "invalid_animations",
+                f"Animation '{anim_key}' fps must be between 1 and 24.",
             )
-        if len(decoded) > MAX_MASCOT_POSE_BYTES:
+        fps_val: Any = int(fps_f) if fps_f.is_integer() else fps_f
+
+        raw_loop = entry.get("loop")
+        if not isinstance(raw_loop, bool):
             raise DeviceAdminError(
                 HTTPStatus.BAD_REQUEST,
-                "asset_too_large",
-                f"Asset '{pose}' exceeds 350 KiB limit.",
+                "invalid_animations",
+                f"Animation '{anim_key}' loop must be a boolean.",
             )
-        if img_fmt == "png":
-            if len(decoded) < 4 or decoded[:4] != b"\x89PNG":
-                raise DeviceAdminError(
-                    HTTPStatus.BAD_REQUEST,
-                    "invalid_asset_magic",
-                    f"Asset '{pose}' does not have valid PNG magic bytes.",
-                )
-        elif img_fmt == "webp":
-            if len(decoded) < 12 or decoded[:4] != b"RIFF" or decoded[8:12] != b"WEBP":
-                raise DeviceAdminError(
-                    HTTPStatus.BAD_REQUEST,
-                    "invalid_asset_magic",
-                    f"Asset '{pose}' does not have valid WEBP magic bytes.",
-                )
-        cleaned[pose] = f"data:image/{img_fmt};base64,{b64_raw}"
+
+        raw_frames = entry.get("frames")
+        if (
+            not isinstance(raw_frames, list)
+            or len(raw_frames) < MIN_MASCOT_ANIMATION_FRAMES
+            or len(raw_frames) > MAX_MASCOT_ANIMATION_FRAMES
+        ):
+            raise DeviceAdminError(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_animations",
+                f"Animation '{anim_key}' frames must be a list of {MIN_MASCOT_ANIMATION_FRAMES}-{MAX_MASCOT_ANIMATION_FRAMES} image data URLs.",
+            )
+
+        cleaned_frames = [
+            validate_mascot_image_data_url(frame, f"animations.{anim_key}.frames[{idx}]")
+            for idx, frame in enumerate(raw_frames)
+        ]
+        cleaned[anim_key] = {
+            "fps": fps_val,
+            "loop": raw_loop,
+            "frames": cleaned_frames,
+        }
     return cleaned
 
 
@@ -396,6 +508,7 @@ class DeviceAdminStore:
                     default_scale REAL NOT NULL DEFAULT 1.0,
                     layout_json TEXT NOT NULL,
                     assets_json TEXT NOT NULL,
+                    animations_json TEXT NOT NULL DEFAULT '{}',
                     sha256 TEXT NOT NULL,
                     bytes_size INTEGER NOT NULL,
                     created_at TEXT NOT NULL,
@@ -415,6 +528,8 @@ class DeviceAdminStore:
             # Legacy last_seen_at also includes admin actions. Never backfill from it.
             if not any(row[1] == "last_claim_at" for row in cur.execute("PRAGMA table_info(devices)")):
                 cur.execute("ALTER TABLE devices ADD COLUMN last_claim_at TEXT")
+            if not any(row[1] == "animations_json" for row in cur.execute("PRAGMA table_info(mascot_packs)")):
+                cur.execute("ALTER TABLE mascot_packs ADD COLUMN animations_json TEXT NOT NULL DEFAULT '{}'")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_device_activity ON devices(last_seen_at DESC, device_id)")
             cur.close()
 
@@ -731,6 +846,16 @@ class DeviceAdminStore:
                 cur.close()
 
     @staticmethod
+    def _parse_animations_json(raw: Optional[str]) -> Dict[str, Any]:
+        if not raw:
+            return {}
+        try:
+            parsed = json.loads(raw)
+        except Exception:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+
+    @staticmethod
     def _serialize_mascot_pack(
         row: sqlite3.Row,
         *,
@@ -739,6 +864,14 @@ class DeviceAdminStore:
     ) -> Dict[str, Any]:
         assets = json.loads(row["assets_json"])
         layout = json.loads(row["layout_json"])
+        animations_raw = row["animations_json"] if "animations_json" in row.keys() else "{}"
+        animations = DeviceAdminStore._parse_animations_json(animations_raw)
+        animation_count = len(animations)
+        total_frames = sum(
+            len(clip.get("frames", []))
+            for clip in animations.values()
+            if isinstance(clip, dict) and isinstance(clip.get("frames"), list)
+        )
         out: Dict[str, Any] = {
             "packId": row["pack_id"],
             "name": row["name"],
@@ -750,6 +883,8 @@ class DeviceAdminStore:
             "layout": layout,
             "sha256": row["sha256"],
             "bytesSize": int(row["bytes_size"]),
+            "animationCount": animation_count,
+            "totalFrames": total_frames,
             "previewDataUrl": assets.get("stand_idle") or assets.get("cradle_up") or "",
             "assignedCount": int(assigned_count),
             "createdAt": row["created_at"],
@@ -757,6 +892,8 @@ class DeviceAdminStore:
         }
         if include_assets:
             out["assets"] = assets
+            if animations:
+                out["animations"] = animations
         return out
 
     def list_mascots(self) -> Dict[str, Any]:
@@ -838,21 +975,25 @@ class DeviceAdminStore:
         layout: Dict[str, Any],
         layout_json: str,
         assets: Dict[str, str],
+        animations: Optional[Dict[str, Any]] = None,
     ) -> Tuple[Dict[str, Any], bool]:
+        clean_animations = animations or {}
         sha256, bytes_size = compute_mascot_pack_digest(
             pack_id=pack_id,
             version=version,
             default_scale=default_scale,
             layout=layout,
             assets=assets,
+            animations=clean_animations or None,
         )
-        if bytes_size > MAX_MASCOT_BODY_BYTES:
+        if bytes_size > MAX_MASCOT_PACK_BYTES:
             raise DeviceAdminError(
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 "pack_too_large",
                 "Mascot pack payload exceeds 3.5 MiB limit.",
             )
         assets_json = json.dumps(assets, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        animations_json = json.dumps(clean_animations, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
         now = utc_now_iso()
         with self._lock:
             cur = self._conn.cursor()
@@ -868,14 +1009,14 @@ class DeviceAdminStore:
                         """
                         INSERT INTO mascot_packs (
                             pack_id, name, description, author, version, min_client_version,
-                            default_scale, layout_json, assets_json, sha256, bytes_size,
+                            default_scale, layout_json, assets_json, animations_json, sha256, bytes_size,
                             created_at, updated_at
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             pack_id, name, description, author, version, min_client_version,
-                            float(default_scale), layout_json, assets_json, sha256, bytes_size,
+                            float(default_scale), layout_json, assets_json, animations_json, sha256, bytes_size,
                             now, now,
                         ),
                     )
@@ -884,13 +1025,13 @@ class DeviceAdminStore:
                         """
                         UPDATE mascot_packs
                         SET name = ?, description = ?, author = ?, version = ?, min_client_version = ?,
-                            default_scale = ?, layout_json = ?, assets_json = ?, sha256 = ?,
+                            default_scale = ?, layout_json = ?, assets_json = ?, animations_json = ?, sha256 = ?,
                             bytes_size = ?, updated_at = ?
                         WHERE pack_id = ?
                         """,
                         (
                             name, description, author, version, min_client_version,
-                            float(default_scale), layout_json, assets_json, sha256,
+                            float(default_scale), layout_json, assets_json, animations_json, sha256,
                             bytes_size, now, pack_id,
                         ),
                     )
@@ -904,6 +1045,7 @@ class DeviceAdminStore:
                                 "version": version,
                                 "sha256": sha256,
                                 "bytesSize": bytes_size,
+                                "animationCount": len(clean_animations),
                                 "created": created,
                             },
                             ensure_ascii=False,
@@ -946,12 +1088,15 @@ class DeviceAdminStore:
                     raise DeviceAdminError(HTTPStatus.NOT_FOUND, "mascot_pack_not_found", "Mascot pack not found.")
                 new_scale = float(existing["default_scale"]) if default_scale is None else float(default_scale)
                 assets = json.loads(existing["assets_json"])
+                animations_raw = existing["animations_json"] if "animations_json" in existing.keys() else "{}"
+                animations = self._parse_animations_json(animations_raw)
                 sha256, bytes_size = compute_mascot_pack_digest(
                     pack_id=pack_id,
                     version=existing["version"],
                     default_scale=new_scale,
                     layout=layout,
                     assets=assets,
+                    animations=animations or None,
                 )
                 cur.execute(
                     """
@@ -1150,24 +1295,29 @@ class DeviceAdminStore:
                         "sha256": row["sha256"],
                         "pack": None,
                     }
+                animations_raw = row["animations_json"] if "animations_json" in row.keys() else "{}"
+                animations = self._parse_animations_json(animations_raw)
+                pack_payload: Dict[str, Any] = {
+                    "schemaVersion": 1,
+                    "packId": row["pack_id"],
+                    "name": row["name"],
+                    "description": row["description"],
+                    "author": row["author"],
+                    "version": row["version"],
+                    "minClientVersion": row["min_client_version"],
+                    "defaultScale": float(row["default_scale"]),
+                    "layout": json.loads(row["layout_json"]),
+                    "sha256": row["sha256"],
+                    "assets": json.loads(row["assets_json"]),
+                }
+                if animations:
+                    pack_payload["animations"] = animations
                 return {
                     "assigned": True,
                     "unchanged": False,
                     "packId": row["pack_id"],
                     "sha256": row["sha256"],
-                    "pack": {
-                        "schemaVersion": 1,
-                        "packId": row["pack_id"],
-                        "name": row["name"],
-                        "description": row["description"],
-                        "author": row["author"],
-                        "version": row["version"],
-                        "minClientVersion": row["min_client_version"],
-                        "defaultScale": float(row["default_scale"]),
-                        "layout": json.loads(row["layout_json"]),
-                        "sha256": row["sha256"],
-                        "assets": json.loads(row["assets_json"]),
-                    },
+                    "pack": pack_payload,
                 }
             except Exception:
                 cur.execute("ROLLBACK")
@@ -1546,6 +1696,7 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
                 raw_layout = body.get("layout", {})
                 layout, layout_json = validate_mascot_layout({} if raw_layout is None else raw_layout)
                 assets = validate_mascot_assets(body.get("assets"))
+                animations = validate_mascot_animations(body.get("animations"))
 
                 pack, created = self.server.store.upsert_mascot_pack(
                     pack_id=pack_id,
@@ -1558,6 +1709,7 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
                     layout=layout,
                     layout_json=layout_json,
                     assets=assets,
+                    animations=animations,
                 )
                 status = HTTPStatus.CREATED if created else HTTPStatus.OK
                 self._send_json(status, {"ok": True, "pack": pack})

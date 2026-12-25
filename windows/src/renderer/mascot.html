@@ -16,11 +16,25 @@
                 <img id="mascot-img" draggable="false" alt="T-Cube 桌面玩偶" />
             </div>
             <div id="mascot-menu" role="toolbar" aria-label="玩偶快捷互动" data-open="false" hidden>
-                <button type="button" class="mascot-menu-btn" data-action="dance">💃 跳支舞</button>
-                <button type="button" class="mascot-menu-btn" data-action="toss">🤹 抛接</button>
-                <button type="button" class="mascot-menu-btn" data-action="head_balance">🍊 顶头</button>
-                <button type="button" class="mascot-menu-btn" data-action="poke_giggle">💕 摸摸头</button>
-                <button type="button" class="mascot-menu-btn" data-action="sleep_toggle">💤 哄睡</button>
+                <svg class="mascot-bubble-tail" viewBox="0 0 14 22" width="14" height="22" aria-hidden="true">
+                    <path
+                        class="mascot-bubble-tail-fill"
+                        d="M 14 2 C 10.2 5.8, 5.2 8.8, 1.4 11 C 5.2 13.2, 10.2 16.2, 14 20 L 14 2 Z"
+                    />
+                    <path
+                        class="mascot-bubble-tail-stroke"
+                        d="M 13.4 2.4 C 9.8 6, 5 8.9, 1.4 11 C 5 13.1, 9.8 16, 13.4 19.6"
+                    />
+                </svg>
+                <div id="mascot-bubble-header" class="mascot-bubble-header">「来一起玩呀 ✨」</div>
+                <div class="mascot-menu-grid">
+                    <button type="button" class="mascot-menu-btn" data-action="dribble">🏀 拍篮球</button>
+                    <button type="button" class="mascot-menu-btn" data-action="dance">💃 跳支舞</button>
+                    <button type="button" class="mascot-menu-btn" data-action="toss">🤹 抛接球</button>
+                    <button type="button" class="mascot-menu-btn" data-action="head_balance">🍊 顶头玩</button>
+                    <button type="button" class="mascot-menu-btn" data-action="poke">💕 摸摸头</button>
+                    <button type="button" class="mascot-menu-btn" data-action="toggle_sleep">💤 哄睡觉</button>
+                </div>
             </div>
             <div id="mascot-particles" aria-hidden="true"></div>
         </div>

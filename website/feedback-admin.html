@@ -24,9 +24,9 @@
     </script>
     <link rel="stylesheet" href="/style.css?v=20261201-fb1">
     <link rel="stylesheet" href="/feedback.css?v=20261203-fb4">
-    <link rel="stylesheet" href="/feedback-admin.css?v=20261224-mascot2">
+    <link rel="stylesheet" href="/feedback-admin.css?v=20261225-mascot3">
     <script src="/admin-devices.js?v=20261220-ops" defer></script>
-    <script src="/admin-mascots.js?v=20261224-mascot2" defer></script>
+    <script src="/admin-mascots.js?v=20261225-mascot3" defer></script>
     <script src="/feedback-admin.js?v=20261224-mascot" defer></script>
 </head>
 <body class="admin-page">
@@ -183,7 +183,7 @@
                         <div class="mascot-panel-head">
                             <div>
                                 <h2>玩偶素材库</h2>
-                                <p class="mascot-sub">上传 .mascot.json 素材包或手动导入 6 必填 + 5 可选扩展姿态分图</p>
+                                <p class="mascot-sub">上传 .mascot.json 多帧/单帧素材包，或手动导入 6 必填 + 可选扩展姿态分图</p>
                             </div>
                             <button type="button" class="mascot-btn" id="mascot-refresh">刷新</button>
                         </div>
@@ -242,7 +242,10 @@
                     <section class="fb-glass-card mascot-panel mascot-preview" aria-label="实时互动预览舞台">
                         <div class="mascot-panel-head">
                             <div>
-                                <h2 id="mascot-stage-title">实时互动预览舞台</h2>
+                                <div class="mascot-stage-title-row">
+                                    <h2 id="mascot-stage-title">实时互动预览舞台</h2>
+                                    <span class="mascot-badge-pill is-anim" id="mascot-stage-anim-badge" hidden></span>
+                                </div>
                                 <p class="mascot-sub" id="mascot-stage-meta">请从左侧选择一个玩偶素材包以预览互动效果</p>
                             </div>
                             <div class="mascot-stage-switches" role="group" aria-label="桌面背景主题">
@@ -289,15 +292,15 @@
                         </div>
 
                         <div class="mascot-action-bar" id="mascot-action-bar">
-                            <button type="button" class="mascot-action-btn is-active" data-mascot-action="stand_idle">放松眨眼</button>
-                            <button type="button" class="mascot-action-btn" data-mascot-action="dance">💃 可爱舞蹈</button>
-                            <button type="button" class="mascot-action-btn" data-mascot-action="chase">🏃 小碎步追击</button>
-                            <button type="button" class="mascot-action-btn" data-mascot-action="cradle_up">双手托举</button>
-                            <button type="button" class="mascot-action-btn" data-mascot-action="peek_edge">悬停偷看</button>
-                            <button type="button" class="mascot-action-btn" data-mascot-action="toss">抛接杂技</button>
-                            <button type="button" class="mascot-action-btn" data-mascot-action="head_balance">头顶平衡</button>
-                            <button type="button" class="mascot-action-btn" data-mascot-action="hold_happy">摸摸头</button>
-                            <button type="button" class="mascot-action-btn" data-mascot-action="sleepy">打瞌睡</button>
+                            <button type="button" class="mascot-action-btn is-active" data-mascot-action="stand_idle">😌 放松眨眼</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="dribble">🏀 拍篮球</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="chase_run">🏃 侧身追击</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="dance">💃 开心跳舞</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="toss">🤹 抛接球</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="head_balance">🍊 顶头平衡</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="poke_giggle">💕 摸摸头</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="sleepy">💤 打瞌睡</button>
+                            <button type="button" class="mascot-action-btn" data-mascot-action="peek_edge">👀 贴边探头</button>
                             <label class="mascot-autodemo-toggle">
                                 <input type="checkbox" id="mascot-auto-demo">
                                 <span>自动互动演示</span>

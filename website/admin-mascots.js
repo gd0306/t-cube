@@ -22,8 +22,30 @@ const mascotConsole = (() => {
         { key: 'dance_b', label: '舞蹈动作 B', short: '舞蹈 B' }
     ];
 
+    const EXTRA_ASSET_KEYS = ['dribble', 'dance', 'chase_run'];
+
+    const ALLOWED_ANIMATION_KEYS = [
+        'stand_idle',
+        'chase_run',
+        'dribble',
+        'dance',
+        'toss',
+        'head_balance',
+        'poke_giggle',
+        'sleepy',
+        'peek_edge'
+    ];
+    const ALLOWED_ANIMATION_SET = new Set(ALLOWED_ANIMATION_KEYS);
+
     const ALL_POSES = [...REQUIRED_POSES, ...OPTIONAL_POSES];
-    const POSE_LABELS = Object.fromEntries(ALL_POSES.map(p => [p.key, p.label]));
+    const POSE_LABELS = {
+        ...Object.fromEntries(ALL_POSES.map(p => [p.key, p.label])),
+        dribble: '拍篮球',
+        dance: '开心跳舞',
+        chase_run: '侧身追击',
+        toss: '抛接球',
+        poke_giggle: '摸摸头'
+    };
 
     const DEFAULT_LAYOUT = {
         mascotWidthRatio: 0.78,
@@ -40,7 +62,12 @@ const mascotConsole = (() => {
             stand_blink: { cubeOffsetX: 0, cubeOffsetY: -0.46, mascotOffsetX: 0, mascotOffsetY: 0.42 },
             run_right: { cubeOffsetX: 0, cubeOffsetY: -0.42, mascotOffsetX: 0, mascotOffsetY: 0.44 },
             dance_a: { cubeOffsetX: 0, cubeOffsetY: -0.48, mascotOffsetX: 0, mascotOffsetY: 0.42 },
-            dance_b: { cubeOffsetX: 0, cubeOffsetY: -0.48, mascotOffsetX: 0, mascotOffsetY: 0.42 }
+            dance_b: { cubeOffsetX: 0, cubeOffsetY: -0.48, mascotOffsetX: 0, mascotOffsetY: 0.42 },
+            dribble: { cubeOffsetX: 0, cubeOffsetY: -0.36, mascotOffsetX: 0, mascotOffsetY: 0.42 },
+            chase_run: { cubeOffsetX: 0, cubeOffsetY: -0.42, mascotOffsetX: 0, mascotOffsetY: 0.44 },
+            dance: { cubeOffsetX: 0, cubeOffsetY: -0.42, mascotOffsetX: 0, mascotOffsetY: 0.42 },
+            toss: { cubeOffsetX: 0, cubeOffsetY: -0.44, mascotOffsetX: 0, mascotOffsetY: 0.42 },
+            poke_giggle: { cubeOffsetX: 0, cubeOffsetY: -0.44, mascotOffsetX: 0, mascotOffsetY: 0.42 }
         }
     };
 
@@ -68,10 +95,19 @@ const mascotConsole = (() => {
         activeAction: 'stand_idle',
         activePose: 'stand_idle',
         stageBg: 'dark',
+        preloadedImages: [],
+        animRafId: null,
+        animClipKey: null,
+        animFrameIndex: 0,
         autoDemoTimer: null,
         autoDemoStep: 0,
         sleepyTimer: null,
+        heartTimer: null,
         tossResetTimer: null,
+        tossReplayTimer: null,
+        dribbleFallbackTimer: null,
+        dribbleCrossoverTimer: null,
+        dribbleSide: 1,
         blinkTimer: null,
         blinkResetTimer: null,
         danceTimer: null,
@@ -88,10 +124,11 @@ const mascotConsole = (() => {
         const src = layout && typeof layout === 'object' ? layout : {};
         const srcAnchors = src.anchors && typeof src.anchors === 'object' ? src.anchors : {};
         const anchors = {};
-        for (const pose of ALL_POSES) {
-            const def = DEFAULT_LAYOUT.anchors[pose.key];
-            const raw = srcAnchors[pose.key] && typeof srcAnchors[pose.key] === 'object' ? srcAnchors[pose.key] : {};
-            anchors[pose.key] = {
+        const anchorKeys = new Set([...Object.keys(DEFAULT_LAYOUT.anchors), ...Object.keys(srcAnchors)]);
+        for (const key of anchorKeys) {
+            const def = DEFAULT_LAYOUT.anchors[key] || DEFAULT_LAYOUT.anchors.stand_idle;
+            const raw = srcAnchors[key] && typeof srcAnchors[key] === 'object' ? srcAnchors[key] : {};
+            anchors[key] = {
                 cubeOffsetX: finiteOr(raw.cubeOffsetX, def.cubeOffsetX),
                 cubeOffsetY: finiteOr(raw.cubeOffsetY, def.cubeOffsetY),
                 mascotOffsetX: finiteOr(raw.mascotOffsetX, def.mascotOffsetX),
@@ -239,9 +276,10 @@ const mascotConsole = (() => {
                 mascot_pack_not_found: '未找到该玩偶素材包',
                 missing_poses: '缺少必填的 6 张基础姿态图片',
                 unexpected_poses: '包含未识别的姿态键名，请检查素材包格式',
-                invalid_asset: '姿态图片必须为有效的 PNG 或 WebP base64 数据',
-                invalid_asset_magic: '姿态图片内容与声明的 PNG/WebP 格式不符',
-                asset_too_large: '单张姿态图片超过 350 KiB 上限，请适当压缩后重试',
+                invalid_animations: '多帧动画数据格式无效（fps 需为 1–24，每组 1–24 帧）',
+                invalid_asset: '姿态或动画帧图片必须为有效的 PNG / WebP / JPEG base64 数据',
+                invalid_asset_magic: '姿态或动画帧图片内容与声明的图像格式不符',
+                asset_too_large: '单张图片超过 350 KiB 上限，请适当压缩后重试',
                 invalid_device_id: '设备标识码无效',
                 device_not_eligible: '该设备尚未升级至支持桌面玩偶的 Windows 版本',
                 client_version_too_old: '该设备尚未升级至支持桌面玩偶的 Windows 版本',
@@ -407,16 +445,58 @@ const mascotConsole = (() => {
             if (missing.length) {
                 throw new Error(`素材包缺少有效的必填姿态图片：${missing.join(', ')}`);
             }
-            for (const pose of OPTIONAL_POSES) {
-                if (rawAssets[pose.key] === undefined || rawAssets[pose.key] === null || rawAssets[pose.key] === '') {
+            const optionalAssetKeys = [...OPTIONAL_POSES.map(p => p.key), ...EXTRA_ASSET_KEYS];
+            for (const poseKey of optionalAssetKeys) {
+                if (rawAssets[poseKey] === undefined || rawAssets[poseKey] === null || rawAssets[poseKey] === '') {
                     continue;
                 }
-                const url = safeImageUrl(rawAssets[pose.key]);
+                const url = safeImageUrl(rawAssets[poseKey]);
                 if (!url) {
-                    throw new Error(`可选扩展姿态「${pose.key}」不是有效的 PNG/WebP 图片数据`);
+                    throw new Error(`可选扩展姿态「${poseKey}」不是有效的 PNG/WebP/JPEG 图片数据`);
                 }
-                assets[pose.key] = url;
+                assets[poseKey] = url;
             }
+            let animations;
+            if (parsed.animations !== undefined && parsed.animations !== null) {
+                if (typeof parsed.animations !== 'object' || Array.isArray(parsed.animations)) {
+                    throw new Error('animations 字段必须是 JSON 对象');
+                }
+                const cleanedAnims = {};
+                for (const [animKey, clip] of Object.entries(parsed.animations)) {
+                    if (!ALLOWED_ANIMATION_SET.has(animKey)) {
+                        throw new Error(`未识别的多帧动画键名：${animKey}`);
+                    }
+                    if (!clip || typeof clip !== 'object' || Array.isArray(clip)) {
+                        throw new Error(`动画「${animKey}」格式无效`);
+                    }
+                    const fps = Number(clip.fps);
+                    if (!Number.isFinite(fps) || fps < 1 || fps > 24) {
+                        throw new Error(`动画「${animKey}」的 fps 必须在 1–24 之间`);
+                    }
+                    if (typeof clip.loop !== 'boolean') {
+                        throw new Error(`动画「${animKey}」的 loop 必须为布尔值`);
+                    }
+                    if (!Array.isArray(clip.frames) || clip.frames.length < 1 || clip.frames.length > 24) {
+                        throw new Error(`动画「${animKey}」的 frames 需包含 1–24 帧`);
+                    }
+                    const cleanedFrames = clip.frames.map((frame, idx) => {
+                        const url = safeImageUrl(frame);
+                        if (!url) throw new Error(`动画「${animKey}」第 ${idx + 1} 帧图片数据无效`);
+                        return url;
+                    });
+                    cleanedAnims[animKey] = {
+                        fps: Number.isInteger(fps) ? fps : fps,
+                        loop: clip.loop,
+                        frames: cleanedFrames
+                    };
+                }
+                if (Object.keys(cleanedAnims).length > 0) {
+                    animations = cleanedAnims;
+                }
+            }
+            const layoutPayload = (parsed.layout && typeof parsed.layout === 'object' && !Array.isArray(parsed.layout))
+                ? parsed.layout
+                : cloneLayout(DEFAULT_LAYOUT);
             const payload = {
                 schemaVersion: 1,
                 packId,
@@ -425,10 +505,13 @@ const mascotConsole = (() => {
                 author: String(parsed.author || 'T-Cube Lab').trim(),
                 version: String(parsed.version || '1.0.0').trim(),
                 minClientVersion: String(parsed.minClientVersion || DEFAULT_MIN_VERSION).trim(),
-                defaultScale: clamp(finiteOr(parsed.defaultScale, 1.0), SCALE_MIN, SCALE_MAX),
-                layout: cloneLayout(parsed.layout),
+                defaultScale: clamp(finiteOr(parsed.defaultScale, 1.0), 0.5, 1.8),
+                layout: layoutPayload,
                 assets
             };
+            if (animations) {
+                payload.animations = animations;
+            }
             await uploadPackPayload(payload, $('mascot-upload-bundle-btn'));
         } catch (err) {
             notify(err.message || '解析 .mascot.json 失败');
@@ -534,6 +617,13 @@ const mascotConsole = (() => {
             );
 
             const badges = node('div', '', 'mascot-pack-badges');
+            const animCount = Number(pack.animationCount || 0);
+            const totalFrames = Number(pack.totalFrames || 0);
+            if (animCount > 0) {
+                const animBadge = node('span', `多帧动画 · ${animCount} 组`, 'mascot-badge-pill is-anim');
+                if (totalFrames > 0) animBadge.title = `共 ${totalFrames} 帧 2D 序列动画`;
+                badges.append(animBadge);
+            }
             badges.append(
                 node('span', `已下发 ${Number(pack.assignedCount || 0)} 台`, 'mascot-badge-pill' + (pack.assignedCount ? ' is-accent' : '')),
                 node('span', `需 ≥ ${pack.minClientVersion || DEFAULT_MIN_VERSION}`, 'mascot-badge-pill')
@@ -634,6 +724,7 @@ const mascotConsole = (() => {
             if (rev !== state.detailRevision) return;
             const pack = data.pack || data;
             state.selectedPack = pack;
+            preloadPackFrames(pack);
             state.draftScale = clamp(finiteOr(pack.defaultScale, 1.0), SCALE_MIN, SCALE_MAX);
             state.draftLayout = cloneLayout(pack.layout);
             state.layoutDirty = false;
@@ -648,12 +739,166 @@ const mascotConsole = (() => {
         }
     }
 
-    // --- Part B: Interactive Live Preview Stage ---
+    // --- Part B: Interactive Live Preview Stage (Multi-Frame 2D Sprite Playback + Legacy Fallback) ---
+    function preloadPackFrames(pack) {
+        state.preloadedImages = [];
+        if (!pack || typeof pack !== 'object') return;
+        const urls = new Set();
+        if (pack.assets && typeof pack.assets === 'object') {
+            for (const url of Object.values(pack.assets)) {
+                const safe = safeImageUrl(url);
+                if (safe) urls.add(safe);
+            }
+        }
+        if (pack.animations && typeof pack.animations === 'object') {
+            for (const clip of Object.values(pack.animations)) {
+                if (clip && Array.isArray(clip.frames)) {
+                    for (const frame of clip.frames) {
+                        const safe = safeImageUrl(frame);
+                        if (safe) urls.add(safe);
+                    }
+                }
+            }
+        }
+        for (const src of urls) {
+            const img = new Image();
+            img.decoding = 'async';
+            img.src = src;
+            state.preloadedImages.push(img);
+        }
+    }
+
+    function getPackAnimationStats(pack) {
+        if (!pack) return { animCount: 0, totalFrames: 0 };
+        if (pack.animations && typeof pack.animations === 'object') {
+            const entries = Object.values(pack.animations).filter(
+                clip => clip && Array.isArray(clip.frames) && clip.frames.length > 0
+            );
+            const totalFrames = entries.reduce((sum, clip) => sum + clip.frames.length, 0);
+            return { animCount: entries.length, totalFrames };
+        }
+        return {
+            animCount: Number(pack.animationCount || 0),
+            totalFrames: Number(pack.totalFrames || 0)
+        };
+    }
+
+    function getPackAnimation(clipKey) {
+        const anims = state.selectedPack?.animations;
+        if (!anims || typeof anims !== 'object') return null;
+        const clip = anims[clipKey];
+        if (!clip || typeof clip !== 'object' || !Array.isArray(clip.frames) || clip.frames.length === 0) {
+            return null;
+        }
+        const frames = clip.frames.map(safeImageUrl).filter(Boolean);
+        if (!frames.length) return null;
+        return {
+            fps: clamp(finiteOr(clip.fps, 6), 1, 24),
+            loop: clip.loop !== false,
+            frames
+        };
+    }
+
+    function stopSpriteAnimation() {
+        if (state.animRafId !== null) {
+            cancelAnimationFrame(state.animRafId);
+            state.animRafId = null;
+        }
+        state.animClipKey = null;
+        state.animFrameIndex = 0;
+    }
+
+    function startSpriteAnimation(clipKey, { onFrame } = {}) {
+        stopSpriteAnimation();
+        const clip = getPackAnimation(clipKey);
+        const img = $('mascot-sprite-img');
+        if (!clip || !img || !state.selectedPack) return false;
+
+        const expectedPackId = state.selectedPack.packId;
+        const frameDurationMs = 1000 / clip.fps;
+        state.animClipKey = clipKey;
+        state.animFrameIndex = 0;
+        let tickCount = 0;
+
+        img.src = clip.frames[0];
+        img.alt = `${state.selectedPack.name || '玩偶'} · ${POSE_LABELS[clipKey] || clipKey}`;
+        if (onFrame) onFrame(0, clip.frames.length, tickCount);
+
+        if (clip.frames.length === 1) {
+            return true;
+        }
+
+        let lastTime = performance.now();
+        let accumulator = 0;
+
+        const step = (now) => {
+            if (
+                !state.activeView ||
+                !state.selectedPack ||
+                state.selectedPack.packId !== expectedPackId ||
+                state.animClipKey !== clipKey
+            ) {
+                state.animRafId = null;
+                return;
+            }
+            const delta = Math.min(250, Math.max(0, now - lastTime));
+            lastTime = now;
+            accumulator += delta;
+
+            let advanced = false;
+            while (accumulator >= frameDurationMs) {
+                accumulator -= frameDurationMs;
+                if (state.animFrameIndex + 1 < clip.frames.length) {
+                    state.animFrameIndex++;
+                    tickCount++;
+                    advanced = true;
+                } else if (clip.loop) {
+                    state.animFrameIndex = 0;
+                    tickCount++;
+                    advanced = true;
+                } else {
+                    state.animRafId = null;
+                    return;
+                }
+            }
+
+            if (advanced) {
+                const nextSrc = clip.frames[state.animFrameIndex];
+                if (nextSrc && img.src !== nextSrc) {
+                    img.src = nextSrc;
+                }
+                if (onFrame) onFrame(state.animFrameIndex, clip.frames.length, tickCount);
+            }
+            state.animRafId = requestAnimationFrame(step);
+        };
+
+        state.animRafId = requestAnimationFrame(step);
+        return true;
+    }
+
+    function resetDribbleCubeVars(rig) {
+        if (!rig) return;
+        rig.style.removeProperty('--dribble-cube-x');
+        rig.style.removeProperty('--dribble-cube-y');
+        rig.style.removeProperty('--dribble-cube-sx');
+        rig.style.removeProperty('--dribble-cube-sy');
+        rig.style.removeProperty('--dribble-cube-rot');
+    }
+
     function stopActionLoops() {
+        stopSpriteAnimation();
         clearInterval(state.sleepyTimer);
         state.sleepyTimer = null;
+        clearInterval(state.heartTimer);
+        state.heartTimer = null;
         clearTimeout(state.tossResetTimer);
         state.tossResetTimer = null;
+        clearTimeout(state.tossReplayTimer);
+        state.tossReplayTimer = null;
+        clearInterval(state.dribbleFallbackTimer);
+        state.dribbleFallbackTimer = null;
+        clearTimeout(state.dribbleCrossoverTimer);
+        state.dribbleCrossoverTimer = null;
         clearTimeout(state.blinkTimer);
         state.blinkTimer = null;
         clearTimeout(state.blinkResetTimer);
@@ -667,9 +912,13 @@ const mascotConsole = (() => {
             clearInterval(t);
         }
         state.chaseTimers = [];
+        const rig = $('mascot-stage-rig');
+        resetDribbleCubeVars(rig);
         $('mascot-sprite-flip')?.classList.remove('is-flipped');
-        $('mascot-stage-rig')?.classList.remove(
+        rig?.classList.remove(
+            'is-multiframe',
             'is-standing', 'is-blinking', 'is-dancing', 'is-dance-spin',
+            'is-dribbling', 'is-dribble-crossover',
             'is-chasing', 'is-chase-right', 'is-chase-catch-right', 'is-chase-left', 'is-chase-catch-left',
             'is-tossing', 'is-balancing', 'is-happy', 'is-sleepy', 'is-peeking', 'is-cradle', 'is-poked'
         );
@@ -678,7 +927,13 @@ const mascotConsole = (() => {
     function renderStageEmpty() {
         stopAutoDemo();
         stopActionLoops();
+        state.preloadedImages = [];
         $('mascot-stage-title').textContent = '实时互动预览舞台';
+        const animBadge = $('mascot-stage-anim-badge');
+        if (animBadge) {
+            animBadge.hidden = true;
+            animBadge.textContent = '';
+        }
         $('mascot-stage-meta').textContent = '请从左侧选择一个玩偶素材包以预览互动效果';
         $('mascot-stage-empty').hidden = false;
         $('mascot-stage-rig').hidden = true;
@@ -691,9 +946,25 @@ const mascotConsole = (() => {
         const pack = state.selectedPack;
         if (!pack) return renderStageEmpty();
         $('mascot-stage-title').textContent = pack.name || pack.packId;
+        const { animCount, totalFrames } = getPackAnimationStats(pack);
+        const animBadge = $('mascot-stage-anim-badge');
+        if (animBadge) {
+            if (animCount > 0) {
+                animBadge.textContent = `多帧动画 · ${animCount} 组动作`;
+                animBadge.title = totalFrames > 0 ? `共 ${totalFrames} 帧 2D 序列动画` : '';
+                animBadge.hidden = false;
+            } else {
+                animBadge.hidden = true;
+                animBadge.textContent = '';
+            }
+        }
         const poseCount = pack.assets && typeof pack.assets === 'object' ? Object.keys(pack.assets).length : 0;
         const parts = [pack.packId, `v${pack.version || '1.0.0'}`];
-        if (poseCount) parts.push(`${poseCount} 姿态`);
+        if (animCount > 0) {
+            parts.push(`${animCount} 组动画 (${totalFrames} 帧)`);
+        } else if (poseCount) {
+            parts.push(`${poseCount} 姿态`);
+        }
         if (pack.sha256) parts.push(`#${String(pack.sha256).slice(0, 8)}`);
         if (pack.description) parts.push(pack.description);
         $('mascot-stage-meta').textContent = parts.join(' · ');
@@ -713,14 +984,22 @@ const mascotConsole = (() => {
         if (poseKey === 'stand_blink') {
             return safeImageUrl(assets.stand_blink) || getAssetForPose('stand_idle');
         }
-        if (poseKey === 'run_right') {
-            return safeImageUrl(assets.run_right) ||
+        if (poseKey === 'dribble') {
+            return safeImageUrl(assets.dribble) ||
+                safeImageUrl(assets.hold_happy) ||
+                safeImageUrl(assets.cradle_up) ||
+                getAssetForPose('stand_idle');
+        }
+        if (poseKey === 'chase_run' || poseKey === 'run_right') {
+            return safeImageUrl(assets.chase_run) ||
+                safeImageUrl(assets.run_right) ||
                 safeImageUrl(assets.cradle_up) ||
                 safeImageUrl(assets.hold_idle) ||
                 safeImageUrl(state.selectedPack?.previewDataUrl);
         }
-        if (poseKey === 'dance_a') {
-            return safeImageUrl(assets.dance_a) ||
+        if (poseKey === 'dance' || poseKey === 'dance_a') {
+            return safeImageUrl(assets.dance) ||
+                safeImageUrl(assets.dance_a) ||
                 safeImageUrl(assets.dance_b) ||
                 safeImageUrl(assets.hold_happy) ||
                 safeImageUrl(assets.cradle_up) ||
@@ -728,10 +1007,21 @@ const mascotConsole = (() => {
         }
         if (poseKey === 'dance_b') {
             return safeImageUrl(assets.dance_b) ||
+                safeImageUrl(assets.dance) ||
                 safeImageUrl(assets.dance_a) ||
                 safeImageUrl(assets.cradle_up) ||
                 safeImageUrl(assets.hold_happy) ||
                 safeImageUrl(state.selectedPack?.previewDataUrl);
+        }
+        if (poseKey === 'toss') {
+            return safeImageUrl(assets.cradle_up) ||
+                safeImageUrl(assets.hold_happy) ||
+                getAssetForPose('stand_idle');
+        }
+        if (poseKey === 'poke_giggle') {
+            return safeImageUrl(assets.hold_happy) ||
+                safeImageUrl(assets.cradle_up) ||
+                getAssetForPose('stand_idle');
         }
         return safeImageUrl(assets[poseKey]) ||
             safeImageUrl(assets.cradle_up) ||
@@ -757,7 +1047,7 @@ const mascotConsole = (() => {
         if (!rig || !cubeWrap || !spriteBtn || !img || !state.selectedPack) return;
 
         const poseKey = state.activePose;
-        const anchor = state.draftLayout.anchors[poseKey] || DEFAULT_LAYOUT.anchors.stand_idle;
+        const anchor = state.draftLayout.anchors[poseKey] || DEFAULT_LAYOUT.anchors[poseKey] || DEFAULT_LAYOUT.anchors.stand_idle;
         const offsetX = Math.round(clamp(finiteOr(state.draftLayout.offsetX, 0), OFFSET_MIN, OFFSET_MAX));
         const offsetY = Math.round(clamp(finiteOr(state.draftLayout.offsetY, 0), OFFSET_MIN, OFFSET_MAX));
         const unitPct = 37.2;
@@ -779,7 +1069,9 @@ const mascotConsole = (() => {
         rig.style.setProperty('--mascot-base-size', `${mascotPx}px`);
         rig.style.setProperty('--mascot-scale', state.draftScale.toFixed(2));
 
-        setSpritePose(poseKey);
+        if (!state.animClipKey) {
+            setSpritePose(poseKey);
+        }
     }
 
     function syncLayoutSliders() {
@@ -914,9 +1206,24 @@ const mascotConsole = (() => {
     function startDanceLoop() {
         const rig = $('mascot-stage-rig');
         state.danceBeat = 0;
-        setSpritePose('dance_a');
         spawnParticles('note', 3);
 
+        const playedMulti = startSpriteAnimation('dance', {
+            onFrame: (frameIdx, _total, tickCount) => {
+                if (tickCount > 0 && tickCount % 4 === 0) {
+                    spawnParticles('note', 2);
+                }
+                if (tickCount > 0 && tickCount % 8 === 0) {
+                    spawnParticles('sparkle', 3);
+                }
+            }
+        });
+        if (playedMulti) {
+            rig?.classList.add('is-multiframe');
+            return;
+        }
+
+        setSpritePose('dance_a');
         state.danceTimer = setInterval(() => {
             if (!state.activeView || state.activeAction !== 'dance' || !state.selectedPack) {
                 clearInterval(state.danceTimer);
@@ -943,57 +1250,139 @@ const mascotConsole = (() => {
         }, 420);
     }
 
+    function startDribbleLoop() {
+        const rig = $('mascot-stage-rig');
+        const flipEl = $('mascot-sprite-flip');
+        if (!rig) return;
+
+        state.dribbleSide = 1; // +1 = right hand, -1 = left hand (mirrored)
+        flipEl?.classList.remove('is-flipped');
+        rig.classList.add('is-dribbling');
+
+        const bouncePhases = [
+            { y: 66, sx: 1.00, sy: 1.00, rot: 0 },   // hand high catching rebound
+            { y: 92, sx: 0.94, sy: 1.07, rot: 18 },  // pushing cube downward
+            { y: 118, sx: 1.15, sy: 0.85, rot: 36 }, // floor impact squash!
+            { y: 84, sx: 0.96, sy: 1.05, rot: 14 }   // rebounding up to hand
+        ];
+
+        const applyDribbleFrame = (frameIdx, tickCount) => {
+            // Crossover every 16 frames (4 full bounces per hand -> ~1.67s at 9.6 fps)
+            if (tickCount > 0 && tickCount % 16 === 0) {
+                state.dribbleSide = -state.dribbleSide;
+                flipEl?.classList.toggle('is-flipped', state.dribbleSide < 0);
+                rig.classList.add('is-dribble-crossover');
+                spawnParticles('sparkle', 2, { xPct: state.dribbleSide > 0 ? 64 : 36 });
+                clearTimeout(state.dribbleCrossoverTimer);
+                state.dribbleCrossoverTimer = setTimeout(() => {
+                    rig.classList.remove('is-dribble-crossover');
+                }, 240);
+            }
+            const phase = bouncePhases[frameIdx % bouncePhases.length];
+            const side = state.dribbleSide;
+            rig.style.setProperty('--dribble-cube-x', `${side * 56}px`);
+            rig.style.setProperty('--dribble-cube-y', `${phase.y}px`);
+            rig.style.setProperty('--dribble-cube-sx', String(phase.sx));
+            rig.style.setProperty('--dribble-cube-sy', String(phase.sy));
+            rig.style.setProperty('--dribble-cube-rot', `${side * phase.rot}deg`);
+
+            if (frameIdx % bouncePhases.length === 2 && tickCount % 4 === 2) {
+                spawnParticles('dust', 1, {
+                    xPct: side > 0 ? 66 : 34,
+                    dir: side > 0 ? 'right' : 'left'
+                });
+            }
+        };
+
+        const playedMulti = startSpriteAnimation('dribble', {
+            onFrame: (frameIdx, _total, tickCount) => applyDribbleFrame(frameIdx, tickCount)
+        });
+        if (playedMulti) {
+            rig.classList.add('is-multiframe');
+            return;
+        }
+
+        // Legacy single-frame fallback
+        setSpritePose('dribble');
+        let fallbackTick = 0;
+        applyDribbleFrame(0, 0);
+        state.dribbleFallbackTimer = setInterval(() => {
+            if (!state.activeView || state.activeAction !== 'dribble' || !state.selectedPack) {
+                clearInterval(state.dribbleFallbackTimer);
+                state.dribbleFallbackTimer = null;
+                return;
+            }
+            fallbackTick++;
+            applyDribbleFrame(fallbackTick % 4, fallbackTick);
+        }, Math.round(1000 / 9.6));
+    }
+
     function startChaseLoop() {
         const rig = $('mascot-stage-rig');
         const flipEl = $('mascot-sprite-flip');
         if (!rig) return;
 
+        const hasMultiRun = Boolean(getPackAnimation('chase_run'));
+        if (hasMultiRun) rig.classList.add('is-multiframe');
+
         const clearChaseClasses = () => {
             rig.classList.remove('is-chase-right', 'is-chase-catch-right', 'is-chase-left', 'is-chase-catch-left');
         };
 
-        const runCycle = () => {
-            if (!state.activeView || state.activeAction !== 'chase' || !state.selectedPack) return;
+        const playRunSprite = () => {
+            if (!startSpriteAnimation('chase_run')) {
+                setSpritePose('run_right');
+            }
+        };
 
-            // Phase 1: Cube slides right, mascot scampers right with dust puffs
+        const playCatchSprite = () => {
+            if (!startSpriteAnimation('poke_giggle')) {
+                setSpritePose('hold_happy');
+            }
+        };
+
+        const runCycle = () => {
+            if (!state.activeView || state.activeAction !== 'chase_run' || !state.selectedPack) return;
+
+            // Phase 1: Cube slides right, mascot sprints right with side-profile run cycle
             clearChaseClasses();
             flipEl?.classList.remove('is-flipped');
-            setSpritePose('run_right');
+            playRunSprite();
             rig.classList.add('is-chase-right');
             spawnParticles('dust', 2, { xPct: 42, dir: 'left' });
             state.chaseTimers.push(setTimeout(() => {
-                if (state.activeAction === 'chase') spawnParticles('dust', 2, { xPct: 56, dir: 'left' });
+                if (state.activeAction === 'chase_run') spawnParticles('dust', 2, { xPct: 56, dir: 'left' });
             }, 340));
 
             // Phase 2: Happy catch on the right
             state.chaseTimers.push(setTimeout(() => {
-                if (!state.activeView || state.activeAction !== 'chase') return;
+                if (!state.activeView || state.activeAction !== 'chase_run') return;
                 clearChaseClasses();
-                setSpritePose('hold_happy');
+                playCatchSprite();
                 rig.classList.add('is-chase-catch-right');
                 spawnParticles('heart', 3, { xPct: 72 });
                 spawnParticles('sparkle', 2, { xPct: 72 });
             }, 1050));
 
-            // Phase 3: Cube darts left, mascot flips left and scampers after it
+            // Phase 3: Cube darts left, mascot mirrors horizontally (scaleX(-1)) and sprints left
             state.chaseTimers.push(setTimeout(() => {
-                if (!state.activeView || state.activeAction !== 'chase') return;
+                if (!state.activeView || state.activeAction !== 'chase_run') return;
                 clearChaseClasses();
                 flipEl?.classList.add('is-flipped');
-                setSpritePose('run_right');
+                playRunSprite();
                 rig.classList.add('is-chase-left');
                 spawnParticles('dust', 2, { xPct: 60, dir: 'right' });
                 state.chaseTimers.push(setTimeout(() => {
-                    if (state.activeAction === 'chase') spawnParticles('dust', 2, { xPct: 44, dir: 'right' });
+                    if (state.activeAction === 'chase_run') spawnParticles('dust', 2, { xPct: 44, dir: 'right' });
                 }, 340));
             }, 1850));
 
             // Phase 4: Happy catch on the left
             state.chaseTimers.push(setTimeout(() => {
-                if (!state.activeView || state.activeAction !== 'chase') return;
+                if (!state.activeView || state.activeAction !== 'chase_run') return;
                 clearChaseClasses();
                 flipEl?.classList.remove('is-flipped');
-                setSpritePose('hold_happy');
+                playCatchSprite();
                 rig.classList.add('is-chase-catch-left');
                 spawnParticles('heart', 3, { xPct: 28 });
                 spawnParticles('sparkle', 2, { xPct: 28 });
@@ -1011,48 +1400,84 @@ const mascotConsole = (() => {
         const rig = $('mascot-stage-rig');
         if (!rig) return;
         clearTimeout(state.tossResetTimer);
+        clearTimeout(state.tossReplayTimer);
+
+        const playedMulti = startSpriteAnimation('toss');
+        if (playedMulti) rig.classList.add('is-multiframe');
+        else setSpritePose('toss');
+
         rig.classList.remove('is-tossing');
         void rig.offsetWidth;
         rig.classList.add('is-tossing');
         spawnParticles('sparkle', 7);
+
         state.tossResetTimer = setTimeout(() => {
             rig.classList.remove('is-tossing');
         }, 1250);
+
+        state.tossReplayTimer = setTimeout(() => {
+            if (state.activeView && state.activeAction === 'toss' && state.selectedPack) {
+                triggerTossAnimation();
+            }
+        }, 2400);
     }
 
-    function setStageAction(action, { stopDemo = true, badgeOverride = '' } = {}) {
+    function startHeartLoop() {
+        spawnParticles('heart', 6);
+        state.heartTimer = setInterval(() => {
+            if (!state.activeView || state.activeAction !== 'poke_giggle') {
+                clearInterval(state.heartTimer);
+                state.heartTimer = null;
+                return;
+            }
+            spawnParticles('heart', 3);
+        }, 1450);
+    }
+
+    function normalizeActionKey(rawAction) {
+        if (rawAction === 'chase') return 'chase_run';
+        if (rawAction === 'hold_happy') return 'poke_giggle';
+        return rawAction || 'stand_idle';
+    }
+
+    function setStageAction(rawAction, { stopDemo = true, badgeOverride = '' } = {}) {
         if (stopDemo) stopAutoDemo();
         stopActionLoops();
         $('mascot-particles')?.replaceChildren();
 
+        const action = normalizeActionKey(rawAction);
         const stage = $('mascot-stage');
         const rig = $('mascot-stage-rig');
 
         state.activeAction = action;
         const poseMap = {
             stand_idle: 'stand_idle',
-            dance: 'dance_a',
-            chase: 'run_right',
-            cradle_up: 'cradle_up',
-            hold_idle: 'hold_idle',
-            peek_edge: 'peek_edge',
-            toss: 'hold_happy',
+            dribble: 'dribble',
+            chase_run: 'chase_run',
+            dance: 'dance',
+            toss: 'toss',
             head_balance: 'head_balance',
-            hold_happy: 'hold_happy',
-            sleepy: 'sleepy'
+            poke_giggle: 'poke_giggle',
+            sleepy: 'sleepy',
+            peek_edge: 'peek_edge',
+            cradle_up: 'cradle_up',
+            hold_idle: 'hold_idle'
         };
+        const clip = getPackAnimation(action);
+        const clipTag = clip ? ` · ${clip.frames.length}帧 ${clip.fps}fps` : '';
         const hasBlink = Boolean(safeImageUrl(state.selectedPack?.assets?.stand_blink));
         const badgeMap = {
-            stand_idle: hasBlink ? '放松待机 · 自然眨眼' : '放松待机',
-            dance: '💃 可爱舞蹈',
-            chase: '🏃 小碎步追击',
+            stand_idle: clip ? `😌 放松眨眼${clipTag}` : (hasBlink ? '😌 放松待机 · 自然眨眼' : '😌 放松待机'),
+            dribble: `🏀 拍篮球 · 换手运球${clipTag}`,
+            chase_run: `🏃 侧身追击${clipTag}`,
+            dance: `💃 开心跳舞${clipTag}`,
+            toss: `🤹 抛接球${clipTag}`,
+            head_balance: `🍊 顶头平衡${clipTag}`,
+            poke_giggle: `💕 摸摸头 · 开心 ♥${clipTag}`,
+            sleepy: `💤 打瞌睡 · Zzz${clipTag}`,
+            peek_edge: `👀 贴边探头${clipTag}`,
             cradle_up: '双手托举',
-            hold_idle: '默认待机',
-            peek_edge: '悬停偷看',
-            toss: '抛接杂技',
-            head_balance: '头顶平衡',
-            hold_happy: '摸摸头 · 开心 ♥',
-            sleepy: '打瞌睡 · Zzz'
+            hold_idle: '默认待机'
         };
 
         state.activePose = poseMap[action] || 'stand_idle';
@@ -1070,25 +1495,43 @@ const mascotConsole = (() => {
 
         if (action === 'stand_idle') {
             rig.classList.add('is-standing');
-            startBlinkLoop();
+            if (startSpriteAnimation('stand_idle')) {
+                rig.classList.add('is-multiframe');
+            } else {
+                startBlinkLoop();
+            }
+        } else if (action === 'dribble') {
+            startDribbleLoop();
+        } else if (action === 'chase_run') {
+            startChaseLoop();
         } else if (action === 'dance') {
             rig.classList.add('is-dancing');
             startDanceLoop();
-        } else if (action === 'chase') {
-            startChaseLoop();
         } else if (action === 'toss') {
             triggerTossAnimation();
         } else if (action === 'head_balance') {
             rig.classList.add('is-balancing');
+            if (startSpriteAnimation('head_balance')) {
+                rig.classList.add('is-multiframe');
+            }
             spawnParticles('sparkle', 3);
-        } else if (action === 'hold_happy') {
+        } else if (action === 'poke_giggle') {
             rig.classList.add('is-happy');
-            spawnParticles('heart', 6);
+            if (startSpriteAnimation('poke_giggle')) {
+                rig.classList.add('is-multiframe');
+            }
+            startHeartLoop();
         } else if (action === 'sleepy') {
             rig.classList.add('is-sleepy');
+            if (startSpriteAnimation('sleepy')) {
+                rig.classList.add('is-multiframe');
+            }
             startSleepyBubbles();
         } else if (action === 'peek_edge') {
             rig.classList.add('is-peeking');
+            if (startSpriteAnimation('peek_edge')) {
+                rig.classList.add('is-multiframe');
+            }
         } else {
             rig.classList.add('is-cradle');
         }
@@ -1107,7 +1550,7 @@ const mascotConsole = (() => {
             stopAutoDemo();
             return;
         }
-        const sequence = ['stand_idle', 'dance', 'chase', 'toss', 'head_balance', 'hold_happy'];
+        const sequence = ['stand_idle', 'dribble', 'chase_run', 'dance', 'toss', 'head_balance', 'poke_giggle'];
         state.autoDemoStep = 0;
         const runStep = () => {
             if (!state.activeView || !state.selectedPack) {
@@ -1119,17 +1562,18 @@ const mascotConsole = (() => {
             setStageAction(next, { stopDemo: false });
         };
         runStep();
-        state.autoDemoTimer = setInterval(runStep, 4200);
+        state.autoDemoTimer = setInterval(runStep, 4400);
     }
 
     function handlePokeMascot() {
         if (!state.selectedPack) return;
         const pokeActions = [
-            { action: 'hold_happy', label: '戳一戳 · 摸摸头冒爱心 ♥' },
+            { action: 'poke_giggle', label: '戳一戳 · 💕 摸摸头冒爱心 ♥' },
+            { action: 'dribble', label: '戳一戳 · 🏀 换手拍篮球！' },
             { action: 'dance', label: '戳一戳 · 💃 开心跳舞 ♫' },
-            { action: 'toss', label: '戳一戳 · 抛接杂技 ✦' },
-            { action: 'chase', label: '戳一戳 · 🏃 小碎步追击！' },
-            { action: 'head_balance', label: '戳一戳 · 头顶平衡！' }
+            { action: 'toss', label: '戳一戳 · 🤹 抛接杂技 ✦' },
+            { action: 'chase_run', label: '戳一戳 · 🏃 侧身追击！' },
+            { action: 'head_balance', label: '戳一戳 · 🍊 顶头平衡！' }
         ];
         const chosen = pokeActions[state.pokeIndex % pokeActions.length];
         state.pokeIndex++;
@@ -1143,15 +1587,16 @@ const mascotConsole = (() => {
     }
 
     function applyOffsetYToAnchors(offsetY) {
-        for (const pose of ALL_POSES) {
-            const def = DEFAULT_LAYOUT.anchors[pose.key];
-            if (!state.draftLayout.anchors[pose.key]) {
-                state.draftLayout.anchors[pose.key] = { ...def };
+        const anchorKeys = new Set([...Object.keys(DEFAULT_LAYOUT.anchors), ...Object.keys(state.draftLayout.anchors || {})]);
+        for (const key of anchorKeys) {
+            const def = DEFAULT_LAYOUT.anchors[key] || DEFAULT_LAYOUT.anchors.stand_idle;
+            if (!state.draftLayout.anchors[key]) {
+                state.draftLayout.anchors[key] = { ...def };
             }
             // Negative offsetY => closer / more overlap (cubeOffsetY moves closer to 0)
             // Positive offsetY => further apart (cubeOffsetY moves more negative)
             const nextCubeOffsetY = clamp(def.cubeOffsetY - (offsetY / OFFSET_MAX) * 0.16, -0.80, 0.00);
-            state.draftLayout.anchors[pose.key].cubeOffsetY = Number(nextCubeOffsetY.toFixed(3));
+            state.draftLayout.anchors[key].cubeOffsetY = Number(nextCubeOffsetY.toFixed(3));
         }
     }
 

@@ -24,6 +24,8 @@ import { HttpDeviceGrantClient } from './device-grant-client';
 import { resolveWindowsDeviceId } from './device-identity';
 import { MascotStore } from './mascot-store';
 import {
+    applyMascotCubeOffsetToFrame,
+    clampMascotCubeOffset,
     computeMascotBounds,
     computeMascotEdgePeekBounds,
     computeMascotMenuSide,
@@ -560,15 +562,11 @@ export class DesktopApplication {
         }
     }
     private effectiveWidgetBounds(): Rect {
-        return {
-            x: Math.round(this.widgetFrame.x + this.mascotCubeOffset.dx),
-            y: Math.round(this.widgetFrame.y + this.mascotCubeOffset.dy),
-            width: this.widgetFrame.width,
-            height: this.widgetFrame.height,
-        };
+        const workArea = screen.getDisplayMatching(this.widgetFrame).workArea;
+        return applyMascotCubeOffsetToFrame(this.widgetFrame, this.mascotCubeOffset, workArea);
     }
     private applyMascotCubeOffset(offset: { dx: number; dy: number }): void {
-        this.mascotCubeOffset = { dx: Math.round(offset.dx), dy: Math.round(offset.dy) };
+        this.mascotCubeOffset = clampMascotCubeOffset(offset);
         if (!this.widget || this.widget.isDestroyed() || !this.widget.isVisible()) return;
         this.widget.setBounds(this.effectiveWidgetBounds(), false);
     }

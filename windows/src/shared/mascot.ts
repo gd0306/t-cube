@@ -4,6 +4,7 @@ export const MASCOT_POSES = [
     'stand_idle',
     'stand_blink',
     'run_right',
+    'dribble',
     'dance_a',
     'dance_b',
     'cradle_up',
@@ -15,6 +16,26 @@ export const MASCOT_POSES = [
 ] as const;
 
 export type MascotPose = typeof MASCOT_POSES[number];
+
+export const MASCOT_ANIMATION_NAMES = [
+    'stand_idle',
+    'chase_run',
+    'dribble',
+    'dance',
+    'toss',
+    'head_balance',
+    'poke_giggle',
+    'sleepy',
+    'peek_edge',
+] as const;
+
+export type MascotAnimationName = typeof MASCOT_ANIMATION_NAMES[number];
+
+export interface MascotAnimationClip {
+    fps: number;
+    loop: boolean;
+    frames: string[];
+}
 
 export interface MascotAnchorOffset {
     cubeOffsetX?: number;
@@ -39,14 +60,14 @@ export const DEFAULT_MASCOT_LAYOUT: Readonly<MascotLayout> = {
     overlapRatio: 0.18,
 };
 
-export const MASCOT_BASE_WIDTH = 268;
-export const MASCOT_BASE_HEIGHT = 160;
+export const MASCOT_BASE_WIDTH = 460;
+export const MASCOT_BASE_HEIGHT = 208;
 export const MASCOT_EDGE_PEEK_WIDTH = 92;
 export const MASCOT_EDGE_PEEK_HEIGHT = 112;
-export const MASCOT_MIN_OFFSET_DY = -48;
-export const MASCOT_MAX_OFFSET_DY = 28;
-export const MASCOT_MIN_OFFSET_DX = -16;
-export const MASCOT_MAX_OFFSET_DX = 16;
+export const MASCOT_MIN_OFFSET_DY = -54;
+export const MASCOT_MAX_OFFSET_DY = 112;
+export const MASCOT_MIN_OFFSET_DX = -76;
+export const MASCOT_MAX_OFFSET_DX = 76;
 export const MASCOT_SLEEPY_TIMEOUT_MS = 75_000;
 export const MASCOT_AUTO_PLAY_MIN_MS = 18_000;
 export const MASCOT_AUTO_PLAY_MAX_MS = 32_000;
@@ -55,6 +76,7 @@ export const MASCOT_BLINK_MAX_MS = 4_800;
 export const MASCOT_STROLL_MIN_MS = 12_000;
 export const MASCOT_STROLL_MAX_MS = 22_000;
 export const MASCOT_DANCE_DURATION_MS = 6_500;
+export const MASCOT_DRIBBLE_DURATION_MS = 6_200;
 export const MASCOT_CHASE_THRESHOLD_PX = 36;
 export const MASCOT_CHASE_SURPRISE_MS = 220;
 export const MASCOT_CHASE_SPEED_PX_PER_SEC = 400;
@@ -71,6 +93,7 @@ export interface MascotPack {
     updatedAt?: string;
     layout: MascotLayout;
     poses: Partial<Record<MascotPose, string>>;
+    animations?: Partial<Record<MascotAnimationName, MascotAnimationClip>>;
 }
 
 export interface MascotSnapshot {
@@ -88,7 +111,15 @@ export interface MascotSyncResult {
     error: string | null;
 }
 
-export type MascotQuickAction = 'dance' | 'toss' | 'head_balance' | 'poke_giggle' | 'sleep_toggle';
+export type MascotQuickAction =
+    | 'dribble'
+    | 'dance'
+    | 'toss'
+    | 'head_balance'
+    | 'poke'
+    | 'toggle_sleep'
+    | 'poke_giggle'
+    | 'sleep_toggle';
 
 export type MascotInteractionEvent =
     | { type: 'cube-spin'; dx: number; dy: number; timestamp: number }
@@ -129,6 +160,10 @@ export interface MascotBridge {
 
 export function isMascotPose(value: unknown): value is MascotPose {
     return typeof value === 'string' && (MASCOT_POSES as readonly string[]).includes(value);
+}
+
+export function isMascotAnimationName(value: unknown): value is MascotAnimationName {
+    return typeof value === 'string' && (MASCOT_ANIMATION_NAMES as readonly string[]).includes(value);
 }
 
 export function clamp(value: number, min: number, max: number): number {
@@ -185,6 +220,28 @@ export function clampMascotCubeOffset(request: MascotCubeOffsetRequest): { dx: n
     };
 }
 
+export function applyMascotCubeOffsetToFrame(
+    widgetFrame: Rect,
+    offset: MascotCubeOffsetRequest,
+    workArea?: Rect,
+): Rect {
+    const clamped = clampMascotCubeOffset(offset);
+    let x = Math.round(widgetFrame.x + clamped.dx);
+    let y = Math.round(widgetFrame.y + clamped.dy);
+    if (workArea) {
+        const maxX = Math.max(workArea.x, workArea.x + workArea.width - widgetFrame.width);
+        const maxY = Math.max(workArea.y, workArea.y + workArea.height - widgetFrame.height);
+        x = Math.round(clamp(x, workArea.x, maxX));
+        y = Math.round(clamp(y, workArea.y, maxY));
+    }
+    return {
+        x,
+        y,
+        width: widgetFrame.width,
+        height: widgetFrame.height,
+    };
+}
+
 export function formatMascotVersion(version?: string | number | null): string {
     if (version === undefined || version === null) return '';
     const trimmed = String(version).trim();
@@ -196,6 +253,7 @@ const POSE_FALLBACKS: Record<MascotPose, readonly MascotPose[]> = {
     stand_idle: ['hold_idle', 'cradle_up'],
     stand_blink: ['sleepy', 'stand_idle', 'hold_idle', 'cradle_up'],
     run_right: ['stand_idle', 'hold_idle', 'cradle_up'],
+    dribble: ['hold_happy', 'cradle_up', 'stand_idle'],
     dance_a: ['hold_happy', 'cradle_up', 'stand_idle'],
     dance_b: ['head_balance', 'hold_happy', 'cradle_up', 'stand_idle'],
     cradle_up: ['hold_idle', 'stand_idle'],
@@ -217,6 +275,173 @@ export function resolveMascotPoseUrl(pack: MascotPack | null | undefined, pose: 
         if (pack.poses[candidate]) return pack.poses[candidate]!;
     }
     return null;
+}
+
+function sampleClipFrame(clip: MascotAnimationClip, elapsedMs: number, reducedMotion: boolean): string {
+    if (reducedMotion || clip.frames.length <= 1) return clip.frames[0];
+    const fps = clamp(clip.fps, 1, 24);
+    const rawIndex = Math.floor((Math.max(0, elapsedMs) / 1000) * fps);
+    const index = clip.loop
+        ? rawIndex % clip.frames.length
+        : Math.min(clip.frames.length - 1, rawIndex);
+    return clip.frames[index] ?? clip.frames[0];
+}
+
+function sampleDribbleFrame(clip: MascotAnimationClip, actionElapsedMs: number, reducedMotion: boolean): string {
+    const count = clip.frames.length;
+    if (reducedMotion || count <= 1) return clip.frames[0];
+    const t = Math.max(0, actionElapsedMs);
+    if (t < 450) return clip.frames[0];
+
+    let phase = 0;
+    if (t < 3200) {
+        phase = ((t - 450) / 550) % 1;
+    } else if (t < 3700) {
+        const u = (t - 3200) / 500;
+        const idx = count >= 4 ? (u < 0.35 ? 1 : u < 0.7 ? 2 : 3) : Math.min(count - 1, Math.floor(u * count));
+        return clip.frames[idx] ?? clip.frames[0];
+    } else if (t < 5500) {
+        phase = ((t - 3700) / 600) % 1;
+    } else {
+        return clip.frames[count - 1] ?? clip.frames[0];
+    }
+
+    if (count === 4) {
+        // Phase-lock slap-down (Frames 1 & 2) to cube dropping to +98 and lift (Frames 3 & 0) to rebound toward +34.
+        const idx = phase < 0.2 ? 0 : phase < 0.45 ? 1 : phase < 0.7 ? 2 : 3;
+        return clip.frames[idx];
+    }
+    const idx = Math.floor(phase * count) % count;
+    return clip.frames[idx] ?? clip.frames[0];
+}
+
+function sampleTossFrame(clip: MascotAnimationClip, actionElapsedMs: number, reducedMotion: boolean): string {
+    const count = clip.frames.length;
+    if (reducedMotion || count <= 1) return clip.frames[0];
+    const t = Math.max(0, actionElapsedMs);
+    if (count >= 4) {
+        if (t < 180) return clip.frames[0]; // crouch wind-up
+        if (t < 500) return clip.frames[1]; // launch rise
+        if (t < 900) return clip.frames[2]; // skyward launch apex
+        return clip.frames[3]; // happy catch
+    }
+    return sampleClipFrame(clip, t, reducedMotion);
+}
+
+/**
+ * Resolves the active 2D sprite data URL for a state-machine frame, preferring multi-frame
+ * animation clips when present and gracefully falling back to legacy single-frame poses.
+ */
+export function resolveMascotSpriteUrl(
+    pack: MascotPack | null | undefined,
+    frame: Pick<MascotFrameOutput, 'mode' | 'pose' | 'actionElapsedMs'>,
+    clockElapsedMs: number,
+    reducedMotion = false,
+): string | null {
+    if (!pack) return null;
+    const animations = pack.animations;
+    if (!animations) {
+        return resolveMascotPoseUrl(pack, frame.pose);
+    }
+
+    const pickClip = (name: MascotAnimationName): MascotAnimationClip | null => {
+        const clip = animations[name];
+        return clip && clip.frames.length > 0 ? clip : null;
+    };
+
+    switch (frame.mode) {
+        case 'stand':
+        case 'cradle': {
+            const clip = pickClip('stand_idle');
+            if (clip) return sampleClipFrame(clip, clockElapsedMs, reducedMotion);
+            break;
+        }
+        case 'chase': {
+            if (frame.pose === 'run_right') {
+                const clip = pickClip('chase_run');
+                if (clip) return sampleClipFrame(clip, frame.actionElapsedMs, reducedMotion);
+            } else if (frame.pose === 'hold_happy') {
+                const clip = pickClip('poke_giggle');
+                if (clip) return sampleClipFrame(clip, frame.actionElapsedMs, reducedMotion);
+            } else {
+                const clip = pickClip('stand_idle');
+                if (clip) return clip.frames[0];
+            }
+            break;
+        }
+        case 'stroll': {
+            if (frame.pose === 'run_right') {
+                const clip = pickClip('chase_run');
+                if (clip) return sampleClipFrame(clip, frame.actionElapsedMs, reducedMotion);
+            } else {
+                const clip = pickClip('stand_idle');
+                if (clip) return sampleClipFrame(clip, clockElapsedMs, reducedMotion);
+            }
+            break;
+        }
+        case 'dribble': {
+            if (frame.pose === 'hold_happy') {
+                const cheer = pickClip('poke_giggle');
+                if (cheer) return sampleClipFrame(cheer, Math.max(0, frame.actionElapsedMs - 5500), reducedMotion);
+            }
+            const clip = pickClip('dribble');
+            if (clip) return sampleDribbleFrame(clip, frame.actionElapsedMs, reducedMotion);
+            break;
+        }
+        case 'dance': {
+            if (frame.pose === 'hold_happy') {
+                const cheer = pickClip('poke_giggle');
+                if (cheer) return sampleClipFrame(cheer, frame.actionElapsedMs, reducedMotion);
+            }
+            const clip = pickClip('dance');
+            if (clip) return sampleClipFrame(clip, frame.actionElapsedMs, reducedMotion);
+            break;
+        }
+        case 'toss': {
+            const clip = pickClip('toss');
+            if (clip) return sampleTossFrame(clip, frame.actionElapsedMs, reducedMotion);
+            break;
+        }
+        case 'head_balance': {
+            if (frame.pose === 'hold_happy') {
+                const cheer = pickClip('poke_giggle');
+                if (cheer) return sampleClipFrame(cheer, frame.actionElapsedMs, reducedMotion);
+            }
+            const clip = pickClip('head_balance');
+            if (clip) return sampleClipFrame(clip, frame.actionElapsedMs, reducedMotion);
+            break;
+        }
+        case 'poke_giggle':
+        case 'spin_react':
+        case 'voice_cheer': {
+            const clip = pickClip('poke_giggle');
+            if (clip) return sampleClipFrame(clip, frame.actionElapsedMs, reducedMotion);
+            break;
+        }
+        case 'sleepy': {
+            const clip = pickClip('sleepy');
+            if (clip) return sampleClipFrame(clip, frame.actionElapsedMs, reducedMotion);
+            break;
+        }
+        case 'edge_peek':
+        case 'peek': {
+            const clip = pickClip('peek_edge');
+            if (clip) return sampleClipFrame(clip, frame.actionElapsedMs, reducedMotion);
+            break;
+        }
+        case 'voice_listen': {
+            const clip = pickClip('toss');
+            if (clip && clip.frames.length >= 2) return clip.frames[1];
+            break;
+        }
+        case 'drag': {
+            const clip = pickClip('stand_idle');
+            if (clip) return clip.frames[0];
+            break;
+        }
+    }
+
+    return resolveMascotPoseUrl(pack, frame.pose);
 }
 
 /**
@@ -258,7 +483,8 @@ export function computeMascotMenuSide(mascotBounds: Rect, workArea: Rect): 'left
     const centerX = mascotBounds.x + mascotBounds.width / 2;
     const spaceRight = workArea.x + workArea.width - centerX;
     const spaceLeft = centerX - workArea.x;
-    return spaceRight < 180 && spaceLeft > spaceRight ? 'left' : 'right';
+    const threshold = Math.max(240, Math.round(mascotBounds.width * 0.56));
+    return spaceRight < threshold && spaceLeft > spaceRight ? 'left' : 'right';
 }
 
 /**
@@ -506,11 +732,19 @@ export class MascotChaseController {
     }
 }
 
-export type MascotParticleKind = 'heart' | 'sparkle' | 'zzz' | 'note' | 'note2' | 'wake' | 'dust';
+export type MascotParticleKind =
+    | 'heart'
+    | 'sparkle'
+    | 'zzz'
+    | 'note'
+    | 'note2'
+    | 'wake'
+    | 'dust'
+    | 'basketball';
 
 export interface MascotParticleSpec {
     kind: MascotParticleKind;
-    symbol: '♥' | '✦' | 'Zzz' | '♪' | '♫' | '!' | '💨';
+    symbol: '♥' | '✦' | 'Zzz' | '♪' | '♫' | '!' | '💨' | '🏀';
     offsetX: number;
     offsetY: number;
 }
@@ -518,6 +752,7 @@ export interface MascotParticleSpec {
 export type MascotMode =
     | 'stand'
     | 'stroll'
+    | 'dribble'
     | 'dance'
     | 'chase'
     | 'edge_peek'
@@ -535,6 +770,8 @@ export type MascotMode =
 export interface MascotFrameOutput {
     mode: MascotMode;
     pose: MascotPose;
+    actionElapsedMs: number;
+    facingDir: -1 | 1;
     translateX: number;
     translateY: number;
     rotateDeg: number;
@@ -586,6 +823,12 @@ export class MascotStateMachine {
     private danceParticleTimerMs = 0;
     private danceFinaleEmitted = false;
     private dancePhase3Emitted = false;
+
+    // Dribble state
+    private dribbleRightBounceIndex = -1;
+    private dribbleLeftBounceIndex = -1;
+    private dribbleCrossoverEmitted = false;
+    private dribbleFinaleEmitted = false;
 
     // Chase state
     private chaseDir: -1 | 1 = 1;
@@ -660,6 +903,7 @@ export class MascotStateMachine {
             note2: '♫',
             wake: '!',
             dust: '💨',
+            basketball: '🏀',
         };
         this.pendingParticles.push({ kind, symbol: symbolMap[kind], offsetX, offsetY });
     }
@@ -744,7 +988,11 @@ export class MascotStateMachine {
 
         if (
             this.env.reducedMotion &&
-            (this.mode === 'toss' || this.mode === 'head_balance' || this.mode === 'dance' || this.mode === 'stroll')
+            (this.mode === 'toss' ||
+                this.mode === 'head_balance' ||
+                this.mode === 'dance' ||
+                this.mode === 'dribble' ||
+                this.mode === 'stroll')
         ) {
             this.enterMode('stand');
         }
@@ -801,6 +1049,21 @@ export class MascotStateMachine {
         this.emitParticle('note', -16, -24);
     }
 
+    startDribble(force = false): void {
+        if (this.env.reducedMotion || this.dragging || this.edgePeekEdge) return;
+        if (!force && this.env.hovered) return;
+        this.wakeFromSleep();
+        this.idleElapsedMs = 0;
+        this.nextStrollMs = this.rollStrollDelay();
+        this.dribbleRightBounceIndex = -1;
+        this.dribbleLeftBounceIndex = -1;
+        this.dribbleCrossoverEmitted = false;
+        this.dribbleFinaleEmitted = false;
+        this.enterMode('dribble');
+        this.modeElapsedMs = 0;
+        this.emitParticle('basketball', 28, -18);
+    }
+
     startStroll(dir?: -1 | 1): void {
         if (this.env.reducedMotion || this.env.hovered || this.dragging || this.edgePeekEdge) return;
         this.wakeFromSleep();
@@ -835,6 +1098,9 @@ export class MascotStateMachine {
     triggerAction(action: MascotQuickAction): void {
         if (this.edgePeekEdge || this.dragging || this.mode === 'chase') return;
         switch (action) {
+            case 'dribble':
+                this.startDribble(true);
+                break;
             case 'dance':
                 this.startDance(true);
                 break;
@@ -844,9 +1110,11 @@ export class MascotStateMachine {
             case 'head_balance':
                 this.startHeadBalance(undefined, true);
                 break;
+            case 'poke':
             case 'poke_giggle':
                 this.startPokeGiggle();
                 break;
+            case 'toggle_sleep':
             case 'sleep_toggle':
                 if (this.mode === 'sleepy') {
                     this.wakeFromSleep();
@@ -976,11 +1244,13 @@ export class MascotStateMachine {
                     break;
                 }
                 const roll = this.random();
-                if (roll < 0.36) {
+                if (roll < 0.30) {
                     this.startPokeGiggle();
-                } else if (roll < 0.58) {
+                } else if (roll < 0.52) {
+                    this.startDribble();
+                } else if (roll < 0.70) {
                     this.startDance();
-                } else if (roll < 0.80) {
+                } else if (roll < 0.85) {
                     this.startToss(38);
                 } else {
                     this.startHeadBalance();
@@ -1019,11 +1289,12 @@ export class MascotStateMachine {
                 this.nextAutoPlayMs -= clampedDt;
                 this.nextStrollMs -= clampedDt;
                 if (this.nextAutoPlayMs <= 0) {
-                    const order = ['toss', 'head_balance', 'dance'] as const;
+                    const order = ['toss', 'dribble', 'head_balance', 'dance'] as const;
                     const kind = order[this.autoPlayIndex % order.length];
                     this.autoPlayIndex++;
                     this.nextAutoPlayMs = this.rollAutoPlayDelay();
                     if (kind === 'toss') this.startToss(30);
+                    else if (kind === 'dribble') this.startDribble();
                     else if (kind === 'head_balance') this.startHeadBalance();
                     else this.startDance();
                 } else if (this.nextStrollMs <= 0) {
@@ -1033,6 +1304,7 @@ export class MascotStateMachine {
         }
 
         let pose: MascotPose = 'stand_idle';
+        let facingDir: -1 | 1 = 1;
         let translateX = 0;
         let translateY = 0;
         let rotateDeg = 0;
@@ -1071,6 +1343,7 @@ export class MascotStateMachine {
 
                 if (t < walkOutEnd) {
                     pose = 'run_right';
+                    facingDir = this.strollDir;
                     const u = clamp(t / Math.max(1, walkOutEnd), 0, 1);
                     const hopPhase = (t / 120) * Math.PI;
                     translateX = this.strollDir * 14 * u;
@@ -1084,11 +1357,13 @@ export class MascotStateMachine {
                 } else if (t < pauseEnd) {
                     const pt = t - walkOutEnd;
                     pose = pt >= 130 && pt <= 270 ? 'stand_blink' : 'stand_idle';
+                    facingDir = this.strollDir;
                     translateX = this.strollDir * 14;
                     scaleX = this.strollDir;
                     rotateDeg = this.strollDir * 3;
                 } else if (t < walkBackEnd) {
                     pose = 'run_right';
+                    facingDir = -this.strollDir as -1 | 1;
                     const u = clamp((t - pauseEnd) / Math.max(1, this.strollWalkMs), 0, 1);
                     const hopPhase = ((t - pauseEnd) / 120) * Math.PI;
                     translateX = this.strollDir * 14 * (1 - u);
@@ -1102,8 +1377,113 @@ export class MascotStateMachine {
                 } else if (t < settleEnd) {
                     const st = t - walkBackEnd;
                     pose = st >= 40 && st <= 180 ? 'stand_blink' : 'stand_idle';
+                    facingDir = 1;
                     translateX = 0;
                     scaleX = 1;
+                } else {
+                    this.enterMode(this.restMode());
+                }
+                break;
+            }
+            case 'dribble': {
+                const t = this.modeElapsedMs;
+                const phase1End = 450;
+                const phase2End = 3200;
+                const phase3End = 3700;
+                const phase4End = 5500;
+                const phase5End = MASCOT_DRIBBLE_DURATION_MS;
+
+                if (t < phase1End) {
+                    // Phase 1 (0-450ms): pull cube smoothly down to Lulu's right-hand dribble zone (dx: +48, dy: +60)
+                    pose = 'dribble';
+                    facingDir = 1;
+                    const u = clamp(t / phase1End, 0, 1);
+                    const ease = u * u * (3 - 2 * u);
+                    cubeOffsetX = Math.round(48 * ease);
+                    cubeOffsetY = Math.round(60 * ease);
+                    translateY = 3 * ease;
+                    rotateDeg = 3.5 * ease;
+                    scaleX = 1 + 0.03 * Math.sin(u * Math.PI);
+                    scaleY = 1 - 0.03 * Math.sin(u * Math.PI);
+                } else if (t < phase2End) {
+                    // Phase 2 (450-3200ms): 5 rhythmic right-hand dribbles (dx: +48, dy: +34..+98 at ~1.82 Hz)
+                    pose = 'dribble';
+                    facingDir = 1;
+                    const cycle = (t - phase1End) / 550;
+                    const bounceIndex = Math.floor(cycle);
+                    const phase = cycle % 1;
+                    const drop = 1 - Math.pow(Math.abs(Math.cos(phase * Math.PI)), 0.55);
+                    cubeOffsetX = 48;
+                    cubeOffsetY = Math.round(34 + 64 * drop);
+                    const slap = Math.sin(phase * Math.PI);
+                    translateY = 2.5 * slap;
+                    rotateDeg = 3 + 3.5 * slap;
+                    scaleX = 1 + 0.035 * slap;
+                    scaleY = 1 - 0.035 * slap;
+                    if (bounceIndex !== this.dribbleRightBounceIndex) {
+                        this.dribbleRightBounceIndex = bounceIndex;
+                        if (bounceIndex === 1 || bounceIndex === 3) {
+                            this.emitParticle('basketball', 34, -14);
+                        }
+                    }
+                } else if (t < phase3End) {
+                    // Phase 3 (3200-3700ms): slick crossover bounce from right (+48) to left (-48), flipping facingDir = -1
+                    pose = 'dribble';
+                    facingDir = -1;
+                    const u = clamp((t - phase2End) / (phase3End - phase2End), 0, 1);
+                    const arc = Math.sin(u * Math.PI);
+                    cubeOffsetX = Math.round(48 - 96 * u);
+                    cubeOffsetY = Math.round(34 + 64 * arc);
+                    translateX = -4 * arc;
+                    translateY = 3.5 * arc;
+                    rotateDeg = -5 * arc;
+                    scaleX = -(1 + 0.04 * arc);
+                    scaleY = 1 - 0.04 * arc;
+                    if (!this.dribbleCrossoverEmitted) {
+                        this.dribbleCrossoverEmitted = true;
+                        this.emitParticle('sparkle', 0, -24);
+                        this.emitParticle('basketball', -24, -16);
+                    }
+                } else if (t < phase4End) {
+                    // Phase 4 (3700-5500ms): 3 dribbles on the left side (dx: -48, dy: +34..+98), facingDir = -1
+                    pose = 'dribble';
+                    facingDir = -1;
+                    const cycle = (t - phase3End) / 600;
+                    const bounceIndex = Math.floor(cycle);
+                    const phase = cycle % 1;
+                    const drop = 1 - Math.pow(Math.abs(Math.cos(phase * Math.PI)), 0.55);
+                    cubeOffsetX = -48;
+                    cubeOffsetY = Math.round(34 + 64 * drop);
+                    const slap = Math.sin(phase * Math.PI);
+                    translateY = 2.5 * slap;
+                    rotateDeg = -(3 + 3.5 * slap);
+                    scaleX = -(1 + 0.035 * slap);
+                    scaleY = 1 - 0.035 * slap;
+                    if (bounceIndex !== this.dribbleLeftBounceIndex) {
+                        this.dribbleLeftBounceIndex = bounceIndex;
+                        if (bounceIndex === 1) {
+                            this.emitParticle('basketball', -34, -14);
+                        }
+                    }
+                } else if (t < phase5End) {
+                    // Phase 5 (5500-6200ms): celebratory pop-toss returning cube smoothly back to (0, 0) with happy giggle
+                    pose = 'hold_happy';
+                    facingDir = 1;
+                    blush = true;
+                    const u = clamp((t - phase4End) / (phase5End - phase4End), 0, 1);
+                    const inv = 1 - u;
+                    cubeOffsetX = Math.round(-48 * inv * inv);
+                    cubeOffsetY = Math.round(34 * inv * inv - 34 * Math.sin(u * Math.PI));
+                    const hop = Math.sin(u * Math.PI * 2) * (1 - u * 0.65);
+                    translateY = -Math.abs(hop) * 6;
+                    scaleX = 1 + 0.06 * hop;
+                    scaleY = 1 - 0.05 * hop;
+                    rotateDeg = Math.sin(u * Math.PI) * 4 * inv;
+                    if (!this.dribbleFinaleEmitted) {
+                        this.dribbleFinaleEmitted = true;
+                        this.emitParticle('sparkle', -18, -24);
+                        this.emitParticle('heart', 18, -28);
+                    }
                 } else {
                     this.enterMode(this.restMode());
                 }
@@ -1205,6 +1585,7 @@ export class MascotStateMachine {
             case 'chase': {
                 if (this.chasePhase === 'surprised') {
                     pose = 'stand_idle';
+                    facingDir = this.chaseDir;
                     const u = clamp(this.modeElapsedMs / MASCOT_CHASE_SURPRISE_MS, 0, 1);
                     const hop = Math.sin(u * Math.PI);
                     translateY = -8 * hop;
@@ -1213,6 +1594,7 @@ export class MascotStateMachine {
                     rotateDeg = -this.chaseDir * 5 * hop;
                 } else if (this.chasePhase === 'running') {
                     pose = 'run_right';
+                    facingDir = this.chaseDir;
                     const stepPhase = (this.modeElapsedMs / 115) * Math.PI;
                     scaleX = this.chaseDir;
                     scaleY = 1 + Math.sin(stepPhase * 2) * 0.04;
@@ -1235,12 +1617,14 @@ export class MascotStateMachine {
                     pose = 'hold_happy';
                     blush = true;
                     if (t < 220) {
+                        facingDir = this.chaseDir;
                         const u = t / 220;
                         rotateDeg = -this.chaseDir * 10 * (1 - u);
                         scaleX = this.chaseDir * (1 + 0.09 * (1 - u));
                         scaleY = 1 - 0.09 * (1 - u);
                         translateY = 4 * (1 - u);
                     } else if (t < 720) {
+                        facingDir = 1;
                         const u = (t - 220) / 500;
                         const hop = Math.sin(u * Math.PI * 2) * (1 - u);
                         translateY = -Math.abs(hop) * 6;
@@ -1256,6 +1640,7 @@ export class MascotStateMachine {
                 const blinking = this.advanceBlink(clampedDt);
                 pose = blinking ? 'stand_blink' : 'peek_edge';
                 const isLeft = this.edgePeekEdge !== 'right';
+                facingDir = isLeft ? 1 : -1;
                 const sway = !this.env.reducedMotion ? Math.sin((this.breathingElapsedMs / 2600) * Math.PI * 2) * 1.6 : 0;
                 scaleX = isLeft ? 1 : -1;
                 scaleY = 1;
@@ -1513,6 +1898,8 @@ export class MascotStateMachine {
         return {
             mode: this.mode,
             pose,
+            actionElapsedMs: this.modeElapsedMs,
+            facingDir,
             translateX,
             translateY,
             rotateDeg,

@@ -3,6 +3,12 @@ import { isCollectibleThemeId } from '../core/collectible-catalog';
 import { normalizeConfiguration } from '../core/configuration';
 import { FACES } from '../shared/contracts';
 import type { CollectibleThemeId, Configuration, Face, Hit, Placement, TargetRequest } from '../shared/contracts';
+import {
+    MASCOT_MAX_OFFSET_DX,
+    MASCOT_MAX_OFFSET_DY,
+    MASCOT_MIN_OFFSET_DX,
+    MASCOT_MIN_OFFSET_DY,
+} from '../shared/mascot';
 import type { LauncherHost } from './application';
 import type { InstalledApplications } from './applications';
 
@@ -197,8 +203,23 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
     });
     handle(CHANNELS.setMascotCubeOffset, ['mascot'], value => {
         const request = record(value);
-        if (typeof request.dy !== 'number' || !Number.isFinite(request.dy) || request.dy < -48 || request.dy > 28) invalid();
-        if (request.dx !== undefined && (typeof request.dx !== 'number' || !Number.isFinite(request.dx) || request.dx < -16 || request.dx > 16)) invalid();
+        if (
+            typeof request.dy !== 'number' ||
+            !Number.isFinite(request.dy) ||
+            request.dy < MASCOT_MIN_OFFSET_DY ||
+            request.dy > MASCOT_MAX_OFFSET_DY
+        ) {
+            invalid();
+        }
+        if (
+            request.dx !== undefined &&
+            (typeof request.dx !== 'number' ||
+                !Number.isFinite(request.dx) ||
+                request.dx < MASCOT_MIN_OFFSET_DX ||
+                request.dx > MASCOT_MAX_OFFSET_DX)
+        ) {
+            invalid();
+        }
         return host.setMascotCubeOffset({ dy: request.dy as number, ...(request.dx !== undefined ? { dx: request.dx as number } : {}) });
     });
     handle(CHANNELS.notifyMascotCubeSpin, ['widget'], value => {

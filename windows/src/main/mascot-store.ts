@@ -3,9 +3,13 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DEFAULT_MANAGE_BASE_URL } from './device-grant-client';
 import {
+    clamp,
+    MASCOT_ANIMATION_NAMES,
     MASCOT_POSES,
     normalizeMascotLayout,
     type MascotAnchorOffset,
+    type MascotAnimationClip,
+    type MascotAnimationName,
     type MascotLayout,
     type MascotPack,
     type MascotPose,
@@ -16,7 +20,8 @@ import {
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
 const IMAGE_DATA_URL_RE = /^data:image\/(png|webp|jpeg|jpg);base64,([A-Za-z0-9+/=\s]+)$/i;
 const RAW_BASE64_RE = /^[A-Za-z0-9+/=\s]{16,}$/;
-const MAX_PACK_BYTES = 16 * 1024 * 1024;
+const MAX_PACK_BYTES = 4 * 1024 * 1024;
+const MAX_ANIMATION_FRAMES = 24;
 
 export interface MascotFetchLike {
     (input: string, init?: RequestInit): Promise<Response>;
@@ -136,7 +141,10 @@ function normalizePoseImage(raw: unknown): string | null {
     return null;
 }
 
-function extractPoses(rawPack: Record<string, unknown>): Partial<Record<MascotPose, string>> {
+function extractPoses(rawPack: Record<string, unknown>): {
+    poses: Partial<Record<MascotPose, string>>;
+    totalBytes: number;
+} {
     const rawPoses =
         (rawPack.assets && typeof rawPack.assets === 'object' && !Array.isArray(rawPack.assets)
             ? (rawPack.assets as Record<string, unknown>)
@@ -170,7 +178,64 @@ function extractPoses(rawPack: Record<string, unknown>): Partial<Record<MascotPo
     if (Object.keys(poses).length === 0) {
         throw new Error('玩偶资源包未包含任何有效姿态图像。');
     }
-    return poses;
+    return { poses, totalBytes };
+}
+
+function extractAnimations(
+    rawPack: Record<string, unknown>,
+    initialBytes: number,
+): Partial<Record<MascotAnimationName, MascotAnimationClip>> | undefined {
+    const rawAnimations = rawPack.animations;
+    if (rawAnimations === undefined || rawAnimations === null) return undefined;
+    if (typeof rawAnimations !== 'object' || Array.isArray(rawAnimations)) {
+        throw new Error('玩偶动画数据格式无效。');
+    }
+
+    const record = rawAnimations as Record<string, unknown>;
+    const animations: Partial<Record<MascotAnimationName, MascotAnimationClip>> = {};
+    let totalBytes = initialBytes;
+
+    for (const name of MASCOT_ANIMATION_NAMES) {
+        if (!(name in record) || record[name] === undefined || record[name] === null) continue;
+        const entry = record[name];
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+            throw new Error(`玩偶动画「${name}」结构无效。`);
+        }
+        const clipObj = entry as Record<string, unknown>;
+        if (!Array.isArray(clipObj.frames) || clipObj.frames.length === 0) {
+            throw new Error(`玩偶动画「${name}」缺少有效帧列表。`);
+        }
+        if (clipObj.frames.length > MAX_ANIMATION_FRAMES) {
+            throw new Error(`玩偶动画「${name}」帧数超过上限（最多 ${MAX_ANIMATION_FRAMES} 帧）。`);
+        }
+        if (clipObj.fps !== undefined && (typeof clipObj.fps !== 'number' || !Number.isFinite(clipObj.fps))) {
+            throw new Error(`玩偶动画「${name}」帧率配置无效。`);
+        }
+        if (clipObj.loop !== undefined && typeof clipObj.loop !== 'boolean') {
+            throw new Error(`玩偶动画「${name}」循环配置无效。`);
+        }
+
+        const frames: string[] = [];
+        for (const rawFrame of clipObj.frames) {
+            const normalized = normalizePoseImage(rawFrame);
+            if (!normalized) {
+                throw new Error(`玩偶动画「${name}」包含不受支持的帧图像格式。`);
+            }
+            totalBytes += normalized.length;
+            if (totalBytes > MAX_PACK_BYTES) {
+                throw new Error('玩偶资源包体积超出安全上限。');
+            }
+            frames.push(normalized);
+        }
+
+        animations[name] = {
+            fps: clamp(typeof clipObj.fps === 'number' ? clipObj.fps : 6, 1, 24),
+            loop: clipObj.loop !== false,
+            frames,
+        };
+    }
+
+    return Object.keys(animations).length > 0 ? animations : undefined;
 }
 
 function extractAnchors(raw: unknown): Record<string, MascotAnchorOffset> | undefined {
@@ -240,6 +305,7 @@ function serializeCanonicalServerPack(
     layout: unknown,
     assets: unknown,
     pythonFloat: boolean,
+    animations?: unknown,
 ): string {
     const assetsJson = JSON.stringify(sortJsonValue(assets));
     const layoutJson = JSON.stringify(sortJsonValue(layout));
@@ -247,6 +313,10 @@ function serializeCanonicalServerPack(
         pythonFloat && Number.isInteger(defaultScale)
             ? defaultScale.toFixed(1)
             : JSON.stringify(defaultScale);
+    if (animations !== undefined) {
+        const animationsJson = JSON.stringify(sortJsonValue(animations));
+        return `{"animations":${animationsJson},"assets":${assetsJson},"defaultScale":${scaleToken},"layout":${layoutJson},"packId":${JSON.stringify(packId)},"version":${JSON.stringify(version)}}`;
+    }
     return `{"assets":${assetsJson},"defaultScale":${scaleToken},"layout":${layoutJson},"packId":${JSON.stringify(packId)},"version":${JSON.stringify(version)}}`;
 }
 
@@ -267,39 +337,62 @@ export function verifyMascotPackSha256(
         return true;
     }
 
-    // Match device_admin_server.py compute_mascot_pack_digest exact canonical schema:
-    // {"assets": ..., "defaultScale": float(default_scale), "layout": ..., "packId": ..., "version": ...}
+    // Match pack-mascot-2d.py & device_admin_server.py exact canonical schema:
+    // - Multi-frame packs (with non-empty animations): {"animations":..., "assets":..., "defaultScale":..., "layout":..., "packId":..., "version":...}
+    // - Legacy single-frame packs: {"assets":..., "defaultScale":..., "layout":..., "packId":..., "version":...}
+    // Tolerates both integer (1) and Python float (1.0) defaultScale encodings.
+    const canonicalPackId =
+        typeof rawPack.packId === 'string'
+            ? rawPack.packId
+            : typeof rawPack.id === 'string'
+                ? rawPack.id
+                : null;
+    const canonicalVersion =
+        typeof rawPack.version === 'string'
+            ? rawPack.version
+            : typeof rawPack.version === 'number'
+                ? String(rawPack.version)
+                : null;
+    const canonicalScale =
+        typeof rawPack.defaultScale === 'number' && Number.isFinite(rawPack.defaultScale)
+            ? rawPack.defaultScale
+            : rawPack.layout &&
+                typeof rawPack.layout === 'object' &&
+                !Array.isArray(rawPack.layout) &&
+                typeof (rawPack.layout as Record<string, unknown>).defaultScale === 'number' &&
+                Number.isFinite((rawPack.layout as Record<string, unknown>).defaultScale)
+                ? ((rawPack.layout as Record<string, unknown>).defaultScale as number)
+                : null;
     const rawAssets = rawPack.assets ?? rawPack.poses ?? rawPack.images;
+    const rawAnimations =
+        rawPack.animations &&
+        typeof rawPack.animations === 'object' &&
+        !Array.isArray(rawPack.animations) &&
+        Object.keys(rawPack.animations as Record<string, unknown>).length > 0
+            ? rawPack.animations
+            : undefined;
+
     if (
-        typeof rawPack.packId === 'string' &&
-        typeof rawPack.version === 'string' &&
-        typeof rawPack.defaultScale === 'number' &&
-        Number.isFinite(rawPack.defaultScale) &&
-        rawPack.layout !== undefined &&
+        canonicalPackId !== null &&
+        canonicalVersion !== null &&
+        canonicalScale !== null &&
         rawAssets &&
         typeof rawAssets === 'object'
     ) {
-        const pyCanonical = serializeCanonicalServerPack(
-            rawPack.packId,
-            rawPack.version,
-            rawPack.defaultScale,
-            rawPack.layout,
-            rawAssets,
-            true,
-        );
-        if (sha256Hex(pyCanonical) === expected || sha256Hex(escapeNonAscii(pyCanonical)) === expected) {
-            return true;
-        }
-        const jsCanonical = serializeCanonicalServerPack(
-            rawPack.packId,
-            rawPack.version,
-            rawPack.defaultScale,
-            rawPack.layout,
-            rawAssets,
-            false,
-        );
-        if (sha256Hex(jsCanonical) === expected || sha256Hex(escapeNonAscii(jsCanonical)) === expected) {
-            return true;
+        const canonicalLayout = rawPack.layout ?? {};
+        for (const pythonFloat of [false, true]) {
+            const canonical = serializeCanonicalServerPack(
+                canonicalPackId,
+                canonicalVersion,
+                canonicalScale,
+                canonicalLayout,
+                rawAssets,
+                pythonFloat,
+                rawAnimations,
+            );
+            if (sha256Hex(canonical) === expected || sha256Hex(escapeNonAscii(canonical)) === expected) {
+                return true;
+            }
         }
     }
 
@@ -382,7 +475,8 @@ function normalizePack(
             ? rawPack.displayName.trim()
             : id;
 
-    const poses = extractPoses(rawPack);
+    const { poses, totalBytes } = extractPoses(rawPack);
+    const animations = extractAnimations(rawPack, totalBytes);
     if (verifyDigest && !verifyMascotPackSha256(expectedSha256, rawPack, poses, rawPackJson)) {
         throw new Error('玩偶资源包校验失败（SHA-256 不匹配）。');
     }
@@ -419,6 +513,7 @@ function normalizePack(
         ...(updatedAt ? { updatedAt } : {}),
         layout: extractLayout(rawPack),
         poses,
+        ...(animations ? { animations } : {}),
     };
 }
 

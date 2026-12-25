@@ -15,6 +15,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from device_admin_server import (
+    MASCOT_ALLOWED_ANIMATIONS,
     MASCOT_OPTIONAL_POSES,
     MASCOT_REQUIRED_POSES,
     MAX_MASCOT_BODY_BYTES,
@@ -34,6 +35,11 @@ def make_png_data_url(extra_bytes: int = 16) -> str:
 def make_webp_data_url(extra_bytes: int = 16) -> str:
     raw = b"RIFF" + b"\x24\x00\x00\x00" + b"WEBP" + (b"\x00" * extra_bytes)
     return "data:image/webp;base64," + base64.b64encode(raw).decode("ascii")
+
+
+def make_jpeg_data_url(extra_bytes: int = 16) -> str:
+    raw = b"\xff\xd8\xff\xe0" + (b"\x00" * extra_bytes) + b"\xff\xd9"
+    return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
 
 
 def make_valid_assets(extra_bytes: int = 16, use_webp_for_sleepy: bool = True):
@@ -166,10 +172,10 @@ class MascotServerTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(err["error"], "asset_too_large")
 
-        # Large valid 11-pose pack (> 2.5 MiB and <= 3.5 MiB) accepted on POST /v1/admin/mascots
-        large_payload = self.sample_pack_payload(pack_id="large-pack", extra_bytes=200 * 1024)
+        # Large valid pack (> 2.5 MiB and <= 3.5 MiB) accepted on POST /v1/admin/mascots
+        large_payload = self.sample_pack_payload(pack_id="large-pack", extra_bytes=160 * 1024)
         for pose in MASCOT_OPTIONAL_POSES:
-            large_payload["assets"][pose] = make_png_data_url(extra_bytes=200 * 1024)
+            large_payload["assets"][pose] = make_png_data_url(extra_bytes=160 * 1024)
         self.assertGreater(len(json.dumps(large_payload).encode("utf-8")), 2_621_440)
         self.assertLessEqual(len(json.dumps(large_payload).encode("utf-8")), MAX_MASCOT_BODY_BYTES)
         status, created = self.request("POST", "/v1/admin/mascots", large_payload, self.admin_headers)
@@ -220,7 +226,7 @@ class MascotServerTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(err["error"], "asset_too_large")
 
-        # Valid 11-pose pack (6 required + 5 optional, mixing PNG and WEBP)
+        # Valid extended-pose pack (6 required + optional poses including dribble/dance/chase_run)
         payload = self.sample_pack_payload(pack_id="lively-fox", extra_bytes=24)
         stand_idle_url = make_png_data_url(extra_bytes=48)
         payload["assets"]["stand_idle"] = stand_idle_url
@@ -228,6 +234,9 @@ class MascotServerTests(unittest.TestCase):
         payload["assets"]["run_right"] = make_webp_data_url(extra_bytes=32)
         payload["assets"]["dance_a"] = make_png_data_url(extra_bytes=32)
         payload["assets"]["dance_b"] = make_webp_data_url(extra_bytes=32)
+        payload["assets"]["dribble"] = make_webp_data_url(extra_bytes=32)
+        payload["assets"]["dance"] = make_webp_data_url(extra_bytes=32)
+        payload["assets"]["chase_run"] = make_webp_data_url(extra_bytes=32)
         payload["layout"] = {
             "mascotWidthRatio": 0.78,
             "offsetX": -6,
@@ -576,6 +585,258 @@ class MascotServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(listing["packs"], [])
         self.assertEqual(listing["assignments"], [])
+
+    def test_multiframe_animations_upload_digest_layout_and_client_sync(self) -> None:
+        animations = {
+            "stand_idle": {
+                "fps": 3.5,
+                "loop": True,
+                "frames": [make_webp_data_url(20), make_webp_data_url(24), make_png_data_url(18)],
+            },
+            "chase_run": {
+                "fps": 9,
+                "loop": True,
+                "frames": [make_webp_data_url(22), make_webp_data_url(26), make_webp_data_url(28), make_webp_data_url(26)],
+            },
+            "dribble": {
+                "fps": 9.6,
+                "loop": True,
+                "frames": [make_webp_data_url(16), make_webp_data_url(18), make_webp_data_url(20), make_jpeg_data_url(16)],
+            },
+            "toss": {
+                "fps": 6,
+                "loop": False,
+                "frames": [make_png_data_url(20), make_png_data_url(24)],
+            },
+        }
+
+        # Validation failures
+        bad_cases = [
+            ("non_dict", "not-a-dict", "invalid_animations"),
+            ("unknown_key", {"fly_away": {"fps": 6, "loop": True, "frames": [make_png_data_url()]}}, "invalid_animations"),
+            ("bad_fps_high", {"dribble": {"fps": 25, "loop": True, "frames": [make_png_data_url()]}}, "invalid_animations"),
+            ("bad_fps_low", {"dribble": {"fps": 0.5, "loop": True, "frames": [make_png_data_url()]}}, "invalid_animations"),
+            ("bad_fps_bool", {"dribble": {"fps": True, "loop": True, "frames": [make_png_data_url()]}}, "invalid_animations"),
+            ("bad_loop", {"dribble": {"fps": 8, "loop": "yes", "frames": [make_png_data_url()]}}, "invalid_animations"),
+            ("empty_frames", {"dribble": {"fps": 8, "loop": True, "frames": []}}, "invalid_animations"),
+            (
+                "too_many_frames",
+                {"dribble": {"fps": 8, "loop": True, "frames": [make_webp_data_url(8)] * 25}},
+                "invalid_animations",
+            ),
+            (
+                "bad_frame_magic",
+                {"dribble": {"fps": 8, "loop": True, "frames": ["data:image/webp;base64," + base64.b64encode(b"FAKEWEBP000000").decode("ascii")]}},
+                "invalid_asset_magic",
+            ),
+            (
+                "bad_jpeg_magic",
+                {"dribble": {"fps": 8, "loop": True, "frames": ["data:image/jpeg;base64," + base64.b64encode(b"NOTAJPEG").decode("ascii")]}},
+                "invalid_asset_magic",
+            ),
+            (
+                "frame_too_large",
+                {"dribble": {"fps": 8, "loop": True, "frames": [make_png_data_url(350 * 1024 + 64)]}},
+                "asset_too_large",
+            ),
+        ]
+        for label, bad_anim, expected_code in bad_cases:
+            bad_payload = self.sample_pack_payload(pack_id=f"bad-{label.replace('_', '-')}")
+            bad_payload["animations"] = bad_anim
+            status, err = self.request("POST", "/v1/admin/mascots", bad_payload, self.admin_headers)
+            self.assertEqual(status, 400, label)
+            self.assertEqual(err["error"], expected_code, label)
+
+        # Valid multi-frame pack upload
+        payload = self.sample_pack_payload(pack_id="orange-buddy-v3")
+        payload["version"] = "3.0.0"
+        payload["minClientVersion"] = "0.31.3-mascot.3"
+        payload["defaultScale"] = 1.0
+        payload["assets"]["stand_idle"] = make_webp_data_url(20)
+        payload["assets"]["dribble"] = make_webp_data_url(18)
+        payload["assets"]["dance"] = make_webp_data_url(18)
+        payload["assets"]["chase_run"] = make_webp_data_url(18)
+        payload["animations"] = animations
+
+        expected_sha, expected_size = compute_mascot_pack_digest(
+            pack_id=payload["packId"],
+            version=payload["version"],
+            default_scale=payload["defaultScale"],
+            layout=payload["layout"],
+            assets=payload["assets"],
+            animations=payload["animations"],
+        )
+        # Digest differs from 5-key legacy digest when animations are present
+        legacy_sha, _ = compute_mascot_pack_digest(
+            pack_id=payload["packId"],
+            version=payload["version"],
+            default_scale=payload["defaultScale"],
+            layout=payload["layout"],
+            assets=payload["assets"],
+        )
+        self.assertNotEqual(expected_sha, legacy_sha)
+
+        status, created = self.request("POST", "/v1/admin/mascots", payload, self.admin_headers)
+        self.assertEqual(status, 201)
+        self.assertEqual(created["pack"]["sha256"], expected_sha)
+        self.assertEqual(created["pack"]["bytesSize"], expected_size)
+        self.assertEqual(created["pack"]["animationCount"], 4)
+        self.assertEqual(created["pack"]["totalFrames"], 13)
+        self.assertNotIn("animations", created["pack"])
+
+        # List summary includes animationCount and totalFrames
+        status, listing = self.request("GET", "/v1/admin/mascots", headers=self.admin_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(listing["packs"][0]["animationCount"], 4)
+        self.assertEqual(listing["packs"][0]["totalFrames"], 13)
+
+        # GET detail returns full animations
+        status, detail = self.request("GET", "/v1/admin/mascots/orange-buddy-v3", headers=self.admin_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(detail["pack"]["animations"], animations)
+        self.assertEqual(detail["pack"]["animationCount"], 4)
+        self.assertEqual(detail["pack"]["totalFrames"], 13)
+
+        # Layout update preserves animations and updates sha256 deterministically
+        new_layout = {"offsetX": 8, "offsetY": -12, "mascotWidthRatio": 1, "anchors": {"dribble": {"cubeOffsetY": -0.36}}}
+        expected_new_sha, _ = compute_mascot_pack_digest(
+            pack_id="orange-buddy-v3",
+            version="3.0.0",
+            default_scale=1.15,
+            layout=new_layout,
+            assets=payload["assets"],
+            animations=animations,
+        )
+        status, upd = self.request(
+            "POST",
+            "/v1/admin/mascots/orange-buddy-v3/layout",
+            {"defaultScale": 1.15, "layout": new_layout},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(upd["pack"]["sha256"], expected_new_sha)
+        self.assertEqual(upd["pack"]["animationCount"], 4)
+        self.assertEqual(upd["pack"]["totalFrames"], 13)
+
+        # Verify GET detail still has full animations after layout update
+        status, detail2 = self.request("GET", "/v1/admin/mascots/orange-buddy-v3", headers=self.admin_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(detail2["pack"]["animations"], animations)
+
+        # Assign to eligible Windows device & verify client sync returns animations + honors currentSha256
+        win_dev = derive_device_id("W", "WIN-ANIM-001")
+        self.request("POST", "/v1/client/mascot", {"deviceId": win_dev, "appVersion": "0.31.3-mascot.3"})
+        status, _ = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_dev, "packId": "orange-buddy-v3"},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+
+        status, sync = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {"deviceId": win_dev, "appVersion": "0.31.3-mascot.3"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(sync["assigned"], True)
+        self.assertEqual(sync["unchanged"], False)
+        self.assertEqual(sync["sha256"], expected_new_sha)
+        self.assertEqual(sync["pack"]["animations"], animations)
+
+        status, sync_cached = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {"deviceId": win_dev, "appVersion": "0.31.3-mascot.3", "currentSha256": expected_new_sha},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            sync_cached,
+            {
+                "ok": True,
+                "assigned": True,
+                "unchanged": True,
+                "packId": "orange-buddy-v3",
+                "sha256": expected_new_sha,
+                "pack": None,
+            },
+        )
+
+    def test_v3_generated_pack_exact_sha256_and_upload(self) -> None:
+        repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+        v3_path = os.path.join(repo_root, "build", "mascot-packs", "orange-buddy-v1", "orange-buddy-v1-v3.mascot.json")
+        if not os.path.exists(v3_path):
+            self.skipTest("v3 mascot pack not present in build/")
+        with open(v3_path, encoding="utf-8") as fh:
+            pack_data = json.load(fh)
+
+        digest, _ = compute_mascot_pack_digest(
+            pack_id=pack_data["packId"],
+            version=pack_data["version"],
+            default_scale=pack_data["defaultScale"],
+            layout=pack_data["layout"],
+            assets=pack_data["assets"],
+            animations=pack_data.get("animations"),
+        )
+        self.assertEqual(digest, pack_data["sha256"])
+
+        status, created = self.request("POST", "/v1/admin/mascots", pack_data, self.admin_headers)
+        self.assertEqual(status, 201)
+        self.assertEqual(created["pack"]["sha256"], pack_data["sha256"])
+        self.assertEqual(created["pack"]["animationCount"], len(MASCOT_ALLOWED_ANIMATIONS))
+        self.assertGreater(created["pack"]["totalFrames"], 20)
+
+    def test_legacy_db_schema_migration_adds_animations_json(self) -> None:
+        legacy_db = os.path.join(self.tmpdir.name, "legacy.db")
+        conn = sqlite3.connect(legacy_db)
+        try:
+            conn.executescript(
+                """
+                CREATE TABLE devices (
+                    device_id TEXT PRIMARY KEY,
+                    platform TEXT NOT NULL,
+                    first_seen_at TEXT NOT NULL,
+                    last_seen_at TEXT NOT NULL,
+                    app_version TEXT,
+                    note TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE mascot_packs (
+                    pack_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    author TEXT NOT NULL DEFAULT '',
+                    version TEXT NOT NULL DEFAULT '1.0.0',
+                    min_client_version TEXT NOT NULL DEFAULT '0.31.3-mascot.1',
+                    default_scale REAL NOT NULL DEFAULT 1.0,
+                    layout_json TEXT NOT NULL,
+                    assets_json TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    bytes_size INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                INSERT INTO mascot_packs VALUES (
+                    'old-cat', '旧猫', '', '', '1.0.0', '0.31.3-mascot.1', 1.0,
+                    '{}', '{"cradle_up":"data:image/png;base64,iVBORw0KGgo="}',
+                    'abc', 10, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
+                );
+                """
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        migrated = DeviceAdminStore(legacy_db)
+        try:
+            listing = migrated.list_mascots()
+            self.assertEqual(len(listing["packs"]), 1)
+            self.assertEqual(listing["packs"][0]["animationCount"], 0)
+            self.assertEqual(listing["packs"][0]["totalFrames"], 0)
+            detail = migrated.get_mascot_pack("old-cat")
+            self.assertNotIn("animations", detail)
+        finally:
+            migrated.close()
 
 
 class MascotAdminBridgeTests(unittest.TestCase):

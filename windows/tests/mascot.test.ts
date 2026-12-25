@@ -11,6 +11,8 @@ import { CollectibleStore } from '../src/main/collectible-store';
 import { CHANNELS, registerIPC } from '../src/main/ipc';
 import { computeMascotPackSha256, MascotStore } from '../src/main/mascot-store';
 import {
+    applyMascotCubeOffsetToFrame,
+    clampMascotCubeOffset,
     computeMascotBounds,
     computeMascotEdgePeekBounds,
     computeMascotMenuSide,
@@ -20,14 +22,21 @@ import {
     MASCOT_BASE_WIDTH,
     MASCOT_CHASE_SURPRISE_MS,
     MASCOT_DANCE_DURATION_MS,
+    MASCOT_DRIBBLE_DURATION_MS,
     MASCOT_EDGE_PEEK_HEIGHT,
     MASCOT_EDGE_PEEK_WIDTH,
+    MASCOT_MAX_OFFSET_DX,
+    MASCOT_MAX_OFFSET_DY,
+    MASCOT_MIN_OFFSET_DX,
+    MASCOT_MIN_OFFSET_DY,
     MASCOT_POSES,
     MASCOT_SLEEPY_TIMEOUT_MS,
     MascotChaseController,
     MascotStateMachine,
     resolveMascotPoseUrl,
+    resolveMascotSpriteUrl,
     type MascotInteractionEvent,
+    type MascotPack,
     type MascotPose,
 } from '../src/shared/mascot';
 import type { Rect } from '../src/shared/contracts';
@@ -359,9 +368,10 @@ test('resolveMascotPoseUrl preserves backward-compatible fallbacks for legacy 6-
     assert.equal(resolveMascotPoseUrl(legacyPack, 'stand_idle'), 'data:image/png;base64,hold_idle');
     assert.equal(resolveMascotPoseUrl(legacyPack, 'stand_blink'), 'data:image/png;base64,sleepy');
     assert.equal(resolveMascotPoseUrl(legacyPack, 'run_right'), 'data:image/png;base64,hold_idle');
+    assert.equal(resolveMascotPoseUrl(legacyPack, 'dribble'), 'data:image/png;base64,hold_happy');
     assert.equal(resolveMascotPoseUrl(legacyPack, 'dance_a'), 'data:image/png;base64,hold_happy');
     assert.equal(resolveMascotPoseUrl(legacyPack, 'dance_b'), 'data:image/png;base64,head_balance');
-    assert.equal(MASCOT_POSES.length, 11);
+    assert.equal(MASCOT_POSES.length, 12);
 });
 
 test('computeMascotBounds centers widened gutter window under cube, computes menuSide, and edge-peek bounds', () => {
@@ -692,8 +702,308 @@ test('IPC authorizes mascot role, decouples widget drag from mascot drag, and wi
         await handlers.get(CHANNELS.endMascotPointer)!(event(2), { gestureId: rightId, button: 2 });
         assert.equal(settingsOpened, 1);
 
+        // Expanded dribble cube bounce offsets pass IPC validation while out-of-range offsets are rejected
+        await handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 48, dy: 98 });
+        await handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: -76, dy: 112 });
+        await handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 76, dy: -54 });
+        assert.deepEqual(offsets.slice(-3), [
+            { dx: 48, dy: 98 },
+            { dx: -76, dy: 112 },
+            { dx: 76, dy: -54 },
+        ]);
+        await assert.rejects(handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 77, dy: 0 }), /Invalid request/);
+        await assert.rejects(handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 0, dy: 113 }), /Invalid request/);
+        await assert.rejects(handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 0, dy: -55 }), /Invalid request/);
+
         host.dispose();
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
+});
+
+test('MascotStore parses & validates multi-frame animations and matches pack-mascot-2d.py SHA-256 parity', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-mascot-anim-'));
+    const cacheFile = path.join(dir, 'active-mascot.json');
+    try {
+        const assets = {
+            stand_idle: PNG_1X1,
+            stand_blink: PNG_ALT_A,
+            dribble: PNG_ALT_B,
+            hold_happy: PNG_ALT_A,
+        };
+        const animations = {
+            stand_idle: { fps: 3.5, loop: true, frames: [PNG_1X1, PNG_ALT_A] },
+            chase_run: { fps: 9, loop: true, frames: [PNG_1X1, PNG_ALT_A, PNG_ALT_B, PNG_ALT_A] },
+            dribble: { fps: 9.6, loop: true, frames: [PNG_1X1, PNG_ALT_A, PNG_ALT_B, PNG_1X1] },
+            toss: { fps: 6, loop: false, frames: [PNG_1X1, PNG_ALT_A, PNG_ALT_B, PNG_ALT_A] },
+        };
+        const layout = { offsetX: 0, offsetY: 0, mascotWidthRatio: 1 };
+
+        // Exact pack-mascot-2d.py canonical JSON (sorted keys, integer defaultScale=1)
+        const canonicalObj = {
+            animations: {
+                chase_run: { fps: 9, frames: animations.chase_run.frames, loop: true },
+                dribble: { fps: 9.6, frames: animations.dribble.frames, loop: true },
+                stand_idle: { fps: 3.5, frames: animations.stand_idle.frames, loop: true },
+                toss: { fps: 6, frames: animations.toss.frames, loop: false },
+            },
+            assets: {
+                dribble: assets.dribble,
+                hold_happy: assets.hold_happy,
+                stand_blink: assets.stand_blink,
+                stand_idle: assets.stand_idle,
+            },
+            defaultScale: 1,
+            layout: { mascotWidthRatio: 1, offsetX: 0, offsetY: 0 },
+            packId: 'orange-buddy-v1',
+            version: '3.0.0',
+        };
+        const intScaleSha = createHash('sha256').update(JSON.stringify(canonicalObj), 'utf8').digest('hex');
+
+        const rawPack = {
+            packId: 'orange-buddy-v1',
+            name: '可爱噜噜小助手',
+            version: '3.0.0',
+            defaultScale: 1,
+            layout,
+            assets,
+            animations,
+            sha256: intScaleSha,
+        };
+
+        const store = new MascotStore(cacheFile, {
+            baseUrl: 'http://127.0.0.1:8787',
+            fetchImpl: async () => jsonResponse({ ok: true, assigned: true, sha256: intScaleSha, pack: rawPack }),
+        });
+        const synced = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.3');
+        assert.equal(synced.status, 'updated');
+        assert.equal(synced.error, null);
+        assert.equal(synced.snapshot.pack?.poses.dribble, PNG_ALT_B);
+        assert.equal(synced.snapshot.pack?.animations?.dribble?.frames.length, 4);
+        assert.equal(synced.snapshot.pack?.animations?.dribble?.fps, 9.6);
+        assert.equal(synced.snapshot.pack?.animations?.toss?.loop, false);
+
+        // Reload from disk preserves animations cleanly
+        const reloadedStore = new MascotStore(cacheFile, { baseUrl: 'http://127.0.0.1:8787' });
+        const loaded = await reloadedStore.load();
+        assert.equal(loaded?.animations?.chase_run?.frames.length, 4);
+        assert.equal(loaded?.animations?.stand_idle?.fps, 3.5);
+
+        // Also accepts Python float defaultScale=1.0 canonical digest
+        const floatCanonical = JSON.stringify(canonicalObj).replace('"defaultScale":1,', '"defaultScale":1.0,');
+        const floatScaleSha = createHash('sha256').update(floatCanonical, 'utf8').digest('hex');
+        const storeFloat = new MascotStore(path.join(dir, 'float.json'), {
+            baseUrl: 'http://127.0.0.1:8787',
+            fetchImpl: async () =>
+                jsonResponse({
+                    ok: true,
+                    assigned: true,
+                    sha256: floatScaleSha,
+                    pack: { ...rawPack, sha256: floatScaleSha },
+                }),
+        });
+        const floatRes = await storeFloat.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.3');
+        assert.equal(floatRes.status, 'updated');
+
+        // Rejects animations with > 24 frames or external URL frames
+        const tooManyFramesPack = {
+            ...rawPack,
+            sha256: undefined,
+            animations: {
+                dribble: { fps: 10, loop: true, frames: Array.from({ length: 25 }, () => PNG_1X1) },
+            },
+        };
+        const tooManySha = computeMascotPackSha256(tooManyFramesPack);
+        const storeBad = new MascotStore(path.join(dir, 'bad.json'), {
+            baseUrl: 'http://127.0.0.1:8787',
+            fetchImpl: async () =>
+                jsonResponse({ ok: true, assigned: true, sha256: tooManySha, pack: tooManyFramesPack }),
+        });
+        const badFramesRes = await storeBad.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.3');
+        assert.equal(badFramesRes.status, 'offline');
+        assert.match(badFramesRes.error ?? '', /帧数超过上限/);
+
+        // If the real v3 pack produced by scripts/pack-mascot-2d.py is present, verify byte-for-byte SHA-256 parity!
+        const v3PackPath = path.resolve(
+            process.cwd(),
+            'build',
+            'mascot-packs',
+            'orange-buddy-v1',
+            'orange-buddy-v1-v3.mascot.json',
+        );
+        const v3Exists = await access(v3PackPath).then(() => true, () => false);
+        if (v3Exists) {
+            const v3Raw = JSON.parse(await readFile(v3PackPath, 'utf8')) as Record<string, unknown>;
+            const v3Sha = String(v3Raw.sha256 ?? '');
+            const v3Store = new MascotStore(path.join(dir, 'v3-real.json'), {
+                baseUrl: 'http://127.0.0.1:8787',
+                fetchImpl: async () => jsonResponse({ ok: true, assigned: true, sha256: v3Sha, pack: v3Raw }),
+            });
+            const v3Res = await v3Store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.3');
+            assert.equal(v3Res.status, 'updated', `real v3 pack failed SHA-256 verification: ${v3Res.error}`);
+            assert.equal(v3Res.snapshot.pack?.id, 'orange-buddy-v1');
+            assert.equal(v3Res.snapshot.pack?.version, '3.0.0');
+            assert.equal(v3Res.snapshot.pack?.animations?.dribble?.frames.length, 4);
+            assert.equal(v3Res.snapshot.pack?.animations?.chase_run?.frames.length, 4);
+            assert.equal(v3Res.snapshot.pack?.animations?.stand_idle?.frames.length, 8);
+        }
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('MascotStateMachine drives 5-phase basketball dribble, crossover facingDir, quick actions, and phase-locked sprites', () => {
+    const sm = new MascotStateMachine(() => 0.25);
+    sm.triggerAction('dribble');
+
+    let sawPhase1Pull = false;
+    let sawPhase2High = false;
+    let sawPhase2Low = false;
+    let sawPhase2Basketball = false;
+    let sawPhase3Crossover = false;
+    let sawPhase4LeftHigh = false;
+    let sawPhase4LeftLow = false;
+    let sawPhase5Giggle = false;
+    let maxDx = -Infinity;
+    let minDx = Infinity;
+    let maxDy = -Infinity;
+    let minDy = Infinity;
+
+    const animPack: MascotPack = {
+        id: 'test-v3',
+        name: 'Lulu',
+        sha256: 'b'.repeat(64),
+        layout: { ...DEFAULT_MASCOT_LAYOUT },
+        poses: { stand_idle: PNG_1X1, dribble: PNG_ALT_A, hold_happy: PNG_ALT_B },
+        animations: {
+            dribble: {
+                fps: 9.6,
+                loop: true,
+                frames: [
+                    'data:image/webp;base64,dribble0',
+                    'data:image/webp;base64,dribble1',
+                    'data:image/webp;base64,dribble2',
+                    'data:image/webp;base64,dribble3',
+                ],
+            },
+            poke_giggle: {
+                fps: 6.5,
+                loop: true,
+                frames: ['data:image/webp;base64,giggle0', 'data:image/webp;base64,giggle1'],
+            },
+            toss: {
+                fps: 6,
+                loop: false,
+                frames: [
+                    'data:image/webp;base64,toss0',
+                    'data:image/webp;base64,toss1',
+                    'data:image/webp;base64,toss2',
+                    'data:image/webp;base64,toss3',
+                ],
+            },
+        },
+    };
+
+    const dribbleFramesSeen = new Set<string>();
+
+    for (let elapsed = 25; elapsed <= MASCOT_DRIBBLE_DURATION_MS + 100; elapsed += 25) {
+        const f = sm.step(25);
+        maxDx = Math.max(maxDx, f.cubeOffsetX);
+        minDx = Math.min(minDx, f.cubeOffsetX);
+        maxDy = Math.max(maxDy, f.cubeOffsetY);
+        minDy = Math.min(minDy, f.cubeOffsetY);
+
+        if (f.mode === 'dribble') {
+            const url = resolveMascotSpriteUrl(animPack, f, elapsed, false);
+            if (url) dribbleFramesSeen.add(url);
+        }
+
+        if (elapsed === 425) {
+            assert.equal(f.mode, 'dribble');
+            assert.equal(f.facingDir, 1);
+            assert.ok(f.cubeOffsetX >= 44 && f.cubeOffsetX <= 48);
+            assert.ok(f.cubeOffsetY >= 54 && f.cubeOffsetY <= 60);
+            sawPhase1Pull = true;
+        }
+        if (elapsed >= 450 && elapsed < 3200) {
+            assert.equal(f.facingDir, 1);
+            assert.equal(f.cubeOffsetX, 48);
+            if (f.cubeOffsetY <= 38) sawPhase2High = true;
+            if (f.cubeOffsetY >= 90) sawPhase2Low = true;
+            if (f.particles.some(p => p.kind === 'basketball' && p.symbol === '🏀')) {
+                sawPhase2Basketball = true;
+            }
+        }
+        if (elapsed >= 3200 && elapsed < 3700) {
+            assert.equal(f.facingDir, -1);
+            assert.ok(f.scaleX < 0);
+            if (Math.abs(f.cubeOffsetX) <= 12) sawPhase3Crossover = true;
+        }
+        if (elapsed >= 3700 && elapsed < 5500) {
+            assert.equal(f.facingDir, -1);
+            assert.equal(f.cubeOffsetX, -48);
+            if (f.cubeOffsetY <= 38) sawPhase4LeftHigh = true;
+            if (f.cubeOffsetY >= 90) sawPhase4LeftLow = true;
+        }
+        if (elapsed >= 5500 && elapsed < MASCOT_DRIBBLE_DURATION_MS) {
+            assert.equal(f.pose, 'hold_happy');
+            assert.equal(f.blush, true);
+            assert.equal(f.facingDir, 1);
+            sawPhase5Giggle = true;
+        }
+    }
+
+    assert.equal(sawPhase1Pull, true);
+    assert.equal(sawPhase2High, true);
+    assert.equal(sawPhase2Low, true);
+    assert.equal(sawPhase2Basketball, true);
+    assert.equal(sawPhase3Crossover, true);
+    assert.equal(sawPhase4LeftHigh, true);
+    assert.equal(sawPhase4LeftLow, true);
+    assert.equal(sawPhase5Giggle, true);
+    assert.equal(sm.currentMode, 'stand');
+    assert.ok(maxDx <= MASCOT_MAX_OFFSET_DX && minDx >= MASCOT_MIN_OFFSET_DX);
+    assert.ok(maxDy <= MASCOT_MAX_OFFSET_DY && minDy >= MASCOT_MIN_OFFSET_DY);
+    assert.ok(dribbleFramesSeen.has('data:image/webp;base64,dribble1'));
+    assert.ok(dribbleFramesSeen.has('data:image/webp;base64,dribble2'));
+    assert.ok(dribbleFramesSeen.has('data:image/webp;base64,dribble3'));
+    assert.ok(dribbleFramesSeen.has('data:image/webp;base64,giggle0'));
+
+    // New quick actions ('poke' and 'toggle_sleep') work alongside legacy aliases
+    sm.triggerAction('poke');
+    assert.equal(sm.step(16).mode, 'poke_giggle');
+    sm.triggerAction('toggle_sleep');
+    assert.equal(sm.step(16).mode, 'sleepy');
+    sm.triggerAction('toggle_sleep');
+    assert.equal(sm.step(16).mode, 'stand');
+
+    // Toss sprite sequence: crouch -> launch -> catch
+    assert.equal(
+        resolveMascotSpriteUrl(animPack, { mode: 'toss', pose: 'cradle_up', actionElapsedMs: 60 }, 60, false),
+        'data:image/webp;base64,toss0',
+    );
+    assert.equal(
+        resolveMascotSpriteUrl(animPack, { mode: 'toss', pose: 'cradle_up', actionElapsedMs: 300 }, 300, false),
+        'data:image/webp;base64,toss1',
+    );
+    assert.equal(
+        resolveMascotSpriteUrl(animPack, { mode: 'toss', pose: 'hold_happy', actionElapsedMs: 1100 }, 1100, false),
+        'data:image/webp;base64,toss3',
+    );
+});
+
+test('expanded cube bounce offsets clamp strictly to [-76, 76] x [-54, 112] and never leave monitor workArea', () => {
+    assert.deepEqual(clampMascotCubeOffset({ dx: 200, dy: 250 }), { dx: 76, dy: 112 });
+    assert.deepEqual(clampMascotCubeOffset({ dx: -200, dy: -250 }), { dx: -76, dy: -54 });
+
+    const workArea: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
+    const bottomRightWidget: Rect = { x: 1740, y: 860, width: 164, height: 164 };
+    const clampedBR = applyMascotCubeOffsetToFrame(bottomRightWidget, { dx: 76, dy: 112 }, workArea);
+    assert.equal(clampedBR.x + clampedBR.width, workArea.width);
+    assert.equal(clampedBR.y + clampedBR.height, workArea.height);
+
+    const topLeftWidget: Rect = { x: 10, y: 12, width: 164, height: 164 };
+    const clampedTL = applyMascotCubeOffsetToFrame(topLeftWidget, { dx: -76, dy: -54 }, workArea);
+    assert.equal(clampedTL.x, workArea.x);
+    assert.equal(clampedTL.y, workArea.y);
 });
