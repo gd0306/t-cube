@@ -20,7 +20,6 @@ import {
     formatMascotVersion,
     MASCOT_BASE_HEIGHT,
     MASCOT_BASE_WIDTH,
-    MASCOT_CHAR_BASE_SIZE,
     MASCOT_CHASE_SURPRISE_MS,
     MASCOT_DANCE_DURATION_MS,
     MASCOT_DRIBBLE_DURATION_MS,
@@ -30,9 +29,7 @@ import {
     MASCOT_MAX_OFFSET_DY,
     MASCOT_MIN_OFFSET_DX,
     MASCOT_MIN_OFFSET_DY,
-    MASCOT_MIN_WINDOW_HEIGHT,
     MASCOT_POSES,
-    MASCOT_SIDE_GUTTER,
     MASCOT_SLEEPY_TIMEOUT_MS,
     MascotChaseController,
     MascotStateMachine,
@@ -390,20 +387,18 @@ test('computeMascotBounds centers widened gutter window under cube, computes men
     assert.equal(computeMascotMenuSide(normal, workArea), 'right');
 
     const scaled = computeMascotBounds(widget, 1.25, { ...DEFAULT_MASCOT_LAYOUT, defaultScale: 1.1, offsetY: 20 }, workArea);
-    assert.equal(scaled.width, Math.round((MASCOT_CHAR_BASE_SIZE * 1.25 * 1.1) / 2) * 2 + MASCOT_SIDE_GUTTER * 2);
-    assert.equal(scaled.height, Math.round(MASCOT_BASE_HEIGHT * 1.25 * 1.1));
+    assert.equal(scaled.width, Math.round((MASCOT_BASE_WIDTH * 1.25 * 1.1) / 2) * 2);
+    assert.equal(scaled.height, Math.round((MASCOT_BASE_HEIGHT * 1.25 * 1.1) / 2) * 2);
     assert.ok(scaled.y > normal.y, 'positive offsetY moves mascot downward');
 
-    // Small cubeScale (0.65) still preserves full 210px transparent side gutters and >= 176px height so bubble never clips!
     const small = computeMascotBounds(widget, 0.65, DEFAULT_MASCOT_LAYOUT, workArea);
-    assert.equal(small.width, Math.round((MASCOT_CHAR_BASE_SIZE * 0.65) / 2) * 2 + MASCOT_SIDE_GUTTER * 2);
-    assert.ok(small.height >= MASCOT_MIN_WINDOW_HEIGHT);
+    assert.equal(small.width, Math.round((MASCOT_BASE_WIDTH * 0.65) / 2) * 2);
+    assert.equal(small.height, Math.round((MASCOT_BASE_HEIGHT * 0.65) / 2) * 2);
     assert.equal(small.x + small.width / 2, widget.x + widget.width / 2);
 
     const rightWidget: Rect = { x: 1850, y: 920, width: 164, height: 164 };
     const clamped = computeMascotBounds(rightWidget, 1, DEFAULT_MASCOT_LAYOUT, workArea);
-    // Centered mascot stays inside screen right edge (x + width/2 <= workArea.width - charHalf) while bubble flips left!
-    assert.ok(clamped.x + clamped.width / 2 <= workArea.width - Math.round(MASCOT_CHAR_BASE_SIZE / 2));
+    assert.equal(clamped.x, workArea.width - clamped.width);
     assert.equal(clamped.y, workArea.height - clamped.height);
     assert.equal(computeMascotMenuSide(clamped, workArea), 'left');
 
@@ -713,17 +708,17 @@ test('IPC authorizes mascot role, decouples widget drag from mascot drag, and wi
         assert.equal(settingsOpened, 1);
 
         // Expanded dribble cube bounce offsets pass IPC validation while out-of-range offsets are rejected
-        await handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 48, dy: 98 });
-        await handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: -76, dy: 112 });
-        await handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 76, dy: -54 });
+        await handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 72, dy: 222 });
+        await handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: -200, dy: 380 });
+        await handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 200, dy: -180 });
         assert.deepEqual(offsets.slice(-3), [
-            { dx: 48, dy: 98 },
-            { dx: -76, dy: 112 },
-            { dx: 76, dy: -54 },
+            { dx: 72, dy: 222 },
+            { dx: -200, dy: 380 },
+            { dx: 200, dy: -180 },
         ]);
-        await assert.rejects(handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 77, dy: 0 }), /Invalid request/);
-        await assert.rejects(handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 0, dy: 113 }), /Invalid request/);
-        await assert.rejects(handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 0, dy: -55 }), /Invalid request/);
+        await assert.rejects(handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 201, dy: 0 }), /Invalid request/);
+        await assert.rejects(handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 0, dy: 381 }), /Invalid request/);
+        await assert.rejects(handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 0, dy: -181 }), /Invalid request/);
 
         host.dispose();
     } finally {
@@ -931,15 +926,15 @@ test('MascotStateMachine drives 5-phase basketball dribble, crossover facingDir,
         if (elapsed === 425) {
             assert.equal(f.mode, 'dribble');
             assert.equal(f.facingDir, 1);
-            assert.ok(f.cubeOffsetX >= 44 && f.cubeOffsetX <= 48);
-            assert.ok(f.cubeOffsetY >= 54 && f.cubeOffsetY <= 60);
+            assert.ok(f.cubeOffsetX >= 68 && f.cubeOffsetX <= 72);
+            assert.ok(f.cubeOffsetY >= 158 && f.cubeOffsetY <= 172);
             sawPhase1Pull = true;
         }
         if (elapsed >= 450 && elapsed < 3200) {
             assert.equal(f.facingDir, 1);
-            assert.equal(f.cubeOffsetX, 48);
-            if (f.cubeOffsetY <= 38) sawPhase2High = true;
-            if (f.cubeOffsetY >= 90) sawPhase2Low = true;
+            assert.equal(f.cubeOffsetX, 72);
+            if (f.cubeOffsetY <= 165) sawPhase2High = true;
+            if (f.cubeOffsetY >= 214) sawPhase2Low = true;
             if (f.particles.some(p => p.kind === 'basketball' && p.symbol === '🏀')) {
                 sawPhase2Basketball = true;
             }
@@ -947,13 +942,13 @@ test('MascotStateMachine drives 5-phase basketball dribble, crossover facingDir,
         if (elapsed >= 3200 && elapsed < 3700) {
             assert.equal(f.facingDir, -1);
             assert.ok(f.scaleX < 0);
-            if (Math.abs(f.cubeOffsetX) <= 12) sawPhase3Crossover = true;
+            if (Math.abs(f.cubeOffsetX) <= 18) sawPhase3Crossover = true;
         }
         if (elapsed >= 3700 && elapsed < 5500) {
             assert.equal(f.facingDir, -1);
-            assert.equal(f.cubeOffsetX, -48);
-            if (f.cubeOffsetY <= 38) sawPhase4LeftHigh = true;
-            if (f.cubeOffsetY >= 90) sawPhase4LeftLow = true;
+            assert.equal(f.cubeOffsetX, -72);
+            if (f.cubeOffsetY <= 165) sawPhase4LeftHigh = true;
+            if (f.cubeOffsetY >= 214) sawPhase4LeftLow = true;
         }
         if (elapsed >= 5500 && elapsed < MASCOT_DRIBBLE_DURATION_MS) {
             assert.equal(f.pose, 'hold_happy');
@@ -1002,20 +997,28 @@ test('MascotStateMachine drives 5-phase basketball dribble, crossover facingDir,
     );
 });
 
-test('expanded cube bounce offsets clamp strictly to [-76, 76] x [-54, 112] and never leave monitor workArea', () => {
-    assert.deepEqual(clampMascotCubeOffset({ dx: 200, dy: 250 }), { dx: 76, dy: 112 });
-    assert.deepEqual(clampMascotCubeOffset({ dx: -200, dy: -250 }), { dx: -76, dy: -54 });
+test('expanded cube bounce offsets clamp strictly to [-200, 200] x [-180, 380] and never leave monitor workArea', () => {
+    assert.deepEqual(clampMascotCubeOffset({ dx: 300, dy: 450 }), { dx: 200, dy: 380 });
+    assert.deepEqual(clampMascotCubeOffset({ dx: -300, dy: -250 }), { dx: -200, dy: -180 });
 
     const workArea: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
     const bottomRightWidget: Rect = { x: 1740, y: 860, width: 164, height: 164 };
-    const clampedBR = applyMascotCubeOffsetToFrame(bottomRightWidget, { dx: 76, dy: 112 }, workArea);
+    const clampedBR = applyMascotCubeOffsetToFrame(bottomRightWidget, { dx: 200, dy: 380 }, workArea);
     assert.equal(clampedBR.x + clampedBR.width, workArea.width);
     assert.equal(clampedBR.y + clampedBR.height, workArea.height);
 
     const topLeftWidget: Rect = { x: 10, y: 12, width: 164, height: 164 };
-    const clampedTL = applyMascotCubeOffsetToFrame(topLeftWidget, { dx: -76, dy: -54 }, workArea);
+    const clampedTL = applyMascotCubeOffsetToFrame(topLeftWidget, { dx: -200, dy: -180 }, workArea);
     assert.equal(clampedTL.x, workArea.x);
     assert.equal(clampedTL.y, workArea.y);
+
+    // Clicking (poking) Lulu cycles deterministically: dribble -> toss -> head_balance -> dance -> poke_giggle
+    const pokeSm = new MascotStateMachine(() => 0.5);
+    const expectedOrder = ['dribble', 'toss', 'head_balance', 'dance', 'poke_giggle'] as const;
+    for (const expected of expectedOrder) {
+        pokeSm.handleEvent({ type: 'poke', timestamp: Date.now() });
+        assert.equal(pokeSm.currentMode, expected);
+    }
 
     // Zero offset must never clamp enlarged 656x656 hover/drag frames that legitimately overhang a smaller monitor
     const smallWorkArea: Rect = { x: 0, y: 0, width: 1024, height: 728 };

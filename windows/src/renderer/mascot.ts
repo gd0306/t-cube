@@ -1,13 +1,12 @@
 import {
     clamp,
+    clampMascotCubeOffset,
     MASCOT_ANIMATION_NAMES,
-    MASCOT_CHAR_BASE_SIZE,
     MASCOT_POSES,
     MascotStateMachine,
     resolveMascotSpriteUrl,
     type MascotPack,
     type MascotParticleSpec,
-    type MascotQuickAction,
     type MascotSnapshot,
 } from '../shared/mascot';
 import type { ViewState } from '../shared/contracts';
@@ -17,9 +16,6 @@ interface SpringAxis {
     velocity: number;
 }
 
-const MENU_SHOW_DELAY_MS = 150;
-const MENU_HIDE_DELAY_MS = 650;
-const MENU_FEEDBACK_HOLD_MS = 680;
 const IDLE_CADENCE_MS = 75; // ~13.3 Hz low-CPU cadence for relaxed stand/sleepy/edge-peek idle
 
 function stepSpring(axis: SpringAxis, target: number, dtSec: number, stiffness: number, damping: number): number {
@@ -37,9 +33,6 @@ function stepSpring(axis: SpringAxis, target: number, dtSec: number, stiffness: 
 const stage = document.querySelector<HTMLElement>('#mascot-stage')!;
 const spriteWrap = document.querySelector<HTMLElement>('#mascot-sprite-wrap')!;
 const spriteImg = document.querySelector<HTMLImageElement>('#mascot-img')!;
-const menuEl = document.querySelector<HTMLElement>('#mascot-menu')!;
-const bubbleHeader = document.querySelector<HTMLElement>('#mascot-bubble-header');
-const sleepBtn = menuEl.querySelector<HTMLButtonElement>('[data-action="toggle_sleep"]');
 const particleLayer = document.querySelector<HTMLElement>('#mascot-particles')!;
 
 const stateMachine = new MascotStateMachine();
@@ -56,15 +49,6 @@ let clockElapsedMs = 0;
 let lastSentOffsetX = 0;
 let lastSentOffsetY = 0;
 let lastMode = stateMachine.currentMode;
-
-// Hover speech-bubble menu state
-let spriteHovered = false;
-let menuHovered = false;
-let menuShowTimer = 0;
-let menuHideTimer = 0;
-let menuCollapseTimer = 0;
-let bubbleFeedbackTimer = 0;
-let bubbleFeedbackText: string | null = null;
 let edgeRestoreSentAt = 0;
 
 const springX: SpringAxis = { value: 0, velocity: 0 };
@@ -84,132 +68,6 @@ function snapSprings(x: number, y: number, rot: number, sx: number, sy: number):
     springRot.velocity = 0;
     springSX.velocity = 0;
     springSY.velocity = 0;
-}
-
-function clearMenuTimers(): void {
-    if (menuShowTimer) {
-        window.clearTimeout(menuShowTimer);
-        menuShowTimer = 0;
-    }
-    if (menuHideTimer) {
-        window.clearTimeout(menuHideTimer);
-        menuHideTimer = 0;
-    }
-    if (menuCollapseTimer) {
-        window.clearTimeout(menuCollapseTimer);
-        menuCollapseTimer = 0;
-    }
-}
-
-function clearBubbleFeedback(): void {
-    if (bubbleFeedbackTimer) {
-        window.clearTimeout(bubbleFeedbackTimer);
-        bubbleFeedbackTimer = 0;
-    }
-    bubbleFeedbackText = null;
-}
-
-function defaultHeaderText(mode: string): string {
-    return mode === 'sleepy' ? '「呼噜…叫醒我？💤」' : '「来一起玩呀 ✨」';
-}
-
-function actionFeedbackText(action: MascotQuickAction, wasSleeping: boolean): string {
-    switch (action) {
-        case 'dribble':
-            return '「看我的运球！🏀」';
-        case 'dance':
-            return '「转圈跳舞咯~ 💃」';
-        case 'toss':
-            return '「接稳啦！🤹」';
-        case 'head_balance':
-            return '「稳稳顶住！🍊」';
-        case 'poke':
-        case 'poke_giggle':
-            return '「嘿嘿好痒呀 💕」';
-        case 'toggle_sleep':
-        case 'sleep_toggle':
-            return wasSleeping ? '「早安精神满满！☀️」' : '「晚安呼噜噜… 💤」';
-    }
-}
-
-function syncBubbleHeader(mode: string): void {
-    if (!bubbleHeader) return;
-    const text = bubbleFeedbackText ?? defaultHeaderText(mode);
-    if (bubbleHeader.textContent !== text) {
-        bubbleHeader.textContent = text;
-    }
-}
-
-function canOpenMenu(): boolean {
-    if (!mascotSnapshot?.enabled || !mascotSnapshot.pack) return false;
-    if (stateMachine.edgePeekSide !== null) return false;
-    if (activePointer || viewState?.interactionActive) return false;
-    const mode = stateMachine.currentMode;
-    if (mode === 'chase' || mode === 'edge_peek' || mode === 'drag') return false;
-    return true;
-}
-
-function openMenu(): void {
-    if (!canOpenMenu()) return;
-    if (menuCollapseTimer) {
-        window.clearTimeout(menuCollapseTimer);
-        menuCollapseTimer = 0;
-    }
-    syncBubbleHeader(stateMachine.currentMode);
-    if (menuEl.hidden) {
-        menuEl.hidden = false;
-        // Force style flush so spring pop-in animates cleanly from closed state.
-        void menuEl.offsetWidth;
-    }
-    menuEl.dataset.open = 'true';
-}
-
-function closeMenu(immediate = false): void {
-    clearMenuTimers();
-    clearBubbleFeedback();
-    menuEl.dataset.open = 'false';
-    if (immediate || viewState?.reducedMotion) {
-        menuEl.hidden = true;
-        return;
-    }
-    menuCollapseTimer = window.setTimeout(() => {
-        menuCollapseTimer = 0;
-        if (menuEl.dataset.open !== 'true') {
-            menuEl.hidden = true;
-        }
-    }, 220);
-}
-
-function scheduleMenuShow(): void {
-    if (!canOpenMenu()) return;
-    if (menuHideTimer) {
-        window.clearTimeout(menuHideTimer);
-        menuHideTimer = 0;
-    }
-    if (!menuEl.hidden && menuEl.dataset.open === 'true') return;
-    if (menuShowTimer) return;
-    menuShowTimer = window.setTimeout(() => {
-        menuShowTimer = 0;
-        if (spriteHovered && canOpenMenu()) {
-            openMenu();
-        }
-    }, MENU_SHOW_DELAY_MS);
-}
-
-function scheduleMenuHide(delayMs = MENU_HIDE_DELAY_MS): void {
-    if (menuShowTimer) {
-        window.clearTimeout(menuShowTimer);
-        menuShowTimer = 0;
-    }
-    if (spriteHovered || menuHovered) return;
-    if (menuEl.hidden) return;
-    if (menuHideTimer) window.clearTimeout(menuHideTimer);
-    menuHideTimer = window.setTimeout(() => {
-        menuHideTimer = 0;
-        if (!spriteHovered && !menuHovered) {
-            closeMenu(false);
-        }
-    }, delayMs);
 }
 
 function preloadImageUrl(url: string): void {
@@ -243,7 +101,7 @@ function preloadPackAssets(pack: MascotPack | null): void {
 
 function spawnParticle(spec: MascotParticleSpec): void {
     if (viewState?.reducedMotion) return;
-    while (particleLayer.childElementCount >= 14) {
+    while (particleLayer.childElementCount >= 12) {
         particleLayer.firstElementChild?.remove();
     }
     const el = document.createElement('span');
@@ -260,13 +118,25 @@ function spawnParticle(spec: MascotParticleSpec): void {
     particleLayer.append(el);
 }
 
+function scaleCubeOffsetForLayout(dx: number, dy: number): { dx: number; dy: number } {
+    if (dx === 0 && dy === 0) return { dx: 0, dy: 0 };
+    const cubeScale = clamp(viewState?.configuration?.scale ?? 1, 0.65, 1.6);
+    const defaultScale = clamp(mascotSnapshot?.pack?.layout?.defaultScale ?? 1, 0.5, 2);
+    const effectiveScale = cubeScale * defaultScale;
+    const layoutOffsetY = (mascotSnapshot?.pack?.layout?.offsetY ?? 0) * cubeScale;
+    const layoutOffsetX = (mascotSnapshot?.pack?.layout?.offsetX ?? 0) * cubeScale;
+    const scaledDx = dx * effectiveScale + (dx !== 0 ? layoutOffsetX : 0);
+    // When descending toward Lulu's head/hands (dy > 0), honor admin offsetY so the cube still lands on Lulu!
+    const scaledDy = dy * effectiveScale + (dy > 0 ? layoutOffsetY : 0);
+    return clampMascotCubeOffset({ dx: scaledDx, dy: scaledDy });
+}
+
 function pushCubeOffset(dx: number, dy: number): void {
-    const rx = Math.round(dx);
-    const ry = Math.round(dy);
-    if (rx === lastSentOffsetX && ry === lastSentOffsetY) return;
-    lastSentOffsetX = rx;
-    lastSentOffsetY = ry;
-    void window.tcube.setMascotCubeOffset({ dx: rx, dy: ry }).catch(() => undefined);
+    const scaled = scaleCubeOffsetForLayout(dx, dy);
+    if (scaled.dx === lastSentOffsetX && scaled.dy === lastSentOffsetY) return;
+    lastSentOffsetX = scaled.dx;
+    lastSentOffsetY = scaled.dy;
+    void window.tcube.setMascotCubeOffset(scaled).catch(() => undefined);
 }
 
 function isRenderable(): boolean {
@@ -277,10 +147,6 @@ function isRenderable(): boolean {
 
 function syncEnvironment(): void {
     if (!viewState) return;
-    const cubeScale = clamp(viewState.configuration?.scale ?? 1, 0.65, 1.6);
-    const defaultScale = clamp(mascotSnapshot?.pack?.layout?.defaultScale ?? 1, 0.5, 2);
-    const charSize = Math.max(76, Math.round(MASCOT_CHAR_BASE_SIZE * cubeScale * defaultScale));
-    stage.style.setProperty('--mascot-char-size', `${charSize}px`);
     stateMachine.setEnvironment({
         hovered: viewState.hovered,
         reducedMotion: viewState.reducedMotion,
@@ -288,9 +154,6 @@ function syncEnvironment(): void {
         visible: isRenderable(),
         interactionActive: viewState.interactionActive,
     });
-    if (!canOpenMenu()) {
-        closeMenu(true);
-    }
 }
 
 function isSpringsSettled(
@@ -329,7 +192,6 @@ function renderFrame(now: number): void {
     const pack = mascotSnapshot?.enabled ? mascotSnapshot.pack : null;
     if (!pack || !isRenderable()) {
         spriteImg.hidden = true;
-        closeMenu(true);
         pushCubeOffset(0, 0);
         lastFrameAt = 0;
         return;
@@ -343,9 +205,6 @@ function renderFrame(now: number): void {
     if (frame.mode !== lastMode) {
         if (frame.mode === 'edge_peek' || lastMode === 'edge_peek') {
             snapSprings(frame.translateX, frame.translateY, frame.rotateDeg, frame.scaleX, frame.scaleY);
-        }
-        if (frame.mode === 'chase' || frame.mode === 'edge_peek' || frame.mode === 'drag') {
-            closeMenu(true);
         }
         lastMode = frame.mode;
     }
@@ -364,15 +223,8 @@ function renderFrame(now: number): void {
     stage.dataset.mode = frame.mode;
     stage.dataset.blush = frame.blush ? 'true' : 'false';
     stage.dataset.listening = frame.listeningAura ? 'true' : 'false';
-    syncBubbleHeader(frame.mode);
-
-    if (sleepBtn) {
-        const label = frame.mode === 'sleepy' ? '☀️ 叫醒我' : '💤 哄睡觉';
-        if (sleepBtn.textContent !== label) sleepBtn.textContent = label;
-    }
 
     const hasAnimations = Boolean(pack.animations && Object.keys(pack.animations).length > 0);
-    // Keep procedural squash/stretch subtle on top of multi-frame sprites so crisp 2D art stays distortion-free.
     const targetScaleX =
         hasAnimations && frame.mode === 'stand'
             ? 1 + (frame.scaleX - 1) * 0.65
@@ -391,7 +243,6 @@ function renderFrame(now: number): void {
         spriteWrap.style.transform = `translate3d(${frame.translateX.toFixed(2)}px, ${frame.translateY.toFixed(2)}px, 0px) rotate(${targetRot.toFixed(2)}deg) scale(${targetScaleX.toFixed(4)}, ${targetScaleY.toFixed(4)})`;
         pushCubeOffset(0, 0);
     } else {
-        // Flip horizontal mirror cleanly without squishing to 0 width during chase/dribble/stroll.
         if (
             frame.mode !== 'dance' &&
             Math.sign(targetScaleX) !== 0 &&
@@ -413,7 +264,7 @@ function renderFrame(now: number): void {
         const y = stepSpring(springY, frame.translateY, dtSec, stiffness + 20, damping + 1);
         const rot = stepSpring(springRot, targetRot, dtSec, fastSpring ? 280 : 190, fastSpring ? 20 : 16);
         const sx = stepSpring(springSX, targetScaleX, dtSec, fastSpring ? 380 : 260, fastSpring ? 24 : 20);
-        const sy = stepSpring(springSY, targetScaleY, dtSec, fastSpring ? 360 : 260, fastSpring ? 24 : 20);
+        const sy = stepSpring(springSY, targetScaleY, dtSec, fastSpring ? 380 : 260, fastSpring ? 24 : 20);
         spriteWrap.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0px) rotate(${rot.toFixed(2)}deg) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
         pushCubeOffset(frame.cubeOffsetX, frame.cubeOffsetY);
     }
@@ -440,36 +291,40 @@ function renderFrame(now: number): void {
         return;
     }
 
-    if (
-        frame.mode === 'dribble' ||
-        frame.mode === 'dance' ||
-        frame.mode === 'chase' ||
-        frame.mode === 'stroll' ||
-        frame.mode === 'toss' ||
-        frame.mode === 'head_balance' ||
-        frame.mode === 'drag' ||
-        frame.mode === 'poke_giggle' ||
-        frame.mode === 'spin_react' ||
-        frame.mode === 'voice_cheer' ||
-        !settled
-    ) {
-        rafId = window.requestAnimationFrame(renderFrame);
+    const isLowCadenceIdle =
+        !frame.active &&
+        (frame.mode === 'stand' || frame.mode === 'sleepy' || frame.mode === 'edge_peek') &&
+        settled;
+
+    if (isLowCadenceIdle) {
+        idleTimer = window.setTimeout(() => {
+            idleTimer = 0;
+            renderFrame(performance.now());
+        }, IDLE_CADENCE_MS);
     } else {
-        // Low-CPU ~13.3 Hz timer cadence for relaxed stand/sleepy/edge-peek idle (no 60fps RAF spin).
-        idleTimer = window.setTimeout(() => renderFrame(performance.now()), IDLE_CADENCE_MS);
+        rafId = window.requestAnimationFrame(renderFrame);
     }
 }
 
 function requestTick(): void {
-    if (rafId || idleTimer) return;
-    if (!isRenderable()) return;
-    rafId = window.requestAnimationFrame(renderFrame);
+    if (!isRenderable()) {
+        cancelScheduledLoop();
+        spriteImg.hidden = true;
+        pushCubeOffset(0, 0);
+        return;
+    }
+    if (idleTimer) {
+        window.clearTimeout(idleTimer);
+        idleTimer = 0;
+    }
+    if (!rafId) {
+        rafId = window.requestAnimationFrame(renderFrame);
+    }
 }
 
 let activePointer: { button: 0 | 2; id: Promise<number>; ended: boolean } | null = null;
 
 spriteImg.addEventListener('contextmenu', event => event.preventDefault());
-menuEl.addEventListener('contextmenu', event => event.preventDefault());
 
 spriteImg.addEventListener('pointerenter', () => {
     if (stateMachine.edgePeekSide !== null) {
@@ -478,58 +333,7 @@ spriteImg.addEventListener('pointerenter', () => {
             edgeRestoreSentAt = now;
             void window.tcube.restoreFromMascotEdgePeek?.().catch(() => undefined);
         }
-        return;
     }
-    spriteHovered = true;
-    scheduleMenuShow();
-});
-
-spriteImg.addEventListener('pointerleave', () => {
-    spriteHovered = false;
-    scheduleMenuHide();
-});
-
-menuEl.addEventListener('pointerenter', () => {
-    menuHovered = true;
-    if (menuHideTimer) {
-        window.clearTimeout(menuHideTimer);
-        menuHideTimer = 0;
-    }
-});
-
-menuEl.addEventListener('pointerleave', () => {
-    menuHovered = false;
-    scheduleMenuHide();
-});
-
-menuEl.addEventListener('pointerdown', event => {
-    event.stopPropagation();
-});
-
-menuEl.addEventListener('click', event => {
-    const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('.mascot-menu-btn');
-    if (!btn) return;
-    const action = btn.dataset.action as MascotQuickAction | undefined;
-    if (!action) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const wasSleeping = stateMachine.currentMode === 'sleepy';
-    stateMachine.triggerAction(action);
-    clearBubbleFeedback();
-    bubbleFeedbackText = actionFeedbackText(action, wasSleeping);
-    syncBubbleHeader(stateMachine.currentMode);
-    bubbleFeedbackTimer = window.setTimeout(() => {
-        bubbleFeedbackTimer = 0;
-        bubbleFeedbackText = null;
-        if (!spriteHovered && !menuHovered) {
-            closeMenu(false);
-        } else {
-            syncBubbleHeader(stateMachine.currentMode);
-        }
-    }, MENU_FEEDBACK_HOLD_MS);
-    spriteHovered = false;
-    menuHovered = false;
-    requestTick();
 });
 
 spriteImg.addEventListener('pointerdown', event => {
@@ -542,7 +346,6 @@ spriteImg.addEventListener('pointerdown', event => {
     if (activePointer && !viewState?.interactionActive) activePointer = null;
     if (activePointer) return;
     event.preventDefault();
-    closeMenu(true);
     spriteImg.setPointerCapture(event.pointerId);
     const button = event.button as 0 | 2;
     activePointer = { button, id: window.tcube.beginMascotPointer(button), ended: false };
@@ -572,7 +375,6 @@ spriteImg.addEventListener('lostpointercapture', finishPointer);
 document.addEventListener('visibilitychange', () => {
     syncEnvironment();
     if (document.hidden) {
-        closeMenu(true);
         cancelScheduledLoop();
         pushCubeOffset(0, 0);
     } else {
@@ -581,7 +383,6 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.addEventListener('pagehide', () => {
-    closeMenu(true);
     cancelScheduledLoop();
     pushCubeOffset(0, 0);
 });
@@ -597,7 +398,6 @@ window.tcube.onMascotSnapshot(nextSnapshot => {
     preloadPackAssets(nextSnapshot.pack);
     syncEnvironment();
     if (!nextSnapshot.enabled || !nextSnapshot.pack) {
-        closeMenu(true);
         cancelScheduledLoop();
         spriteImg.hidden = true;
         pushCubeOffset(0, 0);
@@ -607,21 +407,12 @@ window.tcube.onMascotSnapshot(nextSnapshot => {
 });
 
 window.tcube.onMascotInteraction(event => {
-    if (event.type === 'menu-side') {
-        stage.dataset.menuSide = event.side;
-        return;
-    }
+    if (event.type === 'menu-side') return;
     if (event.type === 'edge-peek') {
-        if (event.edge) {
-            closeMenu(true);
-        }
         stateMachine.handleEvent(event);
         syncEnvironment();
         requestTick();
         return;
-    }
-    if (event.type === 'chase' && event.active) {
-        closeMenu(true);
     }
     stateMachine.handleEvent(event);
     requestTick();

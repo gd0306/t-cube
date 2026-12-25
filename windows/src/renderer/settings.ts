@@ -467,7 +467,7 @@ function populateMascotCard(host: HTMLElement, config: Configuration) {
     titleWrap.append(
         element(
             'p',
-            '由管理端按设备下发，支持多帧序列动画与立方体联动；悬停气泡框可触发拍篮球、跳舞、抛接、顶头、摸摸头与哄睡。',
+            '由管理端按设备下发，支持多帧序列动画与立方体深度联动；单击玩偶可轮换触发拍篮球、抛接、顶头平衡、跳舞与害羞大笑，单独拖动立方体会侧身小碎步追击。',
             'mascot-card-desc',
         ),
     );

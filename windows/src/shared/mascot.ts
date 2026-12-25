@@ -60,20 +60,14 @@ export const DEFAULT_MASCOT_LAYOUT: Readonly<MascotLayout> = {
     overlapRatio: 0.18,
 };
 
-export const MASCOT_CHAR_BASE_SIZE = 152;
-export const MASCOT_BUBBLE_WIDTH = 166;
-export const MASCOT_BUBBLE_GAP = 28;
-export const MASCOT_BUBBLE_OUTER_MARGIN = 16;
-export const MASCOT_SIDE_GUTTER = MASCOT_BUBBLE_GAP + MASCOT_BUBBLE_WIDTH + MASCOT_BUBBLE_OUTER_MARGIN;
-export const MASCOT_BASE_WIDTH = MASCOT_CHAR_BASE_SIZE + MASCOT_SIDE_GUTTER * 2;
-export const MASCOT_BASE_HEIGHT = 208;
-export const MASCOT_MIN_WINDOW_HEIGHT = 176;
+export const MASCOT_BASE_WIDTH = 176;
+export const MASCOT_BASE_HEIGHT = 188;
 export const MASCOT_EDGE_PEEK_WIDTH = 92;
 export const MASCOT_EDGE_PEEK_HEIGHT = 112;
-export const MASCOT_MIN_OFFSET_DY = -54;
-export const MASCOT_MAX_OFFSET_DY = 112;
-export const MASCOT_MIN_OFFSET_DX = -76;
-export const MASCOT_MAX_OFFSET_DX = 76;
+export const MASCOT_MIN_OFFSET_DY = -180;
+export const MASCOT_MAX_OFFSET_DY = 380;
+export const MASCOT_MIN_OFFSET_DX = -200;
+export const MASCOT_MAX_OFFSET_DX = 200;
 export const MASCOT_SLEEPY_TIMEOUT_MS = 75_000;
 export const MASCOT_AUTO_PLAY_MIN_MS = 18_000;
 export const MASCOT_AUTO_PLAY_MAX_MS = 32_000;
@@ -474,12 +468,9 @@ export function computeMascotBounds(
     const safeScale = clamp(cubeScale, 0.65, 1.6);
     const normalized = normalizeMascotLayout(layout);
     const effectiveScale = safeScale * normalized.defaultScale;
-    const charSize = Math.max(76, Math.round((MASCOT_CHAR_BASE_SIZE * effectiveScale) / 2) * 2);
-    // Preserve full transparent side gutters on both sides at every scale so the 166px comic
-    // speech bubble + 28px breathing gap + 16px outer margin never clips even on small cubes.
-    const width = charSize + MASCOT_SIDE_GUTTER * 2;
-    const height = Math.max(MASCOT_MIN_WINDOW_HEIGHT, Math.round(MASCOT_BASE_HEIGHT * effectiveScale));
-    const overlap = Math.round(Math.min(widgetFrame.height * normalized.overlapRatio, charSize * 0.28));
+    const width = Math.max(96, Math.round((MASCOT_BASE_WIDTH * effectiveScale) / 2) * 2);
+    const height = Math.max(96, Math.round((MASCOT_BASE_HEIGHT * effectiveScale) / 2) * 2);
+    const overlap = Math.round(Math.min(widgetFrame.height * normalized.overlapRatio, height * 0.24));
 
     const idealX = Math.round(
         widgetFrame.x + (widgetFrame.width - width) / 2 + normalized.offsetX * safeScale,
@@ -488,26 +479,22 @@ export function computeMascotBounds(
         widgetFrame.y + widgetFrame.height - overlap + normalized.offsetY * safeScale,
     );
 
-    // Keep the centered mascot character inside workArea; unused transparent side gutter may overhang
-    // near monitor edges while computeMascotMenuSide flips the speech bubble safely inward.
-    const charHalf = Math.round(charSize / 2);
-    const minX = workArea.x + charHalf - Math.round(width / 2);
-    const maxX = Math.max(minX, workArea.x + workArea.width - charHalf - Math.round(width / 2));
+    const maxX = Math.max(workArea.x, workArea.x + workArea.width - width);
     const maxY = Math.max(workArea.y, workArea.y + workArea.height - height);
-    const x = Math.round(clamp(idealX, minX, maxX));
+    const x = Math.round(clamp(idealX, workArea.x, maxX));
     const y = Math.round(clamp(idealY, workArea.y, maxY));
 
     return { x, y, width, height };
 }
 
 /**
- * Determines which side of the mascot sprite has better room for the hover quick-action pill.
+ * Determines which side of the mascot sprite has better room inside the monitor work area.
  */
 export function computeMascotMenuSide(mascotBounds: Rect, workArea: Rect): 'left' | 'right' {
     const centerX = mascotBounds.x + mascotBounds.width / 2;
     const spaceRight = workArea.x + workArea.width - centerX;
     const spaceLeft = centerX - workArea.x;
-    const threshold = Math.max(MASCOT_SIDE_GUTTER + 76, Math.round(mascotBounds.width * 0.52));
+    const threshold = Math.max(220, Math.round(mascotBounds.width * 1.25));
     return spaceRight < threshold && spaceLeft > spaceRight ? 'left' : 'right';
 }
 
@@ -853,6 +840,7 @@ export class MascotStateMachine {
     private dribbleLeftBounceIndex = -1;
     private dribbleCrossoverEmitted = false;
     private dribbleFinaleEmitted = false;
+    private pokeCycleIndex = 0;
 
     // Chase state
     private chaseDir: -1 | 1 = 1;
@@ -1267,17 +1255,19 @@ export class MascotStateMachine {
                     this.startPokeGiggle();
                     break;
                 }
-                const roll = this.random();
-                if (roll < 0.30) {
-                    this.startPokeGiggle();
-                } else if (roll < 0.52) {
-                    this.startDribble();
-                } else if (roll < 0.70) {
-                    this.startDance();
-                } else if (roll < 0.85) {
-                    this.startToss(38);
+                const sequence = ['dribble', 'toss', 'head_balance', 'dance', 'poke_giggle'] as const;
+                const chosen = sequence[this.pokeCycleIndex % sequence.length];
+                this.pokeCycleIndex++;
+                if (chosen === 'dribble') {
+                    this.startDribble(true);
+                } else if (chosen === 'toss') {
+                    this.startToss(76, true);
+                } else if (chosen === 'head_balance') {
+                    this.startHeadBalance(undefined, true);
+                } else if (chosen === 'dance') {
+                    this.startDance(true);
                 } else {
-                    this.startHeadBalance();
+                    this.startPokeGiggle();
                 }
                 break;
             }
@@ -1416,29 +1406,32 @@ export class MascotStateMachine {
                 const phase3End = 3700;
                 const phase4End = 5500;
                 const phase5End = MASCOT_DRIBBLE_DURATION_MS;
+                const handX = 72;
+                const palmY = 158;
+                const floorDrop = 64; // bounces between +158 (touching slapping palm) and +222 (floor beside feet)
 
                 if (t < phase1End) {
-                    // Phase 1 (0-450ms): pull cube smoothly down to Lulu's right-hand dribble zone (dx: +48, dy: +60)
+                    // Phase 1 (0-450ms): pull cube cleanly down from above head right into Lulu's outstretched right hand
                     pose = 'dribble';
                     facingDir = 1;
                     const u = clamp(t / phase1End, 0, 1);
                     const ease = u * u * (3 - 2 * u);
-                    cubeOffsetX = Math.round(48 * ease);
-                    cubeOffsetY = Math.round(60 * ease);
+                    cubeOffsetX = Math.round(handX * ease);
+                    cubeOffsetY = Math.round((palmY + 12) * ease);
                     translateY = 3 * ease;
                     rotateDeg = 3.5 * ease;
                     scaleX = 1 + 0.03 * Math.sin(u * Math.PI);
                     scaleY = 1 - 0.03 * Math.sin(u * Math.PI);
                 } else if (t < phase2End) {
-                    // Phase 2 (450-3200ms): 5 rhythmic right-hand dribbles (dx: +48, dy: +34..+98 at ~1.82 Hz)
+                    // Phase 2 (450-3200ms): 5 rhythmic right-hand dribbles directly under Lulu's palm (dx: +72, dy: +158..+222)
                     pose = 'dribble';
                     facingDir = 1;
                     const cycle = (t - phase1End) / 550;
                     const bounceIndex = Math.floor(cycle);
                     const phase = cycle % 1;
                     const drop = 1 - Math.pow(Math.abs(Math.cos(phase * Math.PI)), 0.55);
-                    cubeOffsetX = 48;
-                    cubeOffsetY = Math.round(34 + 64 * drop);
+                    cubeOffsetX = handX;
+                    cubeOffsetY = Math.round(palmY + floorDrop * drop);
                     const slap = Math.sin(phase * Math.PI);
                     translateY = 2.5 * slap;
                     rotateDeg = 3 + 3.5 * slap;
@@ -1451,13 +1444,13 @@ export class MascotStateMachine {
                         }
                     }
                 } else if (t < phase3End) {
-                    // Phase 3 (3200-3700ms): slick crossover bounce from right (+48) to left (-48), flipping facingDir = -1
+                    // Phase 3 (3200-3700ms): crossover bounce in front of knees from right (+72) to left (-72)
                     pose = 'dribble';
                     facingDir = -1;
                     const u = clamp((t - phase2End) / (phase3End - phase2End), 0, 1);
                     const arc = Math.sin(u * Math.PI);
-                    cubeOffsetX = Math.round(48 - 96 * u);
-                    cubeOffsetY = Math.round(34 + 64 * arc);
+                    cubeOffsetX = Math.round(handX - handX * 2 * u);
+                    cubeOffsetY = Math.round(palmY + 24 + 34 * arc);
                     translateX = -4 * arc;
                     translateY = 3.5 * arc;
                     rotateDeg = -5 * arc;
@@ -1469,15 +1462,15 @@ export class MascotStateMachine {
                         this.emitParticle('basketball', -24, -16);
                     }
                 } else if (t < phase4End) {
-                    // Phase 4 (3700-5500ms): 3 dribbles on the left side (dx: -48, dy: +34..+98), facingDir = -1
+                    // Phase 4 (3700-5500ms): 3 left-hand dribbles directly under Lulu's mirrored left palm (dx: -72, dy: +158..+222)
                     pose = 'dribble';
                     facingDir = -1;
                     const cycle = (t - phase3End) / 600;
                     const bounceIndex = Math.floor(cycle);
                     const phase = cycle % 1;
                     const drop = 1 - Math.pow(Math.abs(Math.cos(phase * Math.PI)), 0.55);
-                    cubeOffsetX = -48;
-                    cubeOffsetY = Math.round(34 + 64 * drop);
+                    cubeOffsetX = -handX;
+                    cubeOffsetY = Math.round(palmY + floorDrop * drop);
                     const slap = Math.sin(phase * Math.PI);
                     translateY = 2.5 * slap;
                     rotateDeg = -(3 + 3.5 * slap);
@@ -1490,14 +1483,14 @@ export class MascotStateMachine {
                         }
                     }
                 } else if (t < phase5End) {
-                    // Phase 5 (5500-6200ms): celebratory pop-toss returning cube smoothly back to (0, 0) with happy giggle
+                    // Phase 5 (5500-6200ms): celebratory pop-toss arcing cube smoothly back up to resting (0, 0)
                     pose = 'hold_happy';
                     facingDir = 1;
                     blush = true;
                     const u = clamp((t - phase4End) / (phase5End - phase4End), 0, 1);
                     const inv = 1 - u;
-                    cubeOffsetX = Math.round(-48 * inv * inv);
-                    cubeOffsetY = Math.round(34 * inv * inv - 34 * Math.sin(u * Math.PI));
+                    cubeOffsetX = Math.round(-handX * inv * inv);
+                    cubeOffsetY = Math.round(palmY * inv * inv - 42 * Math.sin(u * Math.PI));
                     const hop = Math.sin(u * Math.PI * 2) * (1 - u * 0.65);
                     translateY = -Math.abs(hop) * 6;
                     scaleX = 1 + 0.06 * hop;
@@ -1688,27 +1681,34 @@ export class MascotStateMachine {
             }
             case 'toss': {
                 const t = this.modeElapsedMs;
-                const windupEnd = 180;
-                const flightDuration = 720;
+                const windupEnd = 260;
+                const flightDuration = 820;
                 const flightEnd = windupEnd + flightDuration;
-                const catchEnd = flightEnd + 950;
+                const catchEnd = flightEnd + 780;
+                const cuppedHandsY = 126;
+                const apexY = -Math.max(68, this.tossPeakPx);
 
                 if (t < windupEnd) {
+                    // Crouch and pull cube right into Lulu's cupped hands before launching
                     pose = 'cradle_up';
                     const u = t / windupEnd;
-                    scaleX = 1 + 0.12 * Math.sin(u * Math.PI);
-                    scaleY = 1 - 0.14 * Math.sin(u * Math.PI);
-                    translateY = 5 * Math.sin(u * Math.PI);
-                    cubeOffsetY = Math.round(4 * Math.sin(u * Math.PI));
+                    const ease = u * u * (3 - 2 * u);
+                    scaleX = 1 + 0.10 * Math.sin(u * Math.PI);
+                    scaleY = 1 - 0.12 * Math.sin(u * Math.PI);
+                    translateY = 5 * ease;
+                    cubeOffsetY = Math.round(cuppedHandsY * ease);
                 } else if (t < flightEnd) {
+                    // Launch skyward from cuppedHandsY -> apexY -> back down to cuppedHandsY
                     pose = 'cradle_up';
                     const u = (t - windupEnd) / flightDuration;
-                    cubeOffsetY = Math.round(-this.tossPeakPx * 4 * u * (1 - u));
+                    const arc = 4 * u * (1 - u);
+                    cubeOffsetY = Math.round(cuppedHandsY + (apexY - cuppedHandsY) * arc);
                     const stretch = Math.sin(u * Math.PI);
                     scaleX = 1 - 0.05 * stretch;
                     scaleY = 1 + 0.07 * stretch;
                     translateY = -4 * stretch;
                 } else if (t < catchEnd) {
+                    // Cushion catch in hands then float smoothly back to resting (0, 0)
                     pose = 'hold_happy';
                     blush = true;
                     if (!this.tossSparkled) {
@@ -1716,7 +1716,9 @@ export class MascotStateMachine {
                         this.emitParticle('sparkle', -20, -24);
                         this.emitParticle('sparkle', 20, -28);
                     }
-                    const u = (t - flightEnd) / 950;
+                    const u = (t - flightEnd) / 780;
+                    const inv = 1 - u;
+                    cubeOffsetY = Math.round(cuppedHandsY * inv * inv);
                     const squat = Math.exp(-u * 6.5) * Math.sin(u * Math.PI * 3);
                     scaleX = 1 + 0.11 * squat;
                     scaleY = 1 - 0.11 * squat;
@@ -1728,25 +1730,26 @@ export class MascotStateMachine {
             }
             case 'head_balance': {
                 const t = this.modeElapsedMs;
-                const entryEnd = 320;
+                const entryEnd = 360;
                 const wobbleStart = this.balanceDurationMs - 1400;
-                const tossBackStart = this.balanceDurationMs - 500;
+                const tossBackStart = this.balanceDurationMs - 520;
                 const cheerEnd = this.balanceDurationMs + 550;
+                const headRestY = 50;
 
                 if (t < entryEnd) {
                     pose = 'head_balance';
                     const u = t / entryEnd;
-                    const hop = -8 * Math.sin(u * Math.PI) + 12 * u * u;
-                    cubeOffsetY = Math.round(hop);
+                    const ease = u * u * (3 - 2 * u);
+                    cubeOffsetY = Math.round(headRestY * ease);
                     scaleX = 1 + 0.04 * Math.sin(u * Math.PI);
                     scaleY = 1 - 0.05 * Math.sin(u * Math.PI);
                 } else if (t < wobbleStart) {
                     pose = 'head_balance';
                     const sway = Math.sin(((t - entryEnd) / 1400) * Math.PI * 2);
                     rotateDeg = sway * 6;
-                    translateX = sway * 2.5;
-                    cubeOffsetY = 12;
-                    cubeOffsetX = Math.round(sway * 4);
+                    translateX = sway * 3;
+                    cubeOffsetY = headRestY + Math.round(Math.abs(sway) * 3);
+                    cubeOffsetX = Math.round(sway * 14);
                 } else if (t < tossBackStart) {
                     pose = 'head_balance';
                     if (!this.balanceWobbleSparkled) {
@@ -1756,13 +1759,13 @@ export class MascotStateMachine {
                     const u = (t - wobbleStart) / (tossBackStart - wobbleStart);
                     const wobble = Math.sin(u * Math.PI * 5) * (1 - u * 0.25);
                     rotateDeg = wobble * 11;
-                    translateX = wobble * 4;
-                    cubeOffsetY = 12;
-                    cubeOffsetX = Math.round(wobble * 6);
+                    translateX = wobble * 4.5;
+                    cubeOffsetY = headRestY + Math.round(Math.abs(wobble) * 4);
+                    cubeOffsetX = Math.round(wobble * 18);
                 } else if (t < this.balanceDurationMs) {
                     pose = 'cradle_up';
                     const u = (t - tossBackStart) / (this.balanceDurationMs - tossBackStart);
-                    const arc = 12 * (1 - u) - 18 * Math.sin(u * Math.PI);
+                    const arc = headRestY * (1 - u) - 24 * Math.sin(u * Math.PI);
                     cubeOffsetY = Math.round(arc);
                     scaleX = 1 - 0.05 * Math.sin(u * Math.PI);
                     scaleY = 1 + 0.07 * Math.sin(u * Math.PI);
