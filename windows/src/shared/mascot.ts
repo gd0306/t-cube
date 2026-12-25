@@ -64,6 +64,9 @@ export const MASCOT_BASE_WIDTH = 176;
 export const MASCOT_BASE_HEIGHT = 188;
 export const MASCOT_EDGE_PEEK_WIDTH = 92;
 export const MASCOT_EDGE_PEEK_HEIGHT = 112;
+export const MASCOT_MENU_WIDTH = 216;
+export const MASCOT_MENU_HEIGHT = 204;
+export const MASCOT_MENU_GAP = 32;
 export const MASCOT_MIN_OFFSET_DY = -180;
 export const MASCOT_MAX_OFFSET_DY = 380;
 export const MASCOT_MIN_OFFSET_DX = -200;
@@ -96,9 +99,22 @@ export interface MascotPack {
     animations?: Partial<Record<MascotAnimationName, MascotAnimationClip>>;
 }
 
+export interface MascotPackSummary {
+    id: string;
+    name: string;
+    version?: string;
+    description?: string;
+    sha256: string;
+    assignedAt?: string;
+    thumbnailUrl: string | null;
+    animationCount: number;
+}
+
 export interface MascotSnapshot {
     enabled: boolean;
     pack: MascotPack | null;
+    activePackId: string | null;
+    packs: MascotPackSummary[];
     lastSyncAt: string | null;
     lastError: string | null;
     syncing: boolean;
@@ -106,9 +122,31 @@ export interface MascotSnapshot {
 }
 
 export interface MascotSyncResult {
-    status: 'updated' | 'unchanged' | 'unassigned' | 'offline';
+    status: 'updated' | 'unchanged' | 'unassigned' | 'cleared' | 'offline';
     snapshot: MascotSnapshot;
     error: string | null;
+}
+
+export const MASCOT_MENU_ACTIONS = [
+    'dribble',
+    'dance',
+    'toss',
+    'head_balance',
+    'poke',
+    'toggle_sleep',
+    'open_settings',
+] as const;
+
+export type MascotMenuAction = typeof MASCOT_MENU_ACTIONS[number];
+
+export interface MascotMenuState {
+    side: 'left' | 'right';
+    sleeping: boolean;
+    packName: string;
+}
+
+export function isMascotMenuAction(value: unknown): value is MascotMenuAction {
+    return typeof value === 'string' && (MASCOT_MENU_ACTIONS as readonly string[]).includes(value);
 }
 
 export type MascotQuickAction =
@@ -129,6 +167,7 @@ export type MascotInteractionEvent =
     | { type: 'voice-done'; timestamp: number }
     | { type: 'poke'; timestamp: number }
     | { type: 'wake'; timestamp: number }
+    | { type: 'quick-action'; action: MascotQuickAction; timestamp: number }
     | {
         type: 'chase';
         active: boolean;
@@ -149,8 +188,12 @@ export interface MascotCubeOffsetRequest {
 export interface MascotBridge {
     getMascotSnapshot(): Promise<MascotSnapshot>;
     syncMascot(): Promise<MascotSyncResult>;
+    selectMascotPack(packId: string): Promise<MascotSnapshot>;
+    triggerMascotAction(action: MascotMenuAction): Promise<void>;
+    closeMascotMenu(): Promise<void>;
     onMascotSnapshot(callback: (snapshot: MascotSnapshot) => void): () => void;
     onMascotInteraction(callback: (event: MascotInteractionEvent) => void): () => void;
+    onMascotMenuState(callback: (state: MascotMenuState) => void): () => void;
     beginMascotPointer(button: 0 | 2): Promise<number>;
     endMascotPointer(request: { gestureId: number; button: 0 | 2; cancelled?: boolean }): Promise<void>;
     setMascotCubeOffset(request: MascotCubeOffsetRequest): Promise<void>;
@@ -285,6 +328,22 @@ export function resolveMascotPoseUrl(pack: MascotPack | null | undefined, pose: 
         if (pack.poses[candidate]) return pack.poses[candidate]!;
     }
     return null;
+}
+
+export function summarizeMascotPack(pack: MascotPack): MascotPackSummary {
+    const animationCount = pack.animations
+        ? Object.values(pack.animations).filter(clip => Boolean(clip && clip.frames.length > 0)).length
+        : 0;
+    return {
+        id: pack.id,
+        name: pack.name,
+        ...(pack.version ? { version: pack.version } : {}),
+        ...(pack.description ? { description: pack.description } : {}),
+        sha256: pack.sha256,
+        ...(pack.assignedAt ? { assignedAt: pack.assignedAt } : {}),
+        thumbnailUrl: resolveMascotPoseUrl(pack, 'stand_idle'),
+        animationCount,
+    };
 }
 
 function sampleClipFrame(clip: MascotAnimationClip, elapsedMs: number, reducedMotion: boolean): string {
@@ -496,6 +555,42 @@ export function computeMascotMenuSide(mascotBounds: Rect, workArea: Rect): 'left
     const spaceLeft = centerX - workArea.x;
     const threshold = Math.max(220, Math.round(mascotBounds.width * 1.25));
     return spaceRight < threshold && spaceLeft > spaceRight ? 'left' : 'right';
+}
+
+/**
+ * Computes bounds for the dedicated focusable right-click speech-bubble action popup window,
+ * keeping a crisp 32px separation from the mascot and flipping sides cleanly near screen edges.
+ */
+export function computeMascotMenuBounds(
+    mascotBounds: Rect,
+    workArea: Rect,
+): { bounds: Rect; side: 'left' | 'right' } {
+    const width = MASCOT_MENU_WIDTH;
+    const height = MASCOT_MENU_HEIGHT;
+    const gap = MASCOT_MENU_GAP;
+
+    const rightX = mascotBounds.x + mascotBounds.width + gap;
+    const rightFits = rightX + width <= workArea.x + workArea.width;
+
+    let x: number;
+    let side: 'left' | 'right';
+    if (rightFits) {
+        x = rightX;
+        side = 'right';
+    } else {
+        x = Math.max(workArea.x, mascotBounds.x - gap - width);
+        side = 'left';
+    }
+
+    const idealY = Math.round(mascotBounds.y + (mascotBounds.height - height) / 2);
+    const minY = workArea.y + 8;
+    const maxY = Math.max(minY, workArea.y + workArea.height - height - 8);
+    const y = Math.round(clamp(idealY, minY, maxY));
+
+    return {
+        bounds: { x: Math.round(x), y, width, height },
+        side,
+    };
 }
 
 /**
@@ -1273,6 +1368,10 @@ export class MascotStateMachine {
             }
             case 'wake': {
                 this.wakeFromSleep();
+                break;
+            }
+            case 'quick-action': {
+                this.triggerAction(event.action);
                 break;
             }
         }

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'"
+        />
+        <link rel="stylesheet" href="mascot-menu.css" />
+        <title>T-Cube Mascot Menu</title>
+    </head>
+    <body>
+        <div id="menu-root" class="menu-root" data-side="right">
+            <div class="bubble-shell" role="menu" aria-label="桌面玩偶互动菜单">
+                <svg class="bubble-tail" viewBox="0 0 16 26" aria-hidden="true">
+                    <path
+                        class="bubble-tail-fill"
+                        d="M16 2 C11 5 6 9 1.5 12.2 C0.3 13.0 0.3 14.2 1.6 14.9 C6.5 17.6 11.5 20.6 16 24 Z"
+                    />
+                    <path
+                        class="bubble-tail-stroke"
+                        d="M15.4 2.3 C10.6 5.2 5.8 9.1 1.5 12.2 C0.3 13.0 0.3 14.2 1.6 14.9 C6.3 17.5 11.2 20.4 15.4 23.6"
+                        fill="none"
+                        stroke-width="1.3"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                    />
+                </svg>
+
+                <div class="bubble-card">
+                    <div id="menu-title" class="bubble-header">来一起玩呀 ✨</div>
+
+                    <div class="bubble-grid">
+                        <button type="button" class="action-pill" role="menuitem" data-action="dribble">
+                            <span class="pill-icon" aria-hidden="true">🏀</span>
+                            <span class="pill-label">拍篮球</span>
+                        </button>
+                        <button type="button" class="action-pill" role="menuitem" data-action="dance">
+                            <span class="pill-icon" aria-hidden="true">💃</span>
+                            <span class="pill-label">跳支舞</span>
+                        </button>
+                        <button type="button" class="action-pill" role="menuitem" data-action="toss">
+                            <span class="pill-icon" aria-hidden="true">🤹</span>
+                            <span class="pill-label">抛接球</span>
+                        </button>
+                        <button type="button" class="action-pill" role="menuitem" data-action="head_balance">
+                            <span class="pill-icon" aria-hidden="true">🍊</span>
+                            <span class="pill-label">顶头玩</span>
+                        </button>
+                        <button type="button" class="action-pill" role="menuitem" data-action="poke">
+                            <span class="pill-icon" aria-hidden="true">💕</span>
+                            <span class="pill-label">摸摸头</span>
+                        </button>
+                        <button
+                            id="sleep-btn"
+                            type="button"
+                            class="action-pill"
+                            role="menuitem"
+                            data-action="toggle_sleep"
+                        >
+                            <span id="sleep-icon" class="pill-icon" aria-hidden="true">💤</span>
+                            <span id="sleep-label" class="pill-label">哄睡觉</span>
+                        </button>
+                    </div>
+
+                    <div class="bubble-divider" aria-hidden="true"></div>
+
+                    <button type="button" class="settings-link" role="menuitem" data-action="open_settings">
+                        <span aria-hidden="true">⚙️</span>
+                        <span>玩偶与切换设置</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <script type="module" src="mascot-menu.js"></script>
+    </body>
+</html>

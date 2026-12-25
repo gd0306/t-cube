@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { defaultConfiguration, normalizeConfiguration } from '../src/core/configuration';
@@ -15,6 +15,7 @@ import {
     clampMascotCubeOffset,
     computeMascotBounds,
     computeMascotEdgePeekBounds,
+    computeMascotMenuBounds,
     computeMascotMenuSide,
     DEFAULT_MASCOT_LAYOUT,
     formatMascotVersion,
@@ -27,6 +28,9 @@ import {
     MASCOT_EDGE_PEEK_WIDTH,
     MASCOT_MAX_OFFSET_DX,
     MASCOT_MAX_OFFSET_DY,
+    MASCOT_MENU_GAP,
+    MASCOT_MENU_HEIGHT,
+    MASCOT_MENU_WIDTH,
     MASCOT_MIN_OFFSET_DX,
     MASCOT_MIN_OFFSET_DY,
     MASCOT_POSES,
@@ -171,9 +175,12 @@ test('MascotStore sync validates sha256, caches atomically, handles unchanged/of
             deviceId: 'TC-W-AAAA-BBBB-CCCC-D',
             appVersion: '0.31.3-mascot.2',
             currentSha256: null,
+            cachedDigests: {},
         });
         const cachedRaw = JSON.parse(await readFile(cacheFile, 'utf8'));
-        assert.equal(cachedRaw.pack.sha256, validSha);
+        assert.equal(cachedRaw.version, 2);
+        assert.equal(cachedRaw.activePackId, 'capy-tangerine');
+        assert.equal(cachedRaw.packs[0].sha256, validSha);
 
         const reloaded = new MascotStore(cacheFile, {
             baseUrl: 'https://tcube.gd306.cn/api/manage',
@@ -639,6 +646,8 @@ test('IPC authorizes mascot role, decouples widget drag from mascot drag, and wi
         let widgetDragEnds = 0;
         let edgeRestores = 0;
         let settingsOpened = 0;
+        let mascotMenuOpened = 0;
+        let mascotMenuClosed = 0;
 
         const host = new LauncherHost(store, {
             platform: 'win32',
@@ -663,13 +672,24 @@ test('IPC authorizes mascot role, decouples widget drag from mascot drag, and wi
             setMascotCubeOffset: offset => { offsets.push(offset); },
             onWidgetDragEnd: () => { widgetDragEnds++; },
             restoreFromMascotEdgePeek: () => { edgeRestores++; },
+            openMascotMenu: () => { mascotMenuOpened++; },
+            closeMascotMenu: () => { mascotMenuClosed++; },
         } as HostServices);
 
         const handlers = new Map<string, (event: any, payload?: unknown) => Promise<unknown>>();
         registerIPC(
             { handle: (name: string, fn: any) => handlers.set(name, fn) },
             host,
-            sender => (sender.id === 1 ? 'widget' : sender.id === 2 ? 'mascot' : sender.id === 3 ? 'settings' : null),
+            sender =>
+                sender.id === 1
+                    ? 'widget'
+                    : sender.id === 2
+                      ? 'mascot'
+                      : sender.id === 3
+                        ? 'settings'
+                        : sender.id === 4
+                          ? 'mascot-menu'
+                          : null,
         );
         const frame = {};
         const event = (id: number) => ({ sender: { id, mainFrame: frame }, senderFrame: frame });
@@ -702,10 +722,53 @@ test('IPC authorizes mascot role, decouples widget drag from mascot drag, and wi
         await host.whenIdle();
         assert.equal(interactions.at(-1)?.type, 'drag-end');
 
-        // Right-click on mascot still opens settings
+        // Right-click on mascot opens dedicated speech-bubble menu (not settings)
         const rightId = (await handlers.get(CHANNELS.beginMascotPointer)!(event(2), 2)) as number;
         await handlers.get(CHANNELS.endMascotPointer)!(event(2), { gestureId: rightId, button: 2 });
+        assert.equal(mascotMenuOpened, 1);
+        assert.equal(settingsOpened, 0);
+
+        // Right-click on cube widget still opens settings directly
+        const widgetRightId = (await handlers.get(CHANNELS.beginPointer)!(event(1), 2)) as number;
+        await handlers.get(CHANNELS.endPointer)!(event(1), { gestureId: widgetRightId, button: 2, hit: null });
         assert.equal(settingsOpened, 1);
+        assert.equal(mascotMenuOpened, 1);
+
+        // Mascot menu IPC authorization: only mascot-menu role (id=4) may trigger or close
+        await assert.rejects(handlers.get(CHANNELS.triggerMascotAction)!(event(1), 'dribble'), /authorized/);
+        await assert.rejects(handlers.get(CHANNELS.triggerMascotAction)!(event(2), 'dribble'), /authorized/);
+        await assert.rejects(handlers.get(CHANNELS.triggerMascotAction)!(event(3), 'dribble'), /authorized/);
+        await assert.rejects(handlers.get(CHANNELS.closeMascotMenu)!(event(2)), /authorized/);
+        await assert.rejects(handlers.get(CHANNELS.triggerMascotAction)!(event(4), 'unknown_action'), /Invalid request/);
+
+        // All 6 interactive bubble actions route quick-action events and close the menu
+        const prevClosed = mascotMenuClosed;
+        const quickActions = ['dribble', 'dance', 'toss', 'head_balance', 'poke', 'toggle_sleep'] as const;
+        for (const action of quickActions) {
+            await handlers.get(CHANNELS.triggerMascotAction)!(event(4), action);
+            assert.deepEqual(interactions.at(-1), {
+                type: 'quick-action',
+                action,
+                timestamp: interactions.at(-1)!.timestamp,
+            });
+        }
+        assert.equal(mascotMenuClosed, prevClosed + quickActions.length);
+        assert.equal(host.isMascotSleeping, true);
+
+        // Toggling sleep again wakes up cleanly
+        await handlers.get(CHANNELS.triggerMascotAction)!(event(4), 'toggle_sleep');
+        assert.equal(host.isMascotSleeping, false);
+
+        // open_settings closes menu and opens settings without emitting a quick-action
+        const countBeforeSettings = interactions.length;
+        await handlers.get(CHANNELS.triggerMascotAction)!(event(4), 'open_settings');
+        assert.equal(settingsOpened, 2);
+        assert.equal(interactions.length, countBeforeSettings);
+
+        // Explicit closeMascotMenu IPC works
+        const closedBeforeEsc = mascotMenuClosed;
+        await handlers.get(CHANNELS.closeMascotMenu)!(event(4));
+        assert.equal(mascotMenuClosed, closedBeforeEsc + 1);
 
         // Expanded dribble cube bounce offsets pass IPC validation while out-of-range offsets are rejected
         await handlers.get(CHANNELS.setMascotCubeOffset)!(event(2), { dx: 72, dy: 222 });
@@ -1027,4 +1090,343 @@ test('expanded cube bounce offsets clamp strictly to [-200, 200] x [-180, 380] a
         applyMascotCubeOffsetToFrame(draggedHoverFrame, { dx: 0, dy: 0 }, smallWorkArea),
         draggedHoverFrame,
     );
+});
+
+test('MascotStore migrates legacy v1 cache seamlessly into v2 multi-pack state on load()', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-mascot-v1-migrate-'));
+    const cacheFile = path.join(dir, 'mascots', 'active-mascot.json');
+    try {
+        const legacyRaw = makeRawPack({
+            id: 'orange-buddy-v1',
+            name: '可爱噜噜小助手',
+            version: '3.0.0',
+            description: '头顶砂糖橘的小伙伴',
+        });
+        const legacySha = computeMascotPackSha256(legacyRaw);
+        await mkdir(path.dirname(cacheFile), { recursive: true });
+        await writeFile(
+            cacheFile,
+            JSON.stringify({
+                version: 1,
+                savedAt: '2026-12-24T00:00:00.000Z',
+                pack: { ...legacyRaw, sha256: legacySha },
+            }),
+            'utf8',
+        );
+
+        const store = new MascotStore(cacheFile, { baseUrl: 'http://127.0.0.1:8787' });
+        const loaded = await store.load();
+        assert.equal(loaded?.id, 'orange-buddy-v1');
+        assert.equal(loaded?.sha256, legacySha);
+
+        const snap = store.snapshot(true);
+        assert.equal(snap.activePackId, 'orange-buddy-v1');
+        assert.equal(snap.pack?.id, 'orange-buddy-v1');
+        assert.equal(snap.packs.length, 1);
+        assert.equal(snap.packs[0].id, 'orange-buddy-v1');
+        assert.equal(snap.packs[0].name, '可爱噜噜小助手');
+        assert.equal(snap.packs[0].version, '3.0.0');
+        assert.equal(snap.packs[0].thumbnailUrl, PNG_1X1);
+        assert.equal(snap.packs[0].animationCount, 0);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('MascotStore multi-pack incremental sync retains owned mascots, auto-activates new packs, supports switching, and drops only revoked packs', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-mascot-multipack-'));
+    const cacheFile = path.join(dir, 'mascots', 'active-mascot.json');
+    try {
+        const packA = makeRawPack({
+            id: 'orange-buddy-v1',
+            name: '可爱噜噜小助手',
+            version: '3.0.0',
+            description: '橘子水豚',
+        });
+        const shaA = computeMascotPackSha256(packA);
+
+        const packB = makeRawPack({
+            id: 'marmalade-cat-v1',
+            name: '小橘猫喵喵',
+            version: '1.0.0',
+            description: '橘猫伙伴',
+            poses: {
+                stand_idle: PNG_ALT_A,
+                stand_blink: PNG_ALT_B,
+                hold_happy: PNG_1X1,
+            },
+            animations: {
+                stand_idle: { fps: 4, loop: true, frames: [PNG_ALT_A, PNG_ALT_B] },
+                dance: { fps: 8, loop: true, frames: [PNG_1X1, PNG_ALT_A] },
+            },
+        });
+        const shaB = computeMascotPackSha256(packB);
+
+        const requests: Array<Record<string, unknown>> = [];
+        let responder: () => Promise<Response> = async () =>
+            jsonResponse({
+                ok: true,
+                assigned: true,
+                assignedPackIds: ['orange-buddy-v1'],
+                packs: [
+                    {
+                        packId: 'orange-buddy-v1',
+                        sha256: shaA,
+                        unchanged: false,
+                        assignedAt: '2026-12-25T01:00:00Z',
+                        pack: packA,
+                    },
+                ],
+            });
+
+        const store = new MascotStore(cacheFile, {
+            baseUrl: 'http://127.0.0.1:8787',
+            fetchImpl: async (_url, init) => {
+                requests.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+                return responder();
+            },
+            nowIso: () => '2026-12-25T05:00:00.000Z',
+        });
+
+        // 1. Initial sync assigns pack A
+        const sync1 = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.5');
+        assert.equal(sync1.status, 'updated');
+        assert.equal(sync1.snapshot.activePackId, 'orange-buddy-v1');
+        assert.equal(sync1.snapshot.pack?.id, 'orange-buddy-v1');
+        assert.deepEqual(
+            sync1.snapshot.packs.map(p => p.id),
+            ['orange-buddy-v1'],
+        );
+        assert.deepEqual(requests[0].cachedDigests, {});
+
+        // 2. Admin assigns pack B (newest-assigned first); server returns pack A as unchanged:true (zero re-download)
+        responder = async () =>
+            jsonResponse({
+                ok: true,
+                assigned: true,
+                assignedPackIds: ['marmalade-cat-v1', 'orange-buddy-v1'],
+                packs: [
+                    {
+                        packId: 'marmalade-cat-v1',
+                        sha256: shaB,
+                        unchanged: false,
+                        assignedAt: '2026-12-25T02:00:00Z',
+                        pack: packB,
+                    },
+                    {
+                        packId: 'orange-buddy-v1',
+                        sha256: shaA,
+                        unchanged: true,
+                        assignedAt: '2026-12-25T01:00:00Z',
+                    },
+                ],
+            });
+
+        const sync2 = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.5');
+        assert.equal(sync2.status, 'updated');
+        assert.deepEqual(requests[1].cachedDigests, { 'orange-buddy-v1': shaA });
+        // Auto-activates newly assigned pack B while keeping pack A!
+        assert.equal(sync2.snapshot.activePackId, 'marmalade-cat-v1');
+        assert.equal(sync2.snapshot.pack?.id, 'marmalade-cat-v1');
+        assert.deepEqual(
+            sync2.snapshot.packs.map(p => p.id),
+            ['marmalade-cat-v1', 'orange-buddy-v1'],
+        );
+        assert.equal(sync2.snapshot.packs[0].animationCount, 2);
+        assert.equal(sync2.snapshot.packs[0].thumbnailUrl, PNG_ALT_A);
+
+        // 3. Subsequent sync with both unchanged sends both digests & returns unchanged without changing activePackId
+        responder = async () =>
+            jsonResponse({
+                ok: true,
+                assigned: true,
+                assignedPackIds: ['marmalade-cat-v1', 'orange-buddy-v1'],
+                packs: [
+                    { packId: 'marmalade-cat-v1', sha256: shaB, unchanged: true },
+                    { packId: 'orange-buddy-v1', sha256: shaA, unchanged: true },
+                ],
+            });
+        const sync3 = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.5');
+        assert.equal(sync3.status, 'unchanged');
+        assert.deepEqual(requests[2].cachedDigests, {
+            'marmalade-cat-v1': shaB,
+            'orange-buddy-v1': shaA,
+        });
+        assert.equal(sync3.snapshot.activePackId, 'marmalade-cat-v1');
+
+        // 4. User manually switches back to pack A via selectPack()
+        const switched = await store.selectPack('orange-buddy-v1');
+        assert.equal(switched.activePackId, 'orange-buddy-v1');
+        assert.equal(switched.pack?.id, 'orange-buddy-v1');
+        assert.equal(switched.packs.length, 2);
+
+        // Reloading from disk preserves both packs and the user's activePackId choice
+        const reloaded = new MascotStore(cacheFile, { baseUrl: 'http://127.0.0.1:8787' });
+        const reloadedActive = await reloaded.load();
+        assert.equal(reloadedActive?.id, 'orange-buddy-v1');
+        assert.equal(reloaded.snapshot().activePackId, 'orange-buddy-v1');
+        assert.deepEqual(
+            reloaded.snapshot().packs.map(p => p.id),
+            ['marmalade-cat-v1', 'orange-buddy-v1'],
+        );
+
+        // Next sync with same 2 packs keeps user's chosen activePackId untouched
+        const sync4 = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.5');
+        assert.equal(sync4.status, 'unchanged');
+        assert.equal(sync4.snapshot.activePackId, 'orange-buddy-v1');
+
+        // 5. Admin explicitly revokes pack A (currently active!) -> only pack A is removed, activePackId falls back to pack B
+        responder = async () =>
+            jsonResponse({
+                ok: true,
+                assigned: true,
+                assignedPackIds: ['marmalade-cat-v1'],
+                packs: [{ packId: 'marmalade-cat-v1', sha256: shaB, unchanged: true }],
+            });
+        const sync5 = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.5');
+        assert.equal(sync5.status, 'updated');
+        assert.equal(sync5.snapshot.activePackId, 'marmalade-cat-v1');
+        assert.equal(sync5.snapshot.pack?.id, 'marmalade-cat-v1');
+        assert.deepEqual(
+            sync5.snapshot.packs.map(p => p.id),
+            ['marmalade-cat-v1'],
+        );
+
+        // Selecting revoked pack A now rejects cleanly
+        await assert.rejects(store.selectPack('orange-buddy-v1'), /未找到指定的桌面玩偶/);
+
+        // 6. Admin revokes all packs -> clears cache cleanly with status 'cleared'
+        responder = async () =>
+            jsonResponse({
+                ok: true,
+                assigned: false,
+                assignedPackIds: [],
+                packs: [],
+            });
+        const sync6 = await store.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.5');
+        assert.equal(sync6.status, 'cleared');
+        assert.equal(sync6.snapshot.activePackId, null);
+        assert.equal(sync6.snapshot.pack, null);
+        assert.deepEqual(sync6.snapshot.packs, []);
+        await assert.rejects(access(cacheFile));
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('IPC selectMascotPack authorizes only settings role, validates packId, and broadcasts mascotChanged', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tcube-mascot-select-ipc-'));
+    try {
+        const configStore = new ConfigurationStore(path.join(dir, 'configuration.json'));
+        await configStore.load();
+
+        const packA = makeRawPack({ id: 'orange-buddy-v1', name: '可爱噜噜小助手' });
+        const shaA = computeMascotPackSha256(packA);
+        const packB = makeRawPack({ id: 'marmalade-cat-v1', name: '小橘猫喵喵', poses: { stand_idle: PNG_ALT_A } });
+        const shaB = computeMascotPackSha256(packB);
+
+        const mascotStore = new MascotStore(path.join(dir, 'active-mascot.json'), {
+            baseUrl: 'http://127.0.0.1:8787',
+            fetchImpl: async () =>
+                jsonResponse({
+                    ok: true,
+                    assigned: true,
+                    assignedPackIds: ['marmalade-cat-v1', 'orange-buddy-v1'],
+                    packs: [
+                        { packId: 'marmalade-cat-v1', sha256: shaB, unchanged: false, pack: packB },
+                        { packId: 'orange-buddy-v1', sha256: shaA, unchanged: false, pack: packA },
+                    ],
+                }),
+        });
+        await mascotStore.sync('TC-W-AAAA-BBBB-CCCC-D', '0.31.3-mascot.5');
+
+        const broadcasted: Array<string | null> = [];
+        const host = new LauncherHost(configStore, {
+            platform: 'win32',
+            cursor: () => ({ x: 0, y: 0 }),
+            input: () => ({ available: false, controlHeld: false, primaryDown: false, secondaryDown: false }),
+            screens: () => [{ x: 0, y: 0, width: 1920, height: 1080 }],
+            setFrame: () => {},
+            setVisible: () => {},
+            openPath: async () => '',
+            openExternal: async () => {},
+            showSettings: () => {},
+            showExpanded: () => {},
+            closeExpanded: () => {},
+            stateChanged: () => {},
+            iconsChanged: () => {},
+            error: () => {},
+            validateTarget: async target => ({ id: 'a', name: 'A', path: target, kind: 'application' }),
+            chooseTarget: async () => [],
+            quit: () => {},
+            refreshIcons: async () => ({}),
+            mascotStore,
+            mascotChanged: snap => {
+                broadcasted.push(snap.activePackId);
+            },
+        } as HostServices);
+
+        const handlers = new Map<string, (event: any, payload?: unknown) => Promise<unknown>>();
+        registerIPC(
+            { handle: (name: string, fn: any) => handlers.set(name, fn) },
+            host,
+            sender => (sender.id === 1 ? 'widget' : sender.id === 2 ? 'mascot' : sender.id === 3 ? 'settings' : null),
+        );
+        const frame = {};
+        const event = (id: number) => ({ sender: { id, mainFrame: frame }, senderFrame: frame });
+
+        // Reject unauthorized roles
+        await assert.rejects(handlers.get(CHANNELS.selectMascotPack)!(event(1), 'orange-buddy-v1'), /authorized/);
+        await assert.rejects(handlers.get(CHANNELS.selectMascotPack)!(event(2), 'orange-buddy-v1'), /authorized/);
+
+        // Reject invalid payloads
+        await assert.rejects(handlers.get(CHANNELS.selectMascotPack)!(event(3), ''), /Invalid request/);
+        await assert.rejects(handlers.get(CHANNELS.selectMascotPack)!(event(3), 'a'.repeat(65)), /Invalid request/);
+        await assert.rejects(handlers.get(CHANNELS.selectMascotPack)!(event(3), 123), /Invalid request/);
+
+        // Authorized settings role switches pack and broadcasts mascotChanged
+        const nextSnap = (await handlers.get(CHANNELS.selectMascotPack)!(
+            event(3),
+            'orange-buddy-v1',
+        )) as { activePackId: string | null; pack: MascotPack | null; packs: unknown[] };
+        assert.equal(nextSnap.activePackId, 'orange-buddy-v1');
+        assert.equal(nextSnap.pack?.id, 'orange-buddy-v1');
+        assert.equal(nextSnap.packs.length, 2);
+        assert.deepEqual(broadcasted, ['orange-buddy-v1']);
+
+        host.dispose();
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('computeMascotMenuBounds places bubble 32px away from mascot, flips near right edge, and stays inside workArea', () => {
+    const workArea: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
+
+    // Center-left mascot -> opens on the RIGHT with exact 32px spacing and full unclipped 216x204 bounds
+    const leftMascot: Rect = { x: 400, y: 420, width: 176, height: 188 };
+    const rightMenu = computeMascotMenuBounds(leftMascot, workArea);
+    assert.equal(rightMenu.side, 'right');
+    assert.equal(rightMenu.bounds.width, MASCOT_MENU_WIDTH);
+    assert.equal(rightMenu.bounds.height, MASCOT_MENU_HEIGHT);
+    assert.equal(rightMenu.bounds.x, leftMascot.x + leftMascot.width + MASCOT_MENU_GAP);
+    assert.ok(rightMenu.bounds.x - (leftMascot.x + leftMascot.width) === 32);
+
+    // Mascot near right edge -> flips to the LEFT with exact 32px spacing
+    const rightMascot: Rect = { x: 1710, y: 420, width: 176, height: 188 };
+    const leftMenu = computeMascotMenuBounds(rightMascot, workArea);
+    assert.equal(leftMenu.side, 'left');
+    assert.equal(leftMenu.bounds.x, rightMascot.x - MASCOT_MENU_GAP - MASCOT_MENU_WIDTH);
+    assert.equal(rightMascot.x - (leftMenu.bounds.x + leftMenu.bounds.width), 32);
+
+    // Mascot near top/bottom edges -> bubble stays clamped vertically inside workArea
+    const topMascot: Rect = { x: 500, y: 0, width: 120, height: 130 };
+    const topMenu = computeMascotMenuBounds(topMascot, workArea);
+    assert.ok(topMenu.bounds.y >= workArea.y + 8);
+    assert.ok(topMenu.bounds.y + topMenu.bounds.height <= workArea.y + workArea.height - 8);
+
+    const bottomMascot: Rect = { x: 500, y: 900, width: 120, height: 130 };
+    const bottomMenu = computeMascotMenuBounds(bottomMascot, workArea);
+    assert.ok(bottomMenu.bounds.y >= workArea.y + 8);
+    assert.ok(bottomMenu.bounds.y + bottomMenu.bounds.height <= workArea.y + workArea.height - 8);
 });

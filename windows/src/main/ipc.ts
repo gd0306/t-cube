@@ -4,6 +4,7 @@ import { normalizeConfiguration } from '../core/configuration';
 import { FACES } from '../shared/contracts';
 import type { CollectibleThemeId, Configuration, Face, Hit, Placement, TargetRequest } from '../shared/contracts';
 import {
+    isMascotMenuAction,
     MASCOT_MAX_OFFSET_DX,
     MASCOT_MAX_OFFSET_DY,
     MASCOT_MIN_OFFSET_DX,
@@ -35,15 +36,19 @@ export const CHANNELS = {
     markCollectibleGrantBadgeSeen: 'tcube:collectibles-mark-grant-seen',
     mascotSnapshot: 'tcube:mascot-snapshot',
     mascotInteraction: 'tcube:mascot-interaction',
+    mascotMenuState: 'tcube:mascot-menu-state',
     getMascotSnapshot: 'tcube:mascot-get',
     syncMascot: 'tcube:mascot-sync',
+    selectMascotPack: 'tcube:mascot-select-pack',
+    triggerMascotAction: 'tcube:mascot-trigger-action',
+    closeMascotMenu: 'tcube:mascot-close-menu',
     beginMascotPointer: 'tcube:mascot-pointer-begin',
     endMascotPointer: 'tcube:mascot-pointer-end',
     setMascotCubeOffset: 'tcube:mascot-cube-offset',
     notifyMascotCubeSpin: 'tcube:mascot-cube-spin',
     restoreFromMascotEdgePeek: 'tcube:mascot-edge-restore'
 } as const;
-export type WindowRole = 'widget' | 'mascot' | 'settings' | 'expanded' | 'library' | 'clipboard-quick' | 'cube-ai' | 'voice' | 'release-guide';
+export type WindowRole = 'widget' | 'mascot' | 'mascot-menu' | 'settings' | 'expanded' | 'library' | 'clipboard-quick' | 'cube-ai' | 'voice' | 'release-guide';
 interface Sender { id: number; mainFrame: unknown }
 interface Event { sender: Sender; senderFrame: unknown }
 interface IPCRegistrar { handle(channel: string, handler: (event: Event, payload?: unknown) => Promise<unknown>): void }
@@ -69,13 +74,14 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
     const untracked = new Set<string>([CHANNELS.getSnapshot, CHANNELS.listApplications, CHANNELS.applicationIcons,
         CHANNELS.launch, CHANNELS.launchFace, CHANNELS.showSettings, CHANNELS.quit, CHANNELS.closeExpanded,
         CHANNELS.getCollectibles, CHANNELS.revealCollectiblesFile, CHANNELS.copyDeviceId,
-        CHANNELS.getMascotSnapshot, CHANNELS.setMascotCubeOffset, CHANNELS.notifyMascotCubeSpin,
+        CHANNELS.getMascotSnapshot, CHANNELS.triggerMascotAction, CHANNELS.closeMascotMenu,
+        CHANNELS.setMascotCubeOffset, CHANNELS.notifyMascotCubeSpin,
         CHANNELS.restoreFromMascotEdgePeek]);
     const handle = (name: string, roles: WindowRole[], operation: (value: unknown) => unknown) => {
         ipc.handle(name, async (event, value) => {
             const role = roleForSender(event.sender);
             if (!role || !roles.includes(role) || event.senderFrame !== event.sender.mainFrame) throw new Error('Not authorized');
-            if (isRestoring() && ![CHANNELS.getSnapshot, CHANNELS.getCollectibles, CHANNELS.getMascotSnapshot, CHANNELS.showSettings, CHANNELS.quit, CHANNELS.closeExpanded].includes(name as any)) throw new Error('正在恢复备份，请稍候。');
+            if (isRestoring() && ![CHANNELS.getSnapshot, CHANNELS.getCollectibles, CHANNELS.getMascotSnapshot, CHANNELS.closeMascotMenu, CHANNELS.showSettings, CHANNELS.quit, CHANNELS.closeExpanded].includes(name as any)) throw new Error('正在恢复备份，请稍候。');
             // Reserve before running the operation: pickers and validation can await before
             // reaching the host's persistence queue, and must finish before an import or quit.
             const pending = Promise.resolve().then(() => operation(value));
@@ -190,6 +196,15 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
     handle(CHANNELS.markCollectibleGrantBadgeSeen, ['settings'], value => { noPayload(value); return host.markCollectibleGrantBadgeSeen(); });
     handle(CHANNELS.getMascotSnapshot, ['mascot', 'settings'], value => { noPayload(value); return host.getMascotSnapshot(); });
     handle(CHANNELS.syncMascot, ['settings'], value => { noPayload(value); return host.syncMascot(); });
+    handle(CHANNELS.selectMascotPack, ['settings'], value => host.selectMascotPack(text(value, 64)));
+    handle(CHANNELS.triggerMascotAction, ['mascot-menu'], value => {
+        if (!isMascotMenuAction(value)) return invalid();
+        return host.triggerMascotAction(value);
+    });
+    handle(CHANNELS.closeMascotMenu, ['mascot-menu'], value => {
+        noPayload(value);
+        return host.closeMascotMenu();
+    });
     handle(CHANNELS.beginMascotPointer, ['mascot'], value => host.beginMascotPointer(button(value)));
     handle(CHANNELS.endMascotPointer, ['mascot'], value => {
         const request = record(value);

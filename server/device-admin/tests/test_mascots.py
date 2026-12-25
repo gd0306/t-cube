@@ -414,7 +414,17 @@ class MascotServerTests(unittest.TestCase):
             {"deviceId": win_eligible, "appVersion": "0.31.3-mascot.1"},
         )
         self.assertEqual(status, 200)
-        self.assertEqual(res, {"ok": True, "assigned": False, "unchanged": False, "pack": None})
+        self.assertEqual(
+            res,
+            {
+                "ok": True,
+                "assigned": False,
+                "unchanged": False,
+                "pack": None,
+                "assignedPackIds": [],
+                "packs": [],
+            },
+        )
 
         # macOS cannot be assigned -> 400 unsupported_platform
         status, err = self.request(
@@ -509,17 +519,17 @@ class MascotServerTests(unittest.TestCase):
             {"deviceId": win_eligible, "appVersion": "0.31.3-mascot.1", "currentSha256": initial_sha},
         )
         self.assertEqual(status, 200)
-        self.assertEqual(
-            sync2,
-            {
-                "ok": True,
-                "assigned": True,
-                "unchanged": True,
-                "packId": "mochi-fox",
-                "sha256": initial_sha,
-                "pack": None,
-            },
-        )
+        self.assertEqual(sync2["ok"], True)
+        self.assertEqual(sync2["assigned"], True)
+        self.assertEqual(sync2["unchanged"], True)
+        self.assertEqual(sync2["packId"], "mochi-fox")
+        self.assertEqual(sync2["latestAssignedPackId"], "mochi-fox")
+        self.assertEqual(sync2["sha256"], initial_sha)
+        self.assertIsNone(sync2["pack"])
+        self.assertEqual(sync2["assignedPackIds"], ["mochi-fox"])
+        self.assertEqual(len(sync2["packs"]), 1)
+        self.assertEqual(sync2["packs"][0]["unchanged"], True)
+        self.assertIsNone(sync2["packs"][0]["pack"])
 
         # Admin edits layout -> sha256 changes -> client receives updated pack
         status, layout_upd = self.request(
@@ -550,7 +560,17 @@ class MascotServerTests(unittest.TestCase):
             {"deviceId": mac_dev, "appVersion": "0.31.3-mascot.1"},
         )
         self.assertEqual(status, 200)
-        self.assertEqual(mac_sync, {"ok": True, "assigned": False, "unchanged": False, "pack": None})
+        self.assertEqual(
+            mac_sync,
+            {
+                "ok": True,
+                "assigned": False,
+                "unchanged": False,
+                "pack": None,
+                "assignedPackIds": [],
+                "packs": [],
+            },
+        )
 
         # Unassign removes assignment
         status, unassign = self.request(
@@ -560,7 +580,10 @@ class MascotServerTests(unittest.TestCase):
             self.admin_headers,
         )
         self.assertEqual(status, 200)
-        self.assertEqual(unassign, {"ok": True, "assignment": None})
+        self.assertEqual(
+            unassign,
+            {"ok": True, "assignment": None, "revokedCount": 1, "assignedMascots": []},
+        )
 
         status, sync4 = self.request(
             "POST",
@@ -568,7 +591,17 @@ class MascotServerTests(unittest.TestCase):
             {"deviceId": win_eligible, "currentSha256": new_sha},
         )
         self.assertEqual(status, 200)
-        self.assertEqual(sync4, {"ok": True, "assigned": False, "unchanged": False, "pack": None})
+        self.assertEqual(
+            sync4,
+            {
+                "ok": True,
+                "assigned": False,
+                "unchanged": False,
+                "pack": None,
+                "assignedPackIds": [],
+                "packs": [],
+            },
+        )
 
         # Re-assign then delete pack -> cascades assignment removal
         status, _ = self.request(
@@ -751,17 +784,15 @@ class MascotServerTests(unittest.TestCase):
             {"deviceId": win_dev, "appVersion": "0.31.3-mascot.3", "currentSha256": expected_new_sha},
         )
         self.assertEqual(status, 200)
-        self.assertEqual(
-            sync_cached,
-            {
-                "ok": True,
-                "assigned": True,
-                "unchanged": True,
-                "packId": "orange-buddy-v3",
-                "sha256": expected_new_sha,
-                "pack": None,
-            },
-        )
+        self.assertEqual(sync_cached["ok"], True)
+        self.assertEqual(sync_cached["assigned"], True)
+        self.assertEqual(sync_cached["unchanged"], True)
+        self.assertEqual(sync_cached["packId"], "orange-buddy-v3")
+        self.assertEqual(sync_cached["sha256"], expected_new_sha)
+        self.assertIsNone(sync_cached["pack"])
+        self.assertEqual(sync_cached["assignedPackIds"], ["orange-buddy-v3"])
+        self.assertEqual(sync_cached["packs"][0]["unchanged"], True)
+        self.assertIsNone(sync_cached["packs"][0]["pack"])
 
     def test_v3_generated_pack_exact_sha256_and_upload(self) -> None:
         repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -837,6 +868,338 @@ class MascotServerTests(unittest.TestCase):
             self.assertNotIn("animations", detail)
         finally:
             migrated.close()
+
+    def test_legacy_single_pk_mascot_assignments_migrates_to_composite_pk(self) -> None:
+        legacy_db = os.path.join(self.tmpdir.name, "legacy_single_pk.db")
+        win_dev = derive_device_id("W", "WIN-LEGACY-PK-001")
+        conn = sqlite3.connect(legacy_db)
+        try:
+            conn.executescript(
+                f"""
+                CREATE TABLE devices (
+                    device_id TEXT PRIMARY KEY,
+                    platform TEXT NOT NULL,
+                    first_seen_at TEXT NOT NULL,
+                    last_seen_at TEXT NOT NULL,
+                    app_version TEXT,
+                    note TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE mascot_packs (
+                    pack_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    author TEXT NOT NULL DEFAULT '',
+                    version TEXT NOT NULL DEFAULT '1.0.0',
+                    min_client_version TEXT NOT NULL DEFAULT '0.31.3-mascot.1',
+                    default_scale REAL NOT NULL DEFAULT 1.0,
+                    layout_json TEXT NOT NULL,
+                    assets_json TEXT NOT NULL,
+                    animations_json TEXT NOT NULL DEFAULT '{{}}',
+                    sha256 TEXT NOT NULL,
+                    bytes_size INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE mascot_assignments (
+                    device_id TEXT PRIMARY KEY,
+                    pack_id TEXT NOT NULL,
+                    assigned_at TEXT NOT NULL,
+                    note TEXT NOT NULL DEFAULT '',
+                    FOREIGN KEY (device_id) REFERENCES devices(device_id),
+                    FOREIGN KEY (pack_id) REFERENCES mascot_packs(pack_id) ON DELETE CASCADE
+                );
+                INSERT INTO devices VALUES (
+                    '{win_dev}', 'windows', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z', '0.31.3-mascot.2', ''
+                );
+                INSERT INTO mascot_packs VALUES (
+                    'pack-a', '可爱噜噜小助手', '', '', '1.0.0', '0.31.3-mascot.1', 1.0,
+                    '{{}}', '{{"cradle_up":"data:image/png;base64,iVBORw0KGgo="}}', '{{}}',
+                    'sha-a', 10, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
+                );
+                INSERT INTO mascot_packs VALUES (
+                    'pack-b', '小橘猫喵喵', '', '', '1.0.0', '0.31.3-mascot.1', 1.0,
+                    '{{}}', '{{"cradle_up":"data:image/png;base64,iVBORw0KGgo="}}', '{{}}',
+                    'sha-b', 10, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
+                );
+                INSERT INTO mascot_assignments VALUES (
+                    '{win_dev}', 'pack-a', '2026-01-02T00:00:00Z', 'migrated-note'
+                );
+                """
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        # First open migrates; second open verifies idempotency
+        for _ in range(2):
+            store = DeviceAdminStore(legacy_db)
+            try:
+                cols = {row[1]: row[5] for row in store._conn.execute("PRAGMA table_info(mascot_assignments)")}
+                self.assertGreater(cols["device_id"], 0)
+                self.assertGreater(cols["pack_id"], 0)
+                listing = store.list_mascots()
+                self.assertEqual(len(listing["assignments"]), 1)
+                self.assertEqual(listing["assignments"][0]["deviceId"], win_dev)
+                self.assertEqual(listing["assignments"][0]["packId"], "pack-a")
+                self.assertEqual(listing["assignments"][0]["note"], "migrated-note")
+            finally:
+                store.close()
+
+        # Now adding a second mascot to the same device keeps BOTH rows!
+        store = DeviceAdminStore(legacy_db)
+        try:
+            res = store.assign_mascot(device_id=win_dev, platform="windows", pack_id="pack-b", note="second")
+            self.assertEqual([m["packId"] for m in res["assignedMascots"]], ["pack-b", "pack-a"])
+            dev_list = store.list_devices("", False, 0, 10)
+            self.assertEqual(dev_list["total"], 1)
+            self.assertEqual(len(dev_list["devices"]), 1)
+            self.assertEqual([m["packId"] for m in dev_list["devices"][0]["assignedMascots"]], ["pack-b", "pack-a"])
+        finally:
+            store.close()
+
+    def test_multi_mascot_assignment_selective_revoke_and_no_duplicate_devices(self) -> None:
+        pack_a = self.sample_pack_payload(pack_id="lulu-helper")
+        pack_a["name"] = "可爱噜噜小助手"
+        pack_b = self.sample_pack_payload(pack_id="orange-cat", extra_bytes=24)
+        pack_b["name"] = "小橘猫喵喵"
+        self.assertEqual(self.request("POST", "/v1/admin/mascots", pack_a, self.admin_headers)[0], 201)
+        self.assertEqual(self.request("POST", "/v1/admin/mascots", pack_b, self.admin_headers)[0], 201)
+
+        win_dev = derive_device_id("W", "WIN-MULTI-001")
+        self.request("POST", "/v1/client/mascot", {"deviceId": win_dev, "appVersion": "0.31.3-mascot.3"})
+
+        # Assign A then B -> device owns BOTH B and A (newest first)
+        status, res_a = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_dev, "packId": "lulu-helper", "note": "first"},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([m["packId"] for m in res_a["assignedMascots"]], ["lulu-helper"])
+
+        status, res_b = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_dev, "packId": "orange-cat", "note": "second"},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([m["packId"] for m in res_b["assignedMascots"]], ["orange-cat", "lulu-helper"])
+
+        # list_devices returns 1 device row (NO duplicates!) with both assignedMascots
+        status, dev_list = self.request("GET", "/v1/admin/devices", headers=self.admin_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(dev_list["total"], 1)
+        self.assertEqual(len(dev_list["devices"]), 1)
+        dev = dev_list["devices"][0]
+        self.assertEqual([m["packId"] for m in dev["assignedMascots"]], ["orange-cat", "lulu-helper"])
+        self.assertEqual([m["packName"] for m in dev["assignedMascots"]], ["小橘猫喵喵", "可爱噜噜小助手"])
+        # Backward-compatible legacy fields reflect latest assigned mascot
+        self.assertEqual(dev["assignedMascotPackId"], "orange-cat")
+        self.assertEqual(dev["assignedMascotName"], "小橘猫喵喵")
+
+        # list_mascots reports accurate assignedCount and both assignment rows
+        status, mascot_list = self.request("GET", "/v1/admin/mascots", headers=self.admin_headers)
+        self.assertEqual(status, 200)
+        counts = {p["packId"]: p["assignedCount"] for p in mascot_list["packs"]}
+        self.assertEqual(counts, {"lulu-helper": 1, "orange-cat": 1})
+        self.assertEqual(len(mascot_list["assignments"]), 2)
+        self.assertEqual([a["packId"] for a in mascot_list["assignments"]], ["orange-cat", "lulu-helper"])
+
+        # Selective revoke of ONLY pack B leaves pack A completely untouched!
+        status, rev_b = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_dev, "packId": None, "revokePackId": "orange-cat"},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertIsNone(rev_b["assignment"])
+        self.assertEqual(rev_b["revokedPackId"], "orange-cat")
+        self.assertEqual(rev_b["revokedCount"], 1)
+        self.assertEqual([m["packId"] for m in rev_b["assignedMascots"]], ["lulu-helper"])
+
+        status, dev_list2 = self.request("GET", "/v1/admin/devices", headers=self.admin_headers)
+        self.assertEqual(status, 200)
+        self.assertEqual([m["packId"] for m in dev_list2["devices"][0]["assignedMascots"]], ["lulu-helper"])
+        self.assertEqual(dev_list2["devices"][0]["assignedMascotPackId"], "lulu-helper")
+        self.assertEqual(dev_list2["devices"][0]["assignedMascotName"], "可爱噜噜小助手")
+
+        # Audit log records mascot_revoked with packId
+        conn = sqlite3.connect(self.db_path)
+        try:
+            audit_rows = conn.execute(
+                "SELECT action, detail_json FROM audit_log WHERE action = 'mascot_revoked'"
+            ).fetchall()
+        finally:
+            conn.close()
+        self.assertEqual(len(audit_rows), 1)
+        self.assertEqual(json.loads(audit_rows[0][1])["packId"], "orange-cat")
+
+        # action="revoke" with revokePackId also works cleanly
+        self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_dev, "packId": "orange-cat"},
+            self.admin_headers,
+        )
+        status, rev_action = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_dev, "action": "revoke", "revokePackId": "lulu-helper"},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(rev_action["revokedPackId"], "lulu-helper")
+        self.assertEqual([m["packId"] for m in rev_action["assignedMascots"]], ["orange-cat"])
+
+        # Legacy revoke-all removes everything
+        status, rev_all = self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_dev, "packId": None},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(rev_all["revokedCount"], 1)
+        self.assertEqual(rev_all["assignedMascots"], [])
+
+    def test_multi_pack_client_sync_with_cached_digests(self) -> None:
+        pack_a = self.sample_pack_payload(pack_id="pack-alpha", extra_bytes=16)
+        pack_a["name"] = "阿尔法玩偶"
+        pack_b = self.sample_pack_payload(pack_id="pack-beta", extra_bytes=32)
+        pack_b["name"] = "贝塔玩偶"
+        status, created_a = self.request("POST", "/v1/admin/mascots", pack_a, self.admin_headers)
+        self.assertEqual(status, 201)
+        sha_a = created_a["pack"]["sha256"]
+        status, created_b = self.request("POST", "/v1/admin/mascots", pack_b, self.admin_headers)
+        self.assertEqual(status, 201)
+        sha_b = created_b["pack"]["sha256"]
+
+        win_dev = derive_device_id("W", "WIN-SYNC-MULTI-001")
+        self.request("POST", "/v1/client/mascot", {"deviceId": win_dev, "appVersion": "0.31.3-mascot.3"})
+        self.request("POST", "/v1/admin/mascots/assign", {"deviceId": win_dev, "packId": "pack-alpha"}, self.admin_headers)
+        self.request("POST", "/v1/admin/mascots/assign", {"deviceId": win_dev, "packId": "pack-beta"}, self.admin_headers)
+
+        # Invalid cachedDigests rejected cleanly
+        status, err = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {"deviceId": win_dev, "appVersion": "0.31.3-mascot.3", "cachedDigests": ["not-a-dict"]},
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "invalid_cached_digests")
+
+        # Initial sync without cachedDigests returns full payloads for both packs (newest first: beta, alpha)
+        status, sync1 = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {"deviceId": win_dev, "appVersion": "0.31.3-mascot.3"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(sync1["assigned"], True)
+        self.assertEqual(sync1["allUnchanged"], False)
+        self.assertEqual(sync1["assignedPackIds"], ["pack-beta", "pack-alpha"])
+        self.assertEqual(sync1["latestAssignedPackId"], "pack-beta")
+        self.assertEqual(sync1["packId"], "pack-beta")
+        self.assertEqual(sync1["sha256"], sha_b)
+        self.assertEqual(sync1["unchanged"], False)
+        self.assertEqual(sync1["pack"]["packId"], "pack-beta")
+        self.assertEqual(len(sync1["packs"]), 2)
+        self.assertEqual(sync1["packs"][0]["packId"], "pack-beta")
+        self.assertEqual(sync1["packs"][0]["unchanged"], False)
+        self.assertEqual(sync1["packs"][0]["pack"]["name"], "贝塔玩偶")
+        self.assertEqual(sync1["packs"][1]["packId"], "pack-alpha")
+        self.assertEqual(sync1["packs"][1]["unchanged"], False)
+        self.assertEqual(sync1["packs"][1]["pack"]["name"], "阿尔法玩偶")
+
+        # Partial cache: alpha cached, beta new -> alpha unchanged (pack: None), beta full payload
+        status, sync2 = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {"deviceId": win_dev, "appVersion": "0.31.3-mascot.3", "cachedDigests": {"pack-alpha": sha_a}},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(sync2["allUnchanged"], False)
+        self.assertEqual(sync2["assignedPackIds"], ["pack-beta", "pack-alpha"])
+        by_pack = {entry["packId"]: entry for entry in sync2["packs"]}
+        self.assertEqual(by_pack["pack-alpha"]["unchanged"], True)
+        self.assertIsNone(by_pack["pack-alpha"]["pack"])
+        self.assertEqual(by_pack["pack-beta"]["unchanged"], False)
+        self.assertEqual(by_pack["pack-beta"]["pack"]["packId"], "pack-beta")
+
+        # Full cache: both alpha and beta cached -> allUnchanged: True, all pack: None
+        status, sync3 = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {
+                "deviceId": win_dev,
+                "appVersion": "0.31.3-mascot.3",
+                "cachedDigests": {"pack-alpha": sha_a, "pack-beta": sha_b},
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(sync3["assigned"], True)
+        self.assertEqual(sync3["allUnchanged"], True)
+        self.assertEqual(sync3["unchanged"], True)
+        self.assertIsNone(sync3["pack"])
+        for entry in sync3["packs"]:
+            self.assertEqual(entry["unchanged"], True)
+            self.assertIsNone(entry["pack"])
+
+        # Updating alpha layout invalidates ONLY alpha digest
+        status, upd_a = self.request(
+            "POST",
+            "/v1/admin/mascots/pack-alpha/layout",
+            {"defaultScale": 1.25, "layout": {"offsetX": 6, "offsetY": -4}},
+            self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        new_sha_a = upd_a["pack"]["sha256"]
+        self.assertNotEqual(new_sha_a, sha_a)
+
+        status, sync4 = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {
+                "deviceId": win_dev,
+                "appVersion": "0.31.3-mascot.3",
+                "cachedDigests": {"pack-alpha": sha_a, "pack-beta": sha_b},
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(sync4["allUnchanged"], False)
+        by_pack4 = {entry["packId"]: entry for entry in sync4["packs"]}
+        self.assertEqual(by_pack4["pack-beta"]["unchanged"], True)
+        self.assertIsNone(by_pack4["pack-beta"]["pack"])
+        self.assertEqual(by_pack4["pack-alpha"]["unchanged"], False)
+        self.assertEqual(by_pack4["pack-alpha"]["sha256"], new_sha_a)
+        self.assertEqual(by_pack4["pack-alpha"]["pack"]["defaultScale"], 1.25)
+
+        # Revoking beta removes it from assignedPackIds while alpha remains cached
+        self.request(
+            "POST",
+            "/v1/admin/mascots/assign",
+            {"deviceId": win_dev, "packId": None, "revokePackId": "pack-beta"},
+            self.admin_headers,
+        )
+        status, sync5 = self.request(
+            "POST",
+            "/v1/client/mascot",
+            {
+                "deviceId": win_dev,
+                "appVersion": "0.31.3-mascot.3",
+                "cachedDigests": {"pack-alpha": new_sha_a, "pack-beta": sha_b},
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(sync5["assignedPackIds"], ["pack-alpha"])
+        self.assertEqual(sync5["latestAssignedPackId"], "pack-alpha")
+        self.assertEqual(sync5["allUnchanged"], True)
+        self.assertEqual(len(sync5["packs"]), 1)
+        self.assertEqual(sync5["packs"][0]["unchanged"], True)
+        self.assertIsNone(sync5["packs"][0]["pack"])
 
 
 class MascotAdminBridgeTests(unittest.TestCase):

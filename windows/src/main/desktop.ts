@@ -28,9 +28,11 @@ import {
     clampMascotCubeOffset,
     computeMascotBounds,
     computeMascotEdgePeekBounds,
+    computeMascotMenuBounds,
     computeMascotMenuSide,
     MascotChaseController,
     type MascotInteractionEvent,
+    type MascotMenuState,
     type MascotSnapshot,
 } from '../shared/mascot';
 import { IconCache } from './icons';
@@ -42,6 +44,7 @@ import { createApplicationCatalog } from './application-discovery';
 import type { InstalledApplications } from './applications';
 
 const EXPANDED_IDLE_DISPOSE_MS = 45_000;
+const MASCOT_MENU_IDLE_DISPOSE_MS = 45_000;
 const EDGE_IDLE_DISPOSE_MS = 45_000;
 const SETTINGS_IDLE_DISPOSE_MS = 120_000;
 const MASCOT_SYNC_INTERVAL_MS = 60_000;
@@ -56,12 +59,16 @@ export class DesktopApplication {
     widget!: BrowserWindow;
     private widgetFrame!: Rect;
     mascotWindow: BrowserWindow | null = null;
+    mascotMenuWindow: BrowserWindow | null = null;
     private mascotStore: MascotStore | null = null;
     private mascotSyncTimer: NodeJS.Timeout | null = null;
     private mascotCubeOffset: { dx: number; dy: number } = { dx: 0, dy: 0 };
     private mascotBoundsKey = '';
     private mascotCurrentBounds: Rect | null = null;
     private mascotMenuSide: 'left' | 'right' = 'right';
+    private mascotMenuReady = false;
+    private mascotMenuState: MascotMenuState | null = null;
+    private mascotMenuIdleTimer: NodeJS.Timeout | null = null;
     private readonly mascotChase = new MascotChaseController();
     private mascotChaseTimer: NodeJS.Timeout | null = null;
     private mascotChaseLastTick = 0;
@@ -176,6 +183,12 @@ export class DesktopApplication {
             },
             restoreFromMascotEdgePeek: () => {
                 this.restoreFromMascotEdgePeek();
+            },
+            openMascotMenu: () => {
+                this.openMascotMenu();
+            },
+            closeMascotMenu: () => {
+                this.closeMascotMenu();
             },
             revealCollectiblesFile: filePath => { shell.showItemInFolder(filePath); },
             copyText: text => { clipboard.writeText(text); },
@@ -466,6 +479,12 @@ export class DesktopApplication {
     }
     private syncWindowSnapshot(window: BrowserWindow, role: WindowRole): void {
         if (window.isDestroyed() || !this.host) return;
+        if (role === 'mascot-menu') {
+            if (this.mascotMenuState) {
+                window.webContents.send(CHANNELS.mascotMenuState, this.mascotMenuState);
+            }
+            return;
+        }
         const snapshot = this.host.snapshot;
         window.webContents.send(CHANNELS.state, { ...snapshot.state, summonShortcut: this.summonShortcutStatus() });
         window.webContents.send(CHANNELS.icons, snapshot.icons);
@@ -534,7 +553,10 @@ export class DesktopApplication {
                 (_details, callback) => callback({ cancel: true }));
         }
         window.webContents.on('before-input-event', (_event, input) => {
-            if (input.key === 'Escape' && input.type === 'keyDown') this.host?.closeExpanded();
+            if (input.key === 'Escape' && input.type === 'keyDown') {
+                this.host?.closeExpanded();
+                this.closeMascotMenu();
+            }
             if (process.platform !== 'win32') this.host?.setFallbackControl(input.control || (input.key === 'Control' && input.type === 'keyDown'));
         });
         if (role !== 'widget') {
@@ -670,7 +692,10 @@ export class DesktopApplication {
         }
         const current = this.mascotCurrentBounds ?? this.mascotWindow.getBounds();
         const event = this.mascotChase.startOrRetarget(current, computed.bounds, Date.now(), isRelease);
-        if (event) this.sendMascotInteraction(event);
+        if (event) {
+            this.closeMascotMenu();
+            this.sendMascotInteraction(event);
+        }
         if (this.mascotChase.isActive) {
             if (!this.mascotChaseTimer) {
                 this.mascotChaseLastTick = Date.now();
@@ -719,6 +744,7 @@ export class DesktopApplication {
         if (same) return;
         this.mascotEdgePeek = next;
         if (next) {
+            this.closeMascotMenu();
             this.stopMascotChase(false);
             this.applyMascotCubeOffset({ dx: 0, dy: 0 });
         }
@@ -734,7 +760,131 @@ export class DesktopApplication {
         this.host.setPresentationHidden(false);
         this.syncMascotWindow();
     }
+    private scheduleMascotMenuDispose(): void {
+        this.mascotMenuIdleTimer = this.clearTimer(this.mascotMenuIdleTimer);
+        const window = this.mascotMenuWindow;
+        if (!window || window.isDestroyed() || window.isVisible() || this.quitting) return;
+        this.mascotMenuIdleTimer = setTimeout(() => {
+            this.mascotMenuIdleTimer = null;
+            if (this.mascotMenuWindow === window && !window.isDestroyed() && !window.isVisible() && !this.quitting) {
+                window.destroy();
+            }
+        }, MASCOT_MENU_IDLE_DISPOSE_MS);
+        this.mascotMenuIdleTimer.unref();
+    }
+    private closeMascotMenu(): void {
+        this.mascotMenuState = null;
+        if (this.mascotMenuWindow && !this.mascotMenuWindow.isDestroyed() && this.mascotMenuWindow.isVisible()) {
+            this.mascotMenuWindow.hide();
+        }
+        this.scheduleMascotMenuDispose();
+    }
+    private destroyMascotMenuWindow(): void {
+        this.mascotMenuIdleTimer = this.clearTimer(this.mascotMenuIdleTimer);
+        this.mascotMenuState = null;
+        if (this.mascotMenuWindow && !this.mascotMenuWindow.isDestroyed()) {
+            this.mascotMenuWindow.destroy();
+        }
+        this.mascotMenuWindow = null;
+        this.mascotMenuReady = false;
+    }
+    private openMascotMenu(): void {
+        if (
+            this.quitting ||
+            !this.host ||
+            !this.mascotWindow ||
+            this.mascotWindow.isDestroyed() ||
+            !this.mascotWindow.isVisible() ||
+            this.mascotEdgePeek !== null
+        ) {
+            return;
+        }
+        const snapshot = this.host.getMascotSnapshot();
+        if (!snapshot.enabled || !snapshot.pack) return;
+        this.host.closeExpanded();
+        const mascotBounds = this.mascotCurrentBounds ?? this.mascotWindow.getBounds();
+        const workArea = screen.getDisplayMatching(mascotBounds).workArea;
+        const { bounds, side } = computeMascotMenuBounds(mascotBounds, workArea);
+        const nextState: MascotMenuState = {
+            side,
+            sleeping: this.host.isMascotSleeping,
+            packName: snapshot.pack.name,
+        };
+        this.mascotMenuState = nextState;
+        this.mascotMenuIdleTimer = this.clearTimer(this.mascotMenuIdleTimer);
+
+        if (!this.mascotMenuWindow || this.mascotMenuWindow.isDestroyed()) {
+            const window = this.createWindow('mascot-menu', {
+                title: 'T-Cube Mascot Menu',
+                ...bounds,
+                frame: false,
+                transparent: true,
+                backgroundColor: '#00000000',
+                resizable: false,
+                movable: false,
+                hasShadow: false,
+                focusable: true,
+                skipTaskbar: true,
+                alwaysOnTop: true,
+                thickFrame: false,
+            });
+            this.mascotMenuWindow = window;
+            this.mascotMenuReady = false;
+            window.on('blur', () => this.closeMascotMenu());
+            window.on('show', () => {
+                this.mascotMenuIdleTimer = this.clearTimer(this.mascotMenuIdleTimer);
+            });
+            window.on('hide', () => {
+                this.scheduleMascotMenuDispose();
+                if (process.platform !== 'win32') return;
+                setImmediate(() => {
+                    if (
+                        this.quitting ||
+                        this.mascotMenuWindow !== window ||
+                        window.isDestroyed() ||
+                        window.isVisible() ||
+                        this.host.presentationState.interactionActive
+                    ) {
+                        return;
+                    }
+                    refreshWidgetInput(this.widget, () => this.widgetFrame);
+                });
+            });
+            window.once('closed', () => {
+                this.mascotMenuIdleTimer = this.clearTimer(this.mascotMenuIdleTimer);
+                if (this.mascotMenuWindow === window) {
+                    this.mascotMenuWindow = null;
+                    this.mascotMenuReady = false;
+                }
+            });
+            void window
+                .loadFile(this.html('mascot-menu'))
+                .then(() => {
+                    if (window.isDestroyed() || this.mascotMenuWindow !== window || this.quitting) return;
+                    this.mascotMenuReady = true;
+                    if (!this.mascotMenuState) return;
+                    window.webContents.send(CHANNELS.mascotMenuState, this.mascotMenuState);
+                    window.setBounds(bounds, false);
+                    window.setAlwaysOnTop(true, 'floating');
+                    window.show();
+                    window.focus();
+                })
+                .catch(error => {
+                    if (!window.isDestroyed()) this.host.reportError(error);
+                });
+            return;
+        }
+
+        if (this.mascotMenuReady) {
+            this.mascotMenuWindow.webContents.send(CHANNELS.mascotMenuState, nextState);
+            this.mascotMenuWindow.setBounds(bounds, false);
+            this.mascotMenuWindow.setAlwaysOnTop(true, 'floating');
+            this.mascotMenuWindow.show();
+            this.mascotMenuWindow.focus();
+        }
+    }
     private destroyMascotWindow(): void {
+        this.destroyMascotMenuWindow();
         this.stopMascotChase(false);
         if (this.mascotWindow && !this.mascotWindow.isDestroyed()) {
             this.mascotWindow.destroy();
@@ -757,6 +907,7 @@ export class DesktopApplication {
         const edgePeeking = this.mascotEdgePeek !== null && this.host.manualVisible;
         const visible = this.host.presentationState.visible || edgePeeking;
         if (!visible) {
+            this.closeMascotMenu();
             this.stopMascotChase(false);
             this.applyMascotCubeOffset({ dx: 0, dy: 0 });
             if (this.mascotWindow && !this.mascotWindow.isDestroyed() && this.mascotWindow.isVisible()) {
@@ -834,9 +985,16 @@ export class DesktopApplication {
         let controlHeld=false;
         try {
             const input = readInputState(), buttons = input.primaryDown || input.secondaryDown;
-            if (this.expanded?.isVisible() && buttons && !this.previousButtons) {
-                const p = screen.getCursorScreenPoint(), r = this.expanded.getBounds();
-                if (p.x < r.x || p.y < r.y || p.x >= r.x + r.width || p.y >= r.y + r.height) this.host.closeExpanded();
+            if (buttons && !this.previousButtons) {
+                const p = screen.getCursorScreenPoint();
+                if (this.expanded?.isVisible()) {
+                    const r = this.expanded.getBounds();
+                    if (p.x < r.x || p.y < r.y || p.x >= r.x + r.width || p.y >= r.y + r.height) this.host.closeExpanded();
+                }
+                if (this.mascotMenuWindow?.isVisible()) {
+                    const r = this.mascotMenuWindow.getBounds();
+                    if (p.x < r.x || p.y < r.y || p.x >= r.x + r.width || p.y >= r.y + r.height) this.closeMascotMenu();
+                }
             }
             this.previousButtons = buttons;
             controlHeld=input.controlHeld;
@@ -863,7 +1021,7 @@ export class DesktopApplication {
             this.pollActive = false;
             if (!this.quitting) {
                 const state = this.host.presentationState;
-                const interval = controlHeld || state.interactionActive || state.hovered || this.expanded?.isVisible() ? 16 : state.visible ? 80 : this.wasCollapsed ? 80 : 250;
+                const interval = controlHeld || state.interactionActive || state.hovered || this.expanded?.isVisible() || this.mascotMenuWindow?.isVisible() ? 16 : state.visible ? 80 : this.wasCollapsed ? 80 : 250;
                 this.timer = setTimeout(() => this.tick(), interval);
             }
         }
@@ -884,7 +1042,7 @@ export class DesktopApplication {
         } else if (!state.hideWhenFullscreen) { this.fullscreenFrame = null; this.fullscreenSample = 0; }
         const result = this.presentation.update({frame,displays:screen.getAllDisplays().map(display=>display.workArea),physicalDisplays:screen.getAllDisplays().map(display=>display.bounds),cursor:screen.getCursorScreenPoint(),
             enabled:state.edgeCollapseEnabled,fullscreen:state.hideWhenFullscreen && isFullscreenOnDisplay(this.fullscreenFrame,display.bounds),
-            manualVisible:this.host.manualVisible,...presentationProtection(state,Boolean(this.settings?.isVisible())||Boolean(this.office?.isCubeAIVisible)||Boolean(this.office?.isVoiceVisible)||Boolean(this.office?.isReleaseGuideVisible)),now});
+            manualVisible:this.host.manualVisible,...presentationProtection(state,Boolean(this.settings?.isVisible())||Boolean(this.mascotMenuWindow?.isVisible())||Boolean(this.office?.isCubeAIVisible)||Boolean(this.office?.isVoiceVisible)||Boolean(this.office?.isReleaseGuideVisible)),now});
         this.wasCollapsed = result.collapsed;
         if (result.handle) {
             this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer);

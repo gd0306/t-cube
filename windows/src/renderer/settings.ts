@@ -6,7 +6,12 @@ import { renderClipboardSyncSettings } from './clipboard-sync-settings';
 import { defaultConfiguration, THEMES } from '../core/configuration';
 import type { AICustomTextAction } from '../shared/ai-assistant';
 import type { CollectibleSnapshot, CollectibleThemeId } from '../shared/collectibles';
-import { formatMascotVersion, resolveMascotPoseUrl, type MascotSnapshot } from '../shared/mascot';
+import {
+    formatMascotVersion,
+    summarizeMascotPack,
+    type MascotPackSummary,
+    type MascotSnapshot,
+} from '../shared/mascot';
 import { AI_ACTIONS, AI_WORK_FACES, matchAIActionTarget, type BuiltInCubeAIActionId } from '../shared/shortcut-targets';
 import {
     FACES,
@@ -42,6 +47,7 @@ let mascotSnapshot: MascotSnapshot | null = null;
 let mascotCardHost: HTMLElement | null = null;
 let mascotSyncFeedback: { text: string; tone: 'ok' | 'error' } | null = null;
 let mascotSyncInFlight = false;
+let mascotSelectingId: string | null = null;
 let lastPreviewThemeId: CollectibleThemeId | null = null;
 let aiCustomActions: AICustomTextAction[] = [];
 function currentPreviewThemeId(viewState = snapshot?.state): CollectibleThemeId | null {
@@ -458,7 +464,13 @@ function populateMascotCard(host: HTMLElement, config: Configuration) {
     const snap = mascotSnapshot;
     const enabled = config.mascotEnabled !== false;
     const pack = snap?.pack ?? null;
-    const thumbUrl = resolveMascotPoseUrl(pack, 'stand_idle');
+    const ownedPacks: MascotPackSummary[] =
+        snap?.packs && snap.packs.length > 0
+            ? snap.packs
+            : pack
+                ? [summarizeMascotPack(pack)]
+                : [];
+    const activeId = snap?.activePackId ?? pack?.id ?? null;
 
     host.replaceChildren();
     const header = element('div', undefined, 'mascot-card-header');
@@ -484,38 +496,9 @@ function populateMascotCard(host: HTMLElement, config: Configuration) {
     header.append(toggleLabel);
     host.append(header);
 
-    const body = element('div', undefined, 'mascot-card-body');
-    const thumb = element('div', undefined, 'mascot-card-thumb');
-    if (thumbUrl) {
-        const img = element('img');
-        img.src = thumbUrl;
-        img.alt = pack?.name ?? '桌面玩偶';
-        thumb.append(img);
-    } else {
-        thumb.append(element('span', '🧸', 'mascot-card-placeholder'));
-    }
-
-    const meta = element('div', undefined, 'mascot-card-meta');
-    const nameRow = element('div', undefined, 'mascot-card-name-row');
-    nameRow.append(element('strong', pack ? pack.name : '暂未分配桌面玩偶', 'mascot-card-name'));
-    const versionText = pack ? formatMascotVersion(pack.version) : '';
-    if (versionText) {
-        nameRow.append(element('span', versionText, 'mascot-card-version'));
-    }
-    meta.append(nameRow);
-
-    const statusText = pack
-        ? enabled
-            ? '已下发 · 正在桌面陪伴立方体'
-            : '已下发 · 当前已关闭显示'
-        : snap?.lastError
-            ? snap.lastError
-            : '当前设备尚未分配玩偶，可点击右侧检查下发';
-    meta.append(element('span', statusText, 'mascot-card-status'));
-
     const actions = element('div', undefined, 'mascot-card-actions');
     const syncBtn = button(
-        mascotSyncInFlight ? '检查中…' : '检查下发玩偶',
+        mascotSyncInFlight ? '同步中…' : '立即同步',
         () => {
             if (mascotSyncInFlight || typeof window.tcube.syncMascot !== 'function') return;
             mascotSyncInFlight = true;
@@ -526,10 +509,17 @@ function populateMascotCard(host: HTMLElement, config: Configuration) {
                 .then(result => {
                     mascotSnapshot = result.snapshot;
                     if (result.status === 'updated' && result.snapshot.pack) {
-                        mascotSyncFeedback = { text: `已更新「${result.snapshot.pack.name}」`, tone: 'ok' };
+                        const count = result.snapshot.packs.length;
+                        mascotSyncFeedback = {
+                            text:
+                                count > 1
+                                    ? `已同步 ${count} 个玩偶，当前使用「${result.snapshot.pack.name}」`
+                                    : `已更新「${result.snapshot.pack.name}」`,
+                            tone: 'ok',
+                        };
                     } else if (result.status === 'unchanged') {
                         mascotSyncFeedback = { text: '当前玩偶已是最新', tone: 'ok' };
-                    } else if (result.status === 'unassigned') {
+                    } else if (result.status === 'unassigned' || result.status === 'cleared') {
                         mascotSyncFeedback = { text: '当前设备暂未分配玩偶', tone: 'ok' };
                     } else {
                         mascotSyncFeedback = {
@@ -540,7 +530,7 @@ function populateMascotCard(host: HTMLElement, config: Configuration) {
                 })
                 .catch(reason => {
                     mascotSyncFeedback = {
-                        text: formatSettingsError(reason) || '检查下发失败',
+                        text: formatSettingsError(reason) || '同步桌面玩偶失败',
                         tone: 'error',
                     };
                 })
@@ -566,8 +556,114 @@ function populateMascotCard(host: HTMLElement, config: Configuration) {
         actions.append(pill);
     }
 
-    body.append(thumb, meta, actions);
-    host.append(body);
+    if (ownedPacks.length === 0) {
+        const body = element('div', undefined, 'mascot-card-body');
+        const thumb = element('div', undefined, 'mascot-card-thumb');
+        thumb.append(element('span', '🧸', 'mascot-card-placeholder'));
+
+        const meta = element('div', undefined, 'mascot-card-meta');
+        const nameRow = element('div', undefined, 'mascot-card-name-row');
+        nameRow.append(element('strong', '暂未分配桌面玩偶', 'mascot-card-name'));
+        meta.append(nameRow);
+
+        const statusText = snap?.lastError
+            ? snap.lastError
+            : '当前设备尚未分配玩偶，可点击右侧立即同步';
+        meta.append(element('span', statusText, 'mascot-card-status'));
+
+        body.append(thumb, meta, actions);
+        host.append(body);
+        return;
+    }
+
+    const toolbar = element('div', undefined, 'mascot-card-toolbar');
+    const summaryText =
+        ownedPacks.length >= 2
+            ? `已拥有 ${ownedPacks.length} 个桌面玩偶 · 点击可随时切换（仅后台撤回才会移除）${enabled ? '' : ' · 当前已关闭显示'}`
+            : enabled
+                ? '已下发 · 正在桌面陪伴立方体'
+                : '已下发 · 当前已关闭显示';
+    toolbar.append(element('span', summaryText, 'mascot-card-status'), actions);
+    host.append(toolbar);
+
+    const grid = element('div', undefined, 'mascot-wardrobe-grid');
+    grid.setAttribute('role', 'list');
+
+    for (const item of ownedPacks) {
+        const isActive = item.id === activeId;
+        const isSelecting = mascotSelectingId === item.id;
+        const itemBtn = document.createElement('button');
+        itemBtn.type = 'button';
+        itemBtn.className = `mascot-wardrobe-item${isActive ? ' active' : ''}`;
+        itemBtn.setAttribute('role', 'listitem');
+        itemBtn.setAttribute('aria-pressed', String(isActive));
+        itemBtn.disabled = isSelecting || (mascotSelectingId !== null && !isActive);
+
+        const thumb = element('div', undefined, 'mascot-wardrobe-thumb');
+        if (item.thumbnailUrl) {
+            const img = element('img');
+            img.src = item.thumbnailUrl;
+            img.alt = item.name;
+            thumb.append(img);
+        } else {
+            thumb.append(element('span', '🧸', 'mascot-card-placeholder'));
+        }
+
+        const meta = element('div', undefined, 'mascot-wardrobe-meta');
+        const titleRow = element('div', undefined, 'mascot-wardrobe-title-row');
+        titleRow.append(element('strong', item.name, 'mascot-wardrobe-name'));
+        const versionText = formatMascotVersion(item.version);
+        if (versionText) {
+            titleRow.append(element('span', versionText, 'mascot-card-version'));
+        }
+        meta.append(titleRow);
+
+        if (item.description) {
+            meta.append(element('span', item.description, 'mascot-wardrobe-desc'));
+        }
+
+        const stateRow = element('div', undefined, 'mascot-wardrobe-state-row');
+        if (isActive) {
+            stateRow.append(element('span', '当前使用中', 'mascot-wardrobe-badge active'));
+        } else {
+            stateRow.append(
+                element('span', isSelecting ? '切换中…' : '点击切换', 'mascot-wardrobe-badge'),
+            );
+        }
+        meta.append(stateRow);
+
+        itemBtn.append(thumb, meta);
+        itemBtn.onclick = () => {
+            if (isActive || mascotSelectingId !== null || typeof window.tcube.selectMascotPack !== 'function') {
+                return;
+            }
+            mascotSelectingId = item.id;
+            mascotSyncFeedback = null;
+            populateMascotCard(host, preferences?.draft ?? config);
+            void window.tcube
+                .selectMascotPack(item.id)
+                .then(next => {
+                    mascotSnapshot = next;
+                    mascotSyncFeedback = { text: `已切换为「${item.name}」`, tone: 'ok' };
+                })
+                .catch(reason => {
+                    mascotSyncFeedback = {
+                        text: formatSettingsError(reason) || '切换桌面玩偶失败',
+                        tone: 'error',
+                    };
+                })
+                .finally(() => {
+                    mascotSelectingId = null;
+                    if (page === 'appearance' && mascotCardHost === host && snapshot) {
+                        populateMascotCard(host, preferences?.draft ?? snapshot.state.configuration);
+                    }
+                });
+        };
+
+        grid.append(itemBtn);
+    }
+
+    host.append(grid);
 }
 function renderAppearance(data: Snapshot) {
     const config = data.state.configuration;

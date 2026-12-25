@@ -516,10 +516,11 @@ class DeviceAdminStore:
                 );
 
                 CREATE TABLE IF NOT EXISTS mascot_assignments (
-                    device_id TEXT PRIMARY KEY,
+                    device_id TEXT NOT NULL,
                     pack_id TEXT NOT NULL,
                     assigned_at TEXT NOT NULL,
                     note TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY (device_id, pack_id),
                     FOREIGN KEY (device_id) REFERENCES devices(device_id),
                     FOREIGN KEY (pack_id) REFERENCES mascot_packs(pack_id) ON DELETE CASCADE
                 );
@@ -530,7 +531,44 @@ class DeviceAdminStore:
                 cur.execute("ALTER TABLE devices ADD COLUMN last_claim_at TEXT")
             if not any(row[1] == "animations_json" for row in cur.execute("PRAGMA table_info(mascot_packs)")):
                 cur.execute("ALTER TABLE mascot_packs ADD COLUMN animations_json TEXT NOT NULL DEFAULT '{}'")
+            assign_cols = cur.execute("PRAGMA table_info(mascot_assignments)").fetchall()
+            pack_id_col = next((row for row in assign_cols if row[1] == "pack_id"), None)
+            if pack_id_col is not None and int(pack_id_col[5]) == 0:
+                cur.execute("PRAGMA foreign_keys=OFF;")
+                cur.execute("BEGIN IMMEDIATE")
+                try:
+                    cur.execute("DROP TABLE IF EXISTS mascot_assignments_v2")
+                    cur.execute(
+                        """
+                        CREATE TABLE mascot_assignments_v2 (
+                            device_id TEXT NOT NULL,
+                            pack_id TEXT NOT NULL,
+                            assigned_at TEXT NOT NULL,
+                            note TEXT NOT NULL DEFAULT '',
+                            PRIMARY KEY (device_id, pack_id),
+                            FOREIGN KEY (device_id) REFERENCES devices(device_id),
+                            FOREIGN KEY (pack_id) REFERENCES mascot_packs(pack_id) ON DELETE CASCADE
+                        )
+                        """
+                    )
+                    cur.execute(
+                        """
+                        INSERT OR REPLACE INTO mascot_assignments_v2 (device_id, pack_id, assigned_at, note)
+                        SELECT device_id, pack_id, assigned_at, note FROM mascot_assignments
+                        """
+                    )
+                    cur.execute("DROP TABLE mascot_assignments")
+                    cur.execute("ALTER TABLE mascot_assignments_v2 RENAME TO mascot_assignments")
+                    cur.execute("COMMIT")
+                except Exception:
+                    cur.execute("ROLLBACK")
+                    raise
+                finally:
+                    cur.execute("PRAGMA foreign_keys=ON;")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_device_activity ON devices(last_seen_at DESC, device_id)")
+            cur.execute(
+                "CREATE INDEX IF NOT EXISTS idx_mascot_assign_device ON mascot_assignments(device_id, assigned_at DESC)"
+            )
             cur.close()
 
     def _ensure_device(self, cur: sqlite3.Cursor, device_id: str, platform: str, now: str, app_version: Optional[str] = None) -> None:
@@ -669,23 +707,43 @@ class DeviceAdminStore:
                 """SELECT d.device_id AS deviceId, d.platform, d.app_version AS appVersion,
                           d.last_claim_at AS lastClaimAt, d.last_seen_at AS lastSeenAt,
                           (SELECT count(*) FROM grants g WHERE g.device_id=d.device_id
-                           AND g.status='pending') AS pendingCount,
-                          ma.pack_id AS assignedMascotPackId,
-                          mp.name AS assignedMascotName
-                   FROM devices d
-                   LEFT JOIN mascot_assignments ma ON ma.device_id = d.device_id
-                   LEFT JOIN mascot_packs mp ON mp.pack_id = ma.pack_id """
+                           AND g.status='pending') AS pendingCount
+                   FROM devices d """
                 + where + " ORDER BY d.last_seen_at DESC, d.device_id LIMIT ? OFFSET ?",
                 (*params, limit, offset),
-            )
-            devices: List[Dict[str, Any]] = []
-            for row in rows:
-                item = dict(row)
+            ).fetchall()
+            devices: List[Dict[str, Any]] = [dict(row) for row in rows]
+            assignments_by_device: Dict[str, List[Dict[str, Any]]] = {}
+            if devices:
+                device_ids = [item["deviceId"] for item in devices]
+                placeholders = ",".join("?" for _ in device_ids)
+                assign_rows = self._conn.execute(
+                    f"""
+                    SELECT a.device_id, a.pack_id, a.assigned_at, p.name AS pack_name
+                    FROM mascot_assignments a
+                    JOIN mascot_packs p ON p.pack_id = a.pack_id
+                    WHERE a.device_id IN ({placeholders})
+                    ORDER BY a.assigned_at DESC, a.rowid DESC, a.pack_id ASC
+                    """,
+                    device_ids,
+                ).fetchall()
+                for ar in assign_rows:
+                    assignments_by_device.setdefault(ar["device_id"], []).append(
+                        {
+                            "packId": ar["pack_id"],
+                            "packName": ar["pack_name"],
+                            "assignedAt": ar["assigned_at"],
+                        }
+                    )
+            for item in devices:
+                assigned_list = assignments_by_device.get(item["deviceId"], [])
+                item["assignedMascots"] = assigned_list
+                item["assignedMascotPackId"] = assigned_list[0]["packId"] if assigned_list else None
+                item["assignedMascotName"] = assigned_list[0]["packName"] if assigned_list else None
                 item["mascotEligible"] = (
                     item["platform"] == "windows"
                     and is_mascot_eligible_version(item["appVersion"])
                 )
-                devices.append(item)
             return {"total": total, "devices": devices}
 
     def get_device(self, device_id: str) -> Dict[str, Any]:
@@ -916,7 +974,7 @@ class DeviceAdminStore:
                     FROM mascot_assignments a
                     JOIN mascot_packs p ON p.pack_id = a.pack_id
                     LEFT JOIN devices d ON d.device_id = a.device_id
-                    ORDER BY a.assigned_at DESC, a.device_id ASC
+                    ORDER BY a.assigned_at DESC, a.rowid DESC, a.device_id ASC, a.pack_id ASC
                     """
                 ).fetchall()
                 packs = [
@@ -1161,6 +1219,48 @@ class DeviceAdminStore:
             finally:
                 cur.close()
 
+    @staticmethod
+    def _device_assigned_mascots(cur: sqlite3.Cursor, device_id: str) -> List[Dict[str, Any]]:
+        rows = cur.execute(
+            """
+            SELECT a.pack_id, p.name AS pack_name, a.assigned_at
+            FROM mascot_assignments a
+            JOIN mascot_packs p ON p.pack_id = a.pack_id
+            WHERE a.device_id = ?
+            ORDER BY a.assigned_at DESC, a.rowid DESC, a.pack_id ASC
+            """,
+            (device_id,),
+        ).fetchall()
+        return [
+            {
+                "packId": r["pack_id"],
+                "packName": r["pack_name"],
+                "assignedAt": r["assigned_at"],
+            }
+            for r in rows
+        ]
+
+    @staticmethod
+    def _serialize_client_mascot_pack(row: sqlite3.Row) -> Dict[str, Any]:
+        animations_raw = row["animations_json"] if "animations_json" in row.keys() else "{}"
+        animations = DeviceAdminStore._parse_animations_json(animations_raw)
+        pack_payload: Dict[str, Any] = {
+            "schemaVersion": 1,
+            "packId": row["pack_id"],
+            "name": row["name"],
+            "description": row["description"],
+            "author": row["author"],
+            "version": row["version"],
+            "minClientVersion": row["min_client_version"],
+            "defaultScale": float(row["default_scale"]),
+            "layout": json.loads(row["layout_json"]),
+            "sha256": row["sha256"],
+            "assets": json.loads(row["assets_json"]),
+        }
+        if animations:
+            pack_payload["animations"] = animations
+        return pack_payload
+
     def assign_mascot(
         self,
         *,
@@ -1168,29 +1268,67 @@ class DeviceAdminStore:
         platform: str,
         pack_id: Optional[str],
         note: str,
-    ) -> Optional[Dict[str, Any]]:
+        revoke_pack_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
         now = utc_now_iso()
         with self._lock:
             cur = self._conn.cursor()
             cur.execute("BEGIN IMMEDIATE")
             try:
                 if pack_id is None:
-                    prev = cur.execute(
-                        "SELECT pack_id FROM mascot_assignments WHERE device_id = ?",
+                    if revoke_pack_id:
+                        cur.execute(
+                            "DELETE FROM mascot_assignments WHERE device_id = ? AND pack_id = ?",
+                            (device_id, revoke_pack_id),
+                        )
+                        revoked_count = cur.rowcount if cur.rowcount is not None and cur.rowcount > 0 else 0
+                        cur.execute(
+                            "INSERT INTO audit_log (action, device_id, grant_id, detail_json, created_at) VALUES (?, ?, NULL, ?, ?)",
+                            (
+                                "mascot_revoked",
+                                device_id,
+                                json.dumps({"packId": revoke_pack_id, "revokedCount": revoked_count}, ensure_ascii=False),
+                                now,
+                            ),
+                        )
+                        remaining = self._device_assigned_mascots(cur, device_id)
+                        cur.execute("COMMIT")
+                        return {
+                            "assignment": None,
+                            "revokedPackId": revoke_pack_id,
+                            "revokedCount": revoked_count,
+                            "assignedMascots": remaining,
+                        }
+
+                    prev_rows = cur.execute(
+                        "SELECT pack_id FROM mascot_assignments WHERE device_id = ? ORDER BY assigned_at DESC, rowid DESC",
                         (device_id,),
-                    ).fetchone()
+                    ).fetchall()
+                    prev_ids = [r["pack_id"] for r in prev_rows]
                     cur.execute("DELETE FROM mascot_assignments WHERE device_id = ?", (device_id,))
+                    revoked_count = cur.rowcount if cur.rowcount is not None and cur.rowcount > 0 else 0
                     cur.execute(
                         "INSERT INTO audit_log (action, device_id, grant_id, detail_json, created_at) VALUES (?, ?, NULL, ?, ?)",
                         (
                             "mascot_unassigned",
                             device_id,
-                            json.dumps({"previousPackId": prev["pack_id"] if prev else None}, ensure_ascii=False),
+                            json.dumps(
+                                {
+                                    "previousPackId": prev_ids[0] if prev_ids else None,
+                                    "previousPackIds": prev_ids,
+                                    "revokedCount": revoked_count,
+                                },
+                                ensure_ascii=False,
+                            ),
                             now,
                         ),
                     )
                     cur.execute("COMMIT")
-                    return None
+                    return {
+                        "assignment": None,
+                        "revokedCount": revoked_count,
+                        "assignedMascots": [],
+                    }
 
                 if platform != "windows":
                     raise DeviceAdminError(
@@ -1242,15 +1380,19 @@ class DeviceAdminStore:
                         now,
                     ),
                 )
+                assigned_mascots = self._device_assigned_mascots(cur, device_id)
                 cur.execute("COMMIT")
                 return {
-                    "deviceId": device_id,
-                    "packId": pack_id,
-                    "packName": pack["name"],
-                    "assignedAt": now,
-                    "note": note,
-                    "appVersion": cur_ver,
-                    "eligible": True,
+                    "assignment": {
+                        "deviceId": device_id,
+                        "packId": pack_id,
+                        "packName": pack["name"],
+                        "assignedAt": now,
+                        "note": note,
+                        "appVersion": cur_ver,
+                        "eligible": True,
+                    },
+                    "assignedMascots": assigned_mascots,
                 }
             except Exception:
                 cur.execute("ROLLBACK")
@@ -1265,8 +1407,10 @@ class DeviceAdminStore:
         platform: str,
         app_version: Optional[str],
         current_sha256: Optional[str],
+        cached_digests: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         now = utc_now_iso()
+        digests = cached_digests or {}
         with self._lock:
             cur = self._conn.cursor()
             cur.execute("BEGIN IMMEDIATE")
@@ -1274,50 +1418,82 @@ class DeviceAdminStore:
                 self._ensure_device(cur, device_id, platform, now, app_version=app_version)
                 if platform != "windows":
                     cur.execute("COMMIT")
-                    return {"assigned": False, "unchanged": False, "pack": None}
-                row = cur.execute(
+                    return {
+                        "assigned": False,
+                        "unchanged": False,
+                        "pack": None,
+                        "assignedPackIds": [],
+                        "packs": [],
+                    }
+                rows = cur.execute(
                     """
-                    SELECT p.*
+                    SELECT p.*, a.assigned_at
                     FROM mascot_assignments a
                     JOIN mascot_packs p ON p.pack_id = a.pack_id
                     WHERE a.device_id = ?
+                    ORDER BY a.assigned_at DESC, a.rowid DESC, p.pack_id ASC
                     """,
                     (device_id,),
-                ).fetchone()
+                ).fetchall()
                 cur.execute("COMMIT")
-                if row is None:
-                    return {"assigned": False, "unchanged": False, "pack": None}
-                if current_sha256 and hmac.compare_digest(current_sha256, row["sha256"]):
+                if not rows:
                     return {
-                        "assigned": True,
-                        "unchanged": True,
-                        "packId": row["pack_id"],
-                        "sha256": row["sha256"],
+                        "assigned": False,
+                        "unchanged": False,
                         "pack": None,
+                        "assignedPackIds": [],
+                        "packs": [],
                     }
-                animations_raw = row["animations_json"] if "animations_json" in row.keys() else "{}"
-                animations = self._parse_animations_json(animations_raw)
-                pack_payload: Dict[str, Any] = {
-                    "schemaVersion": 1,
-                    "packId": row["pack_id"],
-                    "name": row["name"],
-                    "description": row["description"],
-                    "author": row["author"],
-                    "version": row["version"],
-                    "minClientVersion": row["min_client_version"],
-                    "defaultScale": float(row["default_scale"]),
-                    "layout": json.loads(row["layout_json"]),
-                    "sha256": row["sha256"],
-                    "assets": json.loads(row["assets_json"]),
-                }
-                if animations:
-                    pack_payload["animations"] = animations
+                assigned_pack_ids = [r["pack_id"] for r in rows]
+                packs_entries: List[Dict[str, Any]] = []
+                for idx, row in enumerate(rows):
+                    pid = row["pack_id"]
+                    expected_sha = row["sha256"]
+                    cached_sha = digests.get(pid)
+                    if cached_sha is not None:
+                        entry_unchanged = bool(cached_sha) and hmac.compare_digest(cached_sha, expected_sha)
+                    elif not digests and idx == 0 and current_sha256:
+                        entry_unchanged = hmac.compare_digest(current_sha256, expected_sha)
+                    else:
+                        entry_unchanged = False
+                    packs_entries.append(
+                        {
+                            "packId": pid,
+                            "sha256": expected_sha,
+                            "assignedAt": row["assigned_at"],
+                            "unchanged": entry_unchanged,
+                            "pack": None if entry_unchanged else self._serialize_client_mascot_pack(row),
+                        }
+                    )
+
+                primary = rows[0]
+                if current_sha256:
+                    primary_unchanged = hmac.compare_digest(current_sha256, primary["sha256"])
+                elif digests:
+                    primary_unchanged = packs_entries[0]["unchanged"]
+                else:
+                    primary_unchanged = False
+
+                if primary_unchanged:
+                    primary_pack = None
+                else:
+                    primary_pack = (
+                        packs_entries[0]["pack"]
+                        if packs_entries[0]["pack"] is not None
+                        else self._serialize_client_mascot_pack(primary)
+                    )
+
+                all_unchanged = bool(digests) and all(entry["unchanged"] for entry in packs_entries)
                 return {
                     "assigned": True,
-                    "unchanged": False,
-                    "packId": row["pack_id"],
-                    "sha256": row["sha256"],
-                    "pack": pack_payload,
+                    "unchanged": primary_unchanged,
+                    "allUnchanged": all_unchanged,
+                    "packId": primary["pack_id"],
+                    "latestAssignedPackId": primary["pack_id"],
+                    "sha256": primary["sha256"],
+                    "pack": primary_pack,
+                    "assignedPackIds": assigned_pack_ids,
+                    "packs": packs_entries,
                 }
             except Exception:
                 cur.execute("ROLLBACK")
@@ -1723,6 +1899,13 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
                     raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_device_id", "Invalid deviceId format or checksum.")
                 device_id, platform = validated
 
+                raw_action = body.get("action")
+                action: Optional[str] = None
+                if raw_action is not None:
+                    if not isinstance(raw_action, str) or raw_action.strip() not in ("", "assign", "revoke"):
+                        raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_action", "action must be 'assign' or 'revoke'.")
+                    action = raw_action.strip() or None
+
                 raw_pack_id = body.get("packId")
                 pack_id_val: Optional[str]
                 if raw_pack_id is None or (isinstance(raw_pack_id, str) and not raw_pack_id.strip()):
@@ -1732,6 +1915,24 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
                 else:
                     raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_pack_id", "Invalid packId format.")
 
+                raw_revoke_pack_id = body.get("revokePackId")
+                revoke_pack_id_val: Optional[str]
+                if raw_revoke_pack_id is None or (isinstance(raw_revoke_pack_id, str) and not raw_revoke_pack_id.strip()):
+                    revoke_pack_id_val = None
+                elif (
+                    isinstance(raw_revoke_pack_id, str)
+                    and MASCOT_PACK_ID_PATTERN.fullmatch(raw_revoke_pack_id.strip())
+                    and raw_revoke_pack_id.strip() not in MASCOT_RESERVED_PACK_IDS
+                ):
+                    revoke_pack_id_val = raw_revoke_pack_id.strip()
+                else:
+                    raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_pack_id", "Invalid revokePackId format.")
+
+                if action == "revoke":
+                    if revoke_pack_id_val is None and pack_id_val is not None:
+                        revoke_pack_id_val = pack_id_val
+                    pack_id_val = None
+
                 raw_note = body.get("note", "")
                 if raw_note is None:
                     raw_note = ""
@@ -1739,13 +1940,14 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
                     raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_note", f"note must be a string <= {MAX_REASON_LENGTH} chars.")
                 note = raw_note.strip()
 
-                assignment = self.server.store.assign_mascot(
+                result = self.server.store.assign_mascot(
                     device_id=device_id,
                     platform=platform,
                     pack_id=pack_id_val,
                     note=note,
+                    revoke_pack_id=revoke_pack_id_val,
                 )
-                self._send_json(HTTPStatus.OK, {"ok": True, "assignment": assignment})
+                self._send_json(HTTPStatus.OK, {"ok": True, **result})
                 return
 
             if path.startswith("/v1/admin/mascots/") and path.endswith("/layout"):
@@ -1802,11 +2004,37 @@ class DeviceAdminRequestHandler(BaseHTTPRequestHandler):
                         raise DeviceAdminError(HTTPStatus.BAD_REQUEST, "invalid_sha256", "Invalid currentSha256.")
                     current_sha256 = raw_sha.strip() or None
 
+                raw_cached = body.get("cachedDigests")
+                cached_digests: Dict[str, str] = {}
+                if raw_cached is not None:
+                    if not isinstance(raw_cached, dict) or len(raw_cached) > 100:
+                        raise DeviceAdminError(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_cached_digests",
+                            "cachedDigests must be an object mapping packId to sha256.",
+                        )
+                    for k, v in raw_cached.items():
+                        if not isinstance(k, str) or not k.strip() or len(k.strip()) > 64:
+                            raise DeviceAdminError(
+                                HTTPStatus.BAD_REQUEST,
+                                "invalid_cached_digests",
+                                "Invalid packId key in cachedDigests.",
+                            )
+                        if not isinstance(v, str) or len(v.strip()) > 128:
+                            raise DeviceAdminError(
+                                HTTPStatus.BAD_REQUEST,
+                                "invalid_cached_digests",
+                                "Invalid sha256 value in cachedDigests.",
+                            )
+                        if v.strip():
+                            cached_digests[k.strip()] = v.strip()
+
                 result = self.server.store.get_client_mascot(
                     device_id=device_id,
                     platform=platform,
                     app_version=app_version,
                     current_sha256=current_sha256,
+                    cached_digests=cached_digests,
                 )
                 self._send_json(HTTPStatus.OK, {"ok": True, **result})
                 return

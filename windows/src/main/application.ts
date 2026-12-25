@@ -8,7 +8,7 @@ import type { ConfigurationStore } from '../core/store';
 import type { InputState } from '../native/win32';
 import type { CollectibleBatchDrawResult, CollectibleDrawResult, CollectiblePresentation, CollectibleSnapshot, CollectibleThemeId } from '../shared/collectibles';
 import type { RemoteGrantSyncResult } from '../shared/device-identity';
-import { clampMascotCubeOffset, type MascotCubeOffsetRequest, type MascotInteractionEvent, type MascotSnapshot, type MascotSyncResult } from '../shared/mascot';
+import { clampMascotCubeOffset, type MascotCubeOffsetRequest, type MascotInteractionEvent, type MascotMenuAction, type MascotSnapshot, type MascotSyncResult } from '../shared/mascot';
 import type { Configuration, Face, Hit, LauncherItem, Placement, Point, Rect, RotationDrag, Snapshot, TargetRequest, URLTargetRequest, ViewState } from '../shared/contracts';
 import type { CollectibleStore } from './collectible-store';
 import type { DeviceGrantClient } from './device-grant-client';
@@ -57,6 +57,8 @@ export interface HostServices {
     setMascotCubeOffset?(offset: { dx: number; dy: number }): void;
     onWidgetDragEnd?(frame: Rect): void;
     restoreFromMascotEdgePeek?(): void;
+    openMascotMenu?(): void;
+    closeMascotMenu?(): void;
 }
 function hasClassicAppearanceChange(previous: Configuration, next: Configuration): boolean {
     if (
@@ -150,7 +152,9 @@ export class LauncherHost {
     private activeGrantSync: Promise<RemoteGrantSyncResult> | null = null;
     private readonly mascotStore: MascotStore | null;
     private mascotCubeOffset: { dx: number; dy: number } = { dx: 0, dy: 0 };
+    private mascotSleeping = false;
     private lastSpinPulseAt = 0;
+    get isMascotSleeping(): boolean { return this.mascotSleeping; }
     constructor(private readonly store: ConfigurationStore, private readonly services: HostServices) {
         this.collectibles = services.collectibles ?? null;
         this.mascotStore = services.mascotStore ?? null;
@@ -359,6 +363,7 @@ export class LauncherHost {
         if (this.gesture && !this.gesture.released) return this.gesture.id;
         this.resetMascotCubeOffset();
         this.closeExpanded();
+        this.closeMascotMenu();
         const input = this.services.input();
         if (input.available) this.controlHeld = input.controlHeld;
         const origin = this.services.cursor();
@@ -415,6 +420,7 @@ export class LauncherHost {
         if (gesture.hit !== undefined || gesture.dragged || gesture.moveOnly) this.dispatchClick(gesture);
     }
     expandFace(face: Face): void {
+        this.closeMascotMenu();
         this.expandedFace = face;
         this.services.showExpanded(face);
         this.publish();
@@ -423,7 +429,16 @@ export class LauncherHost {
         if (this.gesture !== gesture) return;
         this.gesture = null;
         if (gesture.dragged || gesture.moveOnly) return;
-        if (gesture.button === 2) { this.showSettings(); return; }
+        if (gesture.button === 2) {
+            if (gesture.source === 'mascot') {
+                if (this.configuration.mascotEnabled !== false) {
+                    this.services.openMascotMenu?.();
+                }
+                return;
+            }
+            this.showSettings();
+            return;
+        }
         if (gesture.source === 'mascot') {
             this.emitMascotInteraction({ type: 'poke', timestamp: this.nowMs() });
             return;
@@ -453,7 +468,11 @@ export class LauncherHost {
             if (this.displayPositionsInitialized && this.services.displays) this.restoreDisplayFrame();
             if (this.visible && this.pointer && (!this.configuration.hover.isEnabled || this.configuration.hover.delaySeconds === 0)) this.geometry.pointerChanged(this.pointer);
             if (mascotEnabledChanged) {
-                if (this.configuration.mascotEnabled === false) this.resetMascotCubeOffset();
+                if (this.configuration.mascotEnabled === false) {
+                    this.resetMascotCubeOffset();
+                    this.closeMascotMenu();
+                    this.mascotSleeping = false;
+                }
                 this.services.mascotChanged?.(this.getMascotSnapshot());
             }
             this.publish();
@@ -466,12 +485,32 @@ export class LauncherHost {
     }
     private emitMascotInteraction(event: MascotInteractionEvent): void {
         if (this.configuration.mascotEnabled === false) return;
+        if (
+            event.type === 'poke' ||
+            event.type === 'wake' ||
+            event.type === 'drag-motion' ||
+            event.type === 'cube-spin' ||
+            (event.type === 'voice-listen' && event.active) ||
+            event.type === 'voice-done' ||
+            (event.type === 'chase' && event.active)
+        ) {
+            this.mascotSleeping = false;
+        }
         this.services.mascotInteraction?.(event);
     }
     getMascotSnapshot(): MascotSnapshot {
         const enabled = this.configuration.mascotEnabled !== false;
         if (!this.mascotStore) {
-            return { enabled, pack: null, lastSyncAt: null, lastError: null, syncing: false, storagePath: '' };
+            return {
+                enabled,
+                pack: null,
+                activePackId: null,
+                packs: [],
+                lastSyncAt: null,
+                lastError: null,
+                syncing: false,
+                storagePath: '',
+            };
         }
         return this.mascotStore.snapshot(enabled);
     }
@@ -495,9 +534,42 @@ export class LauncherHost {
             return { status: 'offline', snapshot, error: '设备标识暂不可用，无法同步桌面玩偶。' };
         }
         const result = await this.mascotStore.sync(deviceId, this.services.appVersion, enabled);
-        if (!result.snapshot.pack) this.resetMascotCubeOffset();
+        if (!result.snapshot.pack) {
+            this.resetMascotCubeOffset();
+            this.closeMascotMenu();
+            this.mascotSleeping = false;
+        }
         this.services.mascotChanged?.(result.snapshot);
         return result;
+    }
+    async selectMascotPack(packId: string): Promise<MascotSnapshot> {
+        const enabled = this.configuration.mascotEnabled !== false;
+        if (!this.mascotStore) {
+            throw new Error('当前环境未配置桌面玩偶服务。');
+        }
+        const snapshot = await this.mascotStore.selectPack(packId, enabled);
+        this.resetMascotCubeOffset();
+        this.closeMascotMenu();
+        this.mascotSleeping = false;
+        this.services.mascotChanged?.(snapshot);
+        return snapshot;
+    }
+    triggerMascotAction(action: MascotMenuAction): void {
+        this.closeMascotMenu();
+        if (action === 'open_settings') {
+            this.showSettings();
+            return;
+        }
+        if (this.configuration.mascotEnabled === false) return;
+        if (action === 'toggle_sleep') {
+            this.mascotSleeping = !this.mascotSleeping;
+        } else {
+            this.mascotSleeping = false;
+        }
+        this.emitMascotInteraction({ type: 'quick-action', action, timestamp: this.nowMs() });
+    }
+    closeMascotMenu(): void {
+        this.services.closeMascotMenu?.();
     }
     setMascotCubeOffset(request: MascotCubeOffsetRequest): void {
         const blocked =
@@ -1028,11 +1100,11 @@ export class LauncherHost {
         this.geometry.configure({ width: size, height: size }, this.configuration.hover);
         this.restoreDisplayFrame(); this.publish();
     }
-    showSettings(): void { this.closeExpanded(); this.services.showSettings(); }
+    showSettings(): void { this.closeExpanded(); this.closeMascotMenu(); this.services.showSettings(); }
     closeExpanded(): void { if (this.expandedFace !== null) { this.expandedFace = null; this.services.closeExpanded(); this.publish(); } }
     setVisible(visible: boolean): void {
         this.visible = visible;
-        if (!visible) { this.gesture = null; this.geometry.resetHover(); this.closeExpanded(); }
+        if (!visible) { this.gesture = null; this.geometry.resetHover(); this.closeExpanded(); this.closeMascotMenu(); }
         this.services.setVisible(visible && !this.presentationHidden);
         this.publish();
     }

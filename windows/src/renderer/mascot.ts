@@ -408,6 +408,11 @@ window.tcube.onMascotSnapshot(nextSnapshot => {
 
 window.tcube.onMascotInteraction(event => {
     if (event.type === 'menu-side') return;
+    if (event.type === 'quick-action') {
+        stateMachine.triggerAction(event.action);
+        requestTick();
+        return;
+    }
     if (event.type === 'edge-peek') {
         stateMachine.handleEvent(event);
         syncEnvironment();

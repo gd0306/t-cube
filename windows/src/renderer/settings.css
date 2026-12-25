@@ -2410,11 +2410,132 @@ h2 { font-size: 24px; letter-spacing: -.01em; }
     align-items: center;
     gap: 8px;
 }
+.mascot-card-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+}
+.mascot-wardrobe-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+    gap: 10px;
+}
+.mascot-wardrobe-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--control);
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+}
+.mascot-wardrobe-item:hover:not(:disabled) {
+    background: var(--hover);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.mascot-wardrobe-item.active {
+    border-color: var(--accent);
+    background: var(--selected);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+    cursor: default;
+}
+.mascot-wardrobe-item.active:hover {
+    background: var(--selected);
+}
+.mascot-wardrobe-thumb {
+    width: 48px;
+    height: 48px;
+    flex: 0 0 48px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+.mascot-wardrobe-thumb img {
+    width: 44px;
+    height: 44px;
+    object-fit: contain;
+}
+.mascot-wardrobe-meta {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.mascot-wardrobe-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.mascot-wardrobe-name {
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.mascot-wardrobe-desc {
+    font-size: 11.5px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.mascot-wardrobe-state-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.mascot-wardrobe-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+}
+.mascot-wardrobe-badge.active {
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    background: var(--accent);
+    color: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+    .mascot-wardrobe-badge.active {
+        color: #0b1829;
+    }
+}
 @media (forced-colors: active) {
     .mascot-card-thumb,
-    .mascot-card-version {
+    .mascot-card-version,
+    .mascot-wardrobe-item,
+    .mascot-wardrobe-thumb,
+    .mascot-wardrobe-badge {
         border: 1px solid ButtonText;
         background: Canvas;
         color: CanvasText;
+    }
+    .mascot-wardrobe-item.active,
+    .mascot-wardrobe-badge.active {
+        border: 2px solid Highlight;
+        background: Highlight;
+        color: HighlightText;
     }
 }

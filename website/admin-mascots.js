@@ -714,6 +714,7 @@ const mascotConsole = (() => {
         state.selectedPackId = packId;
         renderPackList();
         renderDevices();
+        renderAssignments();
 
         const meta = state.packs.find(p => p.packId === packId);
         $('mascot-stage-title').textContent = meta ? `预览：${meta.name}` : '实时互动预览舞台';
@@ -1653,18 +1654,47 @@ const mascotConsole = (() => {
         if (!el) return;
         const pack = state.selectedPack || state.packs.find(p => p.packId === state.selectedPackId);
         if (!pack) {
-            el.textContent = '请先从上方素材库选择一个玩偶素材包，即可定向下发至已升级玩偶版的 Windows 设备';
+            el.textContent = '请先从上方素材库选择一个玩偶素材包，即可追加下发至已升级玩偶版的 Windows 设备（支持同设备多玩偶共存）';
             return;
         }
-        el.textContent = `当前选中素材：「${pack.name}」(${pack.packId}) · 要求 Windows 客户端 ≥ ${pack.minClientVersion || DEFAULT_MIN_VERSION}`;
+        el.textContent = `当前选中素材：「${pack.name}」(${pack.packId}) · 要求 Windows 客户端 ≥ ${pack.minClientVersion || DEFAULT_MIN_VERSION} · 追加下发将保留该设备已有玩偶`;
     }
 
-    function assignmentMapByDevice() {
+    function assignmentsByDevice() {
         const map = new Map();
         for (const item of state.assignments) {
-            if (item && item.deviceId) map.set(item.deviceId, item);
+            if (!item || !item.deviceId || !item.packId) continue;
+            const list = map.get(item.deviceId) || [];
+            list.push({
+                packId: item.packId,
+                packName: item.packName || state.packs.find(p => p.packId === item.packId)?.name || item.packId,
+                assignedAt: item.assignedAt || ''
+            });
+            map.set(item.deviceId, list);
         }
         return map;
+    }
+
+    function resolveDeviceAssignedMascots(device, assignMap) {
+        if (Array.isArray(device.assignedMascots)) {
+            return device.assignedMascots
+                .filter(item => item && item.packId)
+                .map(item => ({
+                    packId: item.packId,
+                    packName: item.packName || state.packs.find(p => p.packId === item.packId)?.name || item.packId,
+                    assignedAt: item.assignedAt || ''
+                }));
+        }
+        const fromAssignments = assignMap.get(device.deviceId);
+        if (fromAssignments && fromAssignments.length) return fromAssignments;
+        if (device.assignedMascotPackId) {
+            return [{
+                packId: device.assignedMascotPackId,
+                packName: device.assignedMascotName || state.packs.find(p => p.packId === device.assignedMascotPackId)?.name || device.assignedMascotPackId,
+                assignedAt: ''
+            }];
+        }
+        return [];
     }
 
     function renderDevices() {
@@ -1675,19 +1705,15 @@ const mascotConsole = (() => {
 
         const eligibleOnly = Boolean($('mascot-eligible-only')?.checked);
         const minVer = activeMinClientVersion();
-        const assignMap = assignmentMapByDevice();
+        const assignMap = assignmentsByDevice();
 
         const windowsDevices = state.devices.filter(isWindowsDevice);
         const enriched = windowsDevices.map(d => {
-            const assign = assignMap.get(d.deviceId);
-            const assignedPackId = d.assignedMascotPackId ?? assign?.packId ?? null;
-            const assignedPackName = d.assignedMascotName ?? assign?.packName ??
-                (assignedPackId ? (state.packs.find(p => p.packId === assignedPackId)?.name || assignedPackId) : null);
+            const assignedMascots = resolveDeviceAssignedMascots(d, assignMap);
             return {
                 ...d,
                 eligible: isDeviceEligible(d, minVer),
-                assignedPackId,
-                assignedPackName
+                assignedMascots
             };
         });
 
@@ -1721,47 +1747,57 @@ const mascotConsole = (() => {
                 node('span', device.appVersion ? `v${device.appVersion.replace(/^v/i, '')}` : '版本未知',
                     'mascot-ver-pill' + (device.eligible ? ' is-eligible' : ' is-old'))
             );
-            if (device.assignedPackId) {
-                topLine.appendChild(node('span', `当前玩偶：${device.assignedPackName || device.assignedPackId}`, 'mascot-assigned-pill'));
-            }
             if (!device.eligible) {
                 topLine.appendChild(node('span', `需先升级至 ${minVer}+`, 'mascot-upgrade-pill'));
             }
 
+            main.appendChild(topLine);
+
+            if (device.assignedMascots.length > 0) {
+                const chipsWrap = node('div', '', 'mascot-owned-chips');
+                chipsWrap.appendChild(node('span', `已拥有 (${device.assignedMascots.length})：`, 'mascot-owned-label'));
+                for (const owned of device.assignedMascots) {
+                    const isCurrent = Boolean(selectedId && owned.packId === selectedId);
+                    const chip = node(
+                        'span',
+                        owned.packName || owned.packId,
+                        'mascot-owned-chip' + (isCurrent ? ' is-current' : '')
+                    );
+                    chip.title = owned.assignedAt
+                        ? `${owned.packId} · 下发于 ${formatStamp(owned.assignedAt)}`
+                        : owned.packId;
+                    chipsWrap.appendChild(chip);
+                }
+                main.appendChild(chipsWrap);
+            }
+
             const subLine = node('small', `最近活跃：${formatStamp(device.lastSeenAt)}`, 'mascot-device-sub');
-            main.append(topLine, subLine);
+            main.appendChild(subLine);
 
             const actions = node('div', '', 'mascot-device-actions');
             const isBusy = state.busyDevices.has(device.deviceId);
+            const hasSelected = Boolean(selectedId && device.assignedMascots.some(m => m.packId === selectedId));
 
             if (!device.eligible) {
-                const disabledBtn = node('button', '下发此玩偶', 'mascot-btn is-small');
+                const disabledBtn = node('button', '追加下发', 'mascot-btn is-small');
                 disabledBtn.type = 'button';
                 disabledBtn.disabled = true;
                 disabledBtn.title = `设备需先升级至 ${minVer}+`;
                 actions.appendChild(disabledBtn);
-            } else if (selectedId && device.assignedPackId === selectedId) {
-                actions.appendChild(node('span', '当前已下发', 'mascot-status-pill is-active'));
-                const revokeBtn = node('button', isBusy ? '处理中…' : '撤回', 'mascot-btn is-danger is-small');
+            } else if (hasSelected) {
+                actions.appendChild(node('span', '已下发此玩偶', 'mascot-status-pill is-active'));
+                const revokeBtn = node('button', isBusy ? '处理中…' : '撤回此玩偶', 'mascot-btn is-danger is-small');
                 revokeBtn.type = 'button';
                 revokeBtn.disabled = isBusy;
-                revokeBtn.addEventListener('click', () => assignMascot(device.deviceId, null));
+                revokeBtn.addEventListener('click', () => revokeMascot(device.deviceId, selectedId));
                 actions.appendChild(revokeBtn);
             } else {
-                const dispatchBtn = node('button', isBusy ? '处理中…' : '下发此玩偶', 'mascot-btn is-primary is-small');
+                const dispatchBtn = node('button', isBusy ? '处理中…' : '追加下发', 'mascot-btn is-primary is-small');
                 dispatchBtn.type = 'button';
                 dispatchBtn.disabled = isBusy || !selectedId;
                 if (!selectedId) dispatchBtn.title = '请先在上方选择一个玩偶素材包';
                 dispatchBtn.addEventListener('click', () => assignMascot(device.deviceId, selectedId));
                 actions.appendChild(dispatchBtn);
-
-                if (device.assignedPackId) {
-                    const revokeBtn = node('button', '撤回', 'mascot-btn is-danger is-small');
-                    revokeBtn.type = 'button';
-                    revokeBtn.disabled = isBusy;
-                    revokeBtn.addEventListener('click', () => assignMascot(device.deviceId, null));
-                    actions.appendChild(revokeBtn);
-                }
             }
 
             row.append(main, actions);
@@ -1790,7 +1826,11 @@ const mascotConsole = (() => {
             const line1 = node('div', '', 'mascot-device-top');
             line1.append(
                 node('code', item.deviceId, 'mascot-device-code'),
-                node('span', item.packName || item.packId || '未知玩偶', 'mascot-assigned-pill')
+                node(
+                    'span',
+                    item.packName || item.packId || '未知玩偶',
+                    'mascot-assigned-pill' + (state.selectedPackId && item.packId === state.selectedPackId ? ' is-current' : '')
+                )
             );
             if (item.appVersion) {
                 line1.appendChild(node('span', `v${String(item.appVersion).replace(/^v/i, '')}`,
@@ -1810,7 +1850,7 @@ const mascotConsole = (() => {
             const revokeBtn = node('button', isBusy ? '处理中…' : '撤回', 'mascot-btn is-danger is-small');
             revokeBtn.type = 'button';
             revokeBtn.disabled = isBusy;
-            revokeBtn.addEventListener('click', () => assignMascot(item.deviceId, null));
+            revokeBtn.addEventListener('click', () => revokeMascot(item.deviceId, item.packId));
 
             row.append(info, revokeBtn);
             list.appendChild(row);
@@ -1839,21 +1879,43 @@ const mascotConsole = (() => {
     }
 
     async function assignMascot(deviceId, packId) {
-        if (!deviceId || state.busyDevices.has(deviceId)) return;
+        if (!deviceId || !packId || state.busyDevices.has(deviceId)) return;
         state.busyDevices.add(deviceId);
         renderDevices();
         renderAssignments();
         try {
             await request('mascots/assign', { deviceId, packId });
-            if (packId) {
-                const packName = state.packs.find(p => p.packId === packId)?.name || packId;
-                notify(`已向 ${deviceId} 下发玩偶「${packName}」`);
+            const packName = state.packs.find(p => p.packId === packId)?.name || packId;
+            notify(`已向 ${deviceId} 追加下发玩偶「${packName}」（原有玩偶保持不变）`);
+            await Promise.all([loadPacks(state.selectedPackId, { preserveAction: true }), loadDevices()]);
+        } catch (err) {
+            notify(err.message || '下发玩偶失败');
+        } finally {
+            state.busyDevices.delete(deviceId);
+            renderDevices();
+            renderAssignments();
+        }
+    }
+
+    async function revokeMascot(deviceId, revokePackId) {
+        if (!deviceId || state.busyDevices.has(deviceId)) return;
+        state.busyDevices.add(deviceId);
+        renderDevices();
+        renderAssignments();
+        try {
+            const payload = revokePackId
+                ? { deviceId, packId: null, revokePackId }
+                : { deviceId, packId: null };
+            await request('mascots/assign', payload);
+            if (revokePackId) {
+                const packName = state.packs.find(p => p.packId === revokePackId)?.name || revokePackId;
+                notify(`已从 ${deviceId} 撤回玩偶「${packName}」（其他玩偶不受影响）`);
             } else {
                 notify(`已撤回 ${deviceId} 的桌面玩偶下发`);
             }
             await Promise.all([loadPacks(state.selectedPackId, { preserveAction: true }), loadDevices()]);
         } catch (err) {
-            notify(err.message || (packId ? '下发玩偶失败' : '撤回下发失败'));
+            notify(err.message || '撤回下发失败');
         } finally {
             state.busyDevices.delete(deviceId);
             renderDevices();

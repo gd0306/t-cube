@@ -7,6 +7,7 @@ import {
     MASCOT_ANIMATION_NAMES,
     MASCOT_POSES,
     normalizeMascotLayout,
+    summarizeMascotPack,
     type MascotAnchorOffset,
     type MascotAnimationClip,
     type MascotAnimationName,
@@ -34,10 +35,11 @@ export interface MascotStoreOptions {
     nowIso?: () => string;
 }
 
-interface CachedMascotFile {
-    version: 1;
+interface CachedMascotFileV2 {
+    version: 2;
     savedAt: string;
-    pack: MascotPack;
+    activePackId: string | null;
+    packs: MascotPack[];
 }
 
 function validateManageBaseUrl(raw: string): URL | null {
@@ -523,7 +525,8 @@ export class MascotStore {
     private readonly timeoutMs: number;
     private readonly fetchImpl: MascotFetchLike;
     private readonly nowIso: () => string;
-    private pack: MascotPack | null = null;
+    private packs: MascotPack[] = [];
+    private activePackId: string | null = null;
     private lastSyncAt: string | null = null;
     private lastError: string | null = null;
     private syncing = false;
@@ -538,10 +541,22 @@ export class MascotStore {
         this.nowIso = options.nowIso ?? (() => new Date().toISOString());
     }
 
+    private get activePack(): MascotPack | null {
+        if (this.packs.length === 0) return null;
+        if (this.activePackId) {
+            const match = this.packs.find(pack => pack.id === this.activePackId);
+            if (match) return match;
+        }
+        return this.packs[0] ?? null;
+    }
+
     snapshot(enabled = true): MascotSnapshot {
+        const active = this.activePack;
         return {
             enabled,
-            pack: this.pack ? structuredClone(this.pack) : null,
+            pack: active ? structuredClone(active) : null,
+            activePackId: active?.id ?? null,
+            packs: this.packs.map(summarizeMascotPack),
             lastSyncAt: this.lastSyncAt,
             lastError: this.lastError,
             syncing: this.syncing,
@@ -557,34 +572,67 @@ export class MascotStore {
                 throw new Error('缓存文件格式无效');
             }
             const record = parsed as Record<string, unknown>;
+            if (record.version === 2 && Array.isArray(record.packs)) {
+                const loadedPacks: MascotPack[] = [];
+                const seen = new Set<string>();
+                for (const item of record.packs) {
+                    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+                        throw new Error('缓存文件中的玩偶数据格式无效');
+                    }
+                    const rawItem = item as Record<string, unknown>;
+                    const sha = typeof rawItem.sha256 === 'string' ? rawItem.sha256 : '';
+                    const validated = normalizePack(rawItem, sha, undefined, false);
+                    if (seen.has(validated.id)) continue;
+                    seen.add(validated.id);
+                    loadedPacks.push(validated);
+                }
+                const storedActiveId =
+                    typeof record.activePackId === 'string' && record.activePackId.trim()
+                        ? record.activePackId.trim()
+                        : null;
+                this.packs = loadedPacks;
+                this.activePackId =
+                    storedActiveId && loadedPacks.some(pack => pack.id === storedActiveId)
+                        ? storedActiveId
+                        : (loadedPacks[0]?.id ?? null);
+                this.lastError = null;
+                const active = this.activePack;
+                return active ? structuredClone(active) : null;
+            }
+
             const rawPack =
                 record.version === 1 && record.pack && typeof record.pack === 'object' && !Array.isArray(record.pack)
                     ? (record.pack as Record<string, unknown>)
                     : record;
             const sha = typeof rawPack.sha256 === 'string' ? rawPack.sha256 : '';
             // Cached normalized file already passed SHA-256 verification on write; validate structure & poses.
-            this.pack = normalizePack(rawPack, sha, undefined, false);
+            const legacyPack = normalizePack(rawPack, sha, undefined, false);
+            this.packs = [legacyPack];
+            this.activePackId = legacyPack.id;
             this.lastError = null;
-            return structuredClone(this.pack);
+            return structuredClone(legacyPack);
         } catch (error) {
             if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
-                this.pack = null;
+                this.packs = [];
+                this.activePackId = null;
                 this.lastError = null;
                 return null;
             }
-            this.pack = null;
+            this.packs = [];
+            this.activePackId = null;
             this.lastError = error instanceof Error ? error.message : String(error);
             return null;
         }
     }
 
-    private async writeCacheAtomic(pack: MascotPack): Promise<void> {
+    private async writeCacheAtomic(packs: MascotPack[], activePackId: string | null): Promise<void> {
         const directory = path.dirname(this.filePath);
         await mkdir(directory, { recursive: true });
-        const payload: CachedMascotFile = {
-            version: 1,
+        const payload: CachedMascotFileV2 = {
+            version: 2,
             savedAt: this.nowIso(),
-            pack,
+            activePackId,
+            packs,
         };
         const tempPath = `${this.filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
         try {
@@ -598,6 +646,165 @@ export class MascotStore {
 
     private async clearCache(): Promise<void> {
         await rm(this.filePath, { force: true });
+    }
+
+    async selectPack(packId: string, enabled = true): Promise<MascotSnapshot> {
+        const trimmed = packId.trim();
+        const target = this.packs.find(pack => pack.id === trimmed);
+        if (!target) {
+            throw new Error('未找到指定的桌面玩偶，请先同步后再试。');
+        }
+        if (this.activePackId !== target.id) {
+            await this.writeCacheAtomic(this.packs, target.id);
+            this.activePackId = target.id;
+        }
+        return this.snapshot(enabled);
+    }
+
+    private async applyMultiPackResponse(
+        parsed: Record<string, unknown>,
+        now: string,
+        enabled: boolean,
+    ): Promise<MascotSyncResult> {
+        const rawAssignedIds = parsed.assignedPackIds as unknown[];
+        const assignedPackIds: string[] = [];
+        const seenAssigned = new Set<string>();
+        for (const item of rawAssignedIds) {
+            if (typeof item !== 'string') continue;
+            const trimmed = item.trim();
+            if (!trimmed || seenAssigned.has(trimmed)) continue;
+            seenAssigned.add(trimmed);
+            assignedPackIds.push(trimmed);
+        }
+
+        if (parsed.assigned === false || assignedPackIds.length === 0) {
+            await this.clearCache();
+            this.packs = [];
+            this.activePackId = null;
+            this.lastSyncAt = now;
+            this.lastError = null;
+            return { status: 'cleared', snapshot: this.snapshot(enabled), error: null };
+        }
+
+        if (parsed.assigned !== true) {
+            const message = '玩偶服务返回了未知的分配状态。';
+            this.lastError = message;
+            return { status: 'offline', snapshot: this.snapshot(enabled), error: message };
+        }
+
+        const rawEntries = parsed.packs as unknown[];
+        const entriesById = new Map<string, Record<string, unknown>>();
+        for (const rawEntry of rawEntries) {
+            if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) {
+                throw new Error('玩偶列表条目格式无效。');
+            }
+            const entry = rawEntry as Record<string, unknown>;
+            const nestedPack =
+                entry.pack && typeof entry.pack === 'object' && !Array.isArray(entry.pack)
+                    ? (entry.pack as Record<string, unknown>)
+                    : entry.mascot && typeof entry.mascot === 'object' && !Array.isArray(entry.mascot)
+                        ? (entry.mascot as Record<string, unknown>)
+                        : null;
+            const entryId =
+                (typeof entry.packId === 'string' && entry.packId.trim()) ||
+                (typeof entry.id === 'string' && entry.id.trim()) ||
+                (nestedPack && typeof nestedPack.packId === 'string' && nestedPack.packId.trim()) ||
+                (nestedPack && typeof nestedPack.id === 'string' && nestedPack.id.trim()) ||
+                '';
+            if (!entryId) {
+                throw new Error('玩偶列表条目缺少 packId。');
+            }
+            entriesById.set(entryId, entry);
+        }
+
+        const existingById = new Map(this.packs.map(pack => [pack.id, pack]));
+        const nextPacks: MascotPack[] = [];
+
+        for (const packId of assignedPackIds) {
+            const entry = entriesById.get(packId);
+            if (!entry) {
+                throw new Error(`玩偶服务未返回「${packId}」的资源信息。`);
+            }
+            const entryAssignedAt =
+                typeof entry.assignedAt === 'string' && entry.assignedAt.trim()
+                    ? entry.assignedAt.trim()
+                    : typeof entry.assigned_at === 'string' && entry.assigned_at.trim()
+                        ? entry.assigned_at.trim()
+                        : undefined;
+
+            if (entry.unchanged === true) {
+                const existing = existingById.get(packId);
+                const expectedSha = typeof entry.sha256 === 'string' ? entry.sha256.trim().toLowerCase() : '';
+                if (!existing || !expectedSha || existing.sha256.toLowerCase() !== expectedSha) {
+                    throw new Error(`本地玩偶「${packId}」缓存缺失或校验不一致，请重试同步。`);
+                }
+                if (entryAssignedAt && existing.assignedAt !== entryAssignedAt) {
+                    nextPacks.push({ ...existing, assignedAt: entryAssignedAt });
+                } else {
+                    nextPacks.push(existing);
+                }
+                continue;
+            }
+
+            const nestedPack =
+                entry.pack && typeof entry.pack === 'object' && !Array.isArray(entry.pack)
+                    ? (entry.pack as Record<string, unknown>)
+                    : entry.mascot && typeof entry.mascot === 'object' && !Array.isArray(entry.mascot)
+                        ? (entry.mascot as Record<string, unknown>)
+                        : null;
+            const hasInlinePoses = Boolean(entry.assets || entry.poses || entry.images);
+            const rawPackObj = nestedPack ?? (hasInlinePoses ? entry : null);
+            if (!rawPackObj) {
+                throw new Error(`玩偶「${packId}」缺少有效的资源包内容。`);
+            }
+            const sha256 =
+                (typeof entry.sha256 === 'string' && entry.sha256.trim()) ||
+                (typeof rawPackObj.sha256 === 'string' && rawPackObj.sha256.trim()) ||
+                '';
+            const rawPackJson = typeof entry.packJson === 'string' ? entry.packJson : undefined;
+            const validated = normalizePack(rawPackObj, sha256, rawPackJson, true);
+            if (validated.id !== packId) {
+                throw new Error(`玩偶资源包标识与分配列表不一致（${validated.id} ≠ ${packId}）。`);
+            }
+            if (entryAssignedAt && !validated.assignedAt) {
+                validated.assignedAt = entryAssignedAt;
+            }
+            nextPacks.push(validated);
+        }
+
+        const prevIds = new Set(this.packs.map(pack => pack.id));
+        const newlyAddedIds = assignedPackIds.filter(id => !prevIds.has(id));
+        const nextIdSet = new Set(nextPacks.map(pack => pack.id));
+
+        let nextActivePackId: string | null;
+        if (newlyAddedIds.length > 0) {
+            nextActivePackId = newlyAddedIds[0];
+        } else if (this.activePackId && nextIdSet.has(this.activePackId)) {
+            nextActivePackId = this.activePackId;
+        } else {
+            nextActivePackId = nextPacks[0]?.id ?? null;
+        }
+
+        const changed =
+            this.activePackId !== nextActivePackId ||
+            this.packs.length !== nextPacks.length ||
+            this.packs.some((prev, idx) => {
+                const next = nextPacks[idx];
+                return !next || prev.id !== next.id || prev.sha256 !== next.sha256;
+            });
+
+        if (changed) {
+            await this.writeCacheAtomic(nextPacks, nextActivePackId);
+            this.packs = nextPacks;
+            this.activePackId = nextActivePackId;
+            this.lastSyncAt = now;
+            this.lastError = null;
+            return { status: 'updated', snapshot: this.snapshot(enabled), error: null };
+        }
+
+        this.lastSyncAt = now;
+        this.lastError = null;
+        return { status: 'unchanged', snapshot: this.snapshot(enabled), error: null };
     }
 
     async sync(
@@ -618,6 +825,11 @@ export class MascotStore {
                     return { status: 'offline', snapshot: this.snapshot(enabled), error: message };
                 }
 
+                const cachedDigests: Record<string, string> = {};
+                for (const pack of this.packs) {
+                    cachedDigests[pack.id] = pack.sha256;
+                }
+
                 const target = `${this.baseUrl.toString().replace(/\/+$/, '')}/v1/client/mascot`;
                 const response = await this.fetchImpl(target, {
                     method: 'POST',
@@ -628,7 +840,8 @@ export class MascotStore {
                     body: JSON.stringify({
                         deviceId,
                         appVersion: appVersion ?? null,
-                        currentSha256: this.pack?.sha256 ?? null,
+                        currentSha256: this.activePack?.sha256 ?? null,
+                        cachedDigests,
                     }),
                     signal: AbortSignal.timeout(this.timeoutMs),
                 });
@@ -663,16 +876,21 @@ export class MascotStore {
 
                 const now = this.nowIso();
 
+                if (Array.isArray(parsed.packs) && Array.isArray(parsed.assignedPackIds)) {
+                    return await this.applyMultiPackResponse(parsed, now, enabled);
+                }
+
                 if (parsed.assigned === false) {
                     await this.clearCache();
-                    this.pack = null;
+                    this.packs = [];
+                    this.activePackId = null;
                     this.lastSyncAt = now;
                     this.lastError = null;
                     return { status: 'unassigned', snapshot: this.snapshot(enabled), error: null };
                 }
 
                 if (parsed.assigned === true && parsed.unchanged === true) {
-                    if (!this.pack) {
+                    if (!this.activePack) {
                         const message = '本地缺少玩偶缓存，请重试同步。';
                         this.lastError = message;
                         return { status: 'offline', snapshot: this.snapshot(enabled), error: message };
@@ -710,8 +928,10 @@ export class MascotStore {
                 if (typeof parsed.assignedAt === 'string' && !validated.assignedAt) {
                     validated.assignedAt = parsed.assignedAt;
                 }
-                await this.writeCacheAtomic(validated);
-                this.pack = validated;
+                const nextPacks = [validated];
+                await this.writeCacheAtomic(nextPacks, validated.id);
+                this.packs = nextPacks;
+                this.activePackId = validated.id;
                 this.lastSyncAt = now;
                 this.lastError = null;
                 return { status: 'updated', snapshot: this.snapshot(enabled), error: null };
