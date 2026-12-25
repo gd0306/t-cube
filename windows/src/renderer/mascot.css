@@ -73,9 +73,10 @@ body {
 
 #mascot-sprite-wrap {
     position: relative;
-    width: 34%;
-    max-width: 162px;
-    height: 92%;
+    width: var(--mascot-char-size, 152px);
+    height: var(--mascot-char-size, 152px);
+    max-height: 94%;
+    margin-bottom: 6px;
     display: flex;
     align-items: flex-end;
     justify-content: center;
@@ -88,6 +89,7 @@ body {
     width: 100%;
     max-width: none;
     height: 96%;
+    margin-bottom: 0;
     align-items: center;
     transform-origin: 50% 58%;
 }
@@ -125,11 +127,11 @@ body {
 #mascot-menu {
     position: absolute;
     top: 50%;
-    left: calc(50% + clamp(52px, 15.2%, 82px));
+    right: 16px;
     z-index: 4;
     box-sizing: border-box;
-    width: clamp(142px, 33%, 158px);
-    padding: 8px 7px 9px;
+    width: 166px;
+    padding: 8px 8px 9px;
     border-radius: 18px;
     background: var(--bubble-bg);
     backdrop-filter: blur(16px) saturate(145%);
@@ -146,8 +148,8 @@ body {
 }
 
 #mascot-stage[data-menu-side='left'] #mascot-menu {
-    left: auto;
-    right: calc(50% + clamp(52px, 15.2%, 82px));
+    right: auto;
+    left: 16px;
     transform-origin: right center;
     transform: translate3d(10px, -50%, 0) scale(0.86);
 }

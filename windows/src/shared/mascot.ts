@@ -60,8 +60,14 @@ export const DEFAULT_MASCOT_LAYOUT: Readonly<MascotLayout> = {
     overlapRatio: 0.18,
 };
 
-export const MASCOT_BASE_WIDTH = 460;
+export const MASCOT_CHAR_BASE_SIZE = 152;
+export const MASCOT_BUBBLE_WIDTH = 166;
+export const MASCOT_BUBBLE_GAP = 28;
+export const MASCOT_BUBBLE_OUTER_MARGIN = 16;
+export const MASCOT_SIDE_GUTTER = MASCOT_BUBBLE_GAP + MASCOT_BUBBLE_WIDTH + MASCOT_BUBBLE_OUTER_MARGIN;
+export const MASCOT_BASE_WIDTH = MASCOT_CHAR_BASE_SIZE + MASCOT_SIDE_GUTTER * 2;
 export const MASCOT_BASE_HEIGHT = 208;
+export const MASCOT_MIN_WINDOW_HEIGHT = 176;
 export const MASCOT_EDGE_PEEK_WIDTH = 92;
 export const MASCOT_EDGE_PEEK_HEIGHT = 112;
 export const MASCOT_MIN_OFFSET_DY = -54;
@@ -467,9 +473,13 @@ export function computeMascotBounds(
 ): Rect {
     const safeScale = clamp(cubeScale, 0.65, 1.6);
     const normalized = normalizeMascotLayout(layout);
-    const width = Math.max(96, Math.round(MASCOT_BASE_WIDTH * safeScale * normalized.defaultScale));
-    const height = Math.max(64, Math.round(MASCOT_BASE_HEIGHT * safeScale * normalized.defaultScale));
-    const overlap = Math.round(Math.min(widgetFrame.height * normalized.overlapRatio, height * 0.24));
+    const effectiveScale = safeScale * normalized.defaultScale;
+    const charSize = Math.max(76, Math.round((MASCOT_CHAR_BASE_SIZE * effectiveScale) / 2) * 2);
+    // Preserve full transparent side gutters on both sides at every scale so the 166px comic
+    // speech bubble + 28px breathing gap + 16px outer margin never clips even on small cubes.
+    const width = charSize + MASCOT_SIDE_GUTTER * 2;
+    const height = Math.max(MASCOT_MIN_WINDOW_HEIGHT, Math.round(MASCOT_BASE_HEIGHT * effectiveScale));
+    const overlap = Math.round(Math.min(widgetFrame.height * normalized.overlapRatio, charSize * 0.28));
 
     const idealX = Math.round(
         widgetFrame.x + (widgetFrame.width - width) / 2 + normalized.offsetX * safeScale,
@@ -478,9 +488,13 @@ export function computeMascotBounds(
         widgetFrame.y + widgetFrame.height - overlap + normalized.offsetY * safeScale,
     );
 
-    const maxX = Math.max(workArea.x, workArea.x + workArea.width - width);
+    // Keep the centered mascot character inside workArea; unused transparent side gutter may overhang
+    // near monitor edges while computeMascotMenuSide flips the speech bubble safely inward.
+    const charHalf = Math.round(charSize / 2);
+    const minX = workArea.x + charHalf - Math.round(width / 2);
+    const maxX = Math.max(minX, workArea.x + workArea.width - charHalf - Math.round(width / 2));
     const maxY = Math.max(workArea.y, workArea.y + workArea.height - height);
-    const x = Math.round(clamp(idealX, workArea.x, maxX));
+    const x = Math.round(clamp(idealX, minX, maxX));
     const y = Math.round(clamp(idealY, workArea.y, maxY));
 
     return { x, y, width, height };
@@ -493,7 +507,7 @@ export function computeMascotMenuSide(mascotBounds: Rect, workArea: Rect): 'left
     const centerX = mascotBounds.x + mascotBounds.width / 2;
     const spaceRight = workArea.x + workArea.width - centerX;
     const spaceLeft = centerX - workArea.x;
-    const threshold = Math.max(240, Math.round(mascotBounds.width * 0.56));
+    const threshold = Math.max(MASCOT_SIDE_GUTTER + 76, Math.round(mascotBounds.width * 0.52));
     return spaceRight < threshold && spaceLeft > spaceRight ? 'left' : 'right';
 }
 

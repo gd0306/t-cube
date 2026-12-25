@@ -20,6 +20,7 @@ import {
     formatMascotVersion,
     MASCOT_BASE_HEIGHT,
     MASCOT_BASE_WIDTH,
+    MASCOT_CHAR_BASE_SIZE,
     MASCOT_CHASE_SURPRISE_MS,
     MASCOT_DANCE_DURATION_MS,
     MASCOT_DRIBBLE_DURATION_MS,
@@ -29,7 +30,9 @@ import {
     MASCOT_MAX_OFFSET_DY,
     MASCOT_MIN_OFFSET_DX,
     MASCOT_MIN_OFFSET_DY,
+    MASCOT_MIN_WINDOW_HEIGHT,
     MASCOT_POSES,
+    MASCOT_SIDE_GUTTER,
     MASCOT_SLEEPY_TIMEOUT_MS,
     MascotChaseController,
     MascotStateMachine,
@@ -387,13 +390,20 @@ test('computeMascotBounds centers widened gutter window under cube, computes men
     assert.equal(computeMascotMenuSide(normal, workArea), 'right');
 
     const scaled = computeMascotBounds(widget, 1.25, { ...DEFAULT_MASCOT_LAYOUT, defaultScale: 1.1, offsetY: 20 }, workArea);
-    assert.equal(scaled.width, Math.round(MASCOT_BASE_WIDTH * 1.25 * 1.1));
+    assert.equal(scaled.width, Math.round((MASCOT_CHAR_BASE_SIZE * 1.25 * 1.1) / 2) * 2 + MASCOT_SIDE_GUTTER * 2);
     assert.equal(scaled.height, Math.round(MASCOT_BASE_HEIGHT * 1.25 * 1.1));
     assert.ok(scaled.y > normal.y, 'positive offsetY moves mascot downward');
 
+    // Small cubeScale (0.65) still preserves full 210px transparent side gutters and >= 176px height so bubble never clips!
+    const small = computeMascotBounds(widget, 0.65, DEFAULT_MASCOT_LAYOUT, workArea);
+    assert.equal(small.width, Math.round((MASCOT_CHAR_BASE_SIZE * 0.65) / 2) * 2 + MASCOT_SIDE_GUTTER * 2);
+    assert.ok(small.height >= MASCOT_MIN_WINDOW_HEIGHT);
+    assert.equal(small.x + small.width / 2, widget.x + widget.width / 2);
+
     const rightWidget: Rect = { x: 1850, y: 920, width: 164, height: 164 };
     const clamped = computeMascotBounds(rightWidget, 1, DEFAULT_MASCOT_LAYOUT, workArea);
-    assert.equal(clamped.x, workArea.width - clamped.width);
+    // Centered mascot stays inside screen right edge (x + width/2 <= workArea.width - charHalf) while bubble flips left!
+    assert.ok(clamped.x + clamped.width / 2 <= workArea.width - Math.round(MASCOT_CHAR_BASE_SIZE / 2));
     assert.equal(clamped.y, workArea.height - clamped.height);
     assert.equal(computeMascotMenuSide(clamped, workArea), 'left');
 

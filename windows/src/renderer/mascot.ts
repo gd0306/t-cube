@@ -1,5 +1,7 @@
 import {
+    clamp,
     MASCOT_ANIMATION_NAMES,
+    MASCOT_CHAR_BASE_SIZE,
     MASCOT_POSES,
     MascotStateMachine,
     resolveMascotSpriteUrl,
@@ -275,6 +277,10 @@ function isRenderable(): boolean {
 
 function syncEnvironment(): void {
     if (!viewState) return;
+    const cubeScale = clamp(viewState.configuration?.scale ?? 1, 0.65, 1.6);
+    const defaultScale = clamp(mascotSnapshot?.pack?.layout?.defaultScale ?? 1, 0.5, 2);
+    const charSize = Math.max(76, Math.round(MASCOT_CHAR_BASE_SIZE * cubeScale * defaultScale));
+    stage.style.setProperty('--mascot-char-size', `${charSize}px`);
     stateMachine.setEnvironment({
         hovered: viewState.hovered,
         reducedMotion: viewState.reducedMotion,
