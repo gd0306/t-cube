@@ -1006,4 +1006,12 @@ test('expanded cube bounce offsets clamp strictly to [-76, 76] x [-54, 112] and 
     const clampedTL = applyMascotCubeOffsetToFrame(topLeftWidget, { dx: -76, dy: -54 }, workArea);
     assert.equal(clampedTL.x, workArea.x);
     assert.equal(clampedTL.y, workArea.y);
+
+    // Zero offset must never clamp enlarged 656x656 hover/drag frames that legitimately overhang a smaller monitor
+    const smallWorkArea: Rect = { x: 0, y: 0, width: 1024, height: 728 };
+    const draggedHoverFrame: Rect = { x: 446, y: 132, width: 656, height: 656 };
+    assert.deepEqual(
+        applyMascotCubeOffsetToFrame(draggedHoverFrame, { dx: 0, dy: 0 }, smallWorkArea),
+        draggedHoverFrame,
+    );
 });

@@ -226,13 +226,23 @@ export function applyMascotCubeOffsetToFrame(
     workArea?: Rect,
 ): Rect {
     const clamped = clampMascotCubeOffset(offset);
+    if (clamped.dx === 0 && clamped.dy === 0) {
+        return {
+            x: widgetFrame.x,
+            y: widgetFrame.y,
+            width: widgetFrame.width,
+            height: widgetFrame.height,
+        };
+    }
     let x = Math.round(widgetFrame.x + clamped.dx);
     let y = Math.round(widgetFrame.y + clamped.dy);
     if (workArea) {
-        const maxX = Math.max(workArea.x, workArea.x + workArea.width - widgetFrame.width);
-        const maxY = Math.max(workArea.y, workArea.y + workArea.height - widgetFrame.height);
-        x = Math.round(clamp(x, workArea.x, maxX));
-        y = Math.round(clamp(y, workArea.y, maxY));
+        const minX = Math.min(widgetFrame.x, workArea.x);
+        const maxX = Math.max(widgetFrame.x, workArea.x + workArea.width - widgetFrame.width);
+        const minY = Math.min(widgetFrame.y, workArea.y);
+        const maxY = Math.max(widgetFrame.y, workArea.y + workArea.height - widgetFrame.height);
+        x = Math.round(clamp(x, minX, maxX));
+        y = Math.round(clamp(y, minY, maxY));
     }
     return {
         x,
