@@ -414,7 +414,8 @@ struct ClipboardHistoryView: View {
         .padding(.vertical, 12)
     }
 
-    var body: some View {
+    @ViewBuilder
+    private var mainLayout: some View {
         VStack(spacing: 0) {
             headerBar
             Divider()
@@ -433,57 +434,78 @@ struct ClipboardHistoryView: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .frame(minWidth: 800, idealWidth: 900, minHeight: 520, idealHeight: 620)
-        .onChange(of: isActive) { _, active in searchFocused = active && category == .text }
-        .onChange(of: category) { _, value in searchFocused = isActive && value == .text }
-        .onChange(of: selectedIDs) { _, ids in
-            if let processingEntryID, ids != [processingEntryID] { cancelProcessing() }
-            if let editingEntryID, ids != [editingEntryID] { cancelDirectEditing() }
-            manualSync.feedback = nil
-        }
-        .onChange(of: model.query) { _, _ in selectedIDs.removeAll() }
-        .onChange(of: model.visibleEntries.map(\.id)) { _, ids in
-            selectedIDs.formIntersection(ids)
-        }
-        .onChange(of: model.entries) { _, entries in
-            if let processingEntryID, entries.first(where: { $0.id == processingEntryID })?.text != processingSource {
-                cancelProcessing(); model.status = "原记录已修改或删除，请重新选择处理。"
+    }
+
+    @ViewBuilder
+    private var observedLayout: some View {
+        mainLayout
+            .onChange(of: isActive) { _, active in searchFocused = active && category == .text }
+            .onChange(of: category) { _, value in searchFocused = isActive && value == .text }
+            .onChange(of: selectedIDs) { _, ids in
+                if let processingEntryID, ids != [processingEntryID] { cancelProcessing() }
+                if let editingEntryID, ids != [editingEntryID] { cancelDirectEditing() }
+                manualSync.feedback = nil
             }
-            if let editingEntryID, !entries.contains(where: { $0.id == editingEntryID }) {
-                cancelDirectEditing()
+            .onChange(of: model.query) { _, _ in selectedIDs.removeAll() }
+            .onChange(of: model.visibleEntries.map(\.id)) { _, ids in
+                selectedIDs.formIntersection(ids)
             }
-        }
-        .onChange(of: model.images.map(\.id)) { _, ids in
-            if !ids.contains(where: { $0 == selectedImageID }) { selectedImageID = nil }
-        }
-        .confirmationDialog(clearTitle, isPresented: $confirmingClear, titleVisibility: .visible) {
-            Button("确认清空", role: .destructive) {
-                switch clearScope {
-                case .text: model.clearText(); selectedIDs.removeAll()
-                case .images: model.clearImages(); selectedImageID = nil
-                case .all: model.clear(); selectedIDs.removeAll(); selectedImageID = nil
+            .onChange(of: model.entries) { _, entries in
+                if let processingEntryID, entries.first(where: { $0.id == processingEntryID })?.text != processingSource {
+                    cancelProcessing(); model.status = "原记录已修改或删除，请重新选择处理。"
+                }
+                if let editingEntryID, !entries.contains(where: { $0.id == editingEntryID }) {
+                    cancelDirectEditing()
                 }
             }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text(model.archiveEnabled && (clearScope == .text || clearScope == .all)
-                 ? "此操作会同时清空本地 7 天剪贴板文字归档，无法撤销；系统剪贴板保持原样。"
-                 : "仅清除所选类别在本次运行中的记录，无法撤销；系统剪贴板保持原样。")
-        }
-        .confirmationDialog("检测到疑似敏感内容", isPresented: Binding(
-            get: { pendingSensitiveAction != nil },
-            set: { if !$0 { pendingSensitiveAction = nil } }
-        ), titleVisibility: .visible) {
-            Button(pendingSensitiveAction?.isSync == true ? "确认加密同步" : "仍然发送给模型", role: .destructive) {
-                confirmPendingSensitiveAction()
+            .onChange(of: model.images.map(\.id)) { _, ids in
+                if !ids.contains(where: { $0 == selectedImageID }) { selectedImageID = nil }
             }
-            Button("取消", role: .cancel) { pendingSensitiveAction = nil }
-        } message: {
-            Text(
-                pendingSensitiveAction?.isSync == true
-                    ? "检测到可能包含密钥、令牌或敏感凭证，确定通过端到端加密同步到其他设备吗？"
-                    : "该条文本疑似包含 API Key、私钥或令牌。确认要将其发送到当前配置的大模型吗？"
-            )
+    }
+
+    private var clearDialogMessage: String {
+        if model.archiveEnabled && (clearScope == .text || clearScope == .all) {
+            return "此操作会同时清空本地 7 天剪贴板文字归档，无法撤销；系统剪贴板保持原样。"
         }
+        return "仅清除所选类别在本次运行中的记录，无法撤销；系统剪贴板保持原样。"
+    }
+
+    private var sensitiveDialogButtonTitle: String {
+        pendingSensitiveAction?.isSync == true ? "确认加密同步" : "仍然发送给模型"
+    }
+
+    private var sensitiveDialogMessage: String {
+        if pendingSensitiveAction?.isSync == true {
+            return "检测到可能包含密钥、令牌或敏感凭证，确定通过端到端加密同步到其他设备吗？"
+        }
+        return "该条文本疑似包含 API Key、私钥或令牌。确认要将其发送到当前配置的大模型吗？"
+    }
+
+    var body: some View {
+        observedLayout
+            .confirmationDialog(clearTitle, isPresented: $confirmingClear, titleVisibility: .visible) {
+                Button("确认清空", role: .destructive) {
+                    switch clearScope {
+                    case .text: model.clearText(); selectedIDs.removeAll()
+                    case .images: model.clearImages(); selectedImageID = nil
+                    case .all: model.clear(); selectedIDs.removeAll(); selectedImageID = nil
+                    }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text(clearDialogMessage)
+            }
+            .confirmationDialog("检测到疑似敏感内容", isPresented: Binding(
+                get: { pendingSensitiveAction != nil },
+                set: { if !$0 { pendingSensitiveAction = nil } }
+            ), titleVisibility: .visible) {
+                Button(sensitiveDialogButtonTitle, role: .destructive) {
+                    confirmPendingSensitiveAction()
+                }
+                Button("取消", role: .cancel) { pendingSensitiveAction = nil }
+            } message: {
+                Text(sensitiveDialogMessage)
+            }
     }
 
     private var sidebar: some View {

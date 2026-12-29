@@ -547,17 +547,21 @@ try {
     updated.expandsFacesOnClick = true;
     updated.themeCycle.isEnabled = false;
     await settings.evaluate(config => window.tcube.applyConfiguration(config), updated);
+    await until(snapshot, value => value.state.configuration.expandsFacesOnClick, 'Expansion preference not restored');
     await settings.evaluate(() => window.tcube.place('center'));
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith('/settings.html'))?.hide());
     await traceWidgetInput(widget); tracingExpansionInput = true;
     const centered = await bounds();
     await move(centered.x + centered.width / 2, centered.y + centered.height / 2);
     await until(snapshot, value => value.state.hovered, 'Hover before expansion missing');
+    await until(bounds, frame => frame.width > 300, 'Hover enlargement before expansion missing');
     const enlarged = await bounds();
+    await until(() => widget.evaluate(() => ({ width: innerWidth, height: innerHeight })),
+        size => size.width === enlarged.width && size.height === enlarged.height, 'Renderer resize before expansion missing');
+    await move(enlarged.x + enlarged.width / 2, enlarged.y + enlarged.height / 2);
     if (process.platform === 'win32') {
         await writeFile(path.join(output, 'input-before-expansion.json'), JSON.stringify(await inputDiagnostics(app, widget), null, 2));
         input.button(0, true);
-        await writeFile(path.join(output, 'input-expansion-button-down.json'), JSON.stringify(await inputDiagnostics(app, widget), null, 2));
         await until(snapshot, value => value.state.interactionActive, 'Expansion click not received');
         input.button(0, false);
     } else await widget.mouse.click(enlarged.width / 2, enlarged.height / 2);
