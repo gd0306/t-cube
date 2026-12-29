@@ -2,7 +2,7 @@ import Combine
 import CubeCore
 import Foundation
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 @MainActor
 @Suite(.serialized)

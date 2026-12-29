@@ -22,16 +22,30 @@ jobs:
         working-directory: windows
         shell: pwsh
     steps:
+      - run: git config --global core.autocrlf false
+        working-directory: .
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python ../.github/scan-community.py ..
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: windows/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - name: Check build and test output before logging
+        run: |
+          $log = "$env:RUNNER_TEMP/community.log"
+          foreach ($task in 'ci','run typecheck','test','run build') {
+            $params = $task.Split(' ')
+            npm @params *> $log
+            $code = $LASTEXITCODE
+            python ../.github/scan-community.py $log
+            if ($LASTEXITCODE -ne 0) { throw 'Blocked build output' }
+            Get-Content $log | Select-Object -Last 15
+            if ($code -ne 0) { throw "npm $task failed" }
+          }
+          python ../.github/scan-community.py dist
       - name: Install source client in isolated per-user directory
         run: ./scripts/install.ps1 -InstallDirectory "$env:RUNNER_TEMP/T-Cube" -NoLaunch -NoShortcut
       - name: Exercise installed application
@@ -39,9 +53,18 @@ jobs:
         run: |
           $env:TCUBE_SMOKE_EXECUTABLE = "$env:RUNNER_TEMP/T-Cube/electron.exe"
           $env:TCUBE_THEME_TRANSITION_SMOKE = "1"
-          npm run smoke
+          $log = "$env:RUNNER_TEMP/smoke.log"
+          try {
+            npm run smoke *> $log
+            if ($LASTEXITCODE -ne 0) { throw 'Runtime check failed' }
+          } finally {
+            python ../.github/scan-community.py $log
+            if ($LASTEXITCODE -ne 0) { throw 'Blocked diagnostic output' }
+          }
+      - name: Check diagnostics
+        run: |
+          if (Test-Path .cache/smoke) { python ../.github/scan-community.py .cache/smoke }
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: windows-smoke-${{ matrix.os }}
           path: windows/.cache/smoke/

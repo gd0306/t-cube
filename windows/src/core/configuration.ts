@@ -114,6 +114,7 @@ export function normalizeConfiguration(input: unknown): Configuration {
         ...(source.summonShortcutEnabled !== undefined ? { summonShortcutEnabled: boolean(source.summonShortcutEnabled, 'summon shortcut') } : {}),
         ...(source.summonNearPointer !== undefined ? { summonNearPointer: boolean(source.summonNearPointer, 'summon near pointer') } : {}),
         ...(source.controlHoldDuration !== undefined ? { controlHoldDuration: number(source.controlHoldDuration, 0.5, 3, 'control hold duration') } : {}),
+        ...(source.mascotEnabled !== undefined ? { mascotEnabled: boolean(source.mascotEnabled, 'mascot enabled') } : {}),
         scale: number(source.scale, 0.65, 1.6, 'scale'),
         windowPosition: position ? { x: number(position.x, -Infinity, Infinity, 'position'), y: number(position.y, -Infinity, Infinity, 'position') } : null,
     };

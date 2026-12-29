@@ -1,7 +1,24 @@
 [CmdletBinding()]
-param([string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'T-Cube'), [switch]$NoLaunch, [switch]$NoShortcut)
+param(
+    [ValidateSet('community', 'official')][string]$Channel = 'community',
+    [string]$InstallDirectory = '',
+    [switch]$NoLaunch,
+    [switch]$NoShortcut
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+$isOfficial = $Channel -eq 'official'
+if ($isOfficial) {
+    throw 'Official builds cannot be compiled directly from the public repository. Use the privately assembled official installer.'
+}
+$productName = 'T-Cube Community'
+$dataDirName = 'T-Cube-Community'
+$shortcutName = 'T-Cube Community.lnk'
+if ([string]::IsNullOrWhiteSpace($InstallDirectory)) {
+    $InstallDirectory = Join-Path $env:LOCALAPPDATA $dataDirName
+}
+$env:TCUBE_DISTRIBUTION = $Channel
 
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'T-Cube requires 64-bit Windows 10 or 11.' }
 $version = [Environment]::OSVersion.Version
@@ -38,15 +55,15 @@ try {
     if (Test-Path $native) { Copy-Item $native $modules -Recurse -Force }
     if (-not $NoShortcut) {
         $shell = New-Object -ComObject WScript.Shell
-        $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'T-Cube.lnk'))
+        $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) $shortcutName))
         $link.TargetPath = Join-Path $destination 'electron.exe'
         $link.WorkingDirectory = $destination
         $link.IconLocation = (Join-Path $app 'dist\assets\icon.ico') + ',0'
-        $link.Description = 'T-Cube desktop launcher'
+        $link.Description = "$productName desktop launcher"
         $link.Save()
         $programs = [Environment]::GetFolderPath('Programs')
-        Copy-Item $link.FullName (Join-Path $programs 'T-Cube.lnk') -Force
+        Copy-Item $link.FullName (Join-Path $programs $shortcutName) -Force
     }
-    Write-Host "T-Cube installed in $destination. Settings are preserved in APPDATA\T-Cube."
+    Write-Host "$productName installed in $destination. Settings are preserved in APPDATA\$dataDirName."
     if (-not $NoLaunch) { Start-Process (Join-Path $destination 'electron.exe') -WorkingDirectory $destination }
 } finally { Pop-Location }

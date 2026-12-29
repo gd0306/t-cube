@@ -14,11 +14,11 @@ public enum CubeRenderingMode: Equatable, Sendable {
 public enum CubeRenderingPolicy {
     public static func mode(visible: Bool, hovered: Bool, interacting: Bool, autoRotates: Bool,
                             slimeActive: Bool, reducedMotion: Bool,
-                            collectibleContinuous: Bool = false) -> CubeRenderingMode {
+                            extensionContinuous: Bool = false) -> CubeRenderingMode {
         guard visible else { return .suspended }
         if interacting { return .interactive }
         if reducedMotion { return .suspended }
         if hovered || slimeActive { return .interactive }
-        return (autoRotates || collectibleContinuous) ? .idle : .suspended
+        return (autoRotates || extensionContinuous) ? .idle : .suspended
     }
 }

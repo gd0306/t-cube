@@ -1,3 +1,4 @@
+import { verifySmokeUpdates } from './smoke-updates.js';
 import { inputDiagnostics, traceWidgetInput } from './input-diagnostics.js';
 import { verifyShortcutTargetsSmoke } from './shortcut-targets-smoke.js';
 import { projectedWebsiteTitle, verifyWebsiteTitlesSmoke, websiteTitle } from './website-titles-smoke.js';
@@ -500,11 +501,8 @@ try {
     const lifecycle = await settings.evaluate(() => window.tcube.getLifecycleState());
     assert.equal(lifecycle.version, JSON.parse(await readFile(path.resolve('package.json'), 'utf8')).version);
     const installedWindows = process.platform === 'win32' && await app.evaluate(({app}) => app.isPackaged);
-    assert.equal(lifecycle.updateMode, 'in-app');
-    assert.equal(lifecycle.updatesEnabled, installedWindows);
-    assert.equal(lifecycle.checksSupported, installedWindows);
-    assert.equal(lifecycle.automaticUpdates, installedWindows);
-    assert.equal(lifecycle.updateReady, false);
+    const buildMeta = JSON.parse(await readFile(path.join(launchContext.appPath, 'dist', 'build-meta.json'), 'utf8'));
+    const updates = verifySmokeUpdates(buildMeta.distribution, installedWindows, lifecycle);
     await settings.getByRole('button', {name:'启动与更新',exact:true}).click();
     const loginCheckbox = settings.getByLabel('登录 Windows 时启动');
     assert.equal(await loginCheckbox.isChecked(),installedWindows,'Installed Windows startup must default to enabled');
@@ -522,12 +520,12 @@ try {
         assert.deepEqual(await nativeLogin(),nativeBefore,'Owned login-item UI mutations must not modify Windows login items');
         results.push('Installed startup defaults enabled in the owned login adapter; UI opt-out is saved without changing real Windows login items.');
     }
-    const updateCheckbox = settings.getByLabel('自动检查新版本（应用内更新）');
-    assert.equal(await updateCheckbox.isChecked(), installedWindows);
-    assert.equal(await updateCheckbox.isEnabled(), installedWindows);
-    assert.equal(await settings.getByRole('button', {name:'检查更新',exact:true}).isEnabled(), installedWindows);
+    const updateCheckbox = settings.getByLabel(updates.label, { exact: true });
+    assert.equal(await updateCheckbox.isChecked(), updates.enabled);
+    assert.equal(await updateCheckbox.isEnabled(), updates.enabled);
+    assert.equal(await settings.getByRole('button', {name:'检查更新',exact:true}).isEnabled(), updates.enabled);
     assert.equal(await settings.getByRole('button', {name:'重启并安装更新'}).isDisabled(), true);
-    results.push('Opt-in office mode stops frame rendering; continuous mode resumes at 15Hz; backup preview/restore and Ed25519 in-app updater checks passed.');
+    results.push('Opt-in office mode stops frame rendering; continuous mode resumes at 15Hz; backup preview/restore and channel-specific update checks passed.');
 
     const saved = await snapshot();
     const updated = structuredClone(saved.state.configuration);

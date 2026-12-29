@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 struct IconTextureTests {
     @Test func rasterConversionPreservesBothImageAxes() throws {

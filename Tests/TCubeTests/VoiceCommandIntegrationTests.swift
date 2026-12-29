@@ -4,7 +4,7 @@ import CubeCore
 import Foundation
 @preconcurrency import Speech
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 @MainActor
 private final class MockVoiceSpeechEngine: VoiceSpeechCapturing {

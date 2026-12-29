@@ -4,7 +4,7 @@ import ImageIO
 import Testing
 import simd
 import UniformTypeIdentifiers
-@testable import TCube
+@testable import TCubeHost
 
 /// Documentation-only studio lighting. Never changes the application's scene or user data.
 @MainActor

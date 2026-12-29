@@ -1,6 +1,6 @@
 # T-Cube for Windows
 
-T-Cube **0.31.2** targets Windows 10 22H2 / Windows 11, x64. Rebuilt and verified from the same source commit as the macOS native Metal release, it preserves all non-power-saving CPU/GPU efficiency optimizations (15 Hz passive collectible idle cadence with 30 Hz hover/interaction/awakening, non-hovered DOM reflow short-circuiting, reused Three.js raycaster buffers, and lightweight state-publish change detection), **Hold-to-Speak Voice Mode** (stationary left-click hold ~0.42s on the cube, global `Enter`/`Esc` capture while listening, local clipboard intent prediction pills, two-tier local + AI routing, and on-demand offline `sherpa-onnx` bilingual streaming speech recognition with SHA-256 verification), the **Release What's New Guide** (replayable from **启动与更新 → 查看本版新功能**), the zero-console direct NSIS silent updater, and all 19 collectible themes. See the [release verification record](../docs/verification/2026-12-24-0.31.2-release.md).
+T-Cube **0.31.2** targets Windows 10 22H2 / Windows 11, x64. See the [release verification record](../docs/verification/2026-12-24-0.31.2-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
@@ -14,10 +14,9 @@ Automatic classification waits for active requests to finish. Turning it off or 
 
 ## Installer
 
-Download [T-Cube 0.31.2 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.31.2/T-Cube-0.31.2-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.2). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Users on `0.30.1`–`0.31.1` can upgrade directly inside the app; users upgrading from `0.29.0` or `0.30.0` on Windows should install `0.31.2` once manually to switch to the zero-console direct NSIS updater (quit the previous version first). Existing `%APPDATA%\T-Cube` configuration and collectibles are retained. The installer is not Authenticode signed.
+Download the published official [T-Cube 0.31.2 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.31.2/T-Cube-0.31.2-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.2). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Users on `0.30.1`–`0.31.1` can upgrade directly inside the app; users upgrading from `0.29.0` or `0.30.0` on Windows should install `0.31.2` once manually to switch to the zero-console direct NSIS updater (quit the previous version first). The installer is not Authenticode signed.
 
-> [!NOTE]
-> The three starter draws are granted once per device. Reinstalling does not grant them again.
+Community builds use a separate installer and have official updates disabled by default.
 
 ## Preview
 
@@ -35,30 +34,6 @@ Resting size on dark and light backgrounds:
 
 Cube and expansion captures come from the installed source client on Windows CI and are composited over a graphite background for readability. The light/dark settings previews use the production renderer with isolated configuration; they demonstrate layout, not native Acrylic on a Windows desktop. See [settings preview and verification](../docs/verification/2026-11-12-settings-release.md).
 
-<details>
-<summary><strong>Preview five-tier sci-fi collectible themes (R → SP) & Theme Lab</strong></summary>
-
-<p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../docs/images/collectibles/windows-5-tiers-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="../docs/images/collectibles/windows-5-tiers-light.png">
-    <img src="../docs/images/collectibles/windows-5-tiers-light.png" width="760" alt="Five-tier sci-fi collectible themes captured from the Electron widget: Quantum Frost (R), Fusion Core (SR), Arc Overdrive (SSR), Astral Prism (UR), and Event Horizon (SP)">
-  </picture>
-</p>
-
-<p>
-  <img src="../docs/images/collectibles/windows-sp-hovered.png" width="320" alt="Event Horizon (SP) hovered state showing curved launcher icons over a dimmed shell center, orbital rings, four floating wings, and vortex particles">
-</p>
-
-<p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../docs/images/collectibles/windows-theme-lab-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="../docs/images/collectibles/windows-theme-lab-light.png">
-    <img src="../docs/images/collectibles/windows-theme-lab-light.png" width="760" alt="Offline 5-tier collectible theme lab showing SP Event Horizon, 0 Hz telemetry, envelope radius check, and tier cards">
-  </picture>
-</p>
-
-</details>
 
 ## Controls
 
@@ -101,7 +76,7 @@ Drag applications, folders or files from Explorer onto a settings slot. The 3D c
 
 The picker reads current-user/shared Start Menu entries, Windows application registration and App Paths; desktop and registered system/Store apps are supported. **刷新列表** reloads registrations after installations or removals. Use **浏览文件…** for an unregistered portable `.exe` or shortcut. Equivalent launch aliases are deduplicated; distinct arguments and working directories are preserved.
 
-System-app launch links are kept in `%APPDATA%\T-Cube\applications` alongside configuration. Back up the whole T-Cube data folder when migrating; updates preserve it. Removing a shortcut never deletes its target.
+System-app launch links are kept in `%APPDATA%\T-Cube-Community\applications` alongside configuration. Back up the whole T-Cube data folder when migrating; updates preserve it. Removing a shortcut never deletes its target.
 
 ### Website titles and icons
 
@@ -114,12 +89,6 @@ Under **外观与主题 → 材质**, choose **玻璃** or **史莱姆**. All ni
 Under **交互与位置**, adjust hover multiplier, hover delay, resting size and idle rotation. Use **快速放置** for any screen corner or center; display positions are remembered independently across connection changes. **点击展开面** chooses between a four-icon panel and direct icon launching. Face expansion defaults on, while explicit existing preferences are preserved.
 
 Windows uses its own translucent cube and panel rendering. On macOS, Apple's Clear Liquid Glass is used for the expanded panel. Windows 10 and 11 share the same features and configuration schema; Windows ARM64 is outside the x64 validation scope.
-
-### Five-tier sci-fi collectibles & Star-Dome Gacha
-
-Under **外观与主题 → 星穹收藏主题**, T-Cube adds five 3D sci-fi collectible tiers drawn locally via Node `crypto.randomInt` (**R** `量子冰晶` / Quantum Frost, **SR** `聚变熔核` / Fusion Core, **SSR** `雷霆超载` / Arc Overdrive, **UR** `星穹棱镜` / Astral Prism, **SP** `视界奇点` / Event Horizon). Each tier is built from shared Three.js WebGL2 layers (`outer-halo`, suspended `inner-core`, pure-optical soft-glass Fresnel `energy-shell`, plus overflowing `orbital-rings`, four `floating-wings` on `SP`, and `22` / `42` / `72` `THREE.Points` particles on `SSR`/`UR`/`SP`) within envelope radius `≤ 0.92`—avoiding heavy full-screen post-processing Bloom and keeping transparent edges smooth and rounded. Hovering dims the cube center for icon legibility and directs `Arc Overdrive` arcs toward the pointer contact point.
-
-Open **主题图鉴** in Appearance to preview all five tiers from `R` to `SP`. Your first three draws are included. **星穹祈愿** saves results before the animation. Equip an owned theme, replay its awakening or return to the classic look without losing your collection. An administrative collection reset grants one separate free draw, even at zero balance. A first batch of ten costs nine tickets. Syncing the same reset again does not renew the free draw.
 
 ### Edge collapse and fullscreen hiding
 
@@ -175,7 +144,7 @@ Available under Settings → **跨设备同步** (off by default; initiates zero
 2. **Pair Device B**: On your second Windows PC or Mac, open **跨设备同步**, enable sync, paste the same 16–128 character key, click **保存配置**, and optionally click **测试连接**.
 3. **Sync & Safeguards**: Plain text (`UTF-8 ≤ 64 KiB`) and device names are encrypted locally with **AES-256-GCM** using keys derived via **HKDF-SHA256** (`encKey` never leaves the device) before crossing the built-in RAM-only blind relay (`https://tcube.gd306.cn/api/clipboard-sync`; max 20 items/room, 30-minute TTL). Turn off **收到其他设备内容时自动写入本机剪贴板（可直接粘贴）** for history-only receiving with `[DeviceName]` badges without overwriting your active clipboard, keep **自动跳过疑似密钥、Token 或私钥等敏感文本（推荐）** on (or use **发送到同步设备** in history or the quick panel with confirmation), or expand **高级设置** to configure a self-hosted [`server/clipboard-sync/`](../server/clipboard-sync/README.md) URL (`https://` or loopback `http://127.0.0.1` / `localhost`) and **恢复默认地址** anytime.
 
-Sync settings (`%APPDATA%\T-Cube\clipboard-sync-settings.json`) and write-only sync keys (`clipboard-sync-secret.json`, encrypted with Electron `safeStorage` DPAPI) are stored locally only and excluded from configuration backups.
+Sync settings (`%APPDATA%\T-Cube-Community\clipboard-sync-settings.json`) and write-only sync keys (`clipboard-sync-secret.json`, encrypted with Electron `safeStorage` DPAPI) are stored locally only and excluded from configuration backups.
 
 ## Settings, backup and startup
 
@@ -184,7 +153,7 @@ Settings use a persistent sidebar with eight pages:
 | UI label | Purpose |
 | :--- | :--- |
 | **立方体入口** | Six faces and their launcher slots |
-| **外观与主题** | Material, classic themes, optical effects, cycling, and **星穹收藏主题** (owned themes, **主题图鉴** codex & preview, and **星穹祈愿**) |
+| **外观与主题** | Material, colors, effects and cycling |
 | **交互与位置** | Hover, size, rotation, face expansion and desktop placement |
 | **性能** | Idle power saving |
 | **AI 助手** | Local or remote models (DPAPI when available, restricted file otherwise), optional 7-day text archive, weekly digest schedule, and custom AI text actions |
@@ -196,19 +165,17 @@ Changes save immediately on appearance/launcher/interaction pages (while **跨�
 
 ### Configuration and backup
 
-**配置与备份** offers validated import/export previews, automatic pre-import backups, manual restore and broken-launcher relinking. Configuration remains in `%APPDATA%\T-Cube\configuration.json`; session clipboard history is excluded. Display-input mappings have their own file and are excluded from launcher exports, as described below.
+**配置与备份** offers validated import/export previews, automatic pre-import backups, manual restore and broken-launcher relinking. Configuration remains in `%APPDATA%\T-Cube-Community\configuration.json`; session clipboard history is excluded. Display-input mappings have their own file and are excluded from launcher exports, as described below.
 
-Collectible inventory and gacha state live separately in `%APPDATA%\T-Cube\collectibles.json` and are excluded from configuration backups/imports. To prevent duplicate starter draws across reinstalls, upgrades, or `%APPDATA%\T-Cube` removal, Windows writes a secondary local anchor to `HKCU\Software\T-Cube\Collectibles` (`StarterGrantIssued`, `StarterGrantId`, `StarterGrantIssuedAt`) via `reg.exe` without shell interpolation (retained across uninstalls). Corrupt or unsupported-version `collectibles.json` files stay untouched in read-only protection mode (showing the file path, **在资源管理器中显示**, and **重新读取**, while keeping **主题图鉴** **预览** available). At startup and during entitlement sync, the client sends a derived device code, app version and applied grant IDs to the management service. The service records platform and request time. These requests exclude the raw hardware ID, draw history and remaining balance.
 
 ### Login startup and updates
 
-**启动与更新** shows actual login-item state. Interactive NSIS installers built from this branch have two independent finish-page options, **开机自启 T-Cube** (start at sign-in) and **立即启动 T-Cube** (launch now). Both default to on for a new install. On upgrade, the startup box reflects Windows' current setting. Clearing it is remembered even if you do not launch the app immediately. Windows startup restrictions are respected. Silent installation skips the page and retains the existing first-run policy. The published installer enables login startup by default on first run.
+The Community client has its own settings and startup entry. Upgrade it manually using the same distribution.
 
-Unsigned installers offer manual checks and opt-in six-hour release reminders, defaulting to off. These anonymously read GitHub metadata, remember notified versions and open the release page for manual installation. No signing credentials or token are required. Authenticated in-app installation requires the publisher's signing setup described in [Windows signing and updates](../docs/windows-signing-updates.md).
 
 ## Performance and power saving
 
-Under **性能**, idle power saving is opt-in and **off by default on Windows**: enable it to stop stationary frames until interaction. Disable it to retain 15 Hz idle animation; hover/slime interaction runs at 30 Hz. Hidden surfaces stop rendering, and idle/hidden native input polling slows down. When idle power saving is enabled on an active collectible theme, rendering drops strictly to `0 Hz` (zero frame submissions) as soon as the `3.4`-second awakening finishes; `CollectibleShell` initializes lazily only while equipped or previewing and disposes back to baseline WebGL geometry/texture counts when unequipped, while the gacha modal runs inside Settings so idle memory stays at a single `widget` renderer process.
+Under **性能**, idle power saving is opt-in and **off by default on Windows**: enable it to stop stationary frames until interaction. Disable it to retain 15 Hz idle animation; hover/slime interaction runs at 30 Hz. Hidden surfaces stop rendering, and idle/hidden native input polling slows down.
 
 ## Display input switching and brightness
 
@@ -222,7 +189,7 @@ To verify, ensure the physical menu is available for recovery, activate one mapp
 
 A monitor may stop responding on an inactive connection after switching. An accepted command followed by lost readback is shown as unconfirmed, with no automatic retry or reversal. Switch back from T-Cube on the currently active computer, or use the monitor's physical input menu. Compatibility depends on the monitor firmware, graphics driver and cable/adapter path; the software cannot guarantee control over inactive inputs.
 
-Mappings live separately at `%APPDATA%\T-Cube\display-inputs.json` and are not included in the existing launcher configuration export. Invalid existing files remain intact and block replacement; back up and repair the file, then fully quit and restart T-Cube before refreshing the panel or saving calibration again. Native display operations execute away from Electron's main process and renderer. Only the input panel's own main frame can invoke its narrow IPC; other windows receive no display-control privilege.
+Mappings live separately at `%APPDATA%\T-Cube-Community\display-inputs.json` and are not included in the existing launcher configuration export. Invalid existing files remain intact and block replacement; back up and repair the file, then fully quit and restart T-Cube before refreshing the panel or saving calibration again. Native display operations execute away from Electron's main process and renderer. Only the input panel's own main frame can invoke its narrow IPC; other windows receive no display-control privilege.
 
 ## Source installation
 
@@ -234,9 +201,9 @@ cd t-cube
 powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/install.ps1
 ```
 
-The execution-policy override applies only to that PowerShell process. The script installs locked dependencies, type-checks, tests, builds, and copies a standalone Electron runtime to `%LOCALAPPDATA%\T-Cube`. It creates desktop and Start menu shortcuts. Administrator privileges are unnecessary. Keep internet access available for the first npm/Electron download.
+The execution-policy override applies only to that PowerShell process. The script installs locked dependencies, type-checks, tests, builds, and copies a standalone Electron runtime to `%LOCALAPPDATA%\T-Cube-Community`. It creates desktop and Start menu shortcuts. Administrator privileges are unnecessary. Keep internet access available for the first npm/Electron download.
 
-Quit T-Cube from its tray or settings before updating. Pull `master` and rerun the script. Configuration remains in `%APPDATA%\T-Cube\configuration.json`; removing shortcuts never deletes their targets. To remove the app, quit it and delete the installation directory and shortcuts. Keep the configuration unless you explicitly want a reset.
+Quit T-Cube from its tray or settings before updating. Pull `master` and rerun the script. Configuration remains in `%APPDATA%\T-Cube-Community\configuration.json`; removing shortcuts never deletes their targets. To remove the app, quit it and delete the installation directory and shortcuts. Keep the configuration unless you explicitly want a reset.
 
 Optional script flags: `-InstallDirectory <path>`, `-NoLaunch`, `-NoShortcut`. `TCUBE_USER_DATA_DIR` isolates development/test configuration. Development on macOS uses `T-Cube-Windows-Preview`, separate from the native Mac app.
 
@@ -291,10 +258,6 @@ npx tsx scripts/desktop-clipboard-ui.ts
 npx tsx scripts/clipboard-quick-electron.ts
 npx tsx scripts/content-library-template-ui.ts
 
-# Build and verify the offline 5-tier collectible Theme Lab + Electron widget (0 Hz, <= 0.92 envelope, 80 switches)
-node scripts/theme-lab/build.mjs
-node scripts/theme-lab/verify.mjs
-node scripts/theme-lab/verify-widget.mjs
 ```
 
 The quick-list renderer check covers enable, edit/save/cancel, rejected edits, copy, image deletion and failure recovery against an owned in-memory recorder. The history-manager check covers the full history UI. The Electron host check covers real window/IPC lifecycle with an isolated configuration and never reads or writes the system clipboard. The content-library check uses a simulated clipboard to verify that the template preview and final output use the same snapshot. macOS runs are previews and do not validate Win32 behavior.

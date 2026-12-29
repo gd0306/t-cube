@@ -2,7 +2,7 @@ import AppKit
 import CubeCore
 import Darwin
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 @MainActor
 struct MemoryResourceBenchmarkTests {

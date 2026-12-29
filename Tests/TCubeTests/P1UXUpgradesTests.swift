@@ -1,7 +1,7 @@
 import AppKit
 import CubeCore
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 private final class RecordingBrightnessHardware: DisplayBrightnessHardware, @unchecked Sendable {
     private let lock = NSLock()

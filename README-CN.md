@@ -36,11 +36,10 @@
 | **Windows** | `0.31.2` | [T-Cube-0.31.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.31.2/T-Cube-0.31.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - `0.31.2` 将 macOS 3D 桌面立方体渲染引擎从 RealityKit（`ARView`/`CoreRE`）全面迁移至**原生单 Pass 4x MSAA Metal（`MTKView`）渲染管线**，完整对齐 `.bgra8Unorm_srgb` + `Display P3` 桌面光学质感：在 Apple Silicon 非省电模式持续自转下，CPU 占用从 **~22%–30% 直降至 ~4%–5%**（降幅超 80%），内存从 **~148 MB 降至 ~91 MB**，完整保留经典玻璃、弹性史莱姆、零灰边曲面图标与全 19 款收藏主题实机表现。双端由同一源码提交重新打包验签，完整包含 `0.31.1` 双端低能耗调优与 `0.31.0` **双端长按语音模式**及**版本新功能向导**。
+> - 此处下载的是已发布的官方版。当前源码默认构建独立的 T-Cube Community，使用独立配置目录并关闭官方更新。
 > - 首次领取的 3 次祈愿机会保存在本机，重装不会重复发放。
 > - 从立方体打开「分析日志」或「故障通报」时，请先核对原文，删去密钥等敏感信息，再发送给所选模型。
 > - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.2)。
-> - macOS（`0.29.0`–`0.31.1`）与 Windows（`0.30.1`–`0.31.1`）用户可直接通过应用内「设置 → 启动与更新 → 检查更新」一键升级；Windows `0.29.0` / `0.30.0` 用户建议先手动安装一次 `0.31.2` 以切换到零黑框原生直启更新器（请先退出旧版 T-Cube，已有配置与收藏会完整保留）。套用 AI 工作面时，确认后会替换所选面的名称和四个入口。
 > - 详见[发布验证记录](docs/verification/2026-12-24-0.31.2-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
@@ -92,37 +91,6 @@
 </p>
 </details>
 
-<details>
-<summary><strong>查看五级科幻收藏主题（R → SP）</strong></summary>
-<p align="center">
-  <strong>macOS（原生 Metal）</strong><br>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/collectibles/macos-5-tiers-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/collectibles/macos-5-tiers-light.png">
-    <img src="docs/images/collectibles/macos-5-tiers-light.png" width="760" alt="macOS 原生渲染的五级科幻收藏主题：量子冰晶 (R)、聚变熔核 (SR)、雷霆超载 (SSR)、星穹棱镜 (UR) 与视界奇点 (SP)">
-  </picture>
-</p>
-<p align="center">
-  <strong>Windows（Three.js WebGL2）</strong><br>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/collectibles/windows-5-tiers-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/collectibles/windows-5-tiers-light.png">
-    <img src="docs/images/collectibles/windows-5-tiers-light.png" width="760" alt="Windows Electron 渲染的五级科幻收藏主题：量子冰晶 (R)、聚变熔核 (SR)、雷霆超载 (SSR)、星穹棱镜 (UR) 与视界奇点 (SP)">
-  </picture>
-</p>
-<table>
-  <tr>
-    <td align="center">
-      <strong>SP 视界奇点悬停图标态（macOS）</strong><br>
-      <img src="docs/images/collectibles/macos-sp-hovered.png" width="370" alt="macOS 视界奇点 (SP) 悬停展开曲面图标态：黑洞奇点球、倾斜吸积盘、四枚浮游光翼与旋涡星尘">
-    </td>
-    <td align="center">
-      <strong>SP 视界奇点悬停图标态（Windows）</strong><br>
-      <img src="docs/images/collectibles/windows-sp-hovered.png" width="370" alt="Windows 视界奇点 (SP) 悬停展开曲面图标态：中心压暗突出快捷图标、双层星轨、四枚浮游翼与星尘粒子">
-    </td>
-  </tr>
-</table>
-</details>
 
 *以上预览均来自应用的原生渲染并放大展示细节；立方体预览采用透明画布、统一的相机角度与画面尺寸，深色页面自动切换为环境补光版本，让玻璃轮廓清晰可辨。动图使用 APNG 格式保留玻璃的半透明效果。*
 
@@ -136,8 +104,6 @@
 - **平滑自如的空闲漫游**：静置时以优美平缓的轨迹变换姿态；鼠标移入瞬间静止并显现图标，移出平滑恢复。可在 macOS「外观 → 交互与动画 → 空闲时自动旋转」或 Windows「交互与位置 → 空闲时旋转」中关闭；macOS 开启「减少动态效果」时自动暂停。
 - **平滑悬停放大**：鼠标进入自动平滑放大（支持在 1.1×～4.0× 自由调节），移出即恢复静置尺寸。
 - **丰富的主题与流动光效**：提供 9 款精心调配的预设主题、自定义双色渐变玻璃，并支持 10 秒／20 秒自动主题轮换（轮换过渡时间约 0.4 秒，顺畅无闪烁）。
-- **五级科幻收藏主题与 4 层 3D 架构**：按 **R**（`量子冰晶` / Quantum Frost）、**SR**（`聚变熔核` / Fusion Core）、**SSR**（`雷霆超载` / Arc Overdrive）、**UR**（`星穹棱镜` / Astral Prism）到 **SP**（`视界奇点` / Event Horizon）逐级跃迁。macOS（原生 Metal）与 Windows（Three.js WebGL2）均由 4 层真实 3D 结构组装：`outer-halo` 外溢柔光晕底座（SSR/UR/SP）、`inner-core` 悬浮 3D 能量核（SR/SSR/UR/SP）、全 5 档纯光学软玻璃晶壳 `energy-shell`（沿用原版超椭球圆润轮廓，以连续 3D 菲涅尔光晕与柔和曲率高光塑形，无生硬方框棱线），以及外溢轨道光环、4 枚对称浮游翼（SP）与 `22` / `42` / `72` 颗悬浮粒子（SSR/UR/SP），在 `z = 3.45`、`FOV = 32°` 视口下严格约束包络半径 `≤ 0.92`，任意角度均不裁切边缘。悬停展开快捷图标时自动压暗壳体中心以保图标清晰（`雷霆超载`电弧还会微弱趋近指针接触点）；开启「减少动态效果」时跳过 `3.4` 秒觉醒动画直达英雄静态。
-- **收藏主题与星穹祈愿**：在「外观」或「外观与主题」中打开「主题图鉴」，可预览 `R` 到 `SP` 五档主题。首次获得 3 次祈愿机会，抽取结果在动画开始前保存。可佩戴已获得的主题、重播觉醒特效或切回经典外观，切换外观不会删除收藏。管理员重置图鉴后有 1 次独立免费首抽，即使余额为 0 也能使用。若首次直接十连，只消耗 9 次。重复同步同一条重置记录不会重复赠送。
 
 ### ⚡ 六面多功能快捷启动器
 - **24 个快捷槽位**：6 个面，每面容纳 4 个独立入口。空位保持通透留白，点击感应区域与曲面图标精密对齐，所有入口类型均支持悬停名称提示。
@@ -174,10 +140,10 @@
 </p>
 
 ### ⚙️ 极佳性能与低功耗架构
-- **静置低功耗模式**：立方体静置时自动暂停 3D 渲染管线与光效循环（macOS 默认开启），大幅节省能耗。开启后，佩戴或预览的科幻收藏主题在 `3.4` 秒觉醒动画结束进入静置时同样严格冻结在 `0 Hz`（零 Metal / WebGL 帧提交）。
-- **纹理按需复用**：未更改的图标纹理跨刷新复用，空白面不分配多余图集显存，Windows 应用选择器对图标缓存进行严格上限保护。macOS 在立方体隐藏或被遮挡时延后主题纹理更新，重新显示时只应用最新主题。收藏主题 3D 实体仅在佩戴或预览时懒创建，连续切换主题复用共享网格与着色管线无泄漏，隐藏或切回经典玻璃／史莱姆时立即释放 GPU 资源；抽卡仪式与主题图鉴弹窗均内嵌在设置窗口中，Windows 端闲置时仍不保留额外渲染进程。
+- **静置低功耗模式**：立方体静置时自动暂停 3D 渲染管线与光效循环（macOS 默认开启），大幅节省能耗。
+- **纹理按需复用**：未更改的图标纹理跨刷新复用，空白面不分配多余图集显存，Windows 应用选择器对图标缓存进行严格上限保护。macOS 在立方体隐藏或被遮挡时延后主题纹理更新，重新显示时只应用最新主题。
 - **模块化设置与滚动备份**：macOS 分为 7 页（「立方体入口」「外观」「桌面与性能」「AI 助手」「跨设备同步」「配置与备份」「启动与更新」），Windows 分为 8 页（拆分「外观与主题」「交互与位置」「性能」并包含「AI 助手」与「跨设备同步」）。大多数设置修改即时保存（「跨设备同步」需点击**保存配置**显式应用），本地配置备份自动滚动保留最近 10 份并支持单条删除。
-- **版本新功能向导与双端应用内一键更新（Ed25519 + COS）**：安装或升级到包含新功能的版本后，首次启动会居中弹出分步亮点卡片（支持键盘翻页、跳过与直达设置，看完写入 `release-guide-state.json` 同版本不再重复出现，纯修 Bug 补丁版不弹窗；随时可在「设置 → 启动与更新 → 查看本版新功能」重看）。同时每 6 小时自动检查腾讯云 COS 上的签名更新清单（默认开启，可在「启动与更新」中关闭或随时手动检查），使用客户端内置 Ed25519 公钥验签并流式校验安装包 SHA-256，下载完成后点击「重启并安装」即可自动替换并拉起新版本，保留全部本地配置与收藏。
+- **更新**　基础版不访问官方自动更新通道，请从同一渠道手动升级。
 - **开机自启**：首次安装默认开启。用本分支构建的 Windows 安装包可在完成页分别选择「开机自启 T-Cube」和「立即启动 T-Cube」。macOS 必须先将应用安装到 `/Applications` 才能注册登录项，直接运行 `build/T-Cube.app` 无法开启。可在设置中关闭，关闭选择会在后续启动中保留；尊重系统批准要求和已禁用的登录项。
 
 ---
@@ -206,7 +172,7 @@
 首次启动应用时会自动打开设置窗口，后续也可通过右键单击立方体或点击状态栏图标进入：
 
 1. **配置快捷入口**：在「立方体入口」中为各个面分配应用、文件夹、文件、网页、系统设置、内置动作或 **AI 快捷指令**。也可在「立方体入口 → AI 工作面」中选择办公面、运维面、写作面或沟通面。确认后会替换所选面的名称和四个入口，套用时不会调用模型。支持从 Finder／资源管理器直接拖入设置槽位（macOS 也可拖到 3D 立方体正面添加；向 Windows 立方体拖入纯文本会打开常用内容草稿）。
-2. **个性化外观与科幻收藏主题**：在 macOS「外观」或 Windows「外观与主题」中挑选材质（**玻璃**或**史莱姆**）、色彩主题与主题轮换间隔；顶部的**星穹收藏主题**仅展示已拥有主题，点击**星穹祈愿**即可在弹窗中领取免费首抽并查看剩余机会，点击**主题图鉴**可浏览全部 5 档并对未拥有主题随时点击**预览**／**停止预览**，已拥有主题可直接**佩戴**、**重播桌面觉醒特效**或**卸下收藏主题（恢复经典外观）**。悬停放大倍率位于 macOS「外观 → 交互与动画」或 Windows「交互与位置」。修改后立即生效并保存，「恢复默认外观」只重置经典外观并卸下当前收藏佩戴，不会删除已拥有藏品。
+2. **个性化外观**　打开外观设置，选择玻璃或史莱姆材质、色彩主题和轮换间隔。
 3. **启动行为**：macOS 打开「外观 → 交互与动画」，切换「点击面展开放大」；Windows 打开「交互与位置」，切换「点击展开面」，选择先展开面板或直接打开入口。
 4. **桌面停靠与避让**：在 macOS「桌面与性能」或 Windows「交互与位置」中配置贴边收起、全屏隐藏、快捷键与屏幕四角／正中央放置。
 5. **显示器输入源**：从 macOS 状态栏或 Windows 托盘菜单的「显示器亮度与校准…」打开输入源控制，按名称与显示的 ID 识别目标屏幕，打开「如何获取输入代码」（双平台均支持 2–4 组自定义端口别名与清除映射）。开启 DDC/CI，用实体菜单依次切换端口并在对应活动主机刷新读取十进制代码，本地保存即可（保存不会切换画面）。保存后即可直接在 macOS 状态栏或 Windows 托盘右键菜单中一键切换；切换后若失去回读，请从活动主机或显示器实体菜单切回。
@@ -237,20 +203,20 @@ bash scripts/build-app.sh
 # 备份用户数据并保留上一份已安装应用。
 tcube_backup="build/install-backups/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$tcube_backup"
-if [ -d "$HOME/Library/Application Support/T-Cube" ]; then
-    ditto "$HOME/Library/Application Support/T-Cube" "$tcube_backup/user-data"
+if [ -d "$HOME/Library/Application Support/T-Cube-Community" ]; then
+    ditto "$HOME/Library/Application Support/T-Cube-Community" "$tcube_backup/user-data"
 fi
-if [ -d /Applications/T-Cube.app ]; then
-    mv /Applications/T-Cube.app "$tcube_backup/T-Cube.app"
+if [ -d "/Applications/T-Cube Community.app" ]; then
+    mv "/Applications/T-Cube Community.app" "$tcube_backup/T-Cube.app"
 fi
 
 # 安装并启动，原有用户数据目录保留不动。
-ditto build/T-Cube.app /Applications/T-Cube.app
-open /Applications/T-Cube.app
+ditto "build/community/T-Cube Community.app" "/Applications/T-Cube Community.app"
+open "/Applications/T-Cube Community.app"
 
 # （可选）打包拖拽式 DMG 安装镜像
 bash scripts/build-dmg.sh
-open build/T-Cube-0.31.2.dmg
+open build/community/T-Cube-Community-0.31.2-macos-arm64.dmg
 ```
 
 ### Windows（Electron + Three.js）
@@ -263,7 +229,7 @@ open build/T-Cube-0.31.2.dmg
 git clone --branch master https://github.com/gd0306/t-cube.git
 cd t-cube
 
-# 执行自动化安装脚本（自动构建并安装至 %LOCALAPPDATA%\T-Cube）
+# 执行自动化安装脚本（自动构建并安装至 %LOCALAPPDATA%\T-Cube-Community）
 powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/install.ps1
 ```
 
@@ -293,12 +259,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/install.ps1
 
 ## 本地数据与隐私
 
-- **macOS 数据路径**：`~/Library/Application Support/T-Cube/configuration.json`
-- **Windows 数据路径**：`%APPDATA%\T-Cube\configuration.json` 与 `%APPDATA%\T-Cube\applications`
+- **macOS 数据路径**：`~/Library/Application Support/T-Cube-Community/configuration.json`
+- **Windows 数据路径**：`%APPDATA%\T-Cube-Community\configuration.json` 与 `%APPDATA%\T-Cube-Community\applications`
 
 每块显示器的端口映射单独保存在各主机配置目录的 `display-inputs.json` 中；保存校准不会切换画面。这份与本机硬件身份绑定的映射不包含在现有启动器配置导出中。
 
-科幻收藏状态独立存储在配置目录旁的 `collectibles.json` 中，采用本地密码学随机数（macOS `SystemRandomNumberGenerator`；Windows `crypto.randomInt` / `crypto.getRandomValues`）记录首抽发放、抽卡历史、已拥有档位与当前佩戴主题，且绝不随配置备份导入导出。为防止重复下载安装、覆盖升级、删除数据目录或重置外观反复刷取首抽，系统采用本地双锚点凭证：macOS 将副锚点写入独立 `UserDefaults` 套件（`local.tcube.launcher.collectibles` plist，避免 ad-hoc 签名触发钥匙串密码弹窗），Windows 将副锚点写入 `HKCU\Software\T-Cube\Collectibles`（`StarterGrantIssued`、`StarterGrantId`、`StarterGrantIssuedAt`）。若 `collectibles.json` 损坏或版本号不支持，应用会原样保留该文件并进入只读保护模式（仍允许在「主题图鉴」中点击**预览**体验效果，但禁止抽卡与写入修改，直到用户修复或移走并点击重新读取）。 在启动和同步权益时，客户端会向管理服务发送设备标识码、应用版本及已应用的下发记录 ID。服务端记录平台和同步请求时间。原始硬件标识、抽卡历史和剩余次数不会随权益请求上传。
 
 配置文件保存快捷入口、外观材质偏好、交互调优参数及窗口屏幕坐标。删除启动入口绝不会删除目标原始文件或应用程序。若配置文件损坏，系统会保留损坏文件以便恢复，绝不会静默用默认配置覆盖你的宝贵数据。
 
@@ -334,11 +299,11 @@ git diff --check
 重新生成原生高分辨率效果图：
 
 ```bash
-env TCUBE_RENDER_PREVIEWS=1 TCUBE_README_THEME_PREVIEWS=1 TCUBE_WEBSITE_PREVIEWS=1 swift test --scratch-path .build/tests --no-parallel --filter 'GlassRenderPreviewTests|ReadmeThemePreviewTests|IconEdgeRenderingTests|WebsiteTitlePreviewTests|CollectibleThemeTests'
+env TCUBE_RENDER_PREVIEWS=1 swift test --scratch-path .build/tests --filter GlassRenderPreviewTests
 ```
 
-- `Sources/CubeCore`：独立于 UI 框架的跨平台核心逻辑，负责几何计算、配置解析、命中测试、旋转状态、主题引擎及收藏目录与抽卡持久化。
-- `Sources/TCube`：macOS 原生宿主应用，包含原生 Metal（`MTKView`）3D 渲染（含 `MetalCubeRenderer`、4 层 `CollectibleShell` 与计算着色器 `CollectibleShader`）、浮动窗口、DDC/CI 显示器亮度控制与 SwiftUI 设置面板。
-- `windows/src/`：`core/` 存放可复用的 TypeScript 逻辑，`main/` 为 Electron 主进程，`native/` 为 Win32 原生桥接，`renderer/` 包含 Three.js 渲染、立方体与设置界面（`windows/scripts/theme-lab/` 提供 5 档收藏离线实验页与自动化校验）。
+- `Sources/CubeCore`　配置、几何、旋转、主题和扩展契约。
+- `Sources/TCubeHost`　macOS 生命周期、窗口、设置和渲染。
+- `windows/src/`　TypeScript 核心、主进程、预加载与渲染。
 
 开发规范详见 [AGENTS.md](AGENTS.md)，交付要求见[发布检查流程](docs/releasing.md)，各项测试记录与硬件边界详见 [验证记录](docs/verification/)。

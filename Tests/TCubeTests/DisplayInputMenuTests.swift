@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 import Testing
 import CubeCore
-@testable import TCube
+@testable import TCubeHost
 
 private final class InputPreviewPanel: NSPanel {
     override var canBecomeKey: Bool { true }

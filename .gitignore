@@ -12,6 +12,7 @@ DerivedData/
 
 windows/node_modules/
 windows/dist/
+windows/dist-official/
 windows/release/
 windows/.cache/
 __pycache__/

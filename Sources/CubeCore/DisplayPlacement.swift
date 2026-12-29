@@ -74,8 +74,7 @@ public struct DesktopPositionStore: Sendable {
     public init(url: URL = DesktopPositionStore.defaultURL) { self.url = url }
 
     public static var defaultURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("T-Cube/desktop-positions.json")
+        AppDistribution.current.dataFile("desktop-positions.json")
     }
 
     public func load() throws -> DesktopPlacementState {

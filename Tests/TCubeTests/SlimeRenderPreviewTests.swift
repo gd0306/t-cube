@@ -3,7 +3,7 @@ import CubeCore
 import Testing
 import ImageIO
 import UniformTypeIdentifiers
-@testable import TCube
+@testable import TCubeHost
 
 @MainActor
 struct SlimeRenderPreviewTests {

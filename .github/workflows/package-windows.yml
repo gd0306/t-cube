@@ -1,12 +1,6 @@
 name: Windows installer
 on:
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Exact commit or ref to package
-        type: string
-        required: true
-        default: master
 permissions:
   contents: read
 jobs:
@@ -17,39 +11,68 @@ jobs:
         working-directory: windows
         shell: pwsh
     steps:
+      - run: git config --global core.autocrlf false
+        working-directory: .
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - run: python ../.github/scan-community.py ..
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: windows/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - name: Check build and test output before logging
+        run: |
+          $log = "$env:RUNNER_TEMP/community.log"
+          foreach ($task in 'ci','run typecheck','test','run build') {
+            $params = $task.Split(' ')
+            npm @params *> $log
+            $code = $LASTEXITCODE
+            python ../.github/scan-community.py $log
+            if ($LASTEXITCODE -ne 0) { throw 'Blocked build output' }
+            Get-Content $log | Select-Object -Last 15
+            if ($code -ne 0) { throw "npm $task failed" }
+          }
+          python ../.github/scan-community.py dist
       - name: Build x64 per-user NSIS installer
-        run: npm run package:win
+        run: |
+          npm run package:win *> "$env:RUNNER_TEMP/package.log"
+          $code = $LASTEXITCODE
+          python ../.github/scan-community.py "$env:RUNNER_TEMP/package.log" release/community
+          if ($LASTEXITCODE -ne 0 -or $code -ne 0) { throw 'Packaging or scan failed' }
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: Verify actual installed application
         timeout-minutes: 4
         run: |
           $env:TCUBE_THEME_TRANSITION_SMOKE = "1"
-          ./scripts/verify-installer.ps1 -InstallDirectory "$env:RUNNER_TEMP/T-Cube-Installer-Check"
+          $log = "$env:RUNNER_TEMP/smoke.log"
+          try {
+            ./scripts/verify-installer.ps1 -InstallDirectory "$env:RUNNER_TEMP/T-Cube-Installer-Check" -CheckPayload {
+              param($location)
+              python ../.github/scan-community.py "$location"
+              if ($LASTEXITCODE -ne 0) { throw 'Blocked installed payload' }
+            } *> $log
+            if ($LASTEXITCODE -ne 0) { throw 'Runtime check failed' }
+          } finally {
+            python ../.github/scan-community.py $log
+            if ($LASTEXITCODE -ne 0) { throw 'Blocked diagnostic output' }
+          }
       - name: Record source commit
-        run: git rev-parse HEAD | Set-Content -Encoding ascii release/SOURCE_COMMIT.txt
+        run: git rev-parse HEAD | Set-Content -Encoding ascii release/community/COMMUNITY_COMMIT.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: t-cube-windows-installer
+          name: t-cube-community-installer
           path: |
-            windows/release/*-setup.exe
-            windows/release/*-setup.exe.sha256
-            windows/release/SOURCE_COMMIT.txt
+            windows/release/community/T-Cube-Community-*-setup.exe
+            windows/release/community/T-Cube-Community-*-setup.exe.sha256
+            windows/release/community/COMMUNITY_COMMIT.txt
           if-no-files-found: error
+      - name: Check diagnostics
+        run: |
+          if (Test-Path .cache/smoke) { python ../.github/scan-community.py .cache/smoke }
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: windows-installer-diagnostics
           path: windows/.cache/smoke/

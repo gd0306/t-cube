@@ -36,11 +36,10 @@ Published releases provide ready-to-run installation packages:
 | **Windows** | `0.31.2` | [T-Cube-0.31.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.31.2/T-Cube-0.31.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
-> - `0.31.2` migrates the macOS 3D desktop cube renderer from RealityKit (`ARView`/`CoreRE`) to a **native single-pass 4x MSAA Metal (`MTKView`) engine** with full `.bgra8Unorm_srgb` + `Display P3` desktop visual parity: cuts non-power-saving continuous idle rotation CPU usage on Apple Silicon from **~22%–30% down to ~4%–5%** (>80% reduction) and memory from **~148 MB to ~91 MB** while preserving classic glass, deformable slime, zero-fringe launcher icons, and all 19 collectible themes. Rebuilt and verified on both macOS and Windows from the same commit, including all `0.31.1` low-power tuning and `0.31.0` **Voice Mode** + **Release What's New Guide** capabilities.
+> - Downloads above are published official builds. This source tree builds T-Cube Community with its own settings directory and official updates disabled.
 > - The three starter draws are granted once per device. Reinstalling does not grant them again.
 > - When you launch Analyze Log or Incident Brief from a cube slot, review the text and remove secrets before sending it to your model.
 > - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.2).
-> - macOS (`0.29.0`–`0.31.1`) and Windows (`0.30.1`–`0.31.1`) users can update directly inside the app (**Settings → Startup & Updates → Check for Updates**). Windows users on `0.29.0` or `0.30.0` should install `0.31.2` once manually to switch to the zero-console direct NSIS updater; quit T-Cube first and your existing settings and collectibles are preserved. Applying an AI work face replaces the selected face name and its four slots after confirmation.
 > - See the [release verification record](docs/verification/2026-12-24-0.31.2-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
@@ -92,37 +91,6 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 </p>
 </details>
 
-<details>
-<summary><strong>Preview five-tier sci-fi collectible themes (R → SP)</strong></summary>
-<p align="center">
-  <strong>macOS (Native Metal)</strong><br>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/collectibles/macos-5-tiers-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/collectibles/macos-5-tiers-light.png">
-    <img src="docs/images/collectibles/macos-5-tiers-light.png" width="760" alt="Five-tier sci-fi collectible themes rendered natively on macOS: Quantum Frost (R), Fusion Core (SR), Arc Overdrive (SSR), Astral Prism (UR), and Event Horizon (SP)">
-  </picture>
-</p>
-<p align="center">
-  <strong>Windows (Three.js WebGL2)</strong><br>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/collectibles/windows-5-tiers-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/collectibles/windows-5-tiers-light.png">
-    <img src="docs/images/collectibles/windows-5-tiers-light.png" width="760" alt="Five-tier sci-fi collectible themes rendered in Electron on Windows: Quantum Frost (R), Fusion Core (SR), Arc Overdrive (SSR), Astral Prism (UR), and Event Horizon (SP)">
-  </picture>
-</p>
-<table>
-  <tr>
-    <td align="center">
-      <strong>SP Event Horizon Hover Icons (macOS)</strong><br>
-      <img src="docs/images/collectibles/macos-sp-hovered.png" width="370" alt="Event Horizon (SP) on macOS showing hovered curved icons, black hole singularity, tilted accretion disk, four floating wings, and vortex particles">
-    </td>
-    <td align="center">
-      <strong>SP Event Horizon Hover Icons (Windows)</strong><br>
-      <img src="docs/images/collectibles/windows-sp-hovered.png" width="370" alt="Event Horizon (SP) on Windows showing hovered curved icons, dimmed shell center, orbital rings, four floating wings, and vortex particles">
-    </td>
-  </tr>
-</table>
-</details>
 
 *Native app renders with sample system icons, enlarged for detail. The cube previews share a transparent canvas, camera, and viewport. Dark pages automatically use a softly lit studio variant to keep the glass silhouette visible. The animation uses APNG to preserve the glass transparency.*
 
@@ -136,8 +104,6 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 - **Wandering Idle Rotation**: Slowly drifts through shifting 3D angles at rest. Hovering stops rotation instantly; leaving resumes it. Automatically paused when macOS "Reduce Motion" is enabled. Turn it off under **Appearance → Interaction & Animation → Auto-rotate when idle** on macOS or **Interaction & Placement → Rotate when idle** on Windows.
 - **Hover Zoom**: Smoothly expands when hovered (customizable from 1.1× to 4.0×) and snaps back to resting size when the pointer leaves.
 - **Theme Customization**: Nine theme presets, custom two-color gradients, and optional automatic theme cycling every 10 or 20 seconds with 0.4-second optical crossfades.
-- **Five-Tier Sci-Fi Collectibles & 4-Layer 3D Architecture**: Collect five sci-fi energy themes across **R** (`Quantum Frost` / `量子冰晶`), **SR** (`Fusion Core` / `聚变熔核`), **SSR** (`Arc Overdrive` / `雷霆超载`), **UR** (`Astral Prism` / `星穹棱镜`), and **SP** (`Event Horizon` / `视界奇点`). Both macOS (native Metal) and Windows (Three.js WebGL2) assemble up to four 3D layers—an outer radial halo behind `SSR`/`UR`/`SP`, suspended 3D inner cores in `SR`/`SSR`/`UR`/`SP`, a pure-optical soft-glass translucent energy shell on all five tiers (preserving the rounded superellipsoid silhouette with continuous 3D Fresnel glow and studio sheen instead of harsh box edges), plus overflowing orbital rings, four floating wings (`SP`), and `22` / `42` / `72` particles (`SSR`/`UR`/`SP`) strictly bounded within radius `≤ 0.92` (`z = 3.45`, `FOV = 32°`) to prevent transparent-window clipping. Hovering dims the center so curved launcher icons stay crisp (while `Arc Overdrive` arcs track pointer contact), and Reduce Motion skips the `3.4`-second awakening animation straight to the hero pose.
-- **Collectible themes and Star-Dome draws**: Open **主题图鉴** in Appearance to preview all five tiers from `R` to `SP`. Your first three draws are included. **星穹祈愿** saves results before the animation. Equip an owned theme, replay its awakening or return to the classic look without losing your collection. An administrative collection reset grants one separate free draw, even at zero balance. A first batch of ten costs nine tickets. Syncing the same reset again does not renew the free draw.
 
 ### ⚡ Six-Face Multi-Type Launcher
 - **24 Quick Slots**: 6 faces with 4 shortcuts each. Empty slots remain clean and transparent; click targets strictly match the curved icons, with hover tooltips across all entry types.
@@ -174,10 +140,10 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 </p>
 
 ### ⚙️ Performance & Low-Power Architecture
-- **Idle Power Saving**: Pauses 3D rendering and flowing light while the cube is stationary (defaults to enabled on macOS). When active, equipped or previewed sci-fi collectibles also freeze strictly at `0 Hz` (zero Metal or WebGL frame submissions) once the `3.4`-second awakening finishes.
-- **Resource Reuse**: Unchanged textures are cached across refreshes, empty faces allocate no texture atlases, and Windows application-picker icon retention is strictly bounded. On macOS, hidden or occluded cubes defer theme texture updates until shown, applying only the latest theme. Collectible 3D shells are created lazily only when equipped or previewed, reuse shared base meshes and shaders across repeated theme switches without leaks, and release GPU resources when hidden or returned to classic Glass/Slime; the gacha modal stays embedded inside Settings so Windows retains zero idle settings renderer processes.
+- **Idle Power Saving**: Pauses 3D rendering and flowing light while the cube is stationary (defaults to enabled on macOS).
+- **Resource Reuse**: Unchanged textures are cached across refreshes, empty faces allocate no texture atlases, and Windows application-picker icon retention is strictly bounded. On macOS, hidden or occluded cubes defer theme texture updates until shown, applying only the latest theme.
 - **Modular Settings & Rolling Backups**: macOS has seven pages (**Cube Entries**, **Appearance**, **Desktop & Performance**, **AI Assistant**, **Cross-Device Sync**, **Configuration & Backup**, **Startup & Updates**); Windows has eight (splitting **Appearance & Themes**, **Interaction & Placement**, and **Performance**, plus **AI Assistant** and **Cross-Device Sync**). Changes save immediately on most pages (while **Cross-Device Sync** applies via an explicit **Save Configuration** action), and local configuration backups automatically retain the latest 10 snapshots with per-backup deletion.
-- **What's New Onboarding Guide & In-App Signed Updates (macOS / Windows)**: Installing or upgrading to a feature release displays a centered step-by-step highlight card once on first launch (keyboard navigation, Skip, and settings shortcut; records `lastSeenGuideVersion` in `release-guide-state.json`, stays silent on bugfix-only patches, and can be replayed anytime in **Settings → Startup & Updates**). Checks a signed Tencent COS update manifest every 6 hours (enabled by default, toggleable in **Startup & Updates**) or on demand, verifies the Ed25519 signature against a pinned public key, downloads the installer with live progress and streaming SHA-256 verification, and restarts to upgrade in place while preserving local settings and collectibles.
+- **Updates** Community builds use manual upgrades from the same channel.
 - **Login Startup**: Enabled by default on first install. Windows installers built from this branch let you choose launch at login and immediate launch separately on the final page. On macOS, the app must be installed in `/Applications` to register a login item; running `build/T-Cube.app` directly cannot enable it. Turn it off in settings; the choice is remembered across restarts. System approval requirements and disabled login items are respected.
 
 ---
@@ -206,7 +172,7 @@ A lighter glass shell lets the desktop show through. Hover to reveal icons that 
 Settings open automatically on first launch, or reopen them anytime by right-clicking the cube or using the menu-bar icon.
 
 1. **Cube Entries**: Assign apps, folders, files, websites, system settings, built-in actions, or AI quick actions to each face. In **Cube Entries → AI 工作面**, choose Office, Operations, Writing or Communication. Confirm to replace the selected face’s name and all four slots. Applying a preset sends no model request. Drag items from Finder / Explorer directly onto settings slots—or onto the 3D cube on macOS to add to the front face. Dropping plain text onto the Windows cube opens a reusable-content draft.
-2. **Appearance & Collectibles**: Choose materials (**Glass** or **Slime**), color themes, and theme cycling under **Appearance** on macOS or **Appearance & Themes** on Windows. At the top in **星穹收藏主题**, click **星穹祈愿** to claim your free starter draw (**免费开启首次星穹祈愿**) and check remaining chances (`剩余机会：N`), open **主题图鉴** to browse all five tiers and click **预览** / **停止预览** on any unowned theme, or **佩戴** / **重播桌面觉醒特效** / **卸下收藏主题（恢复经典外观）** directly from your owned list. Hover zoom is under **Appearance → Interaction & Animation** on macOS or **Interaction & Placement** on Windows. Changes take effect and save immediately; **Restore Default Appearance** resets only classic appearance and un-equips the active collectible without removing owned items.
+2. **Appearance** Choose Glass or Slime, a color theme and a rotation interval in the appearance settings.
 3. **Launch Behavior**: On macOS, open **Appearance → Interaction & Animation** and toggle **Expand faces on click (点击面展开放大)**; on Windows, open **Interaction & Placement** and toggle **Expand face on click (点击展开面)**. Choose panel expansion or direct launching.
 4. **Desktop & Placement**: Open **Desktop & Performance** on macOS or **Interaction & Placement** on Windows to configure edge collapse, fullscreen hiding, shortcuts, or corner/center placement.
 5. **Display Input**: Open the input controls from the macOS status menu or the Windows tray menu (**显示器亮度与校准…**), then identify the intended monitor by name and displayed ID. Open **How to obtain input codes** (both platforms support 2–4 custom port aliases and clearing mappings). Enable DDC/CI, physically switch between ports, refresh T-Cube on each active host to record decimal codes, and save locally (saving does not switch inputs). Once calibrated, you can switch inputs directly from the macOS status menu or the Windows tray right-click menu. If switching loses readback, use the active host or the monitor’s physical menu to switch back.
@@ -237,20 +203,20 @@ bash scripts/build-app.sh
 # Back up user data and preserve the previous installed app.
 tcube_backup="build/install-backups/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$tcube_backup"
-if [ -d "$HOME/Library/Application Support/T-Cube" ]; then
-    ditto "$HOME/Library/Application Support/T-Cube" "$tcube_backup/user-data"
+if [ -d "$HOME/Library/Application Support/T-Cube-Community" ]; then
+    ditto "$HOME/Library/Application Support/T-Cube-Community" "$tcube_backup/user-data"
 fi
-if [ -d /Applications/T-Cube.app ]; then
-    mv /Applications/T-Cube.app "$tcube_backup/T-Cube.app"
+if [ -d "/Applications/T-Cube Community.app" ]; then
+    mv "/Applications/T-Cube Community.app" "$tcube_backup/T-Cube.app"
 fi
 
 # Install and launch; keep the original user-data directory in place.
-ditto build/T-Cube.app /Applications/T-Cube.app
-open /Applications/T-Cube.app
+ditto "build/community/T-Cube Community.app" "/Applications/T-Cube Community.app"
+open "/Applications/T-Cube Community.app"
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/T-Cube-0.31.2.dmg
+open build/community/T-Cube-Community-0.31.2-macos-arm64.dmg
 ```
 
 ### Windows (Electron + Three.js)
@@ -263,7 +229,7 @@ open build/T-Cube-0.31.2.dmg
 git clone --branch master https://github.com/gd0306/t-cube.git
 cd t-cube
 
-# Run automated installer script (builds and installs to %LOCALAPPDATA%\T-Cube)
+# Run automated installer script (builds and installs to %LOCALAPPDATA%\T-Cube-Community)
 powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/install.ps1
 ```
 
@@ -293,12 +259,11 @@ Install https://github.com/gd0306/t-cube (master) on Windows. Follow windows/REA
 
 ## Local Data & Privacy
 
-- **macOS Configuration**: `~/Library/Application Support/T-Cube/configuration.json`
-- **Windows Configuration**: `%APPDATA%\T-Cube\configuration.json` and `%APPDATA%\T-Cube\applications`
+- **macOS Configuration**: `~/Library/Application Support/T-Cube-Community/configuration.json`
+- **Windows Configuration**: `%APPDATA%\T-Cube-Community\configuration.json` and `%APPDATA%\T-Cube-Community\applications`
 
 Per-monitor input mappings are stored separately in `display-inputs.json` beside the configuration on each computer; calibration does not change the monitor’s source. These hardware-specific mappings are not included in the existing launcher configuration export.
 
-Sci-fi collectible state (`collectibles.json` beside `configuration.json`) tracks your starter grant, draw history, owned tiers, and equipped theme locally using cryptographic randomness (`SystemRandomNumberGenerator` on macOS; `crypto.randomInt` / `crypto.getRandomValues` on Windows), and is excluded from configuration backups and imports. To prevent duplicate starter draws across reinstalls, upgrades, data-folder removal, or appearance resets without triggering Keychain prompts on ad-hoc macOS builds, T-Cube records a secondary local anchor in an isolated `UserDefaults` suite (`local.tcube.launcher.collectibles` on macOS) or `HKCU\Software\T-Cube\Collectibles` (`StarterGrantIssued`, `StarterGrantId`, `StarterGrantIssuedAt` on Windows). Corrupt or unsupported-version `collectibles.json` files are preserved untouched in read-only protected mode (allowing theme previews via **主题图鉴** while blocking draws and writes until repaired or removed and reloaded). At startup and during entitlement sync, the client sends a derived device code, app version and applied grant IDs to the management service. The service records platform and request time. These requests exclude the raw hardware ID, draw history and remaining balance.
 
 Configuration files store shortcut bindings, material/appearance choices, interaction tuning, and window coordinates. Removing a shortcut never deletes the original target file or application. Corrupted configurations are preserved rather than silently overwritten with default values.
 
@@ -334,11 +299,11 @@ git diff --check
 Regenerate native high-resolution preview renders:
 
 ```bash
-env TCUBE_RENDER_PREVIEWS=1 TCUBE_README_THEME_PREVIEWS=1 TCUBE_WEBSITE_PREVIEWS=1 swift test --scratch-path .build/tests --no-parallel --filter 'GlassRenderPreviewTests|ReadmeThemePreviewTests|IconEdgeRenderingTests|WebsiteTitlePreviewTests|CollectibleThemeTests'
+env TCUBE_RENDER_PREVIEWS=1 swift test --scratch-path .build/tests --filter GlassRenderPreviewTests
 ```
 
-- `Sources/CubeCore`: Reusable data models, geometry, hit testing, rotation, theme engines, and collectible catalog/gacha persistence (framework-independent).
-- `Sources/TCube`: macOS application lifecycle, native Metal (`MTKView`) 3D rendering (including `MetalCubeRenderer`, the 4-layer `CollectibleShell`, and compute `CollectibleShader`), floating windows, display brightness bridges, and SwiftUI settings.
-- `windows/src/`: Reusable TypeScript logic in `core/`, the Electron main process in `main/`, the Win32 bridge in `native/`, and Three.js/widget/settings UI in `renderer/` (plus the offline 5-tier playground in `windows/scripts/theme-lab/`).
+- `Sources/CubeCore`　Configuration, geometry, rotation, themes and extension contracts.
+- `Sources/TCubeHost`　macOS lifecycle, windows, settings and rendering.
+- `windows/src/`　TypeScript core, main process, preload and renderer.
 
 Refer to [AGENTS.md](AGENTS.md) for contribution conventions, [the release checklist](docs/releasing.md) for delivery requirements, and [docs/verification/](docs/verification/) for test records and hardware validation boundaries.

@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 import ImageIO
 import UniformTypeIdentifiers
-@testable import TCube
+@testable import TCubeHost
 
 @MainActor
 final class EdgeDockAnimationTests: XCTestCase {

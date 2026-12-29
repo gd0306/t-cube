@@ -221,6 +221,10 @@ public struct CubeConfiguration: Codable, Equatable, Sendable {
     public var scale: Double
     /// AppKit screen coordinates, at the panel's bottom-left corner. Nil means center on first launch.
     public var windowPosition: WindowPosition?
+    /// Lossless passthrough for whitelisted extension configuration flags (never treated as entitlements).
+    public var preservedExtensionBooleans: [String: Bool]
+
+    public static let whitelistedExtensionBooleanKeys: [String] = ["mascotEnabled"]
 
     public init() {
         version = Self.currentVersion
@@ -235,6 +239,7 @@ public struct CubeConfiguration: Codable, Equatable, Sendable {
         autoRotatesWhenIdle = true
         scale = 1
         windowPosition = nil
+        preservedExtensionBooleans = [:]
     }
 
     public func group(for face: CubeFace) -> FaceGroup { groups[face]! }
@@ -298,6 +303,13 @@ public struct CubeConfiguration: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey { case version, groups, themeID, appearance, themeCycle, hover, expandsFacesOnClick, autoRotatesWhenIdle, scale, windowPosition }
+    private struct DynamicCodingKey: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(Int.self, forKey: .version)
@@ -311,7 +323,39 @@ public struct CubeConfiguration: Codable, Equatable, Sendable {
         autoRotatesWhenIdle = try container.decodeIfPresent(Bool.self, forKey: .autoRotatesWhenIdle) ?? true
         scale = try container.decode(Double.self, forKey: .scale)
         windowPosition = try container.decodeIfPresent(WindowPosition.self, forKey: .windowPosition)
+        let dynamic = try decoder.container(keyedBy: DynamicCodingKey.self)
+        var preserved: [String: Bool] = [:]
+        for keyName in Self.whitelistedExtensionBooleanKeys {
+            if let dynamicKey = DynamicCodingKey(stringValue: keyName),
+               let value = try dynamic.decodeIfPresent(Bool.self, forKey: dynamicKey) {
+                preserved[keyName] = value
+            }
+        }
+        preservedExtensionBooleans = preserved
         try validate()
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encode(groups, forKey: .groups)
+        try container.encode(themeID, forKey: .themeID)
+        try container.encode(appearance, forKey: .appearance)
+        try container.encode(themeCycle, forKey: .themeCycle)
+        try container.encode(hover, forKey: .hover)
+        try container.encode(expandsFacesOnClick, forKey: .expandsFacesOnClick)
+        try container.encode(autoRotatesWhenIdle, forKey: .autoRotatesWhenIdle)
+        try container.encode(scale, forKey: .scale)
+        try container.encodeIfPresent(windowPosition, forKey: .windowPosition)
+        if !preservedExtensionBooleans.isEmpty {
+            var dynamic = encoder.container(keyedBy: DynamicCodingKey.self)
+            for keyName in Self.whitelistedExtensionBooleanKeys {
+                if let value = preservedExtensionBooleans[keyName],
+                   let dynamicKey = DynamicCodingKey(stringValue: keyName) {
+                    try dynamic.encode(value, forKey: dynamicKey)
+                }
+            }
+        }
     }
 }
 
@@ -320,8 +364,7 @@ public struct ConfigurationStore: Sendable {
     public init(url: URL) { self.url = url }
 
     public static var defaultURL: URL {
-        URL.applicationSupportDirectory.appendingPathComponent("T-Cube", isDirectory: true)
-            .appendingPathComponent("configuration.json")
+        AppDistribution.current.dataFile("configuration.json")
     }
 
     public func load() throws -> CubeConfiguration {
