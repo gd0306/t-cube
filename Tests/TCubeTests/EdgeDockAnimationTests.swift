@@ -11,6 +11,13 @@ final class EdgeDockAnimationTests: XCTestCase {
         while Date() < end { RunLoop.main.run(mode: .default, before: min(end, Date().addingTimeInterval(0.01))) }
     }
 
+    private func advanceUntil(_ timeout: TimeInterval = 2.0, _ condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < deadline {
+            RunLoop.main.run(mode: .default, before: min(deadline, Date().addingTimeInterval(0.01)))
+        }
+    }
+
     func testExportNativeDockingMotion() throws {
         guard ProcessInfo.processInfo.environment["TCUBE_DOCK_PREVIEWS"] == "1" else { throw XCTSkip("Opt-in native render export") }
         let fixture = try Fixture(usesRealRenderer: true)
@@ -102,7 +109,7 @@ final class EdgeDockAnimationTests: XCTestCase {
         var windowCount: Int?
         for _ in 0..<3 {
             fixture.collapse()
-            advance(0.43)
+            advanceUntil { !fixture.coordinator.isTransitioning }
             XCTAssertTrue(fixture.coordinator.handleIsVisible)
             XCTAssertFalse(fixture.coordinator.isTransitioning)
             XCTAssertTrue(fixture.surface.rendererDetached)
@@ -113,7 +120,7 @@ final class EdgeDockAnimationTests: XCTestCase {
             advance(0.1)
             XCTAssertTrue(fixture.surface.rendererDetached, "The compositor transition must not wake hidden 3D rendering")
             XCTAssertFalse(fixture.surface.cubeView.animationUpdatesRunning)
-            advance(0.44)
+            advanceUntil { !fixture.coordinator.isTransitioning }
             XCTAssertTrue(fixture.panel.isVisible)
             XCTAssertEqual(fixture.panel.alphaValue, 1)
             XCTAssertFalse(fixture.panel.ignoresMouseEvents)
@@ -173,7 +180,7 @@ final class EdgeDockAnimationTests: XCTestCase {
         XCTAssertFalse(fixture.coordinator.isTransitioning, "The old-size image must not finish over a new-size cube")
         XCTAssertTrue(fixture.coordinator.handleIsVisible)
         fixture.coordinator.reveal()
-        advance(0.55)
+        advanceUntil { !fixture.coordinator.isTransitioning }
         XCTAssertEqual(fixture.panel.frame, fixture.hover.restingFrame)
         XCTAssertEqual(fixture.panel.frame.width, 180)
     }
@@ -189,7 +196,7 @@ final class EdgeDockAnimationTests: XCTestCase {
         var captured: ((NSImage?) -> Void)?
         let surface = CubeSurfaceView(cubeView: CubeView(model: model), frameCapture: { captured = $0 })
         let area = try XCTUnwrap(NSScreen.main?.visibleFrame)
-        let frame = CGRect(x: area.minX + 24, y: area.midY - 82, width: 164, height: 164)
+        let frame = CGRect(x: area.minX + 24, y: floor(area.midY - 82), width: 164, height: 164)
         let panel = NSPanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false; panel.contentView = surface; panel.orderFrontRegardless()
         defer { panel.orderOut(nil); panel.contentView = nil }
@@ -234,7 +241,7 @@ private final class Fixture {
         model = AppModel(store: .init(url: folder.appendingPathComponent("configuration.json")))
         surface = CubeSurfaceView(cubeView: CubeView(model: model), frameCapture: usesRealRenderer ? nil : capture ?? { $0(NSImage(size: NSSize(width: 164, height: 164))) })
         let area = try XCTUnwrap(NSScreen.main?.visibleFrame)
-        frame = CGRect(x: area.minX + 24, y: area.midY - 82, width: 164, height: 164)
+        frame = CGRect(x: area.minX + 24, y: floor(area.midY - 82), width: 164, height: 164)
         panel = NSPanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false; panel.contentView = surface; panel.orderFrontRegardless()
         hover = CubeHoverController(window: panel, settings: .init(), screens: { [area] })

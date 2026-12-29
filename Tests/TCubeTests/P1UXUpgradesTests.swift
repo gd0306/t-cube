@@ -60,9 +60,15 @@ struct P1UXUpgradesTests {
         defer { controller.stop() }
 
         controller.beginTracking()
-        try await Task.sleep(for: .milliseconds(50))
+        for _ in 0..<100 {
+            if !controller.rows.isEmpty && !controller.rows.contains(where: \.isLoading) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
         controller.setAllFractions(0.25)
-        try await Task.sleep(for: .milliseconds(60))
+        for _ in 0..<100 {
+            if hw.written["builtin"] != nil && hw.written["external"] != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
 
         #expect(hw.written["builtin"] == 0.25)
         #expect(hw.written["external"] == 0.25)

@@ -108,7 +108,7 @@ struct DesktopAutoHideCoordinatorTests {
         let view = CubeView(model: model)
         let surface = CubeSurfaceView(cubeView: view)
         let area = try #require(NSScreen.main?.visibleFrame)
-        let frame = CGRect(x: area.minX + 24, y: area.midY - 82, width: 164, height: 164)
+        let frame = CGRect(x: area.minX + 24, y: floor(area.midY - 82), width: 164, height: 164)
         let panel = NSPanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false; panel.contentView = surface; panel.orderFrontRegardless()
         defer { panel.orderOut(nil); panel.contentView = nil }

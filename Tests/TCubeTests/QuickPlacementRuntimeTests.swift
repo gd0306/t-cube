@@ -14,11 +14,11 @@ struct QuickPlacementRuntimeTests {
         let window = NSPanel(contentRect: CGRect(x: 200, y: 200, width: 100, height: 100), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         defer { window.orderOut(nil); try? FileManager.default.removeItem(at: directory) }
         window.orderFrontRegardless()
-        let controller = CubeHoverController(window: window, settings: CubeHoverSettings(multiplier: 4, delaySeconds: 0), screens: { [CGRect(x: 0, y: 0, width: 1000, height: 800)] })
+        let controller = CubeHoverController(window: window, settings: CubeHoverSettings(multiplier: 4, delaySeconds: 0), screens: { [CGRect(x: 0, y: 0, width: 700, height: 500)] })
         controller.onRestingPositionChange = { model.savePosition($0) }
         controller.pointerChanged(to: CGPoint(x: 2000, y: 2000))
         let menu = CubePlacementMenu { controller.place(at: $0) }
-        let expected = [CGPoint(x: 24, y: 676), CGPoint(x: 876, y: 676), CGPoint(x: 24, y: 24), CGPoint(x: 876, y: 24), CGPoint(x: 450, y: 350)]
+        let expected = [CGPoint(x: 24, y: 376), CGPoint(x: 576, y: 376), CGPoint(x: 24, y: 24), CGPoint(x: 576, y: 24), CGPoint(x: 300, y: 200)]
         #expect(menu.items.count == 5)
         for (index, origin) in expected.enumerated() {
             menu.performActionForItem(at: index)
@@ -33,7 +33,7 @@ struct QuickPlacementRuntimeTests {
         let window = NSPanel(contentRect: CGRect(x: 200, y: 200, width: 100, height: 100), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         defer { window.orderOut(nil) }
         window.orderFrontRegardless()
-        let controller = CubeHoverController(window: window, settings: CubeHoverSettings(multiplier: 4, delaySeconds: 0), screens: { [CGRect(x: 0, y: 0, width: 1000, height: 800)] })
+        let controller = CubeHoverController(window: window, settings: CubeHoverSettings(multiplier: 4, delaySeconds: 0), screens: { [CGRect(x: 0, y: 0, width: 700, height: 500)] })
         var saved: [CGPoint] = []
         controller.onRestingPositionChange = { saved.append($0) }
         for control in [false, true] {
@@ -42,13 +42,13 @@ struct QuickPlacementRuntimeTests {
             controller.place(at: .bottomRight)
             controller.pointerChanged(to: CGPoint(x: 2000, y: 2000))
             controller.modifierFlagsChanged([])
-            #expect(window.frame == CGRect(x: 876, y: 24, width: 100, height: 100))
-            controller.pointerChanged(to: CGPoint(x: 926, y: 74))
+            #expect(window.frame == CGRect(x: 576, y: 24, width: 100, height: 100))
+            controller.pointerChanged(to: CGPoint(x: 626, y: 74))
             #expect(window.frame.size == CGSize(width: 400, height: 400))
             controller.pointerChanged(to: CGPoint(x: 2000, y: 2000))
-            #expect(window.frame == CGRect(x: 876, y: 24, width: 100, height: 100))
+            #expect(window.frame == CGRect(x: 576, y: 24, width: 100, height: 100))
         }
-        #expect(saved == [CGPoint(x: 876, y: 24), CGPoint(x: 876, y: 24)])
+        #expect(saved == [CGPoint(x: 576, y: 24), CGPoint(x: 576, y: 24)])
     }
 
     @Test func placementStaysOnTheRestingScreenAndIgnoresRequestsDuringADrag() {
