@@ -30,7 +30,7 @@ struct LifecycleSettingsView: View {
                 if let updater = controller.effectiveInAppUpdater {
                     InAppUpdateSettingsView(updater: updater)
                 } else {
-                    ReleaseReminderSettingsView(model: controller.reminder, check: controller.checkForUpdates, openReleases: controller.openReleases)
+                    ReleaseReminderSettingsView(model: controller.reminder, check: { controller.checkForUpdates() }, openReleases: { controller.openReleases() })
                 }
             } else {
                 Section("软件更新") {

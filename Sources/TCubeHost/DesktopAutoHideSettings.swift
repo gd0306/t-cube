@@ -54,14 +54,14 @@ struct ControlHoldSettingsSection: View {
     var body: some View {
         Section {
             Toggle("全局快捷键召唤／隐藏立方体（\(settings.summonShortcutLabel)）", isOn: Binding(
-                get: { settings.summonShortcutEnabled }, set: settings.setSummonShortcutEnabled))
+                get: { settings.summonShortcutEnabled }, set: { settings.setSummonShortcutEnabled($0) }))
             Toggle("召唤时将立方体移至当前鼠标旁", isOn: Binding(
-                get: { settings.summonNearPointer }, set: settings.setSummonNearPointer))
+                get: { settings.summonNearPointer }, set: { settings.setSummonNearPointer($0) }))
                 .disabled(!settings.summonShortcutEnabled)
             Toggle("立方体外长按 Ctrl 唤起剪贴板历史", isOn: Binding(
-                get: { settings.isEnabled }, set: settings.setEnabled))
+                get: { settings.isEnabled }, set: { settings.setEnabled($0) }))
             Picker("长按触发时长", selection: Binding(
-                get: { settings.durationSeconds }, set: settings.setDuration)) {
+                get: { settings.durationSeconds }, set: { settings.setDuration($0) })) {
                 Text("0.5 秒").tag(0.5 as TimeInterval)
                 Text("1.0 秒（默认）").tag(1.0 as TimeInterval)
                 Text("1.5 秒").tag(1.5 as TimeInterval)
@@ -107,9 +107,9 @@ struct DesktopAutoHideSettingsView: View {
     var body: some View {
         Section("自动收起") {
             Toggle("贴近屏幕左右边缘时收起", isOn: Binding(
-                get: { settings.edgeCollapseEnabled }, set: settings.setEdgeCollapse))
+                get: { settings.edgeCollapseEnabled }, set: { settings.setEdgeCollapse($0) }))
             Toggle("全屏应用中自动隐藏", isOn: Binding(
-                get: { settings.hideInFullscreen }, set: settings.setHideInFullscreen))
+                get: { settings.hideInFullscreen }, set: { settings.setHideInFullscreen($0) }))
             Text("移出约 0.8 秒后收为窄条，靠近即可展开。全屏隐藏仅影响所在屏幕；手动隐藏后需手动显示。")
                 .font(InterfaceTypography.detail).foregroundStyle(.secondary)
         }
