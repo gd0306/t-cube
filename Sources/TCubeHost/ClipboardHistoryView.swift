@@ -355,52 +355,68 @@ struct ClipboardHistoryView: View {
         }
     }
 
+    private var recordingStatusLabel: String {
+        if model.isEnabled {
+            return model.archiveEnabled ? "正在记录 · 非敏感文字本地保留 7 天" : "正在记录 · 仅本次运行，退出清除"
+        }
+        return model.archiveEnabled ? "记录已暂停 · 已有 7 天本地归档保留" : "记录已暂停 · 本次内容退出清除"
+    }
+
+    private var recordingDetailsText: String {
+        if model.archiveEnabled {
+            return "已开启本地 7 天归档：非敏感文本保存在本机（最多 500 条 / 4 MiB，不随配置备份导出）；图片仍仅内存保留。"
+        }
+        return "仅在内存中保留新复制内容，退出即清除，不包含在备份中。可在「设置 → AI 助手」开启 7 天归档。"
+    }
+
+    @ViewBuilder
+    private var headerBar: some View {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(recordingStatusLabel, systemImage: model.isEnabled ? "record.circle" : "pause.circle")
+                    .font(.callout.weight(.medium))
+                DisclosureGroup("隐私与容量说明", isExpanded: $showsRecordingDetails) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(recordingDetailsText)
+                        Text("列表上限 100 条 / 2 MiB（单条及合并 64 KiB）；图片上限 10 张 / 32 MiB；置顶项优先保留。")
+                        Text("自动跳过敏感、临时与文件拖放内容，并在归档与批量 AI 分析前过滤疑似密钥与令牌。")
+                    }
+                    .font(InterfaceTypography.detail).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(InterfaceTypography.detail)
+            }
+            Spacer()
+            if let aiAssistant {
+                if isCategorizing {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Button("取消分类") {
+                            categorizeTask?.cancel()
+                            categorizeTask = nil
+                            isCategorizing = false
+                        }.buttonStyle(.bordered)
+                    }
+                } else {
+                    Button("AI 分类", systemImage: "sparkles") {
+                        runAICategorize(using: aiAssistant)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.entries.isEmpty)
+                    .help("对本机尚未分类的非敏感剪贴板记录进行批量 AI 分类（每次最多 30 条）")
+                }
+            }
+            Button(model.isEnabled ? "暂停记录" : "启用记录") {
+                if model.isEnabled { model.pause() } else { model.enable() }
+            }.buttonStyle(.bordered)
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 12)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label(model.isEnabled
-                          ? (model.archiveEnabled ? "正在记录 · 非敏感文字本地保留 7 天" : "正在记录 · 仅本次运行，退出清除")
-                          : (model.archiveEnabled ? "记录已暂停 · 已有 7 天本地归档保留" : "记录已暂停 · 本次内容退出清除"),
-                          systemImage: model.isEnabled ? "record.circle" : "pause.circle")
-                        .font(.callout.weight(.medium))
-                    DisclosureGroup("隐私与容量说明", isExpanded: $showsRecordingDetails) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(model.archiveEnabled
-                                 ? "已开启本地 7 天归档：非敏感文本保存在本机（最多 500 条 / 4 MiB，不随配置备份导出）；图片仍仅内存保留。"
-                                 : "仅在内存中保留新复制内容，退出即清除，不包含在备份中。可在「设置 → AI 助手」开启 7 天归档。")
-                            Text("列表上限 100 条 / 2 MiB（单条及合并 64 KiB）；图片上限 10 张 / 32 MiB；置顶项优先保留。")
-                            Text("自动跳过敏感、临时与文件拖放内容，并在归档与批量 AI 分析前过滤疑似密钥与令牌。")
-                        }
-                        .font(InterfaceTypography.detail).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .font(InterfaceTypography.detail)
-                }
-                Spacer()
-                if let aiAssistant {
-                    if isCategorizing {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
-                            Button("取消分类") {
-                                categorizeTask?.cancel()
-                                categorizeTask = nil
-                                isCategorizing = false
-                            }.buttonStyle(.bordered)
-                        }
-                    } else {
-                        Button("AI 分类", systemImage: "sparkles") {
-                            runAICategorize(using: aiAssistant)
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(model.entries.isEmpty)
-                        .help("对本机尚未分类的非敏感剪贴板记录进行批量 AI 分类（每次最多 30 条）")
-                    }
-                }
-                Button(model.isEnabled ? "暂停记录" : "启用记录") {
-                    if model.isEnabled { model.pause() } else { model.enable() }
-                }.buttonStyle(.bordered)
-            }.padding(.horizontal, 22).padding(.vertical, 12)
+            headerBar
             Divider()
             HStack(spacing: 0) {
                 sidebar

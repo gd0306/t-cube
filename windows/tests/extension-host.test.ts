@@ -105,7 +105,8 @@ test('community and official identities isolate appId, executableName, dataDir, 
     assert.match(commNsh, /!define TCUBE_PRODUCT_NAME "T-Cube Community"/);
     assert.match(commNsh, /!define TCUBE_DATA_DIR "T-Cube-Community"/);
     assert.match(commNsh, /!define TCUBE_LOGIN_ITEM "electron\.app\.T-Cube-Community"/);
-    assert.ok(commNsh.includes('!include "${BUILD_RESOURCES_DIR}/installer.nsh"'));
+    assert.ok(commNsh.includes('!include "${BUILD_RESOURCES_DIR}\\installer.nsh"'));
+    assert.ok(!commNsh.includes('/installer.nsh'));
 
     // Cross-channel artifact tamper & all 4 single-file entry mix cases MUST fail beforePack & post-mapping verification
     const {

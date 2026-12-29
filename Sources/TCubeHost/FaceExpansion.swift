@@ -63,7 +63,9 @@ final class FaceExpansionController {
             glass.style = .clear
             glass.tintColor = themeStyle?.glassTintColor
             glass.cornerRadius = 24
+            #if compiler(>=6.4)
             if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
+            #endif
             glass.contentView = hosting
             panel.contentView = glass
         } else {

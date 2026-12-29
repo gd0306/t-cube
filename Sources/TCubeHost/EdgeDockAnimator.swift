@@ -67,21 +67,29 @@ final class EdgeDockAnimator {
         // tangents avoid both pauses at keyframes and negative/overshooting sizes.
         func samples(_ values: [CGFloat]) -> [CGFloat] {
             let times: [CGFloat] = [0, 0.22, 0.52, 0.80, 1]
-            let slopes = (0..<4).map { (values[$0 + 1] - values[$0]) / (times[$0 + 1] - times[$0]) }
+            let slopes: [CGFloat] = (0..<4).map { (i: Int) -> CGFloat in
+                let dv: CGFloat = values[i + 1] - values[i]
+                let dt: CGFloat = times[i + 1] - times[i]
+                return dv / dt
+            }
             var tangents = [CGFloat](repeating: 0, count: 5)
             for index in 1..<4 where slopes[index - 1] * slopes[index] > 0 {
-                tangents[index] = 2 / (1 / slopes[index - 1] + 1 / slopes[index])
+                let invPrev: CGFloat = 1 / slopes[index - 1]
+                let invCurr: CGFloat = 1 / slopes[index]
+                tangents[index] = 2 / (invPrev + invCurr)
             }
-            return (0...60).map { index in
-                let time = CGFloat(index) / 60
-                let segment = min(3, times.dropFirst().prefix(while: { $0 < time }).count)
-                let length = times[segment + 1] - times[segment]
-                let t = (time - times[segment]) / length
-                let t2 = t * t, t3 = t2 * t
-                return (2 * t3 - 3 * t2 + 1) * values[segment]
-                    + (t3 - 2 * t2 + t) * length * tangents[segment]
-                    + (-2 * t3 + 3 * t2) * values[segment + 1]
-                    + (t3 - t2) * length * tangents[segment + 1]
+            return (0...60).map { (index: Int) -> CGFloat in
+                let time: CGFloat = CGFloat(index) / 60
+                let segment: Int = min(3, times.dropFirst().prefix(while: { $0 < time }).count)
+                let length: CGFloat = times[segment + 1] - times[segment]
+                let t: CGFloat = (time - times[segment]) / length
+                let t2: CGFloat = t * t
+                let t3: CGFloat = t2 * t
+                let h00: CGFloat = (2 * t3 - 3 * t2 + 1) * values[segment]
+                let h10: CGFloat = (t3 - 2 * t2 + t) * length * tangents[segment]
+                let h01: CGFloat = (-2 * t3 + 3 * t2) * values[segment + 1]
+                let h11: CGFloat = (t3 - t2) * length * tangents[segment + 1]
+                return h00 + h10 + h01 + h11
             }
         }
         func keyframes(_ key: String, _ values: [Any]) -> CAKeyframeAnimation {
