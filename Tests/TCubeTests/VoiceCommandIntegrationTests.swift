@@ -256,7 +256,10 @@ struct VoiceCommandIntegrationTests {
         let up = try #require(NSEvent.mouseEvent(with: .leftMouseUp, location: center, modifierFlags: [], timestamp: 0.2, windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0))
 
         view.mouseDown(with: down)
-        try await Task.sleep(for: .milliseconds(160))
+        for _ in 0..<150 {
+            if started == 1 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(started == 1)
         #expect(ended == 0)
 

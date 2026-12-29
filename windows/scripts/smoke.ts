@@ -251,8 +251,10 @@ try {
         const leftBefore = await bounds();
         const leftPose = await pose();
         input.button(0, true);
+        await new Promise(resolve => setTimeout(resolve, 60));
+        await move(leftBefore.x + leftBefore.width / 2 + 15, leftBefore.y + leftBefore.height / 2 + 8);
         await until(snapshot, value => value.state.interactionActive, 'Left move did not begin');
-        await move(leftBefore.x + leftBefore.width / 2 + 120, leftBefore.y + leftBefore.height / 2 + 60);
+        await move(leftBefore.x + leftBefore.width / 2 + 140, leftBefore.y + leftBefore.height / 2 + 70);
         await until(bounds, frame => frame.x > leftBefore.x + 100 && frame.y > leftBefore.y + 40, 'Left drag did not move the window');
         assert.ok(!changed(await pose(), leftPose), 'Left move must not rotate');
         input.button(0, false);
