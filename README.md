@@ -36,7 +36,7 @@ Published releases provide ready-to-run installation packages:
 | **Windows** | `0.32.1` | [T-Cube-0.32.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.32.1/T-Cube-0.32.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime · No Authenticode signature |
 
 > [!NOTE]
-> - Official and Community are both at `0.32.1`. The table lists Official installers. T-Cube Community uses its own data directory and does not include private extensions or Official updates.
+> - Community source is at `0.33.0`. The table lists published Official installers. T-Cube Community uses its own data directory and does not include private extensions or Official updates.
 > - **Back up your collection before upgrading.** Keep the original `collectibles.json`. You can view and equip local themes while ownership is under review. Draws resume after the server confirms your inventory and balance. Offline changes made in a legacy client after migration do not carry over.
 > - **Installer verification**. The macOS app is ad-hoc signed and has no Apple notarization. The Windows EXE has no Authenticode signature. In-app updates verify the Ed25519-signed manifest, installer size and SHA-256.
 > - When you launch Analyze Log or Incident Brief from a cube slot, review the text and remove secrets before sending it to your model.
@@ -219,7 +219,7 @@ open "/Applications/T-Cube Community.app"
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/community/T-Cube-Community-0.32.1-macos-arm64.dmg
+open build/community/T-Cube-Community-0.33.0-macos-arm64.dmg
 ```
 
 ### Windows (Electron + Three.js)

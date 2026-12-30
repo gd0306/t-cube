@@ -36,7 +36,7 @@
 | **Windows** | `0.32.1` | [T-Cube-0.32.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.32.1/T-Cube-0.32.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 · EXE 未做 Authenticode 签名 |
 
 > [!NOTE]
-> - 官方版与开源基础版均为 `0.32.1`。上表提供官方版。T-Cube Community 使用单独的配置目录，不加载私有扩展，也不接收官方版自动更新。
+> - 开源基础版当前源码版本为 `0.33.0`。上表提供已发布的官方版安装包。T-Cube Community 使用单独的配置目录，不加载私有扩展，也不接收官方版自动更新。
 > - **升级前请备份收藏**。请保留原设备的 `collectibles.json`。核验期间可以查看并佩戴本机旧收藏，服务端确认权益和余券后可继续祈愿。迁移完成后，旧客户端的离线变动不会合并。
 > - **安装包校验**。macOS 采用本地 ad-hoc 签名，未经 Apple 公证。Windows EXE 未做 Authenticode 签名。应用内更新会验证 Ed25519 签名清单及安装包大小和 SHA-256。
 > - 从立方体打开「分析日志」或「故障通报」时，请先核对原文，删去密钥等敏感信息，再发送给所选模型。
@@ -219,7 +219,7 @@ open "/Applications/T-Cube Community.app"
 
 # （可选）打包拖拽式 DMG 安装镜像
 bash scripts/build-dmg.sh
-open build/community/T-Cube-Community-0.32.1-macos-arm64.dmg
+open build/community/T-Cube-Community-0.33.0-macos-arm64.dmg
 ```
 
 ### Windows（Electron + Three.js）
