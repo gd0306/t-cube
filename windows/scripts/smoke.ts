@@ -563,8 +563,9 @@ try {
     await move(enlarged.x + enlarged.width / 2, enlarged.y + enlarged.height / 2);
     if (process.platform === 'win32') {
         await writeFile(path.join(output, 'input-before-expansion.json'), JSON.stringify(await inputDiagnostics(app, widget), null, 2));
+        // Keep press-to-release well under the 420ms voice-hold threshold even under slow CI CDP latency.
         input.button(0, true);
-        await until(snapshot, value => value.state.interactionActive, 'Expansion click not received');
+        await new Promise(resolve => setTimeout(resolve, 45));
         input.button(0, false);
     } else await widget.mouse.click(enlarged.width / 2, enlarged.height / 2);
     const expanded = await until(async () => app!.windows(), pages => pages.some(page => page.url().endsWith('/expanded.html')), 'Expansion missing').then(pages => pages.find(page => page.url().endsWith('/expanded.html'))!);
@@ -586,7 +587,7 @@ try {
         const hovered = await bounds();
         if (process.platform === 'win32') {
             input.button(0, true);
-            await until(snapshot, value => value.state.interactionActive, 'Website expansion click missing');
+            await sleep(45);
             input.button(0, false);
         } else await widget.mouse.click(hovered.width / 2, hovered.height / 2);
         return until(async () => app!.windows(), pages => pages.some(page => page.url().endsWith('/expanded.html')),
