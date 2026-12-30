@@ -1,7 +1,7 @@
 import CubeCore
 import Foundation
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 @Suite(.serialized)
 struct ReleaseNoticeClientTests {

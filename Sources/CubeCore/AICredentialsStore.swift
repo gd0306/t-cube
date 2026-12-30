@@ -27,9 +27,7 @@ public struct AICredentialsStore: Sendable {
     }
 
     public static var defaultURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("T-Cube", isDirectory: true)
-            .appendingPathComponent("ai-credentials.json")
+        AppDistribution.current.dataFile("ai-credentials.json")
     }
 
     public func validateReadable() throws {

@@ -2,7 +2,7 @@ import AppKit
 import CubeCore
 import SwiftUI
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 @MainActor
 struct ReleaseReminderPreviewTests {

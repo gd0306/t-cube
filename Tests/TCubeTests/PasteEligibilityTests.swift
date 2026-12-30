@@ -1,5 +1,5 @@
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 struct PasteEligibilityTests {
     @Test func onlyPastesBackIntoTheOriginalExternalField() {

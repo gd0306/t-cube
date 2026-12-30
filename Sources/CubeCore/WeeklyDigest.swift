@@ -150,9 +150,7 @@ public struct WeeklyDigestStore: Sendable {
     }
 
     public static var defaultURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("T-Cube", isDirectory: true)
-            .appendingPathComponent("weekly-digests.json")
+        AppDistribution.current.dataFile("weekly-digests.json")
     }
 
     public func load() throws -> [WeeklyDigestRecord] {

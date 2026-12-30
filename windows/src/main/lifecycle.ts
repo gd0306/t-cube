@@ -5,9 +5,11 @@ import type { LifecycleBridge, LifecycleState } from '../shared/maintenance';
 import { atomicWrite } from '../core/configuration-archive';
 import { ReleaseReminderController, ReminderStore, fetchLatestRelease } from './release-reminder';
 import { SignedInAppUpdaterController } from './in-app-updater';
+import { resolveAppIdentity } from '../shared/extension-host';
 
 export const RELEASE_URL = 'https://github.com/gd0306/t-cube/releases';
-export function updatePolicy(platform: string, packaged: boolean, publishers: string[]): { enabled: boolean; status: string } {
+export function updatePolicy(platform: string, packaged: boolean, publishers: string[], officialUpdatesEnabled = true): { enabled: boolean; status: string } {
+    if (!officialUpdatesEnabled) return { enabled: false, status: '开源基础版已默认关闭官方更新源。' };
     if (platform !== 'win32') return { enabled: false, status: '当前为非 Windows 预览，登录启动和自动更新不可用。' };
     if (!packaged) return { enabled: false, status: '开发预览不检查更新。请从发布页面安装正式版。' };
     if (!publishers.length || publishers.some(name => !name.trim())) return { enabled: false, status: '当前版本未配置受信任的签名发布者，自动更新已停用。请从发布页面手动下载。' };
@@ -32,6 +34,7 @@ interface Updater {
 }
 export interface LifecycleOptions {
     platform: string; packaged: boolean; version: string; publishers: string[];
+    officialUpdatesEnabled?: boolean;
     getLogin(): boolean; setLogin(enabled: boolean): void | Promise<void>; getLoginStatus?(): string;
     readAutomaticUpdates(): Promise<boolean>; writeAutomaticUpdates(enabled: boolean): Promise<void>;
     updater(): Promise<Updater> | Updater;
@@ -47,7 +50,7 @@ export class LifecycleController implements LifecycleBridge {
     private status: string;
     private timer: ReturnType<typeof setTimeout> | null = null;
     private readonly policy: ReturnType<typeof updatePolicy>;
-    constructor(private readonly options: LifecycleOptions) { this.policy = updatePolicy(options.platform, options.packaged, options.publishers); this.status = this.policy.status; }
+    constructor(private readonly options: LifecycleOptions) { this.policy = updatePolicy(options.platform, options.packaged, options.publishers, options.officialUpdatesEnabled ?? true); this.status = this.policy.status; }
     private async load() { if (!this.loaded) { this.automatic = await this.options.readAutomaticUpdates(); this.loaded = true; } }
     async getLifecycleState(): Promise<LifecycleState> {
         await this.load();
@@ -120,11 +123,30 @@ export async function createLifecycleService(loginAdapter?: LoginItemAdapter): P
                 blocked: (state.openAtLogin && !state.executableWillLaunchAtLogin) || state.launchItems.some(item => item.path.toLowerCase() === process.execPath.toLowerCase() && !item.enabled) };
         },
         set: enabled => app.setLoginItemSettings({
-            name: 'electron.app.T-Cube', openAtLogin: enabled, enabled, path: process.execPath,
+            name: resolveAppIdentity().loginItemName, openAtLogin: enabled, enabled, path: process.execPath,
         }),
     };
     const login = new LoginStartupController(loginAdapter, loginStore);
     if (process.platform === 'win32' && app.isPackaged) await login.start();
+    const identity = resolveAppIdentity();
+    if (!identity.officialUpdatesEnabled) {
+        return new LifecycleController({
+            platform: process.platform,
+            packaged: app.isPackaged,
+            version: app.getVersion(),
+            publishers: [],
+            officialUpdatesEnabled: false,
+            getLogin: () => login.enabled,
+            setLogin: enabled => login.setEnabled(enabled),
+            getLoginStatus: () => login.status,
+            readAutomaticUpdates: async () => false,
+            writeAutomaticUpdates: async () => undefined,
+            updater: () => { throw new Error('Official updates are disabled in community builds.'); },
+            confirmDownload: async () => false,
+            confirmInstall: async () => false,
+            openReleasePage: () => shell.openExternal(RELEASE_URL),
+        });
+    }
     let publisher = '';
     try { const metadata = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8')); if (typeof metadata.tcubeUpdatePublisher === 'string') publisher = metadata.tcubeUpdatePublisher.trim(); } catch { /* Absence safely disables signed installation. */ }
     if (!publisher) {

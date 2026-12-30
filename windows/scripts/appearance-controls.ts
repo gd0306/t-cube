@@ -24,6 +24,9 @@ export async function verifyAppearanceControls(settings: Page): Promise<void> {
         }, { key, expected });
         assert.equal(await control.inputValue(), expected);
         await control.blur();
+        await settings.evaluate(() => new Promise<void>(resolve => {
+            setTimeout(() => requestAnimationFrame(() => resolve()), 0);
+        }));
         await original.dispose();
     }
 }

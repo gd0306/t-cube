@@ -2,7 +2,7 @@ import AppKit
 import CubeCore
 import Testing
 import simd
-@testable import TCube
+@testable import TCubeHost
 
 @MainActor
 @Suite(.serialized)

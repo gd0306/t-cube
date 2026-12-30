@@ -1,7 +1,7 @@
 import AppKit
 import CubeCore
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 private func faviconPNG() -> Data {
     let context = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 64,

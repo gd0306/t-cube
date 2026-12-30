@@ -11,17 +11,20 @@ import { observeControlInterference } from '../native/control-input';
 import { release } from 'node:os';
 import {OfficeServices,type OfficeOptions} from './office-services';
 import {DisplayPositionStore} from './display-position-store';
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, screen, shell, Tray } from 'electron';
 import type { BrowserWindowConstructorOptions } from 'electron';
 import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { ConfigurationStore } from '../core/store';
+import {
+    ExtensionHostRegistry,
+    resolveAppIdentity,
+    resolveUserDataDirectory,
+    type AppIdentity,
+} from '../shared/extension-host';
 import { applyWindowRoundedCorners, readInputState, readReducedMotion } from '../native/win32';
 import type { Face, Placement, Rect, SummonShortcutStatus } from '../shared/contracts';
 import { LauncherHost } from './application';
-import { CollectibleStore, WindowsRegistryEntitlementLedger } from './collectible-store';
-import { HttpDeviceGrantClient } from './device-grant-client';
-import { resolveWindowsDeviceId } from './device-identity';
 import { IconCache } from './icons';
 import { CHANNELS, registerIPC } from './ipc';
 import type { WindowRole } from './ipc';
@@ -34,8 +37,13 @@ const EXPANDED_IDLE_DISPOSE_MS = 45_000;
 const EDGE_IDLE_DISPOSE_MS = 45_000;
 const SETTINGS_IDLE_DISPOSE_MS = 120_000;
 
-export function userDataDirectory(platform: string, appData: string, override = process.env.TCUBE_USER_DATA_DIR): string {
-    return override ? path.resolve(override) : path.join(appData, platform === 'darwin' ? 'T-Cube-Windows-Preview' : 'T-Cube');
+export function userDataDirectory(
+    platform: string,
+    appData: string,
+    override = process.env.TCUBE_USER_DATA_DIR,
+    identity: Readonly<AppIdentity> = resolveAppIdentity(),
+): string {
+    return override ? path.resolve(override) : path.join(appData, resolveUserDataDirectory(platform, '', undefined, identity).replace(/^[\\/]+/, ''));
 }
 
 /** Owns desktop resources; LauncherHost owns all configuration and gesture decisions. */
@@ -66,7 +74,7 @@ export class DesktopApplication {
     private readonly controlHold=new ControlHoldGesture();
     private controlInput:ReturnType<typeof observeControlInterference>|undefined;
     private readonly resetControlHold=()=>{this.controlInput?.baseline();this.controlHold.reset();};
-    private readonly handleSystemSuspend=()=>{this.resetControlHold();this.office?.handleSystemSuspend();};
+    private readonly handleSystemSuspend=()=>{this.resetControlHold();this.extensionRegistry.pauseAll();this.office?.handleSystemSuspend();};
     private readonly handleSystemResume=()=>{this.resetControlHold();this.scheduleDisplayInputRefresh();this.office?.handleSystemResume();};
     private office: OfficeServices | null = null;
     private whenLauncherOperationsIdle: () => Promise<void> = async () => {};
@@ -90,7 +98,12 @@ export class DesktopApplication {
     private expandedIdleTimer: NodeJS.Timeout | null = null;
     private edgeIdleTimer: NodeJS.Timeout | null = null;
     private releaseGuideTimer: NodeJS.Timeout | null = null;
-    constructor(readonly directory = __dirname, private readonly officeOptions: Pick<OfficeOptions,'historyReader'> = {}) {}
+    private lastIdlePowerSaving: boolean | undefined;
+    constructor(
+        readonly directory = __dirname,
+        private readonly officeOptions: Pick<OfficeOptions,'historyReader'> = {},
+        private readonly extensionRegistry: ExtensionHostRegistry = new ExtensionHostRegistry(resolveAppIdentity()),
+    ) {}
     async start(): Promise<void> {
         const file = path.join(app.getPath('userData'), 'configuration.json');
         const firstLaunch = await access(file).then(() => false, error => {
@@ -111,10 +124,6 @@ export class DesktopApplication {
             transparent: true, backgroundColor: '#00000000', resizable: false, hasShadow: false,
             focusable: process.platform !== 'win32', skipTaskbar: true, alwaysOnTop: true, thickFrame: false });
         this.widgetFrame = this.widget.getBounds();
-        const collectiblesStore = new CollectibleStore(
-            path.join(app.getPath('userData'), 'collectibles.json'),
-            { ledger: new WindowsRegistryEntitlementLedger() },
-        );
         this.host = new LauncherHost(store, {
             platform: process.platform, cursor: () => screen.getCursorScreenPoint(), input: readInputState,
             screens: () => screen.getAllDisplays().map(display => display.workArea),
@@ -123,16 +132,6 @@ export class DesktopApplication {
                 return screen.getAllDisplays().sort((a,b) => Number(b.id === primary)-Number(a.id === primary)).map(display => ({id:String(display.id),workArea:display.workArea}));
             },
             displayPositions: new DisplayPositionStore(path.join(app.getPath('userData'),'display-positions.json')),
-            collectibles: collectiblesStore,
-            deviceIdProvider: () => resolveWindowsDeviceId(),
-            deviceGrantClient: new HttpDeviceGrantClient(),
-            appVersion: app.getVersion(),
-            collectiblesChanged: snapshot => {
-                this.broadcast(CHANNELS.collectibles, snapshot);
-                this.updateTray();
-            },
-            revealCollectiblesFile: filePath => { shell.showItemInFolder(filePath); },
-            copyText: text => { clipboard.writeText(text); },
             setFrame: frame => {
                 this.widgetFrame = this.roundFrame(frame);
                 this.widget.setBounds(this.widgetFrame, false);
@@ -143,6 +142,7 @@ export class DesktopApplication {
                     showInactiveWithInputRefresh(this.widget, () => this.widgetFrame,
                         () => !this.quitting && !this.host.presentationState.interactionActive);
                 } else this.widget.show();
+                this.extensionRegistry.broadcastVisibilityChanged(visible);
                 this.updateTray();
             },
             summonShortcutStatus: () => this.summonShortcutStatus(),
@@ -175,6 +175,11 @@ export class DesktopApplication {
                 if (this.widget && !this.widget.isDestroyed()) {
                     this.widget.webContents.setBackgroundThrottling(state.idlePowerSaving === true);
                 }
+                const nextPowerSaving = state.idlePowerSaving === true;
+                if (this.lastIdlePowerSaving !== nextPowerSaving) {
+                    this.lastIdlePowerSaving = nextPowerSaving;
+                    this.extensionRegistry.broadcastPowerSavingChanged(nextPowerSaving);
+                }
                 this.broadcast(CHANNELS.state, { ...state, summonShortcut: this.summonShortcutStatus() });
             },
             iconsChanged: icons => this.broadcast(CHANNELS.icons, icons), error: message => this.broadcastError(message),
@@ -192,10 +197,6 @@ export class DesktopApplication {
         await this.host.initializeDisplayPositions().catch(error => {
             void dialog.showMessageBox({type:'warning',message:'显示器位置记忆暂不可用，原文件已保留。',detail:String(error),buttons:['继续']});
         });
-        await this.host.initializeCollectibles().catch(error => {
-            this.host.reportError(error);
-        });
-        void this.host.syncCollectibleGrants().catch(() => undefined);
         this.office = new OfficeServices({...this.officeOptions,host:this.host,directory:app.getPath('userData'),rendererPath:this.html('library'),
             whenLauncherOperationsIdle:()=>this.whenLauncherOperationsIdle(),historyChanged:()=>this.updateTray(),
             openAISettings:()=>this.showSettings('ai'),
@@ -280,7 +281,8 @@ export class DesktopApplication {
         this.widget.once('closed',()=>{this.controlInput?.dispose();this.controlInput=undefined;});
         this.applicationCatalog = createApplicationCatalog(this.directory, app.getPath('userData'));
         this.whenLauncherOperationsIdle = registerIPC(ipcMain, this.host, sender => this.roles.get(sender.id) ?? null,
-            this.applicationCatalog,()=>this.office?.isRestoring??false);
+            this.applicationCatalog,()=>this.office?.isRestoring??false, this.extensionRegistry);
+        this.extensionRegistry.broadcastLaunch();
         this.widget.setAlwaysOnTop(true, 'floating');
         await this.widget.loadFile(this.html('widget'));
         this.widget.show();
@@ -393,16 +395,9 @@ export class DesktopApplication {
         const snapshot = this.host.snapshot;
         window.webContents.send(CHANNELS.state, { ...snapshot.state, summonShortcut: this.summonShortcutStatus() });
         window.webContents.send(CHANNELS.icons, snapshot.icons);
-        if (role === 'settings') {
-            if (this.office) {
-                window.webContents.send(FEATURE_CHANNELS.aiStateChanged, this.office.ai.getState());
-                window.webContents.send(FEATURE_CHANNELS.clipboardSyncStateChanged, this.office.clipboardSync.getState());
-            }
-            void this.host.getCollectibles().then(collectibles => {
-                if (!window.isDestroyed() && window.isVisible()) {
-                    window.webContents.send(CHANNELS.collectibles, collectibles);
-                }
-            }).catch(() => {});
+        if (role === 'settings' && this.office) {
+            window.webContents.send(FEATURE_CHANNELS.aiStateChanged, this.office.ai.getState());
+            window.webContents.send(FEATURE_CHANNELS.clipboardSyncStateChanged, this.office.clipboardSync.getState());
         }
     }
     private createWindow(role: WindowRole, options: BrowserWindowConstructorOptions): BrowserWindow {
@@ -787,5 +782,5 @@ export class DesktopApplication {
             { label: '退出 T-Cube', click: () => app.quit() },
         ]));
     }
-    dispose(): void { this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer); this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer); this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer); this.releaseGuideTimer = this.clearTimer(this.releaseGuideTimer); this.applicationCatalog?.releaseCache(); if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.handleSystemSuspend); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); this.host?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
+    dispose(): void { this.extensionRegistry.disposeAll(); this.settingsIdleTimer = this.clearTimer(this.settingsIdleTimer); this.expandedIdleTimer = this.clearTimer(this.expandedIdleTimer); this.edgeIdleTimer = this.clearTimer(this.edgeIdleTimer); this.releaseGuideTimer = this.clearTimer(this.releaseGuideTimer); this.applicationCatalog?.releaseCache(); if (this.registeredSummonShortcut) { globalShortcut.unregister(this.registeredSummonShortcut); this.registeredSummonShortcut = null; } if (this.displayInputRefreshTimer) { clearTimeout(this.displayInputRefreshTimer); this.displayInputRefreshTimer = null; } this.displayInputUnsubscribe?.(); this.displayInputUnsubscribe = null; powerMonitor.removeListener('suspend', this.handleSystemSuspend); powerMonitor.removeListener('resume', this.handleSystemResume); this.controlInput?.dispose(); this.controlInput = undefined; this.displayInput?.dispose(); this.displayInput = null; this.displayInputService = null; this.presentation.reset(); this.edgeWindow?.destroy(); this.edgeWindow = null; this.office?.dispose(); this.host?.dispose(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.tray?.destroy(); this.tray = null; }
 }

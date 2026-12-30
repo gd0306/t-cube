@@ -3,7 +3,7 @@ import CubeCore
 import ImageIO
 import Testing
 import simd
-@testable import TCube
+@testable import TCubeHost
 
 @MainActor
 struct IconEdgeRenderingTests {

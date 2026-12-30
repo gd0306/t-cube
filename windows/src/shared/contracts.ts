@@ -1,32 +1,11 @@
 import type { AIWorkFaceID } from './shortcut-targets';
 import type { ClipboardHistoryBridge } from './clipboard-history';
 import type { ClipboardSyncBridge } from './clipboard-sync';
-import type { CollectibleBridge, CollectiblePresentation } from './collectibles';
 import type { ProductivityBridge } from './productivity';
 import type { MaintenanceBridge, LifecycleBridge } from './maintenance';
 import type { AIAssistantBridge } from './ai-assistant';
 import type { VoiceBridge } from './voice';
 import type { ReleaseGuideBridge } from './release-guide';
-export type {
-    CollectibleBatchDrawResult,
-    CollectibleBridge,
-    CollectibleDrawRecord,
-    CollectibleDrawResult,
-    CollectibleOwnership,
-    CollectiblePresentation,
-    CollectibleRarity,
-    CollectibleSnapshot,
-    CollectibleState,
-    CollectibleStats,
-    CollectibleThemeId,
-    CollectibleThemeSpec,
-    StarterGrantRecord,
-} from './collectibles';
-export type {
-    DeviceIdentityPlatform,
-    RemoteCollectibleGrant,
-    RemoteGrantSyncResult,
-} from './device-identity';
 export const FACES = ['front', 'right', 'back', 'left', 'top', 'bottom'] as const;
 export type Face = typeof FACES[number];
 export type Placement = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight' | 'center';
@@ -55,6 +34,8 @@ export interface Configuration {
     summonShortcutEnabled?: boolean;
     summonNearPointer?: boolean;
     controlHoldDuration?: number;
+    /** Lossless passthrough for extension toggle; community builds never treat this as an entitlement. */
+    mascotEnabled?: boolean;
     scale: number;
     windowPosition: Point | null;
 }
@@ -64,7 +45,6 @@ export interface ViewState {
     configuration: Configuration;
     displayedAppearance: Appearance;
     activeTheme: ThemeId | null;
-    collectible?: CollectiblePresentation;
     hovered: boolean;
     /** Native cursor normalized to [0, 1], from the displayed frame's top-left; active slime contact only. */
     pointer: Point | null;
@@ -84,7 +64,7 @@ export interface Hit { face: Face; slot: number | null }
 export interface TargetRequest { face: Face; slot: number; kind: 'application' | 'folder' | 'file' }
 export type URLTargetRequest = { face: Face; slot: number } & ({ kind: 'website'; name: string; url: string } | { kind: 'systemSettings'; settingsId: string } | { kind: 'action'; actionId: string; name?: string });
 export interface InstalledApplication { id: string; name: string; detail: string }
-export interface DesktopBridge extends ProductivityBridge, MaintenanceBridge, LifecycleBridge, ClipboardHistoryBridge, AIAssistantBridge, ClipboardSyncBridge, CollectibleBridge, VoiceBridge, ReleaseGuideBridge {
+export interface DesktopBridge extends ProductivityBridge, MaintenanceBridge, LifecycleBridge, ClipboardHistoryBridge, AIAssistantBridge, ClipboardSyncBridge, VoiceBridge, ReleaseGuideBridge {
     getPerformanceSettings(): Promise<{idlePowerSaving:boolean}>;
     setPerformanceSettings(idlePowerSaving:boolean): Promise<void>;
     getSnapshot(): Promise<Snapshot>;
@@ -113,6 +93,8 @@ export interface DesktopBridge extends ProductivityBridge, MaintenanceBridge, Li
     showSettings(): Promise<void>;
     quit(): Promise<void>;
     closeExpanded(): Promise<void>;
+    getExtensionSections?(): Promise<Array<{ id: string; title: string; rendererModule?: string }>>;
+    invokeExtension?(channel: string, payload?: unknown): Promise<unknown>;
     getDroppedPaths(files: File[]): string[];
 }
 declare global { interface Window { tcube: DesktopBridge } }

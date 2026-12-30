@@ -1,10 +1,10 @@
 import { AI_WORK_FACES, BUILT_IN_ACTIONS, matchAIActionTarget, SYSTEM_SETTINGS, websiteURL } from '../shared/shortcut-targets';
-import { isCollectibleThemeId } from '../core/collectible-catalog';
 import { normalizeConfiguration } from '../core/configuration';
 import { FACES } from '../shared/contracts';
-import type { CollectibleThemeId, Configuration, Face, Hit, Placement, TargetRequest } from '../shared/contracts';
+import type { Configuration, Face, Hit, Placement, TargetRequest } from '../shared/contracts';
 import type { LauncherHost } from './application';
 import type { InstalledApplications } from './applications';
+import { type ExtensionHostRegistry } from '../shared/extension-host';
 
 export const CHANNELS = {
     getSnapshot: 'tcube:snapshot', state: 'tcube:state', icons: 'tcube:icons', error: 'tcube:error',
@@ -15,18 +15,7 @@ export const CHANNELS = {
     launch: 'tcube:launch', launchFace: 'tcube:launch-face', place: 'tcube:place', showSettings: 'tcube:settings',
     quit: 'tcube:quit', closeExpanded: 'tcube:close-expanded',
     listApplications: 'tcube:applications', applicationIcons: 'tcube:application-icons', addApplication: 'tcube:add-application',
-    collectibles: 'tcube:collectibles',
-    getCollectibles: 'tcube:collectibles-get',
-    drawCollectible: 'tcube:collectibles-draw',
-    drawCollectibleBatch: 'tcube:collectibles-draw-batch',
-    equipCollectible: 'tcube:collectibles-equip',
-    previewCollectible: 'tcube:collectibles-preview',
-    replayCollectibleAwakening: 'tcube:collectibles-replay',
-    reloadCollectibles: 'tcube:collectibles-reload',
-    revealCollectiblesFile: 'tcube:collectibles-reveal',
-    copyDeviceId: 'tcube:copy-device-id',
-    syncCollectibleGrants: 'tcube:collectibles-sync-grants',
-    markCollectibleGrantBadgeSeen: 'tcube:collectibles-mark-grant-seen'
+    getExtensionSections: 'tcube:extensions-sections'
 } as const;
 export type WindowRole = 'widget' | 'settings' | 'expanded' | 'library' | 'clipboard-quick' | 'cube-ai' | 'voice' | 'release-guide';
 interface Sender { id: number; mainFrame: unknown }
@@ -40,25 +29,25 @@ function text(value: unknown, max: number): string { return typeof value === 'st
 function target(value: unknown): { face: Face; slot: number } { const request = record(value); return { face: face(request.face), slot: slot(request.slot) }; }
 function hit(value: unknown): Hit | null { if (value === null) return null; const request = record(value); return { face: face(request.face), slot: request.slot === null ? null : slot(request.slot) }; }
 function button(value: unknown): 0 | 2 { return value === 0 || value === 2 ? value : invalid(); }
-function nullableCollectibleTheme(value: unknown): CollectibleThemeId | null {
-    if (value === null) return null;
-    return isCollectibleThemeId(value) ? value : invalid();
-}
-function noPayload(value: unknown): void {
-    if (value !== undefined) invalid();
-}
 
 /** Authorization runs before parsing and before touching any privileged host operation. */
-export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender: (sender: Sender) => WindowRole | null, applications?: InstalledApplications, isRestoring: () => boolean = () => false): () => Promise<void> {
+export function registerIPC(
+    ipc: IPCRegistrar,
+    host: LauncherHost,
+    roleForSender: (sender: Sender) => WindowRole | null,
+    applications?: InstalledApplications,
+    isRestoring: () => boolean = () => false,
+    extensionRegistry?: ExtensionHostRegistry,
+): () => Promise<void> {
     const pendingMutations = new Set<Promise<unknown>>();
     const untracked = new Set<string>([CHANNELS.getSnapshot, CHANNELS.listApplications, CHANNELS.applicationIcons,
         CHANNELS.launch, CHANNELS.launchFace, CHANNELS.showSettings, CHANNELS.quit, CHANNELS.closeExpanded,
-        CHANNELS.getCollectibles, CHANNELS.revealCollectiblesFile, CHANNELS.copyDeviceId]);
+        CHANNELS.getExtensionSections]);
     const handle = (name: string, roles: WindowRole[], operation: (value: unknown) => unknown) => {
         ipc.handle(name, async (event, value) => {
             const role = roleForSender(event.sender);
             if (!role || !roles.includes(role) || event.senderFrame !== event.sender.mainFrame) throw new Error('Not authorized');
-            if (isRestoring() && ![CHANNELS.getSnapshot, CHANNELS.getCollectibles, CHANNELS.showSettings, CHANNELS.quit, CHANNELS.closeExpanded].includes(name as any)) throw new Error('正在恢复备份，请稍候。');
+            if (isRestoring() && ![CHANNELS.getSnapshot, CHANNELS.showSettings, CHANNELS.quit, CHANNELS.closeExpanded].includes(name as any)) throw new Error('正在恢复备份，请稍候。');
             // Reserve before running the operation: pickers and validation can await before
             // reaching the host's persistence queue, and must finish before an import or quit.
             const pending = Promise.resolve().then(() => operation(value));
@@ -157,20 +146,18 @@ export function registerIPC(ipc: IPCRegistrar, host: LauncherHost, roleForSender
     handle(CHANNELS.showSettings, ['widget', 'settings', 'expanded'], () => host.showSettings());
     handle(CHANNELS.quit, ['settings'], () => host.quit());
     handle(CHANNELS.closeExpanded, ['widget', 'expanded'], () => host.closeExpanded());
-    handle(CHANNELS.getCollectibles, ['settings', 'widget'], value => { noPayload(value); return host.getCollectibles(); });
-    handle(CHANNELS.drawCollectible, ['settings'], value => { noPayload(value); return host.drawCollectible(); });
-    handle(CHANNELS.drawCollectibleBatch, ['settings'], value => {
-        if (value !== 1 && value !== 10) invalid();
-        return host.drawCollectibleBatch(value as number);
+    handle(CHANNELS.getExtensionSections, ['settings'], value => {
+        if (value !== undefined) invalid();
+        return extensionRegistry ? extensionRegistry.settingsSections() : [];
     });
-    handle(CHANNELS.equipCollectible, ['settings'], value => host.equipCollectible(nullableCollectibleTheme(value)));
-    handle(CHANNELS.previewCollectible, ['settings'], value => host.previewCollectible(nullableCollectibleTheme(value)));
-    handle(CHANNELS.replayCollectibleAwakening, ['settings'], value => { noPayload(value); return host.replayCollectibleAwakening(); });
-    handle(CHANNELS.reloadCollectibles, ['settings'], value => { noPayload(value); return host.reloadCollectibles(); });
-    handle(CHANNELS.revealCollectiblesFile, ['settings'], value => { noPayload(value); return host.revealCollectiblesFile(); });
-    handle(CHANNELS.copyDeviceId, ['settings'], value => { noPayload(value); return host.copyDeviceId(); });
-    handle(CHANNELS.syncCollectibleGrants, ['settings'], value => { noPayload(value); return host.syncCollectibleGrants(); });
-    handle(CHANNELS.markCollectibleGrantBadgeSeen, ['settings'], value => { noPayload(value); return host.markCollectibleGrantBadgeSeen(); });
+    if (extensionRegistry) {
+        for (const handler of extensionRegistry.ipcHandlers()) {
+            handle(handler.channel, [...handler.allowedRoles], value => {
+                const validated = handler.validate ? handler.validate(value) : value;
+                return handler.handle(validated);
+            });
+        }
+    }
     return async () => {
         while (pendingMutations.size) await Promise.allSettled([...pendingMutations]);
     };

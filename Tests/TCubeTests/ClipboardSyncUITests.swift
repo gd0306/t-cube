@@ -3,7 +3,7 @@ import CubeCore
 import Foundation
 import SwiftUI
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 private final class MockSyncUITransport: ClipboardSyncTransport, @unchecked Sendable {
     struct PushRecord: Equatable, Sendable {

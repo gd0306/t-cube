@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import CubeCore
 import DisplayBrightnessBridge
-@testable import TCube
+@testable import TCubeHost
 
 private func waitForSignal(_ semaphore: DispatchSemaphore) -> Bool { semaphore.wait(timeout: .now() + 2) == .success }
 private let inputTarget = DisplayBrightnessTarget(id: 2, uuid: "D458F247-EEA0-BB54-0857-D6964E3302DB", name: "Fixture", isBuiltIn: false)

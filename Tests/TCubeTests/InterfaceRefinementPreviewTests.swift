@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 import CubeCore
-@testable import TCube
+@testable import TCubeHost
 
 @MainActor
 struct InterfaceRefinementPreviewTests {

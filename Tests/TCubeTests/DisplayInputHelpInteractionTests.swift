@@ -1,7 +1,7 @@
 import AppKit
 import XCTest
 import CubeCore
-@testable import TCube
+@testable import TCubeHost
 
 private final class HelpInteractionHardware: DisplayInputHardware, @unchecked Sendable {
     private let lock = NSLock()

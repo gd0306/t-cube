@@ -3,7 +3,7 @@ import Combine
 import CubeCore
 import Foundation
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 private final class MockAIChatTransport: AIChatTransport, @unchecked Sendable {
     struct Call: Sendable {
