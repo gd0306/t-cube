@@ -1,6 +1,6 @@
 # T-Cube for Windows
 
-T-Cube Community source `0.32.0` targets Windows 10 22H2 / Windows 11, x64. See the [Official 0.31.2 installer verification record](../docs/verification/2026-12-24-0.31.2-release.md).
+T-Cube Community source `0.32.0` targets Windows 10 22H2 / Windows 11, x64. See the [Official 0.32.0 installer verification record](../docs/verification/2026-12-30-0.32.0-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
@@ -10,13 +10,15 @@ Under **AI 助手**, switch between **模型配置**, **隐私与自动化** and
 
 This release adds four AI work faces and a more compact content library. Use **导入与导出** to manage the library and the archive status button to review retention details. [Screenshots and checks](../docs/verification/2026-12-12-0.27.0-work-faces.md).
 
-Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-24-0.31.2-release.md).
+Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-30-0.32.0-release.md).
 
 ## Installer
 
-Download the published official [T-Cube 0.31.2 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.31.2/T-Cube-0.31.2-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.2). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Users on `0.30.1`–`0.31.1` can upgrade directly inside the app; users upgrading from `0.29.0` or `0.30.0` on Windows should install `0.31.2` once manually to switch to the zero-console direct NSIS updater (quit the previous version first). The installer is not Authenticode signed.
+Download the published official [T-Cube 0.32.0 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.32.0/T-Cube-0.32.0-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.32.0). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit T-Cube before installing. The EXE is **not Authenticode signed**. In-app updates verify the Ed25519-signed manifest, file size and SHA-256.
 
-**Published Official (`0.31.2`), In-Development Official & Community editions**: The published official `0.31.2` installer above uses `%APPDATA%\T-Cube`, settles collectible draws locally (sending derived device code, app version, and applied grant IDs when syncing rewards), and does not include Windows desktop mascots. Server-verified v2 online draws and Windows desktop mascots are part of the upcoming Official line (not yet shipped in `0.31.2`). Building from this public repository produces standalone **T-Cube Community** with its own installer, `%LOCALAPPDATA%\T-Cube-Community` / `%APPDATA%\T-Cube-Community` directories, no private extensions, zero entitlement/mascot requests, and official updates disabled by default. Upgrading within the same channel preserves existing configuration and local preferences; once a legacy official device is later locked to the online ledger, an online legacy client receives an upgrade prompt, whereas offline changes made in an un-upgraded legacy client are not merged back into the online ledger.
+**Official** stores configuration in `%APPDATA%\T-Cube`. Draws require a network connection. Keep the old `collectibles.json` for review if your collection needs reconciliation. Synced themes and cached mascots work offline. Use **设置 → 外观与主题 → 桌面玩偶陪伴 → 立即同步** to fetch assigned mascots. Click a mascot to interact, right-click for actions or select another one in settings.
+
+**Community** builds use `%APPDATA%\T-Cube-Community` and a separate installer. They do not load private extensions or contact collection and mascot services.
 
 ## Preview
 

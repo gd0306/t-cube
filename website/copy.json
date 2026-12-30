@@ -216,8 +216,8 @@
     "en": "How do I upgrade?"
   },
   "t54": {
-    "zh": "先正常退出旧版，再安装新版本，原配置与本地偏好会自动保留。官方安装包（T-Cube）与开源基础版（T-Cube Community）目录与更新通道相互独立，请在同一渠道升级。若旧版官方设备后续迁移并锁账至在线账本，联网旧端会收到升级提示；断网时的旧端本地变动不会再合并回在线账本。macOS 当前为 ad-hoc 签名、未做 Developer ID 公证；Windows 安装包未做 Authenticode 签名，系统可能显示安全提示。仅从可信发布渠道下载。",
-    "en": "Quit the previous version normally, install the new build and your configuration and local preferences are preserved. Official builds (T-Cube) and open-source T-Cube Community use separate directories and update channels; upgrade within the same channel. Once an older official device is migrated and locked to the upcoming online ledger, online legacy clients receive an upgrade prompt, while offline changes in an un-upgraded legacy client are not merged back into the online ledger. macOS builds are ad-hoc signed and not Developer ID notarized; Windows installers are not Authenticode signed, so system security prompts may appear. Download only from trusted release sources."
+    "zh": "先正常退出应用并备份配置与收藏，再安装新版。旧收藏如需核验，请保留原设备的 collectibles.json。迁移完成后，旧客户端的离线变动不会合并。",
+    "en": "Quit the app and back up your configuration and collection before installing. Keep the original collectibles.json for review. Offline changes in a legacy client after migration do not carry over."
   },
   "t55": {
     "zh": "跳到主要内容",
@@ -384,8 +384,8 @@
     "en": "Download for macOS"
   },
   "t125": {
-    "zh": "macOS 15+ · Apple Silicon · DMG",
-    "en": "macOS 15+ · Apple Silicon · DMG"
+    "zh": "macOS 15+ · Apple Silicon · 本地签名，未经公证",
+    "en": "macOS 15+ · Apple Silicon · Ad-hoc signed, no notarization"
   },
   "t127": {
     "zh": "独立安装包",
@@ -396,8 +396,8 @@
     "en": "Download for Windows"
   },
   "t129": {
-    "zh": "Windows 10 22H2 / 11 · x64 · EXE",
-    "en": "Windows 10 22H2 / 11 · x64 · EXE"
+    "zh": "Windows 10 22H2 / 11 · x64 · EXE 未签名",
+    "en": "Windows 10 22H2 / 11 · x64 · Unsigned EXE"
   },
   "t133": {
     "zh": "SHA-256 校验和",
@@ -432,8 +432,8 @@
     "en": "Transparent 3D launcher with shortcut icons following the cube’s curved faces"
   },
   "announcement": {
-    "zh": "✦ T-Cube v0.31.2 已发布 · macOS 原生 Metal 引擎与低能耗优化",
-    "en": "✦ T-Cube v0.31.2 is live · Native Metal Engine & Low-Power Optimization"
+    "zh": "✦ T-Cube v0.32.0 已发布 · 联网收藏与 Windows 桌面玩偶",
+    "en": "✦ T-Cube v0.32.0 is live · Online collections and Windows mascots"
   },
   "featuresBadge": {
     "zh": "核心特性",
@@ -748,20 +748,20 @@
     "en": "Select the text and copy it manually."
   },
   "collectionDraws": {
-    "zh": "当前已发布的官方版 v0.31.2 提供 R 到 SP 五档收藏主题图鉴与首次 3 次星穹祈愿（本机结算，不含 Windows 桌面玩偶），可随时佩戴已拥有主题或切回经典外观；v2 联网抽卡与 Windows 桌面玩偶属于开发中官方新版本能力。公开仓库源码构建的是独立的 T-Cube Community 开源基础版（使用 T-Cube-Community 目录，不含私有扩展，默认关闭官方更新）。",
-    "en": "The published Official v0.31.2 release includes five collectible theme tiers (R to SP) with three starter draws settled locally (without Windows desktop mascots); equip owned themes or return to the classic look anytime. Server-verified v2 online draws and Windows desktop mascots are in development for a future Official release. Building from the public repository produces standalone T-Cube Community (separate T-Cube-Community directory, no private extensions, official updates disabled)."
+    "zh": "官方版提供 19 款收藏主题，分为 R 到 SP 五档。联网抽卡，离线也能佩戴已同步的主题。Windows 用户还可切换已分配的桌面玩偶，轻点互动或右键选择动作。",
+    "en": "Official includes 19 collectible themes across five tiers from R to SP. Draw online and equip synced themes offline. On Windows, switch between assigned mascots, click to interact or right-click for actions."
   },
   "collectionSync": {
-    "zh": "已发布的官方版 v0.31.2 在同步收藏权益时仅发送派生设备标识码、应用版本与已应用的下发记录 ID，抽卡历史与剩余次数保存在本机；开发中官方新版本将迁至本机 Ed25519 设备凭据在线校验。开源基础版（T-Cube Community）不发起任何权益或玩偶请求。",
-    "en": "Published Official v0.31.2 sends only a derived device code, app version, and applied grant IDs when syncing rewards; draw history and remaining chances stay local. Upcoming Official builds will migrate to per-device Ed25519 online verification. Open-source T-Cube Community makes zero entitlement or mascot requests."
+    "zh": "官方版通过派生设备码和 Ed25519 签名请求同步收藏与玩偶，私钥留在本机。服务器记录抽卡历史和余券。开源基础版不发起这些请求。",
+    "en": "Official uses a derived device code and Ed25519-signed requests to sync collections and mascots. The private key stays on the device. The server records draws and balances. Community makes none of these requests."
   },
   "editionFaqQ": {
     "zh": "官网下载的「官方版」与 GitHub 源码构建的「开源基础版」有什么区别？",
     "en": "What is the difference between Official builds and open-source T-Cube Community?"
   },
   "editionFaqA": {
-    "zh": "官网当前提供的是已发布的官方版 v0.31.2 安装包，使用 T-Cube 数据目录，包含全部核心桌面启动器、剪贴板、语音、AI 功能、官方更新通道与本机结算的收藏主题图鉴（同步权益时发送派生设备码、应用版本与已应用下发 ID；v0.31.2 暂不含 Windows 桌面玩偶，v2 联网抽卡与玩偶属于开发中官方新版本）。从 GitHub 公开仓库编译得到的是独立的 T-Cube Community 开源基础版，使用独立的 T-Cube-Community 数据目录，不含私有扩展、不连接权益服务且关闭官方更新，两者可并存不冲突。",
-    "en": "This site currently distributes the published Official v0.31.2 installers using the T-Cube data directory, with all core launcher, clipboard, voice, and AI features, official updates, and locally settled collectible themes (reward sync sends a derived device code, app version, and applied grant IDs; v0.31.2 does not include Windows desktop mascots, which along with v2 online draws are part of the upcoming Official line). Compiling the public GitHub repository builds standalone T-Cube Community with its own T-Cube-Community data folder, no private extensions, zero entitlement requests, and official updates disabled, so both editions coexist cleanly."
+    "zh": "官网提供官方版 v0.32.0，含联网收藏、Windows 桌面玩偶和应用内更新。公开源码构建的 T-Cube Community 使用独立目录，不含私有扩展。请在同一渠道内升级。",
+    "en": "This site offers Official v0.32.0 with online collections, Windows mascots and in-app updates. T-Cube Community builds from public source use separate storage and omit private extensions. Upgrade within your channel."
   },
   "navVoice": {
     "zh": "语音模式",
