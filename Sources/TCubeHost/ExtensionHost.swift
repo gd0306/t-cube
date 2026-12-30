@@ -26,10 +26,61 @@ public protocol TCubeHostExtension: AnyObject {
 }
 
 @MainActor
+struct DesktopHostBridge {
+    var restingFrame: () -> NSRect
+    var displayFrame: () -> NSRect
+    var cubeScale: () -> Double
+    var isHovered: () -> Bool
+    var isInteracting: () -> Bool
+    var isIdlePowerSaving: () -> Bool
+    var isReducedMotion: () -> Bool
+    var presentation: () -> DesktopAutoHideState.Presentation
+    var edgeHandle: () -> (frame: CGRect, edge: DesktopAutoHideGeometry.Edge)?
+    var setCubeVisualOffset: (NSPoint) -> Void
+    var moveCubeRestingOrigin: (NSPoint, Bool) -> Void
+    var revealFromEdge: () -> Void
+    var openAppearanceSettings: () -> Void
+    var triggerCubeHoverCheck: () -> Void
+}
+
+@MainActor
 protocol DesktopExtension: TCubeHostExtension {
     func connect(_ model: AppModel)
+    func attachHost(_ host: DesktopHostBridge)
+    var isBusyForAutoHide: Bool { get }
+    func handleDesktopGeometryChanged()
+    func handleCubeHoverChanged(_ hovered: Bool)
+    func handleCubeInteractionChanged(_ active: Bool)
+    func handleCubeDragMoved(to frame: NSRect)
+    func handleCubeDragCommitted(to frame: NSRect)
+    func handleCubeSpin(delta: SIMD2<Float>)
+    func handleVoiceStateChanged(listening: Bool, completed: Bool)
+    func handlePresentationChanged(
+        _ presentation: DesktopAutoHideState.Presentation,
+        edgeHandle: (frame: CGRect, edge: DesktopAutoHideGeometry.Edge)?
+    )
+    func handleWakeFromSleep()
+    func handleReducedMotionChanged(_ reduced: Bool)
     func makeLifecycleView() -> AnyView?
     func makeMenuItems() -> [NSMenuItem]
+}
+
+extension DesktopExtension {
+    func attachHost(_ host: DesktopHostBridge) {}
+    var isBusyForAutoHide: Bool { false }
+    func handleDesktopGeometryChanged() {}
+    func handleCubeHoverChanged(_ hovered: Bool) {}
+    func handleCubeInteractionChanged(_ active: Bool) {}
+    func handleCubeDragMoved(to frame: NSRect) {}
+    func handleCubeDragCommitted(to frame: NSRect) {}
+    func handleCubeSpin(delta: SIMD2<Float>) {}
+    func handleVoiceStateChanged(listening: Bool, completed: Bool) {}
+    func handlePresentationChanged(
+        _ presentation: DesktopAutoHideState.Presentation,
+        edgeHandle: (frame: CGRect, edge: DesktopAutoHideGeometry.Edge)?
+    ) {}
+    func handleWakeFromSleep() {}
+    func handleReducedMotionChanged(_ reduced: Bool) {}
 }
 
 @MainActor
@@ -41,6 +92,57 @@ public final class ExtensionHostRegistry {
     func connect(_ model: AppModel) {
         desktopModules.forEach { $0.connect(model) }
         model.extensionActive = { [weak self] in self?.hasActiveRenderLayer == true }
+    }
+
+    func attachHost(_ host: DesktopHostBridge) {
+        desktopModules.forEach { $0.attachHost(host) }
+    }
+
+    var isBusyForAutoHide: Bool {
+        desktopModules.contains { $0.isBusyForAutoHide }
+    }
+
+    func notifyDesktopGeometryChanged() {
+        desktopModules.forEach { $0.handleDesktopGeometryChanged() }
+    }
+
+    func notifyCubeHoverChanged(_ hovered: Bool) {
+        desktopModules.forEach { $0.handleCubeHoverChanged(hovered) }
+    }
+
+    func notifyCubeInteractionChanged(_ active: Bool) {
+        desktopModules.forEach { $0.handleCubeInteractionChanged(active) }
+    }
+
+    func notifyCubeDragMoved(to frame: NSRect) {
+        desktopModules.forEach { $0.handleCubeDragMoved(to: frame) }
+    }
+
+    func notifyCubeDragCommitted(to frame: NSRect) {
+        desktopModules.forEach { $0.handleCubeDragCommitted(to: frame) }
+    }
+
+    func notifyCubeSpin(delta: SIMD2<Float>) {
+        desktopModules.forEach { $0.handleCubeSpin(delta: delta) }
+    }
+
+    func notifyVoiceStateChanged(listening: Bool, completed: Bool) {
+        desktopModules.forEach { $0.handleVoiceStateChanged(listening: listening, completed: completed) }
+    }
+
+    func notifyPresentationChanged(
+        _ presentation: DesktopAutoHideState.Presentation,
+        edgeHandle: (frame: CGRect, edge: DesktopAutoHideGeometry.Edge)?
+    ) {
+        desktopModules.forEach { $0.handlePresentationChanged(presentation, edgeHandle: edgeHandle) }
+    }
+
+    func notifyWakeFromSleep() {
+        desktopModules.forEach { $0.handleWakeFromSleep() }
+    }
+
+    func notifyReducedMotionChanged(_ reduced: Bool) {
+        desktopModules.forEach { $0.handleReducedMotionChanged(reduced) }
     }
 
     func menuItems() -> [NSMenuItem] { desktopModules.flatMap { $0.makeMenuItems() } }

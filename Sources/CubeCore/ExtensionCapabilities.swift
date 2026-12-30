@@ -66,7 +66,7 @@ public struct AppDistribution: Sendable, Equatable {
         installedBundlePath: "/Applications/T-Cube.app",
         executableName: "TCube",
         officialUpdatesEnabled: true,
-        requiredFeatures: [.collectibles]
+        requiredFeatures: [.collectibles, .mascots]
     )
 
     private static let state = OSAllocatedUnfairLock<AppDistribution>(initialState: .community)
@@ -167,7 +167,7 @@ public enum ExtensionCapabilities {
         case (.community, _):
             []
         case (.official, .macos):
-            [.collectibles]
+            [.collectibles, .mascots]
         case (.official, .windows):
             [.collectibles, .mascots]
         }

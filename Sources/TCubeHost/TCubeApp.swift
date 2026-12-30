@@ -115,12 +115,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.faceExpansion?.close()
             let anchor = self.hoverController?.restingFrame ?? self.panel.frame
             self.voiceController.beginListening(anchorFrame: anchor)
+            self.extensionRegistry.notifyVoiceStateChanged(listening: true, completed: false)
         }
         cubeView.voiceHoldEnded = { [weak self] in
             self?.voiceController.focusForKeyboard()
+            self?.extensionRegistry.notifyVoiceStateChanged(listening: false, completed: true)
         }
         cubeView.voiceHoldCancelled = { [weak self] in
             self?.voiceController.cancelListening()
+            self?.extensionRegistry.notifyVoiceStateChanged(listening: false, completed: false)
         }
         voiceController.onOpenAISettings = { [weak self] in
             self?.showEditor(selectingPage: .aiAssistant)
@@ -155,6 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onChange = { [weak self, weak surface] in
             self?.cubeView.refreshTextures()
             self?.applySize()
+            self?.extensionRegistry.notifyDesktopGeometryChanged()
             if let self { surface?.input.updateInteractionHelp(expandsFaces: self.model.configuration.expandsFacesOnClick) }
         }
         model.onAppearanceChange = { [weak self] in self?.cubeView.refreshAppearance() }
@@ -173,23 +177,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             self.surface.synchronizeRenderingVisibility()
         }
-        hover.onHoverChange = { [weak self] in self?.cubeView.setHovered($0) }
+        hover.onHoverChange = { [weak self] hovered in
+            self?.cubeView.setHovered(hovered)
+            self?.extensionRegistry.notifyCubeHoverChanged(hovered)
+        }
         hover.onRestingPositionChange = { [weak self] in self?.model.savePosition($0) }
         hover.onRestingFrameCommitted = { [weak self] in
             do { try self?.desktopPlacement?.recordRestingPosition() }
             catch { self?.model.report(error) }
             self?.autoHide?.refreshFullscreen()
+            self?.extensionRegistry.notifyDesktopGeometryChanged()
+        }
+        hover.onDisplayFrameChange = { [weak self] _ in
+            self?.extensionRegistry.notifyDesktopGeometryChanged()
         }
         do { desktopPlacement = try DesktopPlacementCoordinator(hoverController: hover, panel: panel) }
         catch { model.report(error) }
         surface.input.hoverChanged = { [weak hover] _ in hover?.checkPointer() }
         surface.input.hoverPointChanged = { [weak hover] in hover?.pointerChanged(to: $0) }
         surface.input.modifierFlagsChanged = { [weak hover] in hover?.modifierFlagsChanged($0, at: $1) }
-        cubeView.interactionChanged = { [weak hover] active in
+        cubeView.interactionChanged = { [weak self, weak hover] active in
             if !active { hover?.checkPointer() }
             hover?.setInteractionActive(active)
+            self?.extensionRegistry.notifyCubeInteractionChanged(active)
         }
-        cubeView.positionCommitted = { [weak hover] in hover?.commitMovedFrame($0) }
+        cubeView.onPrimaryDragMoved = { [weak self] frame in
+            self?.extensionRegistry.notifyCubeDragMoved(to: frame)
+        }
+        cubeView.positionCommitted = { [weak self, weak hover] frame in
+            hover?.commitMovedFrame(frame)
+            if let resting = hover?.restingFrame {
+                self?.extensionRegistry.notifyCubeDragCommitted(to: resting)
+            }
+        }
+        cubeView.onSpinDelta = { [weak self] delta in
+            self?.extensionRegistry.notifyCubeSpin(delta: delta)
+        }
         cubeView.idlePowerSavingEnabled = performanceSettings.idlePowerSavingEnabled
         performanceSettings.onChange = { [weak self] enabled in
             self?.cubeView.idlePowerSavingEnabled = enabled
@@ -210,6 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     || self?.voiceController.isActive == true
                     || self?.releaseGuide.isVisible == true
                     || self?.editor?.isVisible == true
+                    || self?.extensionRegistry.isBusyForAutoHide == true
             })
         autoHide.willHide = { [weak self] in
             self?.voiceController.cancelListening()
@@ -221,12 +245,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         autoHide.didChangePresentation = { [weak self] in
             guard let self else { return }
             self.surface.synchronizeRenderingVisibility()
-            let visible = self.autoHide?.presentation == .cube
+            let presentation = self.autoHide?.presentation ?? .cube
+            let visible = presentation == .cube
+            self.extensionRegistry.notifyPresentationChanged(presentation, edgeHandle: self.autoHide?.currentEdge)
             self.extensionRegistry.broadcast(.visibilityChanged(visible))
             if !visible { self.extensionRegistry.pauseAll() }
         }
         self.autoHide = autoHide
         autoHide.start()
+        extensionRegistry.attachHost(DesktopHostBridge(
+            restingFrame: { [weak self] in self?.hoverController?.restingFrame ?? self?.panel.frame ?? .zero },
+            displayFrame: { [weak self] in self?.panel.frame ?? .zero },
+            cubeScale: { [weak self] in self?.model.configuration.scale ?? 1.0 },
+            isHovered: { [weak self] in self?.hoverController?.isHovered == true },
+            isInteracting: { [weak self] in self?.hoverController?.isInteracting == true },
+            isIdlePowerSaving: { [weak self] in self?.performanceSettings.idlePowerSavingEnabled == true },
+            isReducedMotion: { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
+            presentation: { [weak self] in self?.autoHide?.presentation ?? .cube },
+            edgeHandle: { [weak self] in self?.autoHide?.currentEdge },
+            setCubeVisualOffset: { [weak self] offset in
+                self?.hoverController?.setVisualOffset(offset)
+            },
+            moveCubeRestingOrigin: { [weak self] origin, commit in
+                self?.hoverController?.moveRestingOrigin(to: origin, commit: commit)
+            },
+            revealFromEdge: { [weak self] in
+                guard let self else { return }
+                self.autoHide?.reveal()
+                self.surface.synchronizeRenderingVisibility()
+            },
+            openAppearanceSettings: { [weak self] in
+                self?.showEditor(selectingPage: .appearance)
+            },
+            triggerCubeHoverCheck: { [weak self] in
+                self?.hoverController?.checkPointer()
+            }
+        ))
         createMenu()
         snippetLibrary.controlHoldReserved = { [weak hover] held in
             hover?.reservesControlHold(held: held, at: NSEvent.mouseLocation) ?? false
@@ -239,7 +293,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lifecycle.onRequestOpenSettings = { [weak self] in self?.showEditor(selectingPage: .lifecycle) }
         lifecycle.start()
         accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.surface.resumeRendering() }
+            MainActor.assumeIsolated {
+                _ = self?.surface.resumeRendering()
+                self?.extensionRegistry.notifyReducedMotionChanged(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            }
         }
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -248,7 +305,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.clipboardSync.handleWake() }
+            MainActor.assumeIsolated {
+                self?.clipboardSync.handleWake()
+                self?.extensionRegistry.notifyWakeFromSleep()
+            }
         }
         screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -256,6 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.desktopPlacement?.screenTopologyChanged()
                 self?.autoHide?.refreshFullscreen()
                 self?.surface.synchronizeRenderingVisibility()
+                self?.extensionRegistry.notifyDesktopGeometryChanged()
             }
         }
         releaseGuide.onAction = { [weak self] action in

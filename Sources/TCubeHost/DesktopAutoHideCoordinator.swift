@@ -30,6 +30,7 @@ final class DesktopAutoHideCoordinator {
     private var cachedFullscreen = false
     private var stopped = false
     private(set) var presentation: DesktopAutoHideState.Presentation = .cube
+    private(set) var currentEdge: (frame: CGRect, edge: DesktopAutoHideGeometry.Edge)?
     var isPolling: Bool { timer != nil }
     var handleIsVisible: Bool { handle.isVisible }
     var userVisible: Bool { state.userVisible }
@@ -100,14 +101,20 @@ final class DesktopAutoHideCoordinator {
                 cachedFullscreen = fullscreen(resting); lastFullscreenCheck = now
             }
         } else { cachedFullscreen = false }
-        let frame = settings.edgeCollapseEnabled ? DesktopAutoHideGeometry.handle(resting: resting, screens: screens(), physicalScreens: physicalScreens?()) : nil
+        let edgeInfo = settings.edgeCollapseEnabled ? DesktopAutoHideGeometry.handleWithEdge(resting: resting, screens: screens(), physicalScreens: physicalScreens?()) : nil
+        let frame = edgeInfo?.frame
         let point = pointer()
         // Keep the reveal area alive while expanded so a stationary pointer on
         // the handle cannot cause repeated collapse/reveal and renderer wakes.
         let inside = panel.isVisible && panel.frame.contains(point) || frame?.contains(point) == true
         let desired = state.update(edgeEnabled: settings.edgeCollapseEnabled, edgeAvailable: frame != nil,
             fullscreen: cachedFullscreen && !occupied, pointerInside: inside, busy: occupied, now: now)
-        if desired == .edge, let frame, handle.frame != frame { handle.setFrame(frame, display: true) }
+        if desired == .edge, let edgeInfo {
+            currentEdge = edgeInfo
+            if handle.frame != edgeInfo.frame { handle.setFrame(edgeInfo.frame, display: true) }
+        } else if desired != .edge {
+            currentEdge = nil
+        }
         if isTransitioning && (!motionAllowed() || frame != transitionFrame || resting != transitionCubeFrame || occupied) {
             finishImmediately(as: desired)
             presentation = desired

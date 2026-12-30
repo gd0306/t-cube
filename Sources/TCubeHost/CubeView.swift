@@ -158,6 +158,7 @@ final class CubeView: MTKView, MTKViewDelegate {
     var voiceHoldCancelled: (() -> Void)?
     private var rightTracker = PointerDragTracker()
     private var rightDragOrientation = simd_quatf(real: 1, imag: .zero)
+    private var lastRightDragTranslation: SIMD2<Float> = .zero
     private var idleRotation = CubeIdleRotation()
     private var slime = SlimeMotion()
     private var slimeEnabled = false
@@ -184,6 +185,8 @@ final class CubeView: MTKView, MTKViewDelegate {
     var launchRequested: ((Int, CubeFace) -> Void)?
     var interactionChanged: ((Bool) -> Void)?
     var positionCommitted: ((NSRect) -> Void)?
+    var onPrimaryDragMoved: ((NSRect) -> Void)?
+    var onSpinDelta: ((SIMD2<Float>) -> Void)?
 
     init(model: AppModel) {
         self.model = model
@@ -543,7 +546,11 @@ final class CubeView: MTKView, MTKViewDelegate {
             voiceHoldTimerTask = nil
         }
         guard leftTracker.update(to: p) else { return }
-        window?.setFrameOrigin(NSPoint(x: panelOrigin.x + CGFloat(leftTracker.translation.x), y: panelOrigin.y + CGFloat(leftTracker.translation.y)))
+        let nextOrigin = NSPoint(x: panelOrigin.x + CGFloat(leftTracker.translation.x), y: panelOrigin.y + CGFloat(leftTracker.translation.y))
+        window?.setFrameOrigin(nextOrigin)
+        if let frame = window?.frame {
+            onPrimaryDragMoved?(frame)
+        }
         NSCursor.closedHand.set()
     }
     override func mouseUp(with event: NSEvent) {
@@ -651,6 +658,7 @@ final class CubeView: MTKView, MTKViewDelegate {
         updateSlimePointer(atWindowPoint: nil)
         rightTracker.start(at: [Float(point.x), Float(point.y)])
         rightDragOrientation = cube.orientation
+        lastRightDragTranslation = .zero
         interactionChanged?(true)
     }
     override func rightMouseDragged(with event: NSEvent) {
@@ -671,8 +679,13 @@ final class CubeView: MTKView, MTKViewDelegate {
     }
 
     private func applyRightDragRotation() {
+        let delta = rightTracker.translation - lastRightDragTranslation
+        lastRightDragTranslation = rightTracker.translation
         cube.orientation = CubeRotation.dragged(from: rightDragOrientation, translation: rightTracker.translation)
         model.selectedFace = CubeScrollMotion.targetFace(for: cube.orientation)
+        if delta != .zero {
+            onSpinDelta?(delta)
+        }
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -688,6 +701,7 @@ final class CubeView: MTKView, MTKViewDelegate {
         let rotation = CubeScrollMotion.rotated(from: cube.orientation, delta: delta, precise: precise, inverted: inverted)
         cube.orientation = rotation
         model.selectedFace = CubeScrollMotion.targetFace(for: rotation)
+        onSpinDelta?(delta)
     }
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {

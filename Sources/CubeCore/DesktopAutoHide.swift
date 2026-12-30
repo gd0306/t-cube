@@ -1,7 +1,20 @@
 import Foundation
 
 public enum DesktopAutoHideGeometry {
+    public enum Edge: String, Equatable, Sendable {
+        case left
+        case right
+    }
+
     public static func handle(resting: CGRect, screens: [CGRect], physicalScreens: [CGRect]? = nil) -> CGRect? {
+        handleWithEdge(resting: resting, screens: screens, physicalScreens: physicalScreens)?.frame
+    }
+
+    public static func handleWithEdge(
+        resting: CGRect,
+        screens: [CGRect],
+        physicalScreens: [CGRect]? = nil
+    ) -> (frame: CGRect, edge: Edge)? {
         guard resting.width > 0, resting.height > 0,
               let screen = WindowPlacement.visibleScreen(for: resting, screens: screens),
               screen.width >= 10, screen.height >= 56 else { return nil }
@@ -17,7 +30,7 @@ public enum DesktopAutoHideGeometry {
             other != physicalScreen && other.maxY > y && other.minY < y + 56 &&
                 (left ? abs(other.maxX - physicalScreen.minX) <= 2 : abs(other.minX - physicalScreen.maxX) <= 2)
         }
-        return shared ? nil : CGRect(x: x, y: y, width: 10, height: 56)
+        return shared ? nil : (CGRect(x: x, y: y, width: 10, height: 56), left ? .left : .right)
     }
 
     public static func isFullscreen(window: CGRect, screen: CGRect, safeTop: CGFloat = 0) -> Bool {

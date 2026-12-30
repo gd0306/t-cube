@@ -23,7 +23,7 @@ struct ExtensionHostContractTests {
         #expect(official.dataDirectoryName == "T-Cube")
         #expect(official.installedBundlePath == "/Applications/T-Cube.app")
         #expect(official.officialUpdatesEnabled == true)
-        #expect(official.requiredFeatures == [.collectibles])
+        #expect(official.requiredFeatures == [.collectibles, .mascots])
 
         let communityDir = community.dataDirectory(under: base)
         let officialDir = official.dataDirectory(under: base)
@@ -84,13 +84,13 @@ struct ExtensionHostContractTests {
             extensionApiVersion: ExtensionCapabilities.extensionAPIVersion,
             distribution: .official,
             platform: .macos,
-            features: [.collectibles]
+            features: [.collectibles, .mascots]
         )
-        try ExtensionCapabilities.validate(manifest: officialManifest, loadedFeatures: [.collectibles])
+        try ExtensionCapabilities.validate(manifest: officialManifest, loadedFeatures: [.collectibles, .mascots])
 
         // Missing required module in official build MUST fail.
         #expect(throws: ExtensionContractError.self) {
-            try ExtensionCapabilities.validate(manifest: officialManifest, loadedFeatures: [])
+            try ExtensionCapabilities.validate(manifest: officialManifest, loadedFeatures: [.collectibles])
         }
 
         // Host API version mismatch MUST fail.
@@ -99,10 +99,10 @@ struct ExtensionHostContractTests {
             extensionApiVersion: ExtensionCapabilities.extensionAPIVersion,
             distribution: .official,
             platform: .macos,
-            features: [.collectibles]
+            features: [.collectibles, .mascots]
         )
         #expect(throws: ExtensionContractError.self) {
-            try ExtensionCapabilities.validate(manifest: badHostVersion, loadedFeatures: [.collectibles])
+            try ExtensionCapabilities.validate(manifest: badHostVersion, loadedFeatures: [.collectibles, .mascots])
         }
 
         // Extension API version mismatch MUST fail.
@@ -111,10 +111,10 @@ struct ExtensionHostContractTests {
             extensionApiVersion: ExtensionCapabilities.extensionAPIVersion + 1,
             distribution: .official,
             platform: .macos,
-            features: [.collectibles]
+            features: [.collectibles, .mascots]
         )
         #expect(throws: ExtensionContractError.self) {
-            try ExtensionCapabilities.validate(manifest: badExtVersion, loadedFeatures: [.collectibles])
+            try ExtensionCapabilities.validate(manifest: badExtVersion, loadedFeatures: [.collectibles, .mascots])
         }
 
         // Community build with private features declared MUST fail.

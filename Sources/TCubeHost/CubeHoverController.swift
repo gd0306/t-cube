@@ -21,10 +21,12 @@ final class CubeHoverController {
     private var localMotion: Any?
     private var globalMotion: Any?
     private(set) var isHovered = false
+    private(set) var visualOffset: NSPoint = .zero
     var isInteracting: Bool { interactionActive }
     var onHoverChange: ((Bool) -> Void)?
     var onRestingPositionChange: ((NSPoint) -> Void)?
     var onRestingFrameCommitted: (() -> Void)?
+    var onDisplayFrameChange: ((NSRect) -> Void)?
 
     /// A cube operation owns the entire press, including after shrink or pointer exit.
     func reservesControlHold(held: Bool, at point: NSPoint) -> Bool {
@@ -87,13 +89,41 @@ final class CubeHoverController {
     }
 
     func setInteractionActive(_ active: Bool) {
-        if active { cancelPendingEntry() }
+        if active {
+            cancelPendingEntry()
+            visualOffset = .zero
+        }
         interactionActive = active
         if active && controlHeld {
             _ = reservesControlHold(held: true, at: lastPointer ?? NSEvent.mouseLocation)
         }
         if !active { applyHover() }
         updateModifierTracking()
+    }
+
+    func setVisualOffset(_ offset: NSPoint) {
+        let next = (offset.x.isFinite && offset.y.isFinite) ? offset : .zero
+        guard next != visualOffset else { return }
+        visualOffset = next
+        if !interactionActive && !isHovered && !presentationSuspended {
+            applyFrame()
+        }
+    }
+
+    func moveRestingOrigin(to origin: NSPoint, commit: Bool) {
+        guard let window else { return }
+        visualOffset = .zero
+        controlFrame = nil
+        let clamped = WindowPlacement.clamp(origin, size: restingFrame.size, screens: screens())
+        restingFrame.origin = clamped
+        if window.frame != restingFrame {
+            window.setFrame(restingFrame, display: true)
+            onDisplayFrameChange?(restingFrame)
+        }
+        if commit {
+            onRestingPositionChange?(restingFrame.origin)
+            onRestingFrameCommitted?()
+        }
     }
 
     func resetHover() {
@@ -251,9 +281,16 @@ final class CubeHoverController {
             factor = max(1, min(factor, screen.width / restingFrame.width, screen.height / restingFrame.height))
         }
         let size = NSSize(width: restingFrame.width * factor, height: restingFrame.height * factor)
-        let origin = NSPoint(x: restingFrame.midX - size.width / 2, y: restingFrame.midY - size.height / 2)
+        let appliedOffset = (factor == 1 && !isHovered && !interactionActive) ? visualOffset : .zero
+        let origin = NSPoint(
+            x: restingFrame.midX - size.width / 2 + appliedOffset.x,
+            y: restingFrame.midY - size.height / 2 + appliedOffset.y
+        )
         let target = NSRect(origin: WindowPlacement.clamp(origin, size: size, screens: screens()), size: size)
-        if window.frame != target { window.setFrame(target, display: true) }
+        if window.frame != target {
+            window.setFrame(target, display: true)
+            onDisplayFrameChange?(target)
+        }
     }
 
     private func updateModifierTracking() {

@@ -8,16 +8,24 @@ import CubeCore
 
 @MainActor
 private final class SampleMacOSExtension: TCubeHostExtension {
-    let id = "sample-macos-collectibles"
-    let feature: ExtensionFeature = .collectibles
+    let id: String
+    let feature: ExtensionFeature
     let apiVersion: Int
-    let settingsSectionTitle: String? = "Sample Collectibles"
+    let settingsSectionTitle: String?
     var hasActiveRenderLayer = true
     var events: [TCubeHostEvent] = []
     var pauseCount = 0
     var disposeCount = 0
 
-    init(apiVersion: Int = ExtensionCapabilities.extensionAPIVersion) {
+    init(
+        id: String = "sample-macos-collectibles",
+        feature: ExtensionFeature = .collectibles,
+        settingsSectionTitle: String? = "Sample Collectibles",
+        apiVersion: Int = ExtensionCapabilities.extensionAPIVersion
+    ) {
+        self.id = id
+        self.feature = feature
+        self.settingsSectionTitle = settingsSectionTitle
         self.apiVersion = apiVersion
     }
 
@@ -104,10 +112,11 @@ struct ExtensionHostTests {
     @Test @MainActor func officialBootstrapValidatesMountedExtensionsAndFailsWhenMissingOrIncompatible() throws {
         defer { AppDistribution.configure(.community) }
         let ext = SampleMacOSExtension()
-        let registry = try TCubeHostBootstrap.prepareRegistry(distribution: .official, extensions: [ext])
-        #expect(registry.loadedFeatures == [.collectibles])
-        #expect(registry.settingsSectionTitles == ["Sample Collectibles"])
-        #expect(registry.makeSettingsViews().count == 1)
+        let companion = SampleMacOSExtension(id: "sample-macos-mascots", feature: .mascots, settingsSectionTitle: "Sample Companion")
+        let registry = try TCubeHostBootstrap.prepareRegistry(distribution: .official, extensions: [ext, companion])
+        #expect(registry.loadedFeatures == [.collectibles, .mascots])
+        #expect(registry.settingsSectionTitles == ["Sample Collectibles", "Sample Companion"])
+        #expect(registry.makeSettingsViews().count == 2)
         #expect(registry.hasActiveRenderLayer)
 
         registry.broadcast(.launched)
@@ -117,13 +126,14 @@ struct ExtensionHostTests {
         registry.broadcast(.terminating)
         registry.disposeAll()
         #expect(ext.events == [.launched, .visibilityChanged(false), .powerSavingChanged(true), .terminating])
+        #expect(companion.events == [.launched, .visibilityChanged(false), .powerSavingChanged(true), .terminating])
         #expect(ext.pauseCount == 1)
         #expect(ext.disposeCount == 1)
         #expect(registry.loadedFeatures.isEmpty)
 
         // Missing required module in official build MUST throw
         #expect(throws: ExtensionContractError.self) {
-            _ = try TCubeHostBootstrap.prepareRegistry(distribution: .official, extensions: [])
+            _ = try TCubeHostBootstrap.prepareRegistry(distribution: .official, extensions: [SampleMacOSExtension()])
         }
 
         // Incompatible extension API version MUST throw
@@ -202,9 +212,10 @@ struct ExtensionHostTests {
         #expect(communityHosting.fittingSize.width > 0 && communityHosting.fittingSize.height > 0)
         #expect(communityRegistry.makeSettingsViews().isEmpty)
 
-        // Official layout with mounted sample extension
+        // Official layout with mounted sample extensions
         let ext = SampleMacOSExtension()
-        let officialRegistry = try TCubeHostBootstrap.prepareRegistry(distribution: .official, extensions: [ext])
+        let companion = SampleMacOSExtension(id: "sample-macos-mascots", feature: .mascots, settingsSectionTitle: "Sample Companion")
+        let officialRegistry = try TCubeHostBootstrap.prepareRegistry(distribution: .official, extensions: [ext, companion])
         let officialModel = AppModel(
             store: ConfigurationStore(url: dir.appendingPathComponent("official.json"))
         )
@@ -219,6 +230,6 @@ struct ExtensionHostTests {
         officialHosting.frame = NSRect(x: 0, y: 0, width: 980, height: 640)
         officialHosting.layoutSubtreeIfNeeded()
         #expect(officialHosting.fittingSize.width > 0 && officialHosting.fittingSize.height > 0)
-        #expect(officialRegistry.makeSettingsViews().count == 1)
+        #expect(officialRegistry.makeSettingsViews().count == 2)
     }
 }
