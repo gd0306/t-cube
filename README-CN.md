@@ -36,14 +36,14 @@
 | **Windows** | `0.31.2` | [T-Cube-0.31.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.31.2/T-Cube-0.31.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
-> - 此处下载的是已发布的官方版。当前源码默认构建独立的 T-Cube Community，使用独立配置目录并关闭官方更新。
-> - 首次领取的 3 次祈愿机会保存在本机，重装不会重复发放。
+> - **官方完整版与开源基础版区分**：上方下载链接提供的是已发布的**官方完整版**（包含收藏主题、联网抽卡、Windows 桌面玩偶与官方更新通道）。基于本公开仓库源码默认构建的是独立**开源基础版（T-Cube Community）**，使用独立配置目录（`T-Cube-Community`）、不含私有扩展，并默认关闭官方自动更新。
+> - **联网抽卡、设备凭据与离线边界（官方完整版）**：收藏抽卡与权益校验采用免账号的本机 Ed25519 设备凭据在线结算；首次赠送的 3 次祈愿机会每设备仅发放一次，重装不会重复发放。离线状态下仍可查看、佩戴与渲染已拥有主题及已缓存玩偶，但新增抽卡与权益变更必须联网完成。
 > - 从立方体打开「分析日志」或「故障通报」时，请先核对原文，删去密钥等敏感信息，再发送给所选模型。
 > - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.2)。
 > - 详见[发布验证记录](docs/verification/2026-12-24-0.31.2-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
-> - 更新版本前请先正常退出当前运行的应用，原快捷入口与外观配置会自动保留。
+> - **升级方式**：更新版本前请先正常退出当前运行的应用，原快捷入口、外观与本地偏好配置会自动保留；老版本官方客户端迁移至在线账本并锁账后，旧端会显示明确升级提示，不再允许冲突的离线抽卡。
 
 ---
 
@@ -267,7 +267,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/install.ps1
 
 配置文件保存快捷入口、外观材质偏好、交互调优参数及窗口屏幕坐标。删除启动入口绝不会删除目标原始文件或应用程序。若配置文件损坏，系统会保留损坏文件以便恢复，绝不会静默用默认配置覆盖你的宝贵数据。
 
-核心启动、本地剪贴板与常用内容在本地运行，无遥测、无追踪、无账号体系。AI 助手配置（`ai-settings.json`）、只写不回显的本机 API 凭据（`ai-credentials.json`：macOS 为 `0600` 权限受限文件，Windows 优先使用 DPAPI `safeStorage` 加密，不可用时使用受限文件）、可选的 7 天剪贴板纯文本归档（`clipboard-archive.json`）、每周汇总存档（`weekly-digests.json`），以及跨设备同步配置文件（`clipboard-sync-settings.json`）与本机同步密钥（`clipboard-sync-secret.json`：同样受 macOS `0600` 权限或 Windows DPAPI 保护）均仅存于本机应用数据目录，且绝不随配置备份导出。跨设备同步**默认关闭**，未启用并配置密钥前不发起任何网络连接；开启后纯文本（≤ 64 KiB）与设备名在客户端本地经 **HKDF-SHA256** 派生密钥并用 **AES-256-GCM** 加密（加密密钥 `encKey` 永不离开本机），官方默认盲中继（`https://tcube.gd306.cn/api/clipboard-sync`）仅在内存中暂存不可解密的密文（每房间最多 20 条、30 分钟 TTL、全局 32 MiB / 4,000 房间上限），不写入磁盘或数据库，也不记录消息正文、密文或认证令牌；暂停剪贴板记录会同步暂停自动外发，疑似敏感凭证自动跳过且支持手动确认单条发送；自建部署详见 [server/clipboard-sync/README.md](server/clipboard-sync/README.md)。
+核心启动、本地剪贴板与常用内容在本地运行，无遥测、无追踪、无账号体系。基于本仓构建的 **T-Cube Community（开源基础版）** 不发起任何权益或玩偶请求，所有数据保存在独立的 `T-Cube-Community` 目录；已发布的**官方完整版**额外使用本机 Ed25519 设备凭据进行联网抽卡、权益同步与 Windows 玩偶下发——离线时仍可查看、佩戴和渲染已拥有主题与已缓存玩偶，新增抽卡需联网完成，换机时按审核工单无损恢复。AI 助手配置（`ai-settings.json`）、只写不回显的本机 API 凭据（`ai-credentials.json`：macOS 为 `0600` 权限受限文件，Windows 优先使用 DPAPI `safeStorage` 加密，不可用时使用受限文件）、可选的 7 天剪贴板纯文本归档（`clipboard-archive.json`）、每周汇总存档（`weekly-digests.json`），以及跨设备同步配置文件（`clipboard-sync-settings.json`）与本机同步密钥（`clipboard-sync-secret.json`：同样受 macOS `0600` 权限或 Windows DPAPI 保护）均仅存于本机应用数据目录，且绝不随配置备份导出。跨设备同步**默认关闭**，未启用并配置密钥前不发起任何网络连接；开启后纯文本（≤ 64 KiB）与设备名在客户端本地经 **HKDF-SHA256** 派生密钥并用 **AES-256-GCM** 加密（加密密钥 `encKey` 永不离开本机），官方默认盲中继（`https://tcube.gd306.cn/api/clipboard-sync`）仅在内存中暂存不可解密的密文（每房间最多 20 条、30 分钟 TTL、全局 32 MiB / 4,000 房间上限），不写入磁盘或数据库，也不记录消息正文、密文或认证令牌；暂停剪贴板记录会同步暂停自动外发，疑似敏感凭证自动跳过且支持手动确认单条发送；自建部署详见 [server/clipboard-sync/README.md](server/clipboard-sync/README.md)。
 
 **AI 与语音数据流向**。Windows 端语音转文字完全由本机 `sherpa-onnx` 离线模型推理，原始音频不上传；macOS 使用系统原生 Apple Speech（优先设备端识别）；剪贴板意图预测与固定语音口令匹配均在本地执行。测试连接会向配置的接口发出测试请求及必要的鉴权信息。使用 AI 或自由口述处理剪贴板时，所选接口会收到指令和处理所需的内容。启用自动分类或自动周报后，应用也会在后台发起请求。批量分类与周报会跳过检测到的敏感文本，单条操作会要求确认。检测只覆盖部分格式，请勿提交机密信息。
 

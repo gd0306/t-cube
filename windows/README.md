@@ -16,7 +16,7 @@ Automatic classification waits for active requests to finish. Turning it off or 
 
 Download the published official [T-Cube 0.31.2 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.31.2/T-Cube-0.31.2-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.31.2). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Users on `0.30.1`–`0.31.1` can upgrade directly inside the app; users upgrading from `0.29.0` or `0.30.0` on Windows should install `0.31.2` once manually to switch to the zero-console direct NSIS updater (quit the previous version first). The installer is not Authenticode signed.
 
-Community builds use a separate installer and have official updates disabled by default.
+**Official vs. Community editions**: The published official installer above includes collectible themes (online draws verified via a per-device Ed25519 credential without user accounts), Windows desktop mascots, and official updates. While offline, owned themes and cached mascots remain viewable and equippable, whereas new draws and entitlement updates require connectivity. Building from this public repository produces standalone **T-Cube Community** with its own installer, `%LOCALAPPDATA%\T-Cube-Community` / `%APPDATA%\T-Cube-Community` directories, no private extensions, and official updates disabled by default. Upgrading preserves existing configuration and local preferences; once a legacy official device is locked to the online ledger, older clients show an upgrade prompt instead of allowing conflicting offline draws.
 
 ## Preview
 

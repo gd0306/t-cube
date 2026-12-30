@@ -216,8 +216,8 @@
     "en": "How do I upgrade?"
   },
   "t54": {
-    "zh": "先正常退出旧版，再安装新版本，并保留现有配置。macOS 当前为 ad-hoc 签名、未做 Developer ID 公证；Windows 安装包未做 Authenticode 签名，系统可能显示安全提示。仅从可信发布渠道下载。",
-    "en": "Quit the previous version normally, install the new build and keep your configuration. macOS builds are ad-hoc signed and not Developer ID notarized; Windows installers are not Authenticode signed, so system security prompts may appear. Download only from trusted release sources."
+    "zh": "先正常退出旧版，再安装新版本，原配置与本地偏好会自动保留；旧版官方客户端完成在线账本迁移并锁账后，旧端会提示升级而不再允许冲突的离线抽卡。官方安装包与开源基础版（T-Cube Community）目录与更新通道相互独立，请在同一渠道升级。macOS 当前为 ad-hoc 签名、未做 Developer ID 公证；Windows 安装包未做 Authenticode 签名，系统可能显示安全提示。仅从可信发布渠道下载。",
+    "en": "Quit the previous version normally, install the new build and your configuration and local preferences are preserved. After an older official build is migrated and locked to the online ledger, legacy clients display an upgrade prompt instead of allowing conflicting offline draws. Official builds and open-source T-Cube Community use separate directories and update channels; upgrade within the same channel. macOS builds are ad-hoc signed and not Developer ID notarized; Windows installers are not Authenticode signed, so system security prompts may appear. Download only from trusted release sources."
   },
   "t55": {
     "zh": "跳到主要内容",
@@ -748,12 +748,20 @@
     "en": "Select the text and copy it manually."
   },
   "collectionDraws": {
-    "zh": "主题图鉴可预览 R 到 SP 五档收藏主题。首次赠送 3 次星穹祈愿，可佩戴已获得的主题或随时切回经典外观。",
-    "en": "Preview five collectible tiers from R to SP in the theme gallery. Start with three draws, equip a theme you own or return to the classic look at any time."
+    "zh": "官方完整版提供 R 到 SP 五档收藏主题图鉴与 Windows 桌面玩偶；首次赠送 3 次星穹祈愿，可随时佩戴已拥有主题或切回经典外观。公开仓库源码构建的是独立的 T-Cube Community 开源基础版（不含私有扩展，默认关闭官方更新）。",
+    "en": "Official builds include five collectible theme tiers (R to SP) and Windows desktop mascots, starting with three draws; equip any owned theme or return to the classic look anytime. Building from the public repository produces standalone T-Cube Community (no private extensions, official updates disabled)."
   },
   "collectionSync": {
-    "zh": "启动和同步收藏权益时，客户端发送设备标识码、应用版本和已应用的下发记录 ID。抽卡历史和剩余次数保存在本机。",
-    "en": "At launch and during reward sync, T-Cube sends a derived device code, app version and applied grant IDs. Draw history and remaining chances stay on your device."
+    "zh": "官方完整版采用免账号的本机 Ed25519 设备凭据进行联网抽卡与权益校验；离线状态下仍可查看、佩戴与渲染已拥有主题及已缓存玩偶，新增抽卡与权益更新需联网完成。开源基础版不发起任何权益或玩偶请求。",
+    "en": "Official builds verify online collectible draws and entitlements using a local Ed25519 device credential with no user account. Owned themes and cached mascots remain viewable and equippable offline, while new draws and entitlement updates require connectivity. Open-source Community builds make zero entitlement or mascot requests."
+  },
+  "editionFaqQ": {
+    "zh": "官网下载的「官方完整版」与 GitHub 源码构建的「开源基础版」有什么区别？",
+    "en": "What is the difference between Official builds and open-source T-Cube Community?"
+  },
+  "editionFaqA": {
+    "zh": "官网提供的是官方完整版安装包，除全部核心桌面启动器、剪贴板、语音与 AI 功能外，还包含收藏主题、联网抽卡、Windows 桌面玩偶与官方更新通道；权益通过本机 Ed25519 设备凭据在线结算，离线仍可使用已拥有主题与已缓存玩偶，但新增抽卡须联网。从 GitHub 公开仓库编译得到的是独立的 T-Cube Community 开源基础版，使用独立的 T-Cube-Community 数据目录，不含私有扩展、不连接权益服务且关闭官方更新，两者可并存不冲突。",
+    "en": "Official installers from this site include all core launcher, clipboard, voice, and AI features plus collectible themes, online draws, Windows desktop mascots, and official updates; entitlements settle online via a local Ed25519 device credential, while owned themes and cached mascots stay usable offline (new draws require connectivity). Compiling the public GitHub repository builds standalone T-Cube Community with its own T-Cube-Community data folder, no private extensions, zero entitlement requests, and official updates disabled, so both editions can coexist cleanly."
   },
   "navVoice": {
     "zh": "语音模式",
