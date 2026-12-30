@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 import CubeCore
 import simd
-@testable import TCube
+@testable import TCubeHost
 
 /// AppKit's nested event tracking is exercised synchronously, outside Swift
 /// Testing's async executor, using events queued only in this test process.

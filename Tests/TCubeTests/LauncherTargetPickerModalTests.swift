@@ -1,7 +1,7 @@
 import AppKit
 import CubeCore
 import XCTest
-@testable import TCube
+@testable import TCubeHost
 
 /// Run synchronously so AppKit can service both consecutive nested modal loops.
 final class LauncherTargetPickerModalTests: XCTestCase {

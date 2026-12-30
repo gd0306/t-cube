@@ -2,7 +2,7 @@ import Foundation
 import Combine
 import CubeCore
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 @MainActor
 struct ConfigurationMaintenanceTests {

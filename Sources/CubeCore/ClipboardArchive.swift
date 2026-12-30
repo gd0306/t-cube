@@ -211,9 +211,7 @@ public struct ClipboardArchiveStore: Sendable {
     }
 
     public static var defaultURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("T-Cube", isDirectory: true)
-            .appendingPathComponent("clipboard-archive.json")
+        AppDistribution.current.dataFile("clipboard-archive.json")
     }
 
     public func load(pruningAt now: Date? = Date()) throws -> ClipboardArchive {

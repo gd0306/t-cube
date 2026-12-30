@@ -2,6 +2,10 @@ import { FEATURE_CHANNELS as F } from '../shared/feature-channels';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { DesktopBridge } from '../shared/contracts';
 import { CHANNELS } from '../main/ipc';
+import {
+    isAllowedExtensionIpcChannel,
+    resolveAppIdentity,
+} from '../shared/extension-host';
 
 function subscribe<T>(channel: string, callback: (value: T) => void): () => void {
     const listener = (_event: Electron.IpcRendererEvent, value: T) => callback(value);
@@ -120,31 +124,13 @@ const bridge: DesktopBridge = {
     showSettings: () => ipcRenderer.invoke(CHANNELS.showSettings),
     quit: () => ipcRenderer.invoke(CHANNELS.quit),
     closeExpanded: () => ipcRenderer.invoke(CHANNELS.closeExpanded),
-    getCollectibles: () => ipcRenderer.invoke(CHANNELS.getCollectibles),
-    drawCollectible: () => ipcRenderer.invoke(CHANNELS.drawCollectible),
-    drawCollectibleBatch: count => ipcRenderer.invoke(CHANNELS.drawCollectibleBatch, count),
-    equipCollectible: themeId => ipcRenderer.invoke(CHANNELS.equipCollectible, themeId),
-    previewCollectible: themeId => ipcRenderer.invoke(CHANNELS.previewCollectible, themeId),
-    replayCollectibleAwakening: () => ipcRenderer.invoke(CHANNELS.replayCollectibleAwakening),
-    reloadCollectibles: () => ipcRenderer.invoke(CHANNELS.reloadCollectibles),
-    revealCollectiblesFile: () => ipcRenderer.invoke(CHANNELS.revealCollectiblesFile),
-    copyDeviceId: () => ipcRenderer.invoke(CHANNELS.copyDeviceId),
-    syncCollectibleGrants: () => ipcRenderer.invoke(CHANNELS.syncCollectibleGrants),
-    markCollectibleGrantBadgeSeen: () => ipcRenderer.invoke(CHANNELS.markCollectibleGrantBadgeSeen),
-    onCollectibles: callback => subscribe(CHANNELS.collectibles, callback),
-    getMascotSnapshot: () => ipcRenderer.invoke(CHANNELS.getMascotSnapshot),
-    syncMascot: () => ipcRenderer.invoke(CHANNELS.syncMascot),
-    selectMascotPack: packId => ipcRenderer.invoke(CHANNELS.selectMascotPack, packId),
-    triggerMascotAction: action => ipcRenderer.invoke(CHANNELS.triggerMascotAction, action),
-    closeMascotMenu: () => ipcRenderer.invoke(CHANNELS.closeMascotMenu),
-    onMascotSnapshot: callback => subscribe(CHANNELS.mascotSnapshot, callback),
-    onMascotInteraction: callback => subscribe(CHANNELS.mascotInteraction, callback),
-    onMascotMenuState: callback => subscribe(CHANNELS.mascotMenuState, callback),
-    beginMascotPointer: button => ipcRenderer.invoke(CHANNELS.beginMascotPointer, button),
-    endMascotPointer: request => ipcRenderer.invoke(CHANNELS.endMascotPointer, request),
-    setMascotCubeOffset: request => ipcRenderer.invoke(CHANNELS.setMascotCubeOffset, request),
-    notifyMascotCubeSpin: delta => ipcRenderer.invoke(CHANNELS.notifyMascotCubeSpin, delta),
-    restoreFromMascotEdgePeek: () => ipcRenderer.invoke(CHANNELS.restoreFromMascotEdgePeek),
+    getExtensionSections: () => ipcRenderer.invoke(CHANNELS.getExtensionSections),
+    invokeExtension: (channel, payload) => {
+        if (!isAllowedExtensionIpcChannel(channel)) {
+            return Promise.reject(new Error('Not authorized'));
+        }
+        return ipcRenderer.invoke(channel, payload);
+    },
     getDroppedPaths: files => files.map(file => webUtils.getPathForFile(file)).filter(Boolean)
 };
 contextBridge.exposeInMainWorld('tcube', bridge);

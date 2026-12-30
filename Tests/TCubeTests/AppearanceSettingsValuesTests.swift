@@ -1,7 +1,7 @@
 import Foundation
 import CubeCore
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 @MainActor
 struct AppearanceSettingsValuesTests {

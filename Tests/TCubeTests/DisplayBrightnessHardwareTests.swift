@@ -1,7 +1,7 @@
 import AppKit
 import Testing
 import CubeCore
-@testable import TCube
+@testable import TCubeHost
 
 private func restoreBrightness(_ original: DisplayBrightnessSample, target: DisplayBrightnessTarget,
                                hardware: any DisplayBrightnessHardware) async throws -> DisplayBrightnessSample {

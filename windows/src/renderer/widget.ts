@@ -13,12 +13,11 @@ import {
 import { SlimeMotion } from '../core/slime';
 import { SlimeShell } from '../core/slime-geometry';
 import { applyScrollRotation, DragRotation, IdleRotation, PrismMotion } from '../core/rotation';
-import { FACES, type Appearance, type CollectibleThemeId, type Face, type Snapshot } from '../shared/contracts';
+import { FACES, type Appearance, type Face, type Snapshot } from '../shared/contracts';
 import { drawWebsiteGlobe, fitWebsiteTitle, padTransparentRGB, subscribe, wheelDelta } from './util';
 import { gestureHit } from './state';
 import { createGlassMaterial, updateGlassMaterial } from './glass';
 import { OpticalTransition } from './optical-transition';
-import { CollectibleShell } from './collectible';
 
 const scene = new THREE.Scene(),
     cube = new THREE.Group();
@@ -100,12 +99,6 @@ const opticalScratch = new THREE.Color();
 const opticalWhite = new THREE.Color(0xffffff);
 const opticalWarm = new THREE.Color().setRGB(1, 0.83, 0.67);
 let atlasCanvas: HTMLCanvasElement | null = null;
-let collectible: CollectibleShell | undefined;
-let collectibleActiveTime = 0;
-let lastCollectibleTheme: CollectibleThemeId | null = null;
-let lastCollectibleStartedAt = -1;
-let failedCollectibleKey: string | null = null;
-let verifiedCollectibleKey: string | null = null;
 let webglContextLost = false;
 let snapshot: Snapshot | undefined,
     appearanceKey = '',
@@ -326,31 +319,12 @@ async function updateIcons(data: Snapshot, previousIcons?: Snapshot['icons']) {
     requestUpdate();
 }
 const metrics = { frames: 0, cadence: 0 };
-function disposeCollectible() {
-    if (collectible) {
-        cube.remove(collectible.root);
-        collectible.dispose();
-        collectible = undefined;
-    }
-    collectibleActiveTime = 0;
-    lastCollectibleTheme = null;
-    lastCollectibleStartedAt = -1;
-    glass.visible = pearl.visible = chroma.visible = true;
-}
-function collectibleStateKey(presentation: NonNullable<Snapshot['state']['collectible']>): string {
-    return `${presentation.theme}:${presentation.startedAt}`;
-}
-function hasFailedShaderProgram(): boolean {
-    const programs = renderer.info.programs as Array<{ diagnostics?: { runnable?: boolean } }> | null;
-    return programs?.some(program => program.diagnostics?.runnable === false) ?? false;
-}
 function renderClassicCube(
     state: Snapshot['state'],
     dt: number,
     themeProgress: number,
     palette: ReturnType<ThemeTransition['sample']>,
 ) {
-    disposeCollectible();
     if (physicalMaterial === 'slime') {
         // Use the same native DIP cursor/frame sample that drives hover zoom.
         // DOM enter/move events can be absent on an inactive transparent window.
@@ -380,23 +354,10 @@ function renderClassicCube(
         (1 - 0.86 * motion.engagement);
     energy.visible = palette.energy > 0;
 }
-function normalizedCollectiblePointer(state: Snapshot['state']): { x: number; y: number } | null {
-    const candidate = state.pointer ?? state.hoverPointer;
-    if (candidate && candidate.x >= 0 && candidate.y >= 0 && candidate.x <= 1 && candidate.y <= 1) {
-        return candidate;
-    }
-    if (!hoverPoint) return null;
-    const rect = renderer.domElement.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    const x = (hoverPoint.x - rect.left) / rect.width;
-    const y = (hoverPoint.y - rect.top) / rect.height;
-    return x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y } : null;
-}
 function render() {
     window.clearTimeout(timer);
     timer = 0;
     if (!snapshot?.state.visible || document.hidden || webglContextLost) {
-        disposeCollectible();
         last = 0;
         return;
     }
@@ -431,91 +392,24 @@ function render() {
     motion.step(dt, state.hovered, state.reducedMotion);
     if (state.idlePowerSaving === true && !state.hovered) motion.phase = phase;
     for (const material of faceMaterials.values()) material.opacity = state.hovered ? 1 : 0;
-    let classicGlow = 0;
-    let collectibleAwakening = false;
-    let renderedCollectible = false;
-    const presentation = state.collectible;
-    const presentationKey = presentation ? collectibleStateKey(presentation) : null;
-    if (presentation && presentationKey !== failedCollectibleKey) {
-        try {
-            glass.visible = pearl.visible = chroma.visible = energy.visible = false;
-            motion.engagement = state.hovered ? 1 : 0;
-            if (!collectible) {
-                collectible = new CollectibleShell(body);
-                cube.add(collectible.root);
-            }
-            if (presentation.theme !== lastCollectibleTheme || presentation.startedAt !== lastCollectibleStartedAt) {
-                lastCollectibleTheme = presentation.theme;
-                lastCollectibleStartedAt = presentation.startedAt;
-                collectibleActiveTime = 0;
-            }
-            const wantsAnimation = !state.reducedMotion && (
-                state.hovered
-                || state.interactionActive
-                || state.idlePowerSaving !== true
-            );
-            const candidateTime = state.reducedMotion ? 0 : (wantsAnimation ? collectibleActiveTime + dt : collectibleActiveTime);
-            let contact: THREE.Vector3 | null = null;
-            if (presentation.theme === 'arcOverdrive' && state.hovered && !state.interactionActive && !state.reducedMotion) {
-                const p = normalizedCollectiblePointer(state);
-                if (p) {
-                    contactRay.setFromCamera(contactNdc.set(p.x * 2 - 1, 1 - p.y * 2), camera);
-                    contact = pickSurfacePoint(contactRay.ray, cube.quaternion);
-                }
-            }
-            collectibleAwakening = collectible.update(
-                presentation,
-                state.hovered,
-                state.reducedMotion,
-                candidateTime,
-                contact,
-                camera.quaternion,
-            );
-            if (collectibleAwakening) {
-                collectibleActiveTime = state.reducedMotion ? 0 : (wantsAnimation ? candidateTime : collectibleActiveTime + dt);
-            } else if (wantsAnimation) {
-                collectibleActiveTime = candidateTime;
-            } else if (contact !== null) {
-                collectible.update(presentation, state.hovered, state.reducedMotion, collectibleActiveTime, null, camera.quaternion);
-            }
-            renderer.render(scene, camera);
-            if (presentationKey !== verifiedCollectibleKey) {
-                if (hasFailedShaderProgram()) {
-                    throw new Error(`Collectible WebGL program failed for theme ${presentation.theme}`);
-                }
-                verifiedCollectibleKey = presentationKey;
-            }
-            renderedCollectible = true;
-        } catch (error) {
-            console.error('[widget] Collectible render failed, falling back to classic glass:', error);
-            failedCollectibleKey = presentationKey;
-            verifiedCollectibleKey = null;
-            collectibleAwakening = false;
-            updateAppearance(state.displayedAppearance, true);
-        }
-    }
-    if (!renderedCollectible) {
-        if (state.reducedMotion) themeTransition.finish();
-        const palette = themeTransition.sample(now);
-        classicGlow = palette.glow;
-        renderClassicCube(state, dt, themeTransition.progress(now), palette);
-        renderer.render(scene, camera);
-    }
+    if (state.reducedMotion) themeTransition.finish();
+    const palette = themeTransition.sample(now);
+    const classicGlow = palette.glow;
+    renderClassicCube(state, dt, themeTransition.progress(now), palette);
+    renderer.render(scene, camera);
     pendingFrame = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
     frameSubmittedAt = performance.now();
     updateWebsiteTooltip();
     metrics.frames++;
-    const isCollectible = renderedCollectible;
     const cadence = animationCadence({visible: state.visible, documentVisible: !document.hidden,
         hovered: state.hovered, interacting: state.interactionActive, reducedMotion: state.reducedMotion,
         autoRotates: state.configuration.autoRotatesWhenIdle, idlePowerSaving: state.idlePowerSaving === true,
-        slimeActive: !isCollectible && physicalMaterial === 'slime' && slime.isActive,
-        settling: !isCollectible && Math.abs(motion.engagement - (state.hovered ? 1 : 0)) > 0.001,
+        slimeActive: physicalMaterial === 'slime' && slime.isActive,
+        settling: Math.abs(motion.engagement - (state.hovered ? 1 : 0)) > 0.001,
         glow: classicGlow,
-        themeTransition: !isCollectible && themeTransition.active(now),
-        collectibleAwakening,
-        collectibleContinuous: isCollectible && state.idlePowerSaving !== true});
+        themeTransition: themeTransition.active(now),
+    });
     metrics.cadence = cadence;
     if (!cadence) last = 0;
     timer = cadence ? window.setTimeout(render, 1000 / cadence) : 0;
@@ -535,7 +429,6 @@ window.addEventListener('pagehide', () => {
     window.clearTimeout(timer);
     if (pendingFrame) gl.deleteSync(pendingFrame);
     pendingFrame = null;
-    disposeCollectible();
     for (const { blend } of opticalLayers) blend.dispose();
     for (const material of faceMaterials.values()) {
         material.map?.dispose();
@@ -554,7 +447,6 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => {
-    if (document.hidden) disposeCollectible();
     requestUpdate();
 });
 renderer.domElement.addEventListener('webglcontextlost', (event) => {
@@ -564,7 +456,6 @@ renderer.domElement.addEventListener('webglcontextlost', (event) => {
     window.clearTimeout(timer);
     timer = 0;
     last = 0;
-    disposeCollectible();
     // Detach Three.js disposal listeners belonging to the lost context.
     // Keep the CPU geometry and pixels for re-upload when rendering resumes.
     releaseWidgetGeometry();
@@ -577,35 +468,18 @@ renderer.domElement.addEventListener('webglcontextlost', (event) => {
 });
 renderer.domElement.addEventListener('webglcontextrestored', () => {
     webglContextLost = false;
-    failedCollectibleKey = null;
-    verifiedCollectibleKey = null;
     last = 0;
     requestUpdate();
 });
 resize();
-function restingCollectible(state: Snapshot['state']): boolean {
-    return !!state.collectible && collectibleStateKey(state.collectible) === verifiedCollectibleKey
-        && state.visible && state.idlePowerSaving === true && !state.hovered && !state.interactionActive && !state.rotationDrag;
-}
 subscribe((data) => {
     const previous = snapshot;
     idle.orientation.copy(dragRotation.apply(data.state.rotationDrag, idle.orientation));
     cube.quaternion.copy(idle.orientation);
     snapshot = data;
     document.body.dataset.hovered = String(data.state.hovered);
-    if (!data.state.collectible) {
-        failedCollectibleKey = null;
-        verifiedCollectibleKey = null;
-    }
-    if (!data.state.collectible || !data.state.visible || document.hidden) disposeCollectible();
-    // Classic themes keep cycling in the host. Build optical maps only when glass is visible,
-    // including the fallback after a shader failure, and resume on the latest palette.
-    if (!data.state.collectible || collectibleStateKey(data.state.collectible) === failedCollectibleKey) {
-        updateAppearance(data.state.displayedAppearance, !!previous?.state.collectible && !data.state.collectible);
-    }
+    updateAppearance(data.state.displayedAppearance);
     void updateIcons(data, previous?.icons);
-    if (collectible && previous && restingCollectible(previous.state) && restingCollectible(data.state)
-        && previous.state.reducedMotion === data.state.reducedMotion) return;
     requestUpdate();
 });
 window.tcube.onError((message) => {
@@ -703,7 +577,6 @@ function end(event: PointerEvent) {
 renderer.domElement.addEventListener('pointerup', end);
 renderer.domElement.addEventListener('pointercancel', end);
 renderer.domElement.addEventListener('lostpointercapture', end);
-let lastMascotSpinSentAt = 0;
 renderer.domElement.addEventListener(
     'wheel',
     (event) => {
@@ -713,11 +586,6 @@ renderer.domElement.addEventListener(
             applyScrollRotation(idle.orientation, delta.dx, delta.dy, delta.precise),
         );
         cube.quaternion.copy(idle.orientation);
-        const now = performance.now();
-        if (now - lastMascotSpinSentAt >= 120) {
-            lastMascotSpinSentAt = now;
-            void window.tcube.notifyMascotCubeSpin?.({ dx: delta.dx, dy: delta.dy })?.catch(() => undefined);
-        }
         requestUpdate();
     },
     { passive: false },

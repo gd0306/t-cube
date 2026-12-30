@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import CubeCore
-@testable import TCube
+@testable import TCubeHost
 
 @MainActor
 struct SnippetRestoreTests {

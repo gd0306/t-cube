@@ -3,29 +3,96 @@ set -euo pipefail
 
 TCUBE_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TCUBE_CONFIGURATION=release
-if [[ "${1:-}" == "--debug" && $# == 1 ]]; then
-    TCUBE_CONFIGURATION=debug
-elif [[ $# != 0 ]]; then
-    echo 'Usage: bash scripts/build-app.sh [--debug]' >&2
-    exit 2
+TCUBE_CHANNEL=community
+TCUBE_CUSTOM_BIN=""
+TCUBE_BIN_NAME="TCube"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --debug)
+            TCUBE_CONFIGURATION=debug
+            shift
+            ;;
+        --channel)
+            [[ $# -ge 2 ]] || { echo 'Missing value for --channel (community|official)' >&2; exit 2; }
+            TCUBE_CHANNEL="$2"
+            shift 2
+            ;;
+        --bin-path)
+            [[ $# -ge 2 ]] || { echo 'Missing value for --bin-path' >&2; exit 2; }
+            TCUBE_CUSTOM_BIN="$2"
+            shift 2
+            ;;
+        --bin-name)
+            [[ $# -ge 2 ]] || { echo 'Missing value for --bin-name' >&2; exit 2; }
+            TCUBE_BIN_NAME="$2"
+            shift 2
+            ;;
+        *)
+            echo 'Usage: bash scripts/build-app.sh [--debug] [--channel community|official] [--bin-path PATH] [--bin-name NAME]' >&2
+            exit 2
+            ;;
+    esac
+done
+
+case "$TCUBE_CHANNEL" in
+    community)
+        TCUBE_APP_NAME="T-Cube Community"
+        TCUBE_BUNDLE_ID="local.tcube.launcher.community"
+        ;;
+    official)
+        echo 'Official packaging requires the privately assembled build script.' >&2
+        exit 1
+        ;;
+    *)
+        echo "Unsupported --channel: $TCUBE_CHANNEL (expected community or official)" >&2
+        exit 2
+        ;;
+esac
+
+if [[ -n "$TCUBE_CUSTOM_BIN" ]]; then
+    TCUBE_BIN="$TCUBE_CUSTOM_BIN"
+else
+    swift build --package-path "$TCUBE_ROOT" \
+        --scratch-path "$TCUBE_ROOT/.build/app" \
+        --configuration "$TCUBE_CONFIGURATION" --product TCube
+    TCUBE_BIN="$(swift build --package-path "$TCUBE_ROOT" \
+        --scratch-path "$TCUBE_ROOT/.build/app" \
+        --configuration "$TCUBE_CONFIGURATION" --show-bin-path)"
 fi
 
-swift build --package-path "$TCUBE_ROOT" \
-    --scratch-path "$TCUBE_ROOT/.build/app" \
-    --configuration "$TCUBE_CONFIGURATION" --product TCube
-TCUBE_BIN="$(swift build --package-path "$TCUBE_ROOT" \
-    --scratch-path "$TCUBE_ROOT/.build/app" \
-    --configuration "$TCUBE_CONFIGURATION" --show-bin-path)"
-mkdir -p "$TCUBE_ROOT/.build/app-bundles" "$TCUBE_ROOT/build"
-TCUBE_STAGE="$(mktemp -d "$TCUBE_ROOT/.build/app-bundles/T-Cube.XXXXXX")"
-TCUBE_APP="$TCUBE_STAGE/T-Cube.app"
-mkdir -p "$TCUBE_APP/Contents/MacOS" "$TCUBE_APP/Contents/Resources" "$TCUBE_APP/Contents/Frameworks"
-cp "$TCUBE_BIN/TCube" "$TCUBE_APP/Contents/MacOS/TCube"
-cp "$TCUBE_ROOT/Resources/Info.plist" "$TCUBE_APP/Contents/Info.plist"
-cp "$TCUBE_ROOT/Resources/ThirdPartyNotices.txt" "$TCUBE_APP/Contents/Resources/ThirdPartyNotices.txt"
-if [[ -d "$TCUBE_ROOT/Resources/CollectiblePreviews" ]]; then
-    ditto "$TCUBE_ROOT/Resources/CollectiblePreviews" "$TCUBE_APP/Contents/Resources/CollectiblePreviews"
+TCUBE_BIN_FILE="$TCUBE_BIN/$TCUBE_BIN_NAME"
+if [[ ! -x "$TCUBE_BIN_FILE" ]]; then
+    echo "Executable not found: $TCUBE_BIN_FILE" >&2
+    exit 1
 fi
+
+# Gate: verify compiled binary channel signature matches requested --channel before bundling.
+EXPECTED_SIG="TCUBE_BUILD_SIGNATURE:channel=$TCUBE_CHANNEL;platform=macos;"
+if ! strings "$TCUBE_BIN_FILE" | grep -F "$EXPECTED_SIG" >/dev/null; then
+    echo "Binary channel signature check failed: $TCUBE_BIN_FILE does not match --channel $TCUBE_CHANNEL." >&2
+    exit 1
+fi
+if ! "$TCUBE_BIN_FILE" --verify-build-channel "$TCUBE_CHANNEL" >/dev/null; then
+    echo "Binary runtime channel verification failed for --channel $TCUBE_CHANNEL." >&2
+    exit 1
+fi
+
+mkdir -p "$TCUBE_ROOT/.build/app-bundles" "$TCUBE_ROOT/build/$TCUBE_CHANNEL"
+TCUBE_STAGE="$(mktemp -d "$TCUBE_ROOT/.build/app-bundles/T-Cube.XXXXXX")"
+TCUBE_APP="$TCUBE_STAGE/$TCUBE_APP_NAME.app"
+mkdir -p "$TCUBE_APP/Contents/MacOS" "$TCUBE_APP/Contents/Resources" "$TCUBE_APP/Contents/Frameworks"
+cp "$TCUBE_BIN_FILE" "$TCUBE_APP/Contents/MacOS/TCube"
+cp "$TCUBE_ROOT/Resources/Info.plist" "$TCUBE_APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $TCUBE_BUNDLE_ID" "$TCUBE_APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleName $TCUBE_APP_NAME" "$TCUBE_APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $TCUBE_APP_NAME" "$TCUBE_APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Delete :TCubeDistributionChannel" "$TCUBE_APP/Contents/Info.plist" >/dev/null 2>&1 || true
+/usr/libexec/PlistBuddy -c "Add :TCubeDistributionChannel string $TCUBE_CHANNEL" "$TCUBE_APP/Contents/Info.plist"
+if [[ "$TCUBE_CHANNEL" == "community" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :SUFeedURL ''" "$TCUBE_APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :SUPublicEDKey ''" "$TCUBE_APP/Contents/Info.plist"
+fi
+cp "$TCUBE_ROOT/Resources/ThirdPartyNotices.txt" "$TCUBE_APP/Contents/Resources/ThirdPartyNotices.txt"
 
 # SwiftPM links binary frameworks but this script creates the application bundle.
 # Preserve Sparkle's version symlinks, helpers, permissions, and resources.
@@ -38,14 +105,6 @@ if [[ -z "$TCUBE_SPARKLE" || ! -d "$TCUBE_SPARKLE" ]]; then
     exit 1
 fi
 ditto "$TCUBE_SPARKLE" "$TCUBE_APP/Contents/Frameworks/Sparkle.framework"
-
-# Public configuration only. Never put an EdDSA private key in the application.
-if [[ -n "${TCUBE_UPDATE_FEED_URL:-}" ]]; then
-    /usr/libexec/PlistBuddy -c "Set :SUFeedURL $TCUBE_UPDATE_FEED_URL" "$TCUBE_APP/Contents/Info.plist"
-fi
-if [[ -n "${TCUBE_UPDATE_PUBLIC_KEY:-}" ]]; then
-    /usr/libexec/PlistBuddy -c "Set :SUPublicEDKey $TCUBE_UPDATE_PUBLIC_KEY" "$TCUBE_APP/Contents/Info.plist"
-fi
 
 TCUBE_ICONSET="$TCUBE_ROOT/.build/AppIcon.iconset"
 mkdir -p "$TCUBE_ICONSET"
@@ -67,9 +126,10 @@ codesign --force --sign "$TCUBE_SIGN_IDENTITY" "${TCUBE_SIGN_OPTIONS[@]}" "$TCUB
 codesign --force --sign "$TCUBE_SIGN_IDENTITY" "${TCUBE_SIGN_OPTIONS[@]}" "$TCUBE_APP"
 codesign --verify --deep --strict "$TCUBE_APP"
 # Keep the previous generated bundle for inspection; no user installation is touched.
-if [[ -e "$TCUBE_ROOT/build/T-Cube.app" ]]; then
-    mv "$TCUBE_ROOT/build/T-Cube.app" "$TCUBE_STAGE/Previous-T-Cube.app"
+TCUBE_OUT_APP="$TCUBE_ROOT/build/$TCUBE_CHANNEL/$TCUBE_APP_NAME.app"
+if [[ -e "$TCUBE_OUT_APP" ]]; then
+    mv "$TCUBE_OUT_APP" "$TCUBE_STAGE/Previous-$TCUBE_APP_NAME.app"
 fi
-mv "$TCUBE_APP" "$TCUBE_ROOT/build/T-Cube.app"
-TCUBE_APP="$TCUBE_ROOT/build/T-Cube.app"
-printf '\nBuilt: %s\n' "$TCUBE_APP"
+mv "$TCUBE_APP" "$TCUBE_OUT_APP"
+TCUBE_APP="$TCUBE_OUT_APP"
+printf '\nBuilt (%s): %s\n' "$TCUBE_CHANNEL" "$TCUBE_APP"

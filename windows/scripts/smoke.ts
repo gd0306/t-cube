@@ -1,3 +1,4 @@
+import { verifySmokeUpdates } from './smoke-updates.js';
 import { inputDiagnostics, traceWidgetInput } from './input-diagnostics.js';
 import { verifyShortcutTargetsSmoke } from './shortcut-targets-smoke.js';
 import { projectedWebsiteTitle, verifyWebsiteTitlesSmoke, websiteTitle } from './website-titles-smoke.js';
@@ -250,8 +251,10 @@ try {
         const leftBefore = await bounds();
         const leftPose = await pose();
         input.button(0, true);
+        await new Promise(resolve => setTimeout(resolve, 60));
+        await move(leftBefore.x + leftBefore.width / 2 + 15, leftBefore.y + leftBefore.height / 2 + 8);
         await until(snapshot, value => value.state.interactionActive, 'Left move did not begin');
-        await move(leftBefore.x + leftBefore.width / 2 + 120, leftBefore.y + leftBefore.height / 2 + 60);
+        await move(leftBefore.x + leftBefore.width / 2 + 140, leftBefore.y + leftBefore.height / 2 + 70);
         await until(bounds, frame => frame.x > leftBefore.x + 100 && frame.y > leftBefore.y + 40, 'Left drag did not move the window');
         assert.ok(!changed(await pose(), leftPose), 'Left move must not rotate');
         input.button(0, false);
@@ -500,11 +503,8 @@ try {
     const lifecycle = await settings.evaluate(() => window.tcube.getLifecycleState());
     assert.equal(lifecycle.version, JSON.parse(await readFile(path.resolve('package.json'), 'utf8')).version);
     const installedWindows = process.platform === 'win32' && await app.evaluate(({app}) => app.isPackaged);
-    assert.equal(lifecycle.updateMode, 'in-app');
-    assert.equal(lifecycle.updatesEnabled, installedWindows);
-    assert.equal(lifecycle.checksSupported, installedWindows);
-    assert.equal(lifecycle.automaticUpdates, installedWindows);
-    assert.equal(lifecycle.updateReady, false);
+    const buildMeta = JSON.parse(await readFile(path.join(launchContext.appPath, 'dist', 'build-meta.json'), 'utf8'));
+    const updates = verifySmokeUpdates(buildMeta.distribution, installedWindows, lifecycle);
     await settings.getByRole('button', {name:'启动与更新',exact:true}).click();
     const loginCheckbox = settings.getByLabel('登录 Windows 时启动');
     assert.equal(await loginCheckbox.isChecked(),installedWindows,'Installed Windows startup must default to enabled');
@@ -522,12 +522,12 @@ try {
         assert.deepEqual(await nativeLogin(),nativeBefore,'Owned login-item UI mutations must not modify Windows login items');
         results.push('Installed startup defaults enabled in the owned login adapter; UI opt-out is saved without changing real Windows login items.');
     }
-    const updateCheckbox = settings.getByLabel('自动检查新版本（应用内更新）');
-    assert.equal(await updateCheckbox.isChecked(), installedWindows);
-    assert.equal(await updateCheckbox.isEnabled(), installedWindows);
-    assert.equal(await settings.getByRole('button', {name:'检查更新',exact:true}).isEnabled(), installedWindows);
+    const updateCheckbox = settings.getByLabel(updates.label, { exact: true });
+    assert.equal(await updateCheckbox.isChecked(), updates.enabled);
+    assert.equal(await updateCheckbox.isEnabled(), updates.enabled);
+    assert.equal(await settings.getByRole('button', {name:'检查更新',exact:true}).isEnabled(), updates.enabled);
     assert.equal(await settings.getByRole('button', {name:'重启并安装更新'}).isDisabled(), true);
-    results.push('Opt-in office mode stops frame rendering; continuous mode resumes at 15Hz; backup preview/restore and Ed25519 in-app updater checks passed.');
+    results.push('Opt-in office mode stops frame rendering; continuous mode resumes at 15Hz; backup preview/restore and channel-specific update checks passed.');
 
     const saved = await snapshot();
     const updated = structuredClone(saved.state.configuration);
@@ -549,17 +549,21 @@ try {
     updated.expandsFacesOnClick = true;
     updated.themeCycle.isEnabled = false;
     await settings.evaluate(config => window.tcube.applyConfiguration(config), updated);
+    await until(snapshot, value => value.state.configuration.expandsFacesOnClick, 'Expansion preference not restored');
     await settings.evaluate(() => window.tcube.place('center'));
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith('/settings.html'))?.hide());
     await traceWidgetInput(widget); tracingExpansionInput = true;
     const centered = await bounds();
     await move(centered.x + centered.width / 2, centered.y + centered.height / 2);
     await until(snapshot, value => value.state.hovered, 'Hover before expansion missing');
+    await until(bounds, frame => frame.width > 300, 'Hover enlargement before expansion missing');
     const enlarged = await bounds();
+    await until(() => widget.evaluate(() => ({ width: innerWidth, height: innerHeight })),
+        size => size.width === enlarged.width && size.height === enlarged.height, 'Renderer resize before expansion missing');
+    await move(enlarged.x + enlarged.width / 2, enlarged.y + enlarged.height / 2);
     if (process.platform === 'win32') {
         await writeFile(path.join(output, 'input-before-expansion.json'), JSON.stringify(await inputDiagnostics(app, widget), null, 2));
         input.button(0, true);
-        await writeFile(path.join(output, 'input-expansion-button-down.json'), JSON.stringify(await inputDiagnostics(app, widget), null, 2));
         await until(snapshot, value => value.state.interactionActive, 'Expansion click not received');
         input.button(0, false);
     } else await widget.mouse.click(enlarged.width / 2, enlarged.height / 2);

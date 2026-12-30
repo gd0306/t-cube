@@ -1,0 +1,11 @@
+{
+  "Tests/CubeCoreTests/AISettingsAndSecurityTests.swift": "574084c7ab1cc4bf7e7cf1c342dcc0c4aa6573252c38d98ef6f66757f5d9da65",
+  "Tests/CubeCoreTests/ClipboardArchiveTests.swift": "d94243ce46aba810aecd14f5cc6799c1a8407d09b4ccab5b915b5f38e0e7ab88",
+  "Tests/CubeCoreTests/WeeklyDigestTests.swift": "9a902143fe1140a21d31b2660d2424632cd4ca32afe47bc810fee62b74668f12",
+  "Tests/TCubeTests/AIAssistantModelTests.swift": "49283cb7febbf2af204dd9a2271d0c8df62fb771b5b03205306fa7372f387851",
+  "Tests/TCubeTests/ClipboardSyncModelTests.swift": "fd5d41e93e022e1345d2340cc2fd216eb414ace540fb0d265212b417d81d5e01",
+  "docs/superpowers/plans/2026-12-06-macos-ai-assistant.md": "2134f08712a047572665e763b87c7dd89a56d61a96d1e21bfb2e553d72ca9292",
+  "windows/tests/ai-core.test.ts": "a2caa16b0d3885b8e3c899918528a68c098983cf4d6aba96039a0f6cf120bfa7",
+  "windows/tests/ai-service.test.ts": "2023182f5c2fb8bd02d86f537b423617d5ad00780acd57928152cb659d9ef12e",
+  "windows/tests/cube-ai-action.test.ts": "715edd0e4fdbf170cdc3ef7ca0a576f830c9f0074952cc00f5b676cde2b4ea7d"
+}

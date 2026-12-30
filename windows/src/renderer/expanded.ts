@@ -1,29 +1,6 @@
 import { drawWebsiteGlobe, subscribe } from './util';
 import { isBatchLaunchableItem } from '../shared/shortcut-targets';
-import type { CollectibleRarity, CollectibleThemeId } from '../shared/collectibles';
-
-const THEME_RARITY: Record<CollectibleThemeId, CollectibleRarity> = {
-    quantumFrost: 'R',
-    emeraldVine: 'R',
-    sakuraMist: 'R',
-    abyssalTide: 'R',
-    amberHoney: 'R',
-    cloudMochi: 'R',
-    fusionCore: 'SR',
-    floraHeart: 'SR',
-    coralPearl: 'SR',
-    starlightPlush: 'SR',
-    frostmoonRelic: 'SR',
-    arcOverdrive: 'SSR',
-    sylvanBloom: 'SSR',
-    leviathanSurge: 'SSR',
-    crimsonPhoenix: 'SSR',
-    astralPrism: 'UR',
-    celestialSakura: 'UR',
-    solarisCrown: 'UR',
-    eventHorizon: 'SP',
-};
-
+import { extensionStyle } from './extension-style';
 const panelEl = document.querySelector<HTMLElement>('.panel');
 const container = document.querySelector<HTMLElement>('#icons')!;
 const faceNameEl = document.querySelector<HTMLElement>('#face-name');
@@ -63,18 +40,18 @@ subscribe(({ state, icons }) => {
     const face = state.expandedFace;
     const group = face ? state.configuration.groups[face] : null;
     const slotIcons = group ? group.slots.map(item => (item ? icons[item.id] ?? '' : '')) : [];
-    const activeTheme = state.collectible?.theme ?? null;
-    const nextKey = JSON.stringify([face, group, slotIcons, activeTheme]);
+    const style = extensionStyle(state);
+    const nextKey = JSON.stringify([face, group, slotIcons, style]);
     if (nextKey === renderedKey) return;
     renderedKey = nextKey;
 
     if (panelEl) {
-        if (activeTheme) {
-            panelEl.dataset.collectibleTheme = activeTheme;
-            panelEl.dataset.collectibleRarity = THEME_RARITY[activeTheme];
+        if (style) {
+            panelEl.dataset.extensionTheme = style.theme;
+            panelEl.dataset.extensionRarity = style.rarity;
         } else {
-            delete panelEl.dataset.collectibleTheme;
-            delete panelEl.dataset.collectibleRarity;
+            delete panelEl.dataset.extensionTheme;
+            delete panelEl.dataset.extensionRarity;
         }
     }
 

@@ -5,13 +5,6 @@ import { renderAISettings } from './ai-settings';
 import { renderClipboardSyncSettings } from './clipboard-sync-settings';
 import { defaultConfiguration, THEMES } from '../core/configuration';
 import type { AICustomTextAction } from '../shared/ai-assistant';
-import type { CollectibleSnapshot, CollectibleThemeId } from '../shared/collectibles';
-import {
-    formatMascotVersion,
-    summarizeMascotPack,
-    type MascotPackSummary,
-    type MascotSnapshot,
-} from '../shared/mascot';
 import { AI_ACTIONS, AI_WORK_FACES, matchAIActionTarget, type BuiltInCubeAIActionId } from '../shared/shortcut-targets';
 import {
     FACES,
@@ -24,10 +17,7 @@ import {
 import { subscribe } from './util';
 import { NameDraft, PreferenceQueue, formatSettingsError, shouldDeferSettingsRender } from './state';
 import { ApplicationPicker } from './application-picker';
-import {
-    renderCollectiblesSection,
-    type CollectiblesSectionHandle,
-} from './collectibles-ui';
+import { isSafeExtensionRendererModule, type ExtensionSettingsSection } from '../shared/extension-host';
 const applicationPicker = new ApplicationPicker();
 const content = document.querySelector<HTMLElement>('#content')!,
     error = document.querySelector<HTMLElement>('#error')!;
@@ -39,38 +29,16 @@ let contentPointerActive = false;
 let renderPending = false;
 let aiCleanup: (() => void) | null = null;
 let syncCleanup: (() => void) | null = null;
-let collectiblesCleanup: (() => void) | null = null;
+let extensionCleanup: (() => void) | null = null;
 let lifecycleCleanup: (() => void) | null = null;
-let collectiblesHandle: CollectiblesSectionHandle | null = null;
-let collectiblesSnapshot: CollectibleSnapshot | null = null;
-let mascotSnapshot: MascotSnapshot | null = null;
-let mascotCardHost: HTMLElement | null = null;
-let mascotSyncFeedback: { text: string; tone: 'ok' | 'error' } | null = null;
-let mascotSyncInFlight = false;
-let mascotSelectingId: string | null = null;
-let lastPreviewThemeId: CollectibleThemeId | null = null;
 let aiCustomActions: AICustomTextAction[] = [];
-function currentPreviewThemeId(viewState = snapshot?.state): CollectibleThemeId | null {
-    return viewState?.collectible?.isPreview ? viewState.collectible.theme : null;
-}
-function applyCollectiblesSnapshot(next: CollectibleSnapshot) {
-    collectiblesSnapshot = next;
-    if (page === 'appearance') {
-        collectiblesHandle?.update(next, currentPreviewThemeId());
-    }
-}
+let extensionSections: ExtensionSettingsSection[] = [];
 void window.tcube.getAIState().then(state => { aiCustomActions = state.settings.customTextActions; }).catch(() => {});
 window.tcube.onAIStateChanged(state => { aiCustomActions = state.settings.customTextActions; });
-void window.tcube.getCollectibles?.().then(applyCollectiblesSnapshot).catch(() => {});
-window.tcube.onCollectibles?.(applyCollectiblesSnapshot);
-function applyMascotSnapshot(next: MascotSnapshot) {
-    mascotSnapshot = next;
-    if (page === 'appearance' && mascotCardHost && snapshot) {
-        populateMascotCard(mascotCardHost, preferences?.draft ?? snapshot.state.configuration);
-    }
-}
-void window.tcube.getMascotSnapshot?.().then(applyMascotSnapshot).catch(() => {});
-window.tcube.onMascotSnapshot?.(applyMascotSnapshot);
+void window.tcube.getExtensionSections?.().then(sections => {
+    extensionSections = Array.isArray(sections) ? sections : [];
+    if (page === 'appearance' && extensionSections.length > 0) render();
+}).catch(() => {});
 const nameDraft = new NameDraft();
 const labels: Record<ThemeId, string> = {
     aurora: '极光',
@@ -441,278 +409,65 @@ function renderGroups(data: Snapshot) {
     });
     content.append(slots, element('p', '可拖入应用、文件夹或文件。网站和文件使用系统默认程序打开。'));
 }
-function clearCollectibleForClassicAppearance() {
-    const previewing = Boolean(snapshot?.state.collectible?.isPreview);
-    const snap = collectiblesSnapshot;
-    const hasEquipped = snap
-        ? (!snap.readOnlyError && snap.effectiveEquippedThemeId !== null)
-        : Boolean(snapshot?.state.collectible && !snapshot.state.collectible.isPreview);
-    if (previewing) {
-        void window.tcube.previewCollectible?.(null).then(() => {
-            if (page === 'appearance' && collectiblesSnapshot) {
-                collectiblesHandle?.update(collectiblesSnapshot, null);
-            }
-        }).catch(() => {});
-    }
-    if (hasEquipped) {
-        void (window.tcube.equipCollectible?.(null).then(next => {
-            if (next) applyCollectiblesSnapshot(next);
-        }) ?? Promise.resolve()).catch(showError);
-    }
-}
-function populateMascotCard(host: HTMLElement, config: Configuration) {
-    const snap = mascotSnapshot;
-    const enabled = config.mascotEnabled !== false;
-    const pack = snap?.pack ?? null;
-    const ownedPacks: MascotPackSummary[] =
-        snap?.packs && snap.packs.length > 0
-            ? snap.packs
-            : pack
-                ? [summarizeMascotPack(pack)]
-                : [];
-    const activeId = snap?.activePackId ?? pack?.id ?? null;
-
-    host.replaceChildren();
-    const header = element('div', undefined, 'mascot-card-header');
-    const titleWrap = element('div', undefined, 'mascot-card-heading');
-    titleWrap.append(element('h3', '桌面玩偶陪伴'));
-    titleWrap.append(
-        element(
-            'p',
-            '由管理端按设备下发，支持多帧序列动画与立方体深度联动；单击玩偶可轮换触发拍篮球、抛接、顶头平衡、跳舞与害羞大笑，单独拖动立方体会侧身小碎步追击。',
-            'mascot-card-desc',
-        ),
-    );
-    header.append(titleWrap);
-
-    const toggleLabel = element('label', undefined, 'mascot-card-toggle');
-    const toggle = checkbox(enabled, value => {
-        save(c => {
-            c.mascotEnabled = value;
-        });
-    });
-    toggle.setAttribute('aria-label', '启用桌面玩偶');
-    toggleLabel.append(toggle, element('span', '启用桌面玩偶'));
-    header.append(toggleLabel);
-    host.append(header);
-
-    const actions = element('div', undefined, 'mascot-card-actions');
-    const syncBtn = button(
-        mascotSyncInFlight ? '同步中…' : '立即同步',
-        () => {
-            if (mascotSyncInFlight || typeof window.tcube.syncMascot !== 'function') return;
-            mascotSyncInFlight = true;
-            mascotSyncFeedback = null;
-            populateMascotCard(host, preferences?.draft ?? config);
-            void window.tcube
-                .syncMascot()
-                .then(result => {
-                    mascotSnapshot = result.snapshot;
-                    if (result.status === 'updated' && result.snapshot.pack) {
-                        const count = result.snapshot.packs.length;
-                        mascotSyncFeedback = {
-                            text:
-                                count > 1
-                                    ? `已同步 ${count} 个玩偶，当前使用「${result.snapshot.pack.name}」`
-                                    : `已更新「${result.snapshot.pack.name}」`,
-                            tone: 'ok',
-                        };
-                    } else if (result.status === 'unchanged') {
-                        mascotSyncFeedback = { text: '当前玩偶已是最新', tone: 'ok' };
-                    } else if (result.status === 'unassigned' || result.status === 'cleared') {
-                        mascotSyncFeedback = { text: '当前设备暂未分配玩偶', tone: 'ok' };
-                    } else {
-                        mascotSyncFeedback = {
-                            text: result.error || '无法连接服务，已保留本地缓存',
-                            tone: 'error',
-                        };
-                    }
-                })
-                .catch(reason => {
-                    mascotSyncFeedback = {
-                        text: formatSettingsError(reason) || '同步桌面玩偶失败',
-                        tone: 'error',
-                    };
-                })
-                .finally(() => {
-                    mascotSyncInFlight = false;
-                    if (page === 'appearance' && mascotCardHost === host && snapshot) {
-                        populateMascotCard(host, preferences?.draft ?? snapshot.state.configuration);
-                    }
-                });
-        },
-        'mascot-sync-btn',
-    );
-    syncBtn.disabled = mascotSyncInFlight || typeof window.tcube.syncMascot !== 'function';
-    actions.append(syncBtn);
-
-    if (mascotSyncFeedback) {
-        const pill = element(
-            'span',
-            mascotSyncFeedback.text,
-            `device-identity-feedback ${mascotSyncFeedback.tone}`,
-        );
-        pill.setAttribute('role', 'status');
-        actions.append(pill);
-    }
-
-    if (ownedPacks.length === 0) {
-        const body = element('div', undefined, 'mascot-card-body');
-        const thumb = element('div', undefined, 'mascot-card-thumb');
-        thumb.append(element('span', '🧸', 'mascot-card-placeholder'));
-
-        const meta = element('div', undefined, 'mascot-card-meta');
-        const nameRow = element('div', undefined, 'mascot-card-name-row');
-        nameRow.append(element('strong', '暂未分配桌面玩偶', 'mascot-card-name'));
-        meta.append(nameRow);
-
-        const statusText = snap?.lastError
-            ? snap.lastError
-            : '当前设备尚未分配玩偶，可点击右侧立即同步';
-        meta.append(element('span', statusText, 'mascot-card-status'));
-
-        body.append(thumb, meta, actions);
-        host.append(body);
-        return;
-    }
-
-    const toolbar = element('div', undefined, 'mascot-card-toolbar');
-    const summaryText =
-        ownedPacks.length >= 2
-            ? `已拥有 ${ownedPacks.length} 个桌面玩偶 · 点击可随时切换（仅后台撤回才会移除）${enabled ? '' : ' · 当前已关闭显示'}`
-            : enabled
-                ? '已下发 · 正在桌面陪伴立方体'
-                : '已下发 · 当前已关闭显示';
-    toolbar.append(element('span', summaryText, 'mascot-card-status'), actions);
-    host.append(toolbar);
-
-    const grid = element('div', undefined, 'mascot-wardrobe-grid');
-    grid.setAttribute('role', 'list');
-
-    for (const item of ownedPacks) {
-        const isActive = item.id === activeId;
-        const isSelecting = mascotSelectingId === item.id;
-        const itemBtn = document.createElement('button');
-        itemBtn.type = 'button';
-        itemBtn.className = `mascot-wardrobe-item${isActive ? ' active' : ''}`;
-        itemBtn.setAttribute('role', 'listitem');
-        itemBtn.setAttribute('aria-pressed', String(isActive));
-        itemBtn.disabled = isSelecting || (mascotSelectingId !== null && !isActive);
-
-        const thumb = element('div', undefined, 'mascot-wardrobe-thumb');
-        if (item.thumbnailUrl) {
-            const img = element('img');
-            img.src = item.thumbnailUrl;
-            img.alt = item.name;
-            thumb.append(img);
-        } else {
-            thumb.append(element('span', '🧸', 'mascot-card-placeholder'));
-        }
-
-        const meta = element('div', undefined, 'mascot-wardrobe-meta');
-        const titleRow = element('div', undefined, 'mascot-wardrobe-title-row');
-        titleRow.append(element('strong', item.name, 'mascot-wardrobe-name'));
-        const versionText = formatMascotVersion(item.version);
-        if (versionText) {
-            titleRow.append(element('span', versionText, 'mascot-card-version'));
-        }
-        meta.append(titleRow);
-
-        if (item.description) {
-            meta.append(element('span', item.description, 'mascot-wardrobe-desc'));
-        }
-
-        const stateRow = element('div', undefined, 'mascot-wardrobe-state-row');
-        if (isActive) {
-            stateRow.append(element('span', '当前使用中', 'mascot-wardrobe-badge active'));
-        } else {
-            stateRow.append(
-                element('span', isSelecting ? '切换中…' : '点击切换', 'mascot-wardrobe-badge'),
-            );
-        }
-        meta.append(stateRow);
-
-        itemBtn.append(thumb, meta);
-        itemBtn.onclick = () => {
-            if (isActive || mascotSelectingId !== null || typeof window.tcube.selectMascotPack !== 'function') {
-                return;
-            }
-            mascotSelectingId = item.id;
-            mascotSyncFeedback = null;
-            populateMascotCard(host, preferences?.draft ?? config);
-            void window.tcube
-                .selectMascotPack(item.id)
-                .then(next => {
-                    mascotSnapshot = next;
-                    mascotSyncFeedback = { text: `已切换为「${item.name}」`, tone: 'ok' };
-                })
-                .catch(reason => {
-                    mascotSyncFeedback = {
-                        text: formatSettingsError(reason) || '切换桌面玩偶失败',
-                        tone: 'error',
-                    };
-                })
-                .finally(() => {
-                    mascotSelectingId = null;
-                    if (page === 'appearance' && mascotCardHost === host && snapshot) {
-                        populateMascotCard(host, preferences?.draft ?? snapshot.state.configuration);
-                    }
-                });
-        };
-
-        grid.append(itemBtn);
-    }
-
-    host.append(grid);
-}
 function renderAppearance(data: Snapshot) {
     const config = data.state.configuration;
     heading('外观与主题', '选择材质、颜色与动效。修改后立即生效并保存。');
-    const reset = button('恢复默认外观', () => {
-        clearCollectibleForClassicAppearance();
-        save(c => {
-            c.appearance = structuredClone(defaultConfiguration().appearance);
-            c.themeCycle = structuredClone(defaultConfiguration().themeCycle);
-        });
-    }, 'restore-defaults');
+    const reset = button('恢复默认外观', () => save(c => {
+        c.appearance = structuredClone(defaultConfiguration().appearance);
+        c.themeCycle = structuredClone(defaultConfiguration().themeCycle);
+    }), 'restore-defaults');
     reset.title = '恢复本页的材质、颜色、光效和轮换设置，保留入口与其他设置';
     content.append(reset);
-    if (typeof window.tcube.getCollectibles === 'function' || collectiblesSnapshot) {
-        const collectiblesHost = element('section', undefined, 'settings-group collectible-section');
-        content.append(collectiblesHost);
-        const initialCollectibles: CollectibleSnapshot = collectiblesSnapshot ?? {
-            state: {
-                version: 1,
-                starterGrant: { issued: false, grantId: null, issuedAt: null },
-                drawTickets: 0,
-                equippedThemeId: null,
-                owned: {},
-                stats: { totalDraws: 0, pityCounter: 0 },
-                history: [],
-            },
-            readOnlyError: null,
-            storagePath: '',
-            effectiveEquippedThemeId: null,
+    if (extensionSections.length > 0) {
+        const extHost = element('section', undefined, 'settings-group extension-sections');
+        extHost.dataset.extensionSectionsCount = String(extensionSections.length);
+        let disposed = false;
+        const cleanups: Array<() => void> = [];
+        for (const section of extensionSections) {
+            const card = element('div', undefined, 'extension-section-item');
+            card.dataset.extensionSectionId = section.id;
+            card.append(element('h3', section.title));
+            const mountRoot = element('div', undefined, 'extension-section-body');
+            card.append(mountRoot);
+            extHost.append(card);
+            if (section.rendererModule) {
+                if (!isSafeExtensionRendererModule(section.rendererModule)) {
+                    const errNode = element('p', `拒绝加载非法扩展模块：${section.rendererModule}`, 'extension-section-error');
+                    errNode.dataset.extensionError = section.id;
+                    mountRoot.append(errNode);
+                    continue;
+                }
+                const moduleSpec = `./${section.rendererModule}`;
+                void import(/* @vite-ignore */ moduleSpec)
+                    .then(async (loaded: { mountExtensionSection?: (target: HTMLElement, ctx: { section: ExtensionSettingsSection; bridge: typeof window.tcube }) => Promise<(() => void) | void> | (() => void) | void }) => {
+                        if (disposed) return;
+                        if (typeof loaded?.mountExtensionSection !== 'function') {
+                            throw new Error(`Extension renderer module '${section.rendererModule}' does not export mountExtensionSection`);
+                        }
+                        const cleanup = await loaded.mountExtensionSection(mountRoot, { section, bridge: window.tcube });
+                        if (typeof cleanup === 'function') {
+                            if (disposed) cleanup();
+                            else cleanups.push(cleanup);
+                        }
+                    })
+                    .catch(reason => {
+                        if (disposed) return;
+                        const message = reason instanceof Error ? reason.message : String(reason);
+                        const errNode = element('p', message, 'extension-section-error');
+                        errNode.dataset.extensionError = section.id;
+                        mountRoot.replaceChildren(errNode);
+                        showError(reason);
+                    });
+            }
+        }
+        extensionCleanup = () => {
+            disposed = true;
+            for (const fn of cleanups) {
+                try { fn(); } catch { /* ignore */ }
+            }
+            cleanups.length = 0;
         };
-        const handle = renderCollectiblesSection(collectiblesHost, initialCollectibles, window.tcube, {
-            previewThemeId: currentPreviewThemeId(data.state),
-            onSnapshotChanged: applyCollectiblesSnapshot,
-            onError: showError,
-            onModalClosed: () => {
-                if (renderPending) render();
-            },
-        });
-        collectiblesHandle = handle;
-        collectiblesCleanup = () => {
-            handle.destroy();
-            if (collectiblesHandle === handle) collectiblesHandle = null;
-        };
-    }
-    if (typeof window.tcube.getMascotSnapshot === 'function' || mascotSnapshot) {
-        const card = element('section', undefined, 'settings-group mascot-card');
-        mascotCardHost = card;
-        populateMascotCard(card, config);
-        content.append(card);
+        content.append(extHost);
     }
     content.append(element('h3', '立方体材质'));
     const material = element('select');
@@ -722,10 +477,7 @@ function renderAppearance(data: Snapshot) {
         material.append(option);
     }
     material.value = config.appearance.material;
-    material.onchange = () => {
-        clearCollectibleForClassicAppearance();
-        save(c => { c.appearance.material = material.value as Configuration['appearance']['material']; });
-    };
+    material.onchange = () => save(c => { c.appearance.material = material.value as Configuration['appearance']['material']; });
     row('材质', material);
     content.append(element('p', '史莱姆随鼠标牵引并弹性回弹，图标保持稳定；切换或轮换主题不会改变材质。'));
     content.append(element('h3', '主题预设'));
@@ -733,12 +485,10 @@ function renderAppearance(data: Snapshot) {
     for (const id of Object.keys(THEMES) as ThemeId[]) {
         const b = button(
             labels[id],
-            () => {
-                clearCollectibleForClassicAppearance();
+            () =>
                 save((c) => {
                     c.appearance = { ...THEMES[id], glowIntensity: c.appearance.glowIntensity, material: c.appearance.material };
-                });
-            },
+                }),
             JSON.stringify(THEMES[id]) ===
                 JSON.stringify({
                     primaryHex: config.appearance.primaryHex,
@@ -763,12 +513,10 @@ function renderAppearance(data: Snapshot) {
         color.type = 'color';
         color.value = config.appearance[key];
         color.disabled = config.themeCycle.isEnabled;
-        color.onchange = () => {
-            clearCollectibleForClassicAppearance();
+        color.onchange = () =>
             save((c) => {
                 c.appearance[key] = color.value;
             });
-        };
         row(title, color);
     }
     const [glow, glowOut] = range(
@@ -776,12 +524,10 @@ function renderAppearance(data: Snapshot) {
         0,
         1,
         0.05,
-        (v) => {
-            clearCollectibleForClassicAppearance();
+        (v) =>
             save((c) => {
                 c.appearance.glowIntensity = v;
-            });
-        },
+            }),
         (v) => `${Math.round(v * 100)}%`,
     );
     row('光晕强度', glow, glowOut);
@@ -798,12 +544,10 @@ function renderAppearance(data: Snapshot) {
     }
     style.value = config.appearance.surfaceStyle;
     style.disabled = config.themeCycle.isEnabled;
-    style.onchange = () => {
-        clearCollectibleForClassicAppearance();
+    style.onchange = () =>
         save((c) => {
             c.appearance.surfaceStyle = style.value as Configuration['appearance']['surfaceStyle'];
         });
-    };
     row('光效样式', style);
     content.append(element('h3', '主题轮换'));
     row(
@@ -814,7 +558,6 @@ function renderAppearance(data: Snapshot) {
                 render();
                 return;
             }
-            clearCollectibleForClassicAppearance();
             save((c) => {
                 c.themeCycle.isEnabled = value;
             });
@@ -833,7 +576,6 @@ function renderAppearance(data: Snapshot) {
                     render();
                     return;
                 }
-                clearCollectibleForClassicAppearance();
                 save((c) => {
                     c.themeCycle.themes = selected;
                 });
@@ -849,12 +591,10 @@ function renderAppearance(data: Snapshot) {
         interval.append(option);
     }
     interval.value = String(config.themeCycle.intervalSeconds);
-    interval.onchange = () => {
-        clearCollectibleForClassicAppearance();
+    interval.onchange = () =>
         save((c) => {
             c.themeCycle.intervalSeconds = Number(interval.value) as 10 | 20;
         });
-    };
     row('轮换间隔', interval);
 }
 function renderBehavior(data: Snapshot) {
@@ -965,13 +705,10 @@ function render(force = false) {
     if (!snapshot && page !== 'ai' && page !== 'sync') return;
     if (!force && page === 'ai' && content.querySelector('.ai-settings-root')) return;
     if (!force && page === 'sync' && content.querySelector('.sync-settings-root')) return;
+    // A restore broadcasts configuration before the host releases its maintenance lock.
+    if (!force && page === 'maintenance' && content.querySelector('[data-backup-busy]')) return;
     renderPending = true;
-    if (
-        !force &&
-        (contentPointerActive ||
-            Boolean(document.querySelector('.gacha-modal-backdrop')) ||
-            shouldDeferSettingsRender(page, document.activeElement?.id ?? null, document.activeElement?.tagName))
-    )
+    if (!force && (contentPointerActive || shouldDeferSettingsRender(page, document.activeElement?.id ?? null, document.activeElement?.tagName)))
         return;
     renderPending = false;
     closeSlotMenu(false);
@@ -979,9 +716,8 @@ function render(force = false) {
     aiCleanup = null;
     syncCleanup?.();
     syncCleanup = null;
-    collectiblesCleanup?.();
-    collectiblesCleanup = null;
-    mascotCardHost = null;
+    extensionCleanup?.();
+    extensionCleanup = null;
     lifecycleCleanup?.();
     lifecycleCleanup = null;
     content.replaceChildren();
@@ -1051,15 +787,10 @@ subscribe((data) => {
     } else preferences.update(data.state.configuration);
     for (const groupFace of FACES)
         nameDraft.observe(groupFace, data.state.configuration.groups[groupFace].name);
-    const nextPreview = currentPreviewThemeId(data.state);
-    const previewChanged = nextPreview !== lastPreviewThemeId;
-    lastPreviewThemeId = nextPreview;
     const key = JSON.stringify([data.state.configuration, data.icons, data.state.summonShortcut]);
     if (key !== renderedKey) {
         renderedKey = key;
         render();
-    } else if (previewChanged && page === 'appearance' && collectiblesSnapshot) {
-        collectiblesHandle?.update(collectiblesSnapshot, nextPreview);
     }
 });
 

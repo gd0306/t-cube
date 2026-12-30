@@ -6,15 +6,10 @@ import type { DisplayPositionPersistence } from './display-position-store';
 import { HoverGeometry } from '../core/hover';
 import type { ConfigurationStore } from '../core/store';
 import type { InputState } from '../native/win32';
-import type { CollectibleBatchDrawResult, CollectibleDrawResult, CollectiblePresentation, CollectibleSnapshot, CollectibleThemeId } from '../shared/collectibles';
-import type { RemoteGrantSyncResult } from '../shared/device-identity';
-import { clampMascotCubeOffset, type MascotCubeOffsetRequest, type MascotInteractionEvent, type MascotMenuAction, type MascotSnapshot, type MascotSyncResult } from '../shared/mascot';
 import type { Configuration, Face, Hit, LauncherItem, Placement, Point, Rect, RotationDrag, Snapshot, TargetRequest, URLTargetRequest, ViewState } from '../shared/contracts';
-import type { CollectibleStore } from './collectible-store';
-import type { DeviceGrantClient } from './device-grant-client';
-import type { MascotStore } from './mascot-store';
 
 export interface HostServices {
+    nowMs?: () => number;
     platform: string;
     cursor(): Point;
     input(): InputState;
@@ -42,47 +37,9 @@ export interface HostServices {
     chooseTarget(request: TargetRequest): Promise<string[]>;
     quit(): void;
     refreshIcons(configuration: Configuration): Promise<Record<string, string>>;
-    collectibles?: CollectibleStore;
-    collectiblePreviewDurationMs?: number;
-    nowMs?: () => number;
-    collectiblesChanged?(snapshot: CollectibleSnapshot): void;
-    revealCollectiblesFile?(filePath: string): Promise<void> | void;
-    copyText?(text: string): Promise<void> | void;
-    deviceIdProvider?: () => Promise<string>;
-    deviceGrantClient?: DeviceGrantClient;
-    appVersion?: string;
-    mascotStore?: MascotStore;
-    mascotChanged?(snapshot: MascotSnapshot): void;
-    mascotInteraction?(event: MascotInteractionEvent): void;
-    setMascotCubeOffset?(offset: { dx: number; dy: number }): void;
-    onWidgetDragEnd?(frame: Rect): void;
-    restoreFromMascotEdgePeek?(): void;
-    openMascotMenu?(): void;
-    closeMascotMenu?(): void;
-}
-function hasClassicAppearanceChange(previous: Configuration, next: Configuration): boolean {
-    if (
-        previous.appearance.primaryHex !== next.appearance.primaryHex ||
-        previous.appearance.secondaryHex !== next.appearance.secondaryHex ||
-        previous.appearance.glowIntensity !== next.appearance.glowIntensity ||
-        previous.appearance.surfaceStyle !== next.appearance.surfaceStyle ||
-        previous.appearance.material !== next.appearance.material
-    ) {
-        return true;
-    }
-    if (previous.themeCycle.isEnabled !== next.themeCycle.isEnabled) return true;
-    if (next.themeCycle.isEnabled) {
-        return (
-            previous.themeCycle.intervalSeconds !== next.themeCycle.intervalSeconds ||
-            previous.themeCycle.themes.length !== next.themeCycle.themes.length ||
-            previous.themeCycle.themes.some((theme, index) => theme !== next.themeCycle.themes[index])
-        );
-    }
-    return false;
 }
 interface Gesture {
-    id: number; source: 'widget' | 'mascot'; button: 0 | 2; origin: Point; frame: Rect; movedFrame: Rect;
-    lastPointer: Point; lastSampleAt: number;
+    id: number; button: 0 | 2; origin: Point; frame: Rect; movedFrame: Rect;
     dragged: boolean; moveOnly: boolean; released: boolean; releasedAt: number;
     startedAt: number; voiceTriggered: boolean;
     nativeDownSeen: boolean;
@@ -99,11 +56,6 @@ export class LauncherHost {
     private visible = true;
     private presentationHidden = false;
     get manualVisible(): boolean { return this.visible; }
-    get activeDragSource(): 'widget' | 'mascot' | null {
-        const gesture = this.gesture;
-        if (!gesture || gesture.released || !gesture.dragged || gesture.button !== 0) return null;
-        return gesture.source;
-    }
     /** Sample before Ctrl shrinks hover geometry; callers latch this reservation until release. */
     get controlHoldReserved(): boolean {
         if (!this.visible || this.presentationHidden) return false;
@@ -140,41 +92,12 @@ export class LauncherHost {
     private pointer: Point | null = null;
     private readonly pendingSideEffects = new Set<Promise<void>>();
     private readonly pendingPersistence = new Set<Promise<unknown>>();
-    private readonly collectibles: CollectibleStore | null;
-    private collectiblesInitialized = false;
-    private collectiblesInitPromise: Promise<CollectibleSnapshot> | null = null;
-    private collectiblePreview: CollectiblePresentation | null = null;
-    private collectibleAwakeningStartedAt = 0;
-    private previewTimer: NodeJS.Timeout | null = null;
-    private previewToken = 0;
-    private resolvedDeviceId: string | null = null;
-    private deviceIdPromise: Promise<string> | null = null;
-    private activeGrantSync: Promise<RemoteGrantSyncResult> | null = null;
-    private readonly mascotStore: MascotStore | null;
-    private mascotCubeOffset: { dx: number; dy: number } = { dx: 0, dy: 0 };
-    private mascotSleeping = false;
-    private lastSpinPulseAt = 0;
-    get isMascotSleeping(): boolean { return this.mascotSleeping; }
     constructor(private readonly store: ConfigurationStore, private readonly services: HostServices) {
-        this.collectibles = services.collectibles ?? null;
-        this.mascotStore = services.mascotStore ?? null;
         this.configuration = store.snapshot;
         const size = 164 * this.configuration.scale;
         this.geometry = new HoverGeometry({ ...(this.configuration.windowPosition ?? { x: 120, y: 120 }), width: size, height: size }, this.configuration.hover, services.screens, () => this.elapsed);
         this.geometry.onUserPositionCommit = point => { this.position = point; };
         this.publish();
-    }
-    get drawTickets(): number {
-        if (!this.collectibles) return 0;
-        const snap = this.collectibles.snapshot;
-        if (this.collectibles.isReadOnly || snap.readOnlyError !== null) return 0;
-        return Math.max(0, snap.state.drawTickets);
-    }
-    get activeCollectiblePresentation(): CollectiblePresentation | undefined {
-        if (this.collectiblePreview) return { ...this.collectiblePreview };
-        const equipped = this.collectibles?.effectiveEquippedThemeId;
-        if (!equipped) return undefined;
-        return { theme: equipped, startedAt: this.collectibleAwakeningStartedAt, isPreview: false };
     }
     get presentationState() {
         return {
@@ -189,7 +112,6 @@ export class LauncherHost {
     // Internal comparison only. Clone at the boundary before exposing mutable state.
     private viewState(): ViewState {
         const resolved = resolveAppearance(this.configuration, this.elapsed - this.cycleEpoch);
-        const collectible = this.activeCollectiblePresentation;
         const { visible, hovered, interactionActive, expandedFace } = this.presentationState;
         let pointer: Point | null = null;
         if (resolved.appearance.material === 'slime' && this.visible && this.geometry.hovered && !interactionActive && this.pointer) {
@@ -205,7 +127,7 @@ export class LauncherHost {
             if (x >= 0 && x < 1 && y >= 0 && y < 1) hoverPointer = { x, y };
         }
         return { idlePowerSaving: this.idlePowerSaving, summonShortcut: this.services.summonShortcutStatus?.(), configuration: this.configuration, displayedAppearance: resolved.appearance,
-            activeTheme: resolved.theme, ...(collectible ? { collectible } : {}), hovered, pointer, hoverPointer, controlHeld: this.controlHeld,
+            activeTheme: resolved.theme, hovered, pointer, hoverPointer, controlHeld: this.controlHeld,
             interactionActive, rotationDrag: this.rotationDrag, reducedMotion: this.reducedMotion,
             visible, expandedFace, platform: this.services.platform };
     }
@@ -218,11 +140,6 @@ export class LauncherHost {
     }
     private publish(): void {
         const gesture = this.gesture;
-        const activeInteraction = Boolean(gesture && !gesture.released);
-        if (this.geometry.hovered || activeInteraction || !this.visible || this.presentationHidden
-            || this.expandedFace !== null || this.reducedMotion || this.configuration.mascotEnabled === false) {
-            this.resetMascotCubeOffset();
-        }
         const frame = gesture && !gesture.released && gesture.dragged ? gesture.movedFrame : this.geometry.displayFrame;
         const frameKey = `${frame.x},${frame.y},${frame.width},${frame.height}`;
         if (frameKey !== this.lastFrame) { this.lastFrame = frameKey; this.services.setFrame(frame); }
@@ -230,7 +147,6 @@ export class LauncherHost {
     }
     private publishState(): void {
         const state = this.viewState();
-        const c = state.collectible;
         const p = state.pointer;
         const hp = state.hoverPointer;
         const rd = state.rotationDrag;
@@ -244,7 +160,6 @@ export class LauncherHost {
             state.displayedAppearance.glowIntensity,
             state.displayedAppearance.surfaceStyle,
             state.displayedAppearance.material,
-            c ? `${c.theme}:${c.startedAt}:${c.isPreview ? 1 : 0}` : '',
             state.hovered ? 1 : 0,
             p ? `${p.x},${p.y}` : '',
             hp ? `${hp.x},${hp.y}` : '',
@@ -258,7 +173,7 @@ export class LauncherHost {
         ].join('|');
         if (key !== this.lastState) { this.lastState = key; this.services.stateChanged(structuredClone(state)); }
     }
-    private async update(edit: (config: Configuration) => Configuration | void, { publish = true }: { publish?: boolean } = {}): Promise<void> {
+    private async update(edit: (config: Configuration) => Configuration | void): Promise<void> {
         const pending = this.store.update(edit);
         this.pendingPersistence.add(pending);
         try {
@@ -270,10 +185,11 @@ export class LauncherHost {
                 || previousCycle.themes.some((theme, index) => theme !== nextCycle.themes[index])) this.cycleEpoch = this.elapsed;
             this.configuration = configuration;
             this.configVersion++;
-            if (publish) this.publish();
+            this.publish();
         }
         finally { this.pendingPersistence.delete(pending); }
     }
+    private nowMs(): number { return this.services.nowMs ? this.services.nowMs() : Date.now(); }
     private async savePosition(): Promise<void> {
         if (!this.position) return;
         const point = this.position; this.position = null;
@@ -314,35 +230,20 @@ export class LauncherHost {
             gesture.moveOnly ||= this.controlHeld;
             const dx = pointer.x - gesture.origin.x, dy = pointer.y - gesture.origin.y;
             if (!gesture.voiceTriggered && Math.hypot(dx, dy) >= 5) gesture.dragged = true;
-            if (!gesture.voiceTriggered && !gesture.dragged && !gesture.moveOnly && gesture.button === 0 && gesture.source === 'widget'
+            if (!gesture.voiceTriggered && !gesture.dragged && !gesture.moveOnly && gesture.button === 0
                 && this.services.voiceHoldEnabled?.()
                 && this.nowMs() - gesture.startedAt >= (this.services.voiceHoldDurationMs ?? 420)) {
                 gesture.voiceTriggered = true;
                 gesture.moveOnly = true;
                 this.services.onVoiceHoldStart?.();
-                this.emitMascotInteraction({ type: 'voice-listen', active: true, timestamp: this.nowMs() });
             }
-            if (gesture.dragged && gesture.button === 2 && gesture.source === 'widget') {
+            if (gesture.dragged && gesture.button === 2) {
                 this.rotationDrag = { id: gesture.id, x: dx, y: dy };
-                const stepDx = pointer.x - gesture.lastPointer.x;
-                const stepDy = pointer.y - gesture.lastPointer.y;
-                if (Math.hypot(stepDx, stepDy) >= 2) {
-                    this.notifyMascotCubeSpin({ dx: stepDx, dy: stepDy });
-                }
-            } else if (gesture.dragged && gesture.button === 0) {
-                const now = this.nowMs();
-                const dtMs = Math.max(8, now - gesture.lastSampleAt);
-                const vx = ((pointer.x - gesture.lastPointer.x) / dtMs) * 16;
-                const vy = ((pointer.y - gesture.lastPointer.y) / dtMs) * 16;
+            } else if (gesture.dragged) {
                 gesture.movedFrame = { ...gesture.frame, x: gesture.frame.x + dx, y: gesture.frame.y + dy };
                 this.services.setFrame(gesture.movedFrame);
                 this.lastFrame = `${gesture.movedFrame.x},${gesture.movedFrame.y},${gesture.movedFrame.width},${gesture.movedFrame.height}`;
-                if (gesture.source === 'mascot') {
-                    this.emitMascotInteraction({ type: 'drag-motion', vx, vy, dragging: true, timestamp: now });
-                }
-                gesture.lastSampleAt = now;
             }
-            gesture.lastPointer = { ...pointer };
             // After popup deactivation Win32 can report both buttons up throughout
             // a captured drag. Only a matching down-to-up transition proves release.
             if (input.available) {
@@ -359,11 +260,9 @@ export class LauncherHost {
         if (this.position) this.detach(this.savePosition(), true);
     }
     setFallbackControl(held: boolean): void { this.controlHeld = held; this.geometry.setControlHeld(held); this.publish(); }
-    beginPointer(button: 0 | 2, source: 'widget' | 'mascot' = 'widget'): number {
+    beginPointer(button: 0 | 2): number {
         if (this.gesture && !this.gesture.released) return this.gesture.id;
-        this.resetMascotCubeOffset();
         this.closeExpanded();
-        this.closeMascotMenu();
         const input = this.services.input();
         if (input.available) this.controlHeld = input.controlHeld;
         const origin = this.services.cursor();
@@ -371,20 +270,12 @@ export class LauncherHost {
         this.geometry.pointerChanged(origin); this.geometry.setControlHeld(this.controlHeld);
         const frame = this.geometry.displayFrame;
         this.geometry.setInteractionActive(true);
-        const startedAt = this.nowMs();
-        this.gesture = { id: ++this.sequence, source, button, origin, frame, movedFrame: frame,
-            lastPointer: { ...origin }, lastSampleAt: startedAt, dragged: false,
+        this.gesture = { id: ++this.sequence, button, origin, frame, movedFrame: frame, dragged: false,
             nativeDownSeen: input.available && (button === 0 ? input.primaryDown : input.secondaryDown),
-            startedAt, voiceTriggered: false,
+            startedAt: this.nowMs(), voiceTriggered: false,
             moveOnly: this.controlHeld, released: false, releasedAt: 0, hit: undefined };
-        this.rotationDrag = button === 2 && source === 'widget' ? { id: this.sequence, x: 0, y: 0 } : null;
+        this.rotationDrag = button === 2 ? { id: this.sequence, x: 0, y: 0 } : null;
         this.publish(); return this.gesture.id;
-    }
-    beginMascotPointer(button: 0 | 2): number {
-        return this.beginPointer(button, 'mascot');
-    }
-    async endMascotPointer(request: { gestureId: number; button: 0 | 2; cancelled?: boolean }): Promise<void> {
-        return this.endPointer({ gestureId: request.gestureId, button: request.button, hit: null, cancelled: request.cancelled });
     }
     async endPointer(request: { gestureId: number; button: 0 | 2; hit: Hit | null; cancelled?: boolean }): Promise<void> {
         const gesture = this.gesture;
@@ -404,11 +295,6 @@ export class LauncherHost {
             this.geometry.commitMovedFrame(gesture.movedFrame);
             // Refresh desired hover against the moved display while hover geometry is still frozen.
             this.geometry.pointerChanged(this.services.cursor());
-            if (gesture.source === 'mascot') {
-                this.emitMascotInteraction({ type: 'drag-end', timestamp: this.nowMs() });
-            } else {
-                this.services.onWidgetDragEnd?.(this.geometry.restingFrame);
-            }
         }
         this.geometry.setInteractionActive(false);
         this.publish();
@@ -420,7 +306,6 @@ export class LauncherHost {
         if (gesture.hit !== undefined || gesture.dragged || gesture.moveOnly) this.dispatchClick(gesture);
     }
     expandFace(face: Face): void {
-        this.closeMascotMenu();
         this.expandedFace = face;
         this.services.showExpanded(face);
         this.publish();
@@ -429,20 +314,7 @@ export class LauncherHost {
         if (this.gesture !== gesture) return;
         this.gesture = null;
         if (gesture.dragged || gesture.moveOnly) return;
-        if (gesture.button === 2) {
-            if (gesture.source === 'mascot') {
-                if (this.configuration.mascotEnabled !== false) {
-                    this.services.openMascotMenu?.();
-                }
-                return;
-            }
-            this.showSettings();
-            return;
-        }
-        if (gesture.source === 'mascot') {
-            this.emitMascotInteraction({ type: 'poke', timestamp: this.nowMs() });
-            return;
-        }
+        if (gesture.button === 2) { this.showSettings(); return; }
         if (!gesture.hit) return;
         if (this.configuration.expandsFacesOnClick) {
             this.expandedFace = gesture.hit.face; this.services.showExpanded(gesture.hit.face); this.publish();
@@ -450,458 +322,14 @@ export class LauncherHost {
     }
     async applyConfiguration(input: Configuration): Promise<void> {
         // Renderers may change preferences, but only explicit target operations can edit groups.
-        let classicAppearanceChanged = false;
-        let mascotEnabledChanged = false;
-        await this.update(current => {
-            const next = normalizeConfiguration({ ...input, groups: current.groups, windowPosition: current.windowPosition });
-            classicAppearanceChanged = hasClassicAppearanceChange(current, next);
-            mascotEnabledChanged = (current.mascotEnabled !== false) !== (next.mascotEnabled !== false);
-            return next;
-        }, { publish: false });
-        try {
-            if (classicAppearanceChanged) {
-                await this.clearEquippedForClassicAppearance({ publish: false });
-            }
-        } finally {
-            const size = 164 * this.configuration.scale;
-            this.geometry.configure({ width: size, height: size }, this.configuration.hover);
-            if (this.displayPositionsInitialized && this.services.displays) this.restoreDisplayFrame();
-            if (this.visible && this.pointer && (!this.configuration.hover.isEnabled || this.configuration.hover.delaySeconds === 0)) this.geometry.pointerChanged(this.pointer);
-            if (mascotEnabledChanged) {
-                if (this.configuration.mascotEnabled === false) {
-                    this.resetMascotCubeOffset();
-                    this.closeMascotMenu();
-                    this.mascotSleeping = false;
-                }
-                this.services.mascotChanged?.(this.getMascotSnapshot());
-            }
-            this.publish();
-        }
-    }
-    private resetMascotCubeOffset(): void {
-        if (this.mascotCubeOffset.dx === 0 && this.mascotCubeOffset.dy === 0) return;
-        this.mascotCubeOffset = { dx: 0, dy: 0 };
-        this.services.setMascotCubeOffset?.({ dx: 0, dy: 0 });
-    }
-    private emitMascotInteraction(event: MascotInteractionEvent): void {
-        if (this.configuration.mascotEnabled === false) return;
-        if (
-            event.type === 'poke' ||
-            event.type === 'wake' ||
-            event.type === 'drag-motion' ||
-            event.type === 'cube-spin' ||
-            (event.type === 'voice-listen' && event.active) ||
-            event.type === 'voice-done' ||
-            (event.type === 'chase' && event.active)
-        ) {
-            this.mascotSleeping = false;
-        }
-        this.services.mascotInteraction?.(event);
-    }
-    getMascotSnapshot(): MascotSnapshot {
-        const enabled = this.configuration.mascotEnabled !== false;
-        if (!this.mascotStore) {
-            return {
-                enabled,
-                pack: null,
-                activePackId: null,
-                packs: [],
-                lastSyncAt: null,
-                lastError: null,
-                syncing: false,
-                storagePath: '',
-            };
-        }
-        return this.mascotStore.snapshot(enabled);
-    }
-    async initializeMascot(): Promise<MascotSnapshot> {
-        if (this.mascotStore) {
-            await this.mascotStore.load();
-        }
-        const snap = this.getMascotSnapshot();
-        this.services.mascotChanged?.(snap);
-        return snap;
-    }
-    async syncMascot(): Promise<MascotSyncResult> {
-        const enabled = this.configuration.mascotEnabled !== false;
-        if (!this.mascotStore) {
-            const snapshot = this.getMascotSnapshot();
-            return { status: 'offline', snapshot, error: '当前环境未配置桌面玩偶服务。' };
-        }
-        const deviceId = await this.resolveDeviceId().catch(() => undefined);
-        if (!deviceId) {
-            const snapshot = this.getMascotSnapshot();
-            return { status: 'offline', snapshot, error: '设备标识暂不可用，无法同步桌面玩偶。' };
-        }
-        const result = await this.mascotStore.sync(deviceId, this.services.appVersion, enabled);
-        if (!result.snapshot.pack) {
-            this.resetMascotCubeOffset();
-            this.closeMascotMenu();
-            this.mascotSleeping = false;
-        }
-        this.services.mascotChanged?.(result.snapshot);
-        return result;
-    }
-    async selectMascotPack(packId: string): Promise<MascotSnapshot> {
-        const enabled = this.configuration.mascotEnabled !== false;
-        if (!this.mascotStore) {
-            throw new Error('当前环境未配置桌面玩偶服务。');
-        }
-        const snapshot = await this.mascotStore.selectPack(packId, enabled);
-        this.resetMascotCubeOffset();
-        this.closeMascotMenu();
-        this.mascotSleeping = false;
-        this.services.mascotChanged?.(snapshot);
-        return snapshot;
-    }
-    triggerMascotAction(action: MascotMenuAction): void {
-        this.closeMascotMenu();
-        if (action === 'open_settings') {
-            this.showSettings();
-            return;
-        }
-        if (this.configuration.mascotEnabled === false) return;
-        if (action === 'toggle_sleep') {
-            this.mascotSleeping = !this.mascotSleeping;
-        } else {
-            this.mascotSleeping = false;
-        }
-        this.emitMascotInteraction({ type: 'quick-action', action, timestamp: this.nowMs() });
-    }
-    closeMascotMenu(): void {
-        this.services.closeMascotMenu?.();
-    }
-    setMascotCubeOffset(request: MascotCubeOffsetRequest): void {
-        const blocked =
-            this.configuration.mascotEnabled === false ||
-            this.reducedMotion ||
-            this.geometry.hovered ||
-            Boolean(this.gesture && !this.gesture.released) ||
-            !this.visible ||
-            this.presentationHidden ||
-            this.expandedFace !== null;
-        if (blocked) {
-            this.resetMascotCubeOffset();
-            return;
-        }
-        const next = clampMascotCubeOffset(request);
-        if (next.dx === this.mascotCubeOffset.dx && next.dy === this.mascotCubeOffset.dy) return;
-        this.mascotCubeOffset = next;
-        this.services.setMascotCubeOffset?.({ ...next });
-    }
-    notifyMascotCubeSpin(delta: { dx: number; dy: number }): void {
-        const now = this.nowMs();
-        if (now - this.lastSpinPulseAt < 120) return;
-        this.lastSpinPulseAt = now;
-        this.emitMascotInteraction({ type: 'cube-spin', dx: delta.dx, dy: delta.dy, timestamp: now });
-    }
-    notifyMascotVoiceListen(active: boolean): void {
-        this.emitMascotInteraction({ type: 'voice-listen', active, timestamp: this.nowMs() });
-    }
-    notifyMascotVoiceDone(): void {
-        this.emitMascotInteraction({ type: 'voice-done', timestamp: this.nowMs() });
-    }
-    restoreFromMascotEdgePeek(): void {
-        this.services.restoreFromMascotEdgePeek?.();
-    }
-    private nowMs(): number {
-        return this.services.nowMs ? this.services.nowMs() : Date.now();
-    }
-    private requireCollectibleStore(): CollectibleStore {
-        if (!this.collectibles) throw new Error('收藏系统未初始化');
-        return this.collectibles;
-    }
-    private async trackPersistence<T>(promise: Promise<T>): Promise<T> {
-        this.pendingPersistence.add(promise);
-        try { return await promise; }
-        finally { this.pendingPersistence.delete(promise); }
-    }
-    private cancelPreviewTimer(): void {
-        this.previewToken += 1;
-        if (this.previewTimer) {
-            clearTimeout(this.previewTimer);
-            this.previewTimer = null;
-        }
-    }
-    private startPreviewPresentation(theme: CollectibleThemeId): void {
-        this.cancelPreviewTimer();
-        const token = this.previewToken;
-        const epoch = this.nowMs();
-        this.collectiblePreview = { theme, startedAt: epoch, isPreview: true };
+        await this.update(current => normalizeConfiguration({ ...input, groups: current.groups, windowPosition: current.windowPosition }));
+        const size = 164 * this.configuration.scale;
+        this.geometry.configure({ width: size, height: size }, this.configuration.hover);
+        if (this.displayPositionsInitialized && this.services.displays) this.restoreDisplayFrame();
+        if (this.visible && this.pointer && (!this.configuration.hover.isEnabled || this.configuration.hover.delaySeconds === 0)) this.geometry.pointerChanged(this.pointer);
         this.publish();
-
-        const duration = this.services.collectiblePreviewDurationMs ?? 10_000;
-        const timer = setTimeout(() => {
-            if (this.previewToken !== token) return;
-            this.previewTimer = null;
-            this.collectiblePreview = null;
-            this.publish();
-        }, duration);
-        timer.unref?.();
-        this.previewTimer = timer;
-    }
-    private async resolveDeviceId(): Promise<string | undefined> {
-        if (this.resolvedDeviceId) return this.resolvedDeviceId;
-        if (!this.services.deviceIdProvider) return undefined;
-        if (!this.deviceIdPromise) {
-            this.deviceIdPromise = this.services.deviceIdProvider().then(id => {
-                this.resolvedDeviceId = id;
-                return id;
-            });
-        }
-        return await this.deviceIdPromise;
-    }
-    private decorateCollectibleSnapshot(snapshot: CollectibleSnapshot): CollectibleSnapshot {
-        return this.resolvedDeviceId ? { ...snapshot, deviceId: this.resolvedDeviceId } : snapshot;
-    }
-    private async clearEquippedForClassicAppearance({ publish = true }: { publish?: boolean } = {}): Promise<void> {
-        this.cancelPreviewTimer();
-        const hadPreview = this.collectiblePreview !== null;
-        this.collectiblePreview = null;
-        if (!this.collectibles) {
-            if (publish && hadPreview) this.publish();
-            return;
-        }
-        const current = this.collectibles.snapshot;
-        if (this.collectibles.isReadOnly || current.readOnlyError !== null) {
-            if (publish && hadPreview) this.publish();
-            return;
-        }
-        if (current.state.equippedThemeId !== null) {
-            const updated = this.decorateCollectibleSnapshot(await this.trackPersistence(this.collectibles.equip(null)));
-            this.services.collectiblesChanged?.(updated);
-            if (publish) this.publish();
-            return;
-        }
-        if (publish && hadPreview) this.publish();
-    }
-    async initializeCollectibles(): Promise<CollectibleSnapshot> {
-        const store = this.requireCollectibleStore();
-        await this.resolveDeviceId().catch(() => undefined);
-        if (this.collectiblesInitialized) {
-            return this.decorateCollectibleSnapshot(store.snapshot);
-        }
-        if (!this.collectiblesInitPromise) {
-            let settled = false;
-            let pending: Promise<CollectibleSnapshot> | null = null;
-            pending = (async () => {
-                try {
-                    const snap = this.decorateCollectibleSnapshot(await this.trackPersistence(store.loadOrBootstrap()));
-                    this.collectiblesInitialized = true;
-                    this.publish();
-                    this.services.collectiblesChanged?.(snap);
-                    return snap;
-                } finally {
-                    settled = true;
-                    if (this.collectiblesInitPromise === pending) {
-                        this.collectiblesInitPromise = null;
-                    }
-                }
-            })();
-            if (!settled) {
-                this.collectiblesInitPromise = pending;
-            }
-            return await pending;
-        }
-        return await this.collectiblesInitPromise;
-    }
-    async getCollectibles(): Promise<CollectibleSnapshot> {
-        const store = this.requireCollectibleStore();
-        if (!this.collectiblesInitialized) {
-            return await this.initializeCollectibles();
-        }
-        await this.resolveDeviceId().catch(() => undefined);
-        return this.decorateCollectibleSnapshot(store.snapshot);
-    }
-    async drawCollectible(): Promise<CollectibleDrawResult> {
-        const store = this.requireCollectibleStore();
-        if (!this.collectiblesInitialized) {
-            await this.initializeCollectibles();
-        }
-        const raw = await this.trackPersistence(store.draw());
-        const result: CollectibleDrawResult = {
-            ...raw,
-            snapshot: this.decorateCollectibleSnapshot(raw.snapshot),
-        };
-        this.startPreviewPresentation(result.record.themeId);
-        this.services.collectiblesChanged?.(result.snapshot);
-        return result;
-    }
-    async drawCollectibleBatch(count: number): Promise<CollectibleBatchDrawResult> {
-        const store = this.requireCollectibleStore();
-        if (!this.collectiblesInitialized) {
-            await this.initializeCollectibles();
-        }
-        // Does NOT start desktop preview early so the suspense convergence animation never spoils the result.
-        const raw = await this.trackPersistence(store.drawBatch(count));
-        const result: CollectibleBatchDrawResult = {
-            ...raw,
-            snapshot: this.decorateCollectibleSnapshot(raw.snapshot),
-        };
-        this.services.collectiblesChanged?.(result.snapshot);
-        return result;
-    }
-    async equipCollectible(themeId: CollectibleThemeId | null): Promise<CollectibleSnapshot> {
-        const store = this.requireCollectibleStore();
-        if (!this.collectiblesInitialized) {
-            await this.initializeCollectibles();
-        }
-        const updated = this.decorateCollectibleSnapshot(await this.trackPersistence(store.equip(themeId)));
-        this.cancelPreviewTimer();
-        this.collectiblePreview = null;
-        if (themeId !== null) {
-            this.collectibleAwakeningStartedAt = this.nowMs();
-        }
-        this.publish();
-        this.services.collectiblesChanged?.(updated);
-        return updated;
-    }
-    previewCollectible(themeId: CollectibleThemeId | null): void {
-        if (themeId === null) {
-            this.cancelPreviewTimer();
-            if (this.collectiblePreview !== null) {
-                this.collectiblePreview = null;
-                this.publish();
-            }
-            return;
-        }
-        this.startPreviewPresentation(themeId);
-    }
-    replayCollectibleAwakening(): void {
-        if (this.collectiblePreview) {
-            const epoch = this.services.nowMs
-                ? this.services.nowMs()
-                : Math.max(Date.now(), this.collectiblePreview.startedAt + 1);
-            this.collectiblePreview = { theme: this.collectiblePreview.theme, startedAt: epoch, isPreview: true };
-            this.publish();
-            return;
-        }
-        if (this.collectibles) {
-            const snap = this.collectibles.snapshot;
-            if (!this.collectibles.isReadOnly && snap.readOnlyError === null && snap.effectiveEquippedThemeId) {
-                const epoch = this.services.nowMs
-                    ? this.services.nowMs()
-                    : Math.max(Date.now(), this.collectibleAwakeningStartedAt + 1);
-                this.collectibleAwakeningStartedAt = epoch;
-                this.publish();
-            }
-        }
-    }
-    async reloadCollectibles(): Promise<CollectibleSnapshot> {
-        const store = this.requireCollectibleStore();
-        await this.resolveDeviceId().catch(() => undefined);
-        const snap = this.decorateCollectibleSnapshot(await this.trackPersistence(store.reload()));
-        this.collectiblesInitialized = true;
-        this.publish();
-        this.services.collectiblesChanged?.(snap);
-        return snap;
-    }
-    async revealCollectiblesFile(): Promise<void> {
-        const store = this.requireCollectibleStore();
-        if (!this.services.revealCollectiblesFile) {
-            throw new Error('暂不支持打开收藏存档位置');
-        }
-        await this.services.revealCollectiblesFile(store.filePath);
-    }
-    async copyDeviceId(): Promise<string> {
-        const deviceId = await this.resolveDeviceId();
-        if (!deviceId) {
-            throw new Error('设备标识暂不可用');
-        }
-        if (!this.services.copyText) {
-            throw new Error('暂不支持写入剪贴板');
-        }
-        await this.services.copyText(deviceId);
-        return deviceId;
-    }
-    async syncCollectibleGrants(): Promise<RemoteGrantSyncResult> {
-        if (this.activeGrantSync) {
-            return await this.activeGrantSync;
-        }
-        const task = (async (): Promise<RemoteGrantSyncResult> => {
-            const store = this.requireCollectibleStore();
-            if (!this.collectiblesInitialized) {
-                await this.initializeCollectibles();
-            }
-            const deviceId = await this.resolveDeviceId();
-            const currentSnap = this.decorateCollectibleSnapshot(store.snapshot);
-            if (store.isReadOnly || currentSnap.readOnlyError !== null) {
-                return {
-                    snapshot: currentSnap,
-                    addedTickets: 0,
-                    newlyAppliedGrantIds: [],
-                    error: currentSnap.readOnlyError ?? '收藏存档处于只读保护模式。',
-                };
-            }
-            if (!deviceId || !this.services.deviceGrantClient) {
-                return {
-                    snapshot: currentSnap,
-                    addedTickets: 0,
-                    newlyAppliedGrantIds: [],
-                    error: '当前环境未配置权益同步服务。',
-                };
-            }
-
-            const client = this.services.deviceGrantClient;
-            const rawApplied = currentSnap.state.appliedGrantIds ?? [];
-            const appliedBefore = rawApplied.length > 500 ? rawApplied.slice(-500) : rawApplied;
-            const grants = await client.claim(deviceId, this.services.appVersion, appliedBefore);
-            const applyResult = await this.trackPersistence(store.applyRemoteGrants(grants));
-            const decorated = this.decorateCollectibleSnapshot(applyResult.snapshot);
-
-            const appliedSet = new Set(decorated.state.appliedGrantIds ?? []);
-            const ackIds = [...new Set([
-                ...applyResult.newlyAppliedGrantIds,
-                ...grants.map(g => g.grantId).filter(id => appliedSet.has(id)),
-            ])];
-            for (let i = 0; i < ackIds.length; i += 200) {
-                const batch = ackIds.slice(i, i + 200);
-                await client.ack(deviceId, batch).catch(() => undefined);
-            }
-
-            if (applyResult.didResetCollection) {
-                this.cancelPreviewTimer();
-                this.collectiblePreview = null;
-                this.publish();
-            }
-
-            if (applyResult.newlyAppliedGrantIds.length > 0) {
-                this.services.collectiblesChanged?.(decorated);
-            }
-
-            return {
-                snapshot: decorated,
-                addedTickets: applyResult.addedTickets,
-                newlyAppliedGrantIds: applyResult.newlyAppliedGrantIds,
-                didResetCollection: applyResult.didResetCollection,
-                error: null,
-            };
-        })();
-
-        this.activeGrantSync = task;
-        try {
-            return await task;
-        } finally {
-            if (this.activeGrantSync === task) {
-                this.activeGrantSync = null;
-            }
-        }
-    }
-    async markCollectibleGrantBadgeSeen(): Promise<CollectibleSnapshot> {
-        const store = this.requireCollectibleStore();
-        if (!this.collectiblesInitialized) {
-            await this.initializeCollectibles();
-        }
-        const current = this.decorateCollectibleSnapshot(store.snapshot);
-        if (store.isReadOnly || current.readOnlyError !== null || !current.state.hasUnseenGrantBadge) {
-            return current;
-        }
-        const updated = this.decorateCollectibleSnapshot(await this.trackPersistence(store.clearUnseenGrantBadge()));
-        this.services.collectiblesChanged?.(updated);
-        return updated;
     }
     dispose(): void {
-        this.cancelPreviewTimer();
     }
     /** The archive service has validated and written the complete configuration before this call. */
     async applyImportedConfiguration(input: Configuration): Promise<void> {
@@ -1100,11 +528,11 @@ export class LauncherHost {
         this.geometry.configure({ width: size, height: size }, this.configuration.hover);
         this.restoreDisplayFrame(); this.publish();
     }
-    showSettings(): void { this.closeExpanded(); this.closeMascotMenu(); this.services.showSettings(); }
+    showSettings(): void { this.closeExpanded(); this.services.showSettings(); }
     closeExpanded(): void { if (this.expandedFace !== null) { this.expandedFace = null; this.services.closeExpanded(); this.publish(); } }
     setVisible(visible: boolean): void {
         this.visible = visible;
-        if (!visible) { this.gesture = null; this.geometry.resetHover(); this.closeExpanded(); this.closeMascotMenu(); }
+        if (!visible) { this.gesture = null; this.geometry.resetHover(); this.closeExpanded(); }
         this.services.setVisible(visible && !this.presentationHidden);
         this.publish();
     }

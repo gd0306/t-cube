@@ -11,21 +11,29 @@
   Var TCubeLoginError
   Var TCubeBlocked
   Var TCubeLoginState
+  !ifndef TCUBE_PRODUCT_NAME
+    !define TCUBE_PRODUCT_NAME "T-Cube Community"
+  !endif
+  !ifndef TCUBE_DATA_DIR
+    !define TCUBE_DATA_DIR "T-Cube-Community"
+  !endif
+  !ifndef TCUBE_LOGIN_ITEM
+    !define TCUBE_LOGIN_ITEM "electron.app.T-Cube-Community"
+  !endif
   !define MUI_FINISHPAGE_RUN
-  !define MUI_FINISHPAGE_RUN_TEXT "Start T-Cube when I sign in"
+  !define MUI_FINISHPAGE_RUN_TEXT "Start ${TCUBE_PRODUCT_NAME} when I sign in"
   !define MUI_FINISHPAGE_RUN_FUNCTION TCubeLoginHandled
   !define MUI_FINISHPAGE_SHOWREADME
-  !define MUI_FINISHPAGE_SHOWREADME_TEXT "Launch T-Cube now"
+  !define MUI_FINISHPAGE_SHOWREADME_TEXT "Launch ${TCUBE_PRODUCT_NAME} now"
   !define MUI_FINISHPAGE_SHOWREADME_FUNCTION TCubeLaunchNow
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW TCubeInitOptions
   !define MUI_PAGE_CUSTOMFUNCTION_LEAVE TCubeSaveOptions
   !insertmacro MUI_PAGE_FINISH
 
-  ; The fixed name matches the app's Electron login item. Never wait on
-  ; T-Cube.exe from a finish-page callback, even on a cold first launch.
+  ; The fixed name matches the app's Electron login item for this distribution channel.
   !define TCUBE_RUN "Software\Microsoft\Windows\CurrentVersion\Run"
   !define TCUBE_APPROVED "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
-  !define TCUBE_ITEM "electron.app.T-Cube"
+  !define TCUBE_ITEM "${TCUBE_LOGIN_ITEM}"
 
   Function TCubeReadLogin
     ; Leave unrelated or system-disabled registrations untouched.
@@ -58,7 +66,7 @@
     ${EndIf}
     ${If} $0 != ""
       StrCpy $TCubeLoginState "on"
-    ${ElseIf} ${FileExists} "$APPDATA\T-Cube\login-startup.json"
+    ${ElseIf} ${FileExists} "$APPDATA\${TCUBE_DATA_DIR}\login-startup.json"
       StrCpy $TCubeLoginState "off"
     ${Else}
       StrCpy $TCubeLoginState "new"
@@ -70,8 +78,8 @@
     StrCpy $TCubeLoginError "Could not configure startup. Check Startup apps in Windows Settings."
     StrCpy $TCubeBlocked "Startup managed by Windows"
     ${If} $LANGUAGE == 2052
-      ${NSD_SetText} $mui.FinishPage.Run "开机自启 T-Cube"
-      ${NSD_SetText} $mui.FinishPage.ShowReadme "立即启动 T-Cube"
+      ${NSD_SetText} $mui.FinishPage.Run "开机自启 ${TCUBE_PRODUCT_NAME}"
+      ${NSD_SetText} $mui.FinishPage.ShowReadme "立即启动 ${TCUBE_PRODUCT_NAME}"
       StrCpy $TCubeLoginError "无法设置开机自启，请在 Windows 设置的启动应用中检查。"
       StrCpy $TCubeBlocked "开机自启由 Windows 管理"
     ${EndIf}
@@ -110,17 +118,17 @@
     IfErrors failed
     ; First launch uses file presence to distinguish an explicit opt-out
     ; from a fresh setup. Never replace an existing user preference file.
-    IfFileExists "$APPDATA\T-Cube\login-startup.json" done
-    CreateDirectory "$APPDATA\T-Cube"
+    IfFileExists "$APPDATA\${TCUBE_DATA_DIR}\login-startup.json" done
+    CreateDirectory "$APPDATA\${TCUBE_DATA_DIR}"
     IfErrors failed
-    GetTempFileName $6 "$APPDATA\T-Cube"
+    GetTempFileName $6 "$APPDATA\${TCUBE_DATA_DIR}"
     IfErrors failed
     FileOpen $7 "$6" w
     IfErrors cleanup
     FileWrite $7 '{"version":1,"enabled":$5}'
     FileClose $7
     IfErrors cleanup
-    Rename "$6" "$APPDATA\T-Cube\login-startup.json"
+    Rename "$6" "$APPDATA\${TCUBE_DATA_DIR}\login-startup.json"
     IfErrors cleanup done
     cleanup:
       Delete "$6"
@@ -140,4 +148,19 @@
     ${EndIf}
     ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
   FunctionEnd
+!macroend
+
+; Keep upgrades and other installations intact, including user-customized arguments.
+!macro customUnInstall
+  ${IfNot} ${isUpdated}
+    Push $0
+    SetRegView 64
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${TCUBE_LOGIN_ITEM}"
+    ${If} $0 == '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
+    ${OrIf} $0 == "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${TCUBE_LOGIN_ITEM}"
+    ${EndIf}
+    ClearErrors
+    Pop $0
+  ${EndIf}
 !macroend

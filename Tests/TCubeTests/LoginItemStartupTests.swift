@@ -2,7 +2,7 @@ import Foundation
 import CubeCore
 import ServiceManagement
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 @MainActor
 struct LoginItemStartupTests {
@@ -205,19 +205,33 @@ struct LoginItemStartupTests {
         #expect(LoginItemStartupPolicy.isInstalledApplication(
             bundleURL: URL(fileURLWithPath: "/Applications/T-Cube.app"),
             bundleIdentifier: "local.tcube.launcher",
-            executableURL: URL(fileURLWithPath: "/Applications/T-Cube.app/Contents/MacOS/TCube")))
+            executableURL: URL(fileURLWithPath: "/Applications/T-Cube.app/Contents/MacOS/TCube"),
+            distribution: .official))
+        #expect(LoginItemStartupPolicy.isInstalledApplication(
+            bundleURL: URL(fileURLWithPath: "/Applications/T-Cube Community.app"),
+            bundleIdentifier: "local.tcube.launcher.community",
+            executableURL: URL(fileURLWithPath: "/Applications/T-Cube Community.app/Contents/MacOS/TCube"),
+            distribution: .community))
+        #expect(!LoginItemStartupPolicy.isInstalledApplication(
+            bundleURL: URL(fileURLWithPath: "/Applications/T-Cube.app"),
+            bundleIdentifier: "local.tcube.launcher.community",
+            executableURL: URL(fileURLWithPath: "/Applications/T-Cube.app/Contents/MacOS/TCube"),
+            distribution: .community))
         #expect(!LoginItemStartupPolicy.isInstalledApplication(
             bundleURL: URL(fileURLWithPath: "/tmp/T-Cube.app"),
             bundleIdentifier: "local.tcube.launcher",
-            executableURL: URL(fileURLWithPath: "/tmp/T-Cube.app/Contents/MacOS/TCube")))
+            executableURL: URL(fileURLWithPath: "/tmp/T-Cube.app/Contents/MacOS/TCube"),
+            distribution: .official))
         #expect(!LoginItemStartupPolicy.isInstalledApplication(
             bundleURL: URL(fileURLWithPath: "/Applications/T-Cube.app"),
             bundleIdentifier: "local.tcube.launcher",
-            executableURL: URL(fileURLWithPath: "/tmp/TCubeTests.xctest/Contents/MacOS/TCubeTests")))
+            executableURL: URL(fileURLWithPath: "/tmp/TCubeTests.xctest/Contents/MacOS/TCubeTests"),
+            distribution: .official))
         #expect(!LoginItemStartupPolicy.isInstalledApplication(
             bundleURL: Bundle.main.bundleURL,
             bundleIdentifier: Bundle.main.bundleIdentifier,
-            executableURL: Bundle.main.executableURL))
+            executableURL: Bundle.main.executableURL,
+            distribution: .official))
     }
 
     private func makeController(service: LoginItemServiceSpy, defaults: UserDefaults,

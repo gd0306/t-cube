@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import CubeCore
-@testable import TCube
+@testable import TCubeHost
 
 private actor BrightnessFixture: DisplayBrightnessHardware {
     var fraction = 0.37

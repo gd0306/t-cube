@@ -107,9 +107,7 @@ public struct ClipboardSyncSettingsStore: Sendable {
     }
 
     public static var defaultURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("T-Cube", isDirectory: true)
-            .appendingPathComponent("clipboard-sync-settings.json")
+        AppDistribution.current.dataFile("clipboard-sync-settings.json")
     }
 
     public func load() throws -> ClipboardSyncSettings {
@@ -152,9 +150,7 @@ public struct ClipboardSyncSecretStore: Sendable {
     }
 
     public static var defaultURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("T-Cube", isDirectory: true)
-            .appendingPathComponent("clipboard-sync-secret.json")
+        AppDistribution.current.dataFile("clipboard-sync-secret.json")
     }
 
     public func validateReadable() throws {

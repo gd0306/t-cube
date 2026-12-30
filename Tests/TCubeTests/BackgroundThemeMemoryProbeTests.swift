@@ -2,7 +2,7 @@ import AppKit
 import CubeCore
 import Darwin
 import Testing
-@testable import TCube
+@testable import TCubeHost
 
 /// Opt-in diagnostic. Uses temporary configuration, never the installed app's data.
 @MainActor

@@ -1,21 +1,47 @@
-const publisher = process.env.TCUBE_UPDATE_PUBLISHER?.trim();
+'use strict';
+
+const { resolveDistribution, resolveChannelOutDir } = require('./scripts/build-paths.cjs');
+
+const distribution = resolveDistribution(process.env.TCUBE_DISTRIBUTION);
+const outDir = resolveChannelOutDir(__dirname, distribution, process.env.TCUBE_OUT_DIR);
+
+if (distribution !== 'community') throw new Error('Private assembly required');
+
+const identity = {
+    distribution: 'community',
+    appId: 'local.tcube.launcher.windows.community',
+    productName: 'T-Cube Community',
+    executableName: 'T-Cube-Community',
+    outputDir: 'release/community',
+    distDir: outDir.relative,
+    nsisInclude: 'assets/installer-community.nsh',
+    artifactName: 'T-Cube-Community-${version}-windows-${arch}-setup.${ext}',
+};
+
 module.exports = {
-    extraMetadata: { tcubeUpdatePublisher: publisher || null },
-    appId: 'local.tcube.launcher.windows',
-    productName: 'T-Cube',
-    executableName: 'T-Cube',
-    directories: { output: 'release', buildResources: 'assets' },
-    files: ['dist/**/*', 'package.json'],
+    extraMetadata: {
+        tcubeUpdatePublisher: null,
+        tcubeDistribution: identity.distribution,
+    },
+    appId: identity.appId,
+    productName: identity.productName,
+    executableName: identity.executableName,
+    directories: { output: identity.outputDir, buildResources: 'assets' },
+    beforePack: './scripts/verify-pack-dist.cjs',
+    afterPack: require('./scripts/strip-pack-maps.cjs'),
+    files: [
+        { from: identity.distDir, to: 'dist', filter: ['**/*'] },
+        'package.json',
+    ],
     // Worker threads and PowerShell discovery use actual filesystem paths.
     // Keeping the small bundled app unpacked preserves those native paths.
     asar: false,
     npmRebuild: false,
     win: {
         target: [{ target: 'nsis', arch: ['x64'] }],
-        ...(publisher ? { publisherName: publisher } : {}),
-        verifyUpdateCodeSignature: true,
+        verifyUpdateCodeSignature: false,
         icon: 'assets/icon.ico',
-        artifactName: 'T-Cube-${version}-windows-${arch}-setup.${ext}',
+        artifactName: identity.artifactName,
     },
     nsis: {
         oneClick: false,
@@ -26,7 +52,7 @@ module.exports = {
         createStartMenuShortcut: true,
         deleteAppDataOnUninstall: false,
         runAfterFinish: false,
-        include: 'assets/installer.nsh',
+        include: identity.nsisInclude,
     },
-    publish: { provider: 'github', owner: 'gd0306', repo: 't-cube', private: false, protocol: 'https', releaseType: 'release' },
+    publish: null,
 };

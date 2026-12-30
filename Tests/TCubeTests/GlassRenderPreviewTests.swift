@@ -4,7 +4,7 @@ import Testing
 import simd
 import ImageIO
 import UniformTypeIdentifiers
-@testable import TCube
+@testable import TCubeHost
 
 /// Opt-in visual QA renders this app's scene, without controlling another application.
 @MainActor

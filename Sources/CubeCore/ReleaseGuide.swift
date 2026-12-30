@@ -135,9 +135,7 @@ public struct ReleaseGuideStateStore: Sendable {
     }
 
     public static var defaultURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("T-Cube", isDirectory: true)
-            .appendingPathComponent("release-guide-state.json")
+        AppDistribution.current.dataFile("release-guide-state.json")
     }
 
     public func loadLastSeenVersion() -> ReleaseVersion? {
