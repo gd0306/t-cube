@@ -36,6 +36,7 @@ Published releases provide ready-to-run installation packages:
 | **Windows** | `0.31.2` | [T-Cube-0.31.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.31.2/T-Cube-0.31.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime |
 
 > [!NOTE]
+> - The Community source version is `0.32.0`. The table lists the latest published Official installers.
 > - **Published Official (`0.31.2`), In-Development Official & Open-Source Community**: The installers above are the published **Official `0.31.2`** builds (using local collectible settlement and data directory `T-Cube`; `0.31.2` does not include Windows desktop mascots). Server-verified v2 online draws and Windows desktop mascots are part of the upcoming Official line and are not yet shipped in `0.31.2`. Building from this public repository produces standalone **T-Cube Community** with its own settings directory (`T-Cube-Community`), no private extensions, zero entitlement/mascot requests, and official updates disabled.
 > - **Collectible Rewards & Offline Boundary**: Published Official `0.31.2` settles draws locally and sends a derived device code, app version, and applied grant IDs when syncing rewards; draw history and remaining chances stay on device. Once a device is migrated and locked to the upcoming v2 online ledger, online legacy clients receive an upgrade prompt; an older client that stays offline cannot receive that server response and is not remotely blocked from running locally, but any offline changes made after lock will not be merged into the online ledger.
 > - When you launch Analyze Log or Incident Brief from a cube slot, review the text and remove secrets before sending it to your model.
@@ -216,7 +217,7 @@ open "/Applications/T-Cube Community.app"
 
 # (Optional) Package a drag-to-install DMG installer
 bash scripts/build-dmg.sh
-open build/community/T-Cube-Community-0.31.2-macos-arm64.dmg
+open build/community/T-Cube-Community-0.32.0-macos-arm64.dmg
 ```
 
 ### Windows (Electron + Three.js)

@@ -36,6 +36,7 @@
 | **Windows** | `0.31.2` | [T-Cube-0.31.2-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.31.2/T-Cube-0.31.2-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 |
 
 > [!NOTE]
+> - 开源基础版当前源码版本为 `0.32.0`。上表列出已发布的官方版安装包。
 > - **已发布官方版（`0.31.2`）、开发中官方版与开源基础版区分**：上方下载链接提供的是已发布的**官方版 `0.31.2`**（使用 `T-Cube` 数据目录，收藏主题抽卡在本机结算，且 `0.31.2` 尚未包含 Windows 桌面玩偶）。基于本机 Ed25519 凭据的 v2 联网抽卡账本与 Windows 桌面玩偶属于开发中官方新版本能力，暂未随 `0.31.2` 发布。基于本公开仓库源码构建的是独立**开源基础版（T-Cube Community）**，使用独立配置目录（`T-Cube-Community`）、不含私有扩展、不发起任何权益或玩偶请求，并默认关闭官方自动更新。
 > - **收藏权益与离线边界说明**：已发布的官方 `0.31.2` 在同步权益时仅发送派生设备码、应用版本与已应用下发记录 ID，抽卡历史与剩余次数保存在本机。后续设备迁移并锁账至 v2 在线账本后，联网的旧版客户端会收到升级提示；若旧版客户端持续断网，则无法收到服务端响应，服务端也不能远程阻止旧程序本地运行，但锁账后的旧端离线变更不会再合并回在线账本。
 > - 从立方体打开「分析日志」或「故障通报」时，请先核对原文，删去密钥等敏感信息，再发送给所选模型。
@@ -216,7 +217,7 @@ open "/Applications/T-Cube Community.app"
 
 # （可选）打包拖拽式 DMG 安装镜像
 bash scripts/build-dmg.sh
-open build/community/T-Cube-Community-0.31.2-macos-arm64.dmg
+open build/community/T-Cube-Community-0.32.0-macos-arm64.dmg
 ```
 
 ### Windows（Electron + Three.js）

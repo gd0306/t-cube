@@ -1,6 +1,6 @@
 # T-Cube for Windows
 
-T-Cube **0.31.2** targets Windows 10 22H2 / Windows 11, x64. See the [release verification record](../docs/verification/2026-12-24-0.31.2-release.md).
+T-Cube Community source `0.32.0` targets Windows 10 22H2 / Windows 11, x64. See the [Official 0.31.2 installer verification record](../docs/verification/2026-12-24-0.31.2-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
