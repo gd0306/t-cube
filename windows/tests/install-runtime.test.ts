@@ -42,10 +42,18 @@ test('install.ps1 copies sherpa-onnx-node and Windows platform binaries alongsid
 
         const realModsDir = await realpath(modsDir);
         const isolatedRequire = createRequire(path.join(distDir, 'main.cjs'));
-        const koffiResolved = isolatedRequire.resolve('koffi');
-        const sherpaResolved = isolatedRequire.resolve('sherpa-onnx-node');
-        assert.ok(koffiResolved.startsWith(realModsDir), `koffi must resolve inside staged install tree, got ${koffiResolved}`);
-        assert.ok(sherpaResolved.startsWith(realModsDir), `sherpa-onnx-node must resolve inside staged install tree, got ${sherpaResolved}`);
+        const koffiResolved = await realpath(isolatedRequire.resolve('koffi'));
+        const sherpaResolved = await realpath(isolatedRequire.resolve('sherpa-onnx-node'));
+        const koffiRel = path.relative(realModsDir, koffiResolved);
+        const sherpaRel = path.relative(realModsDir, sherpaResolved);
+        assert.ok(
+            !koffiRel.startsWith('..') && !path.isAbsolute(koffiRel),
+            `koffi must resolve inside staged install tree, got ${koffiResolved}`,
+        );
+        assert.ok(
+            !sherpaRel.startsWith('..') && !path.isAbsolute(sherpaRel),
+            `sherpa-onnx-node must resolve inside staged install tree, got ${sherpaResolved}`,
+        );
     } finally {
         await rm(stagedRoot, { recursive: true, force: true });
     }
