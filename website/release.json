@@ -1,32 +1,32 @@
 {
-  "version": "0.32.0",
-  "publishedAt": "2026-12-30T13:46:20Z",
-  "refreshedAt": "2026-12-30T13:46:39+00:00",
-  "sourceCommit": "c10ee764ad02725ab4b5c762a83bb983a26dd8d3",
+  "version": "0.32.1",
+  "publishedAt": "2026-12-30T14:43:15Z",
+  "refreshedAt": "2026-12-30T14:55:30+00:00",
+  "sourceCommit": "86d2fbc52243663fc95c91f3eb8c047ab16b06a1",
   "assets": [
     {
-      "name": "T-Cube-0.32.0-macos-arm64.dmg",
-      "url": "https://download.gd306.cn/t-cube/0.32.0/T-Cube-0.32.0-macos-arm64.dmg",
-      "size": 9505777,
-      "sha256": "45667968872232290afece2dcd4bb8279a2e3a36efe5c3483e267c38139c4bac"
+      "name": "T-Cube-0.32.1-macos-arm64.dmg",
+      "url": "https://download.gd306.cn/t-cube/0.32.1/T-Cube-0.32.1-macos-arm64.dmg",
+      "size": 9506350,
+      "sha256": "b913ba2210e03e7ebb2af942c311bdb43dfb5ae33b453603f77415ccee8c4f46"
     },
     {
-      "name": "T-Cube-0.32.0-windows-x64-setup.exe",
-      "url": "https://download.gd306.cn/t-cube/0.32.0/T-Cube-0.32.0-windows-x64-setup.exe",
-      "size": 132550852,
-      "sha256": "29b49cc2e3c426208325514f6b7d5526a1e08889b1ab4099cfa189f5ef85b7d8"
+      "name": "T-Cube-0.32.1-windows-x64-setup.exe",
+      "url": "https://download.gd306.cn/t-cube/0.32.1/T-Cube-0.32.1-windows-x64-setup.exe",
+      "size": 132552627,
+      "sha256": "8ad51347538c15bd5353a3f4f14acea4d721b63b5e4270b40609a4f49f8cb06e"
     },
     {
       "name": "SHA256SUMS.txt",
-      "url": "https://download.gd306.cn/t-cube/0.32.0/SHA256SUMS.txt",
+      "url": "https://download.gd306.cn/t-cube/0.32.1/SHA256SUMS.txt",
       "size": 282,
-      "sha256": "72292e2e72f926be5b8f84807f4eed7ed20a35d4baa323e4a7badf8f95d6d689"
+      "sha256": "93b01c161798f6bcb881489fd8975cb2de54b73e3269a4b25c0af9d52a385b36"
     },
     {
       "name": "SOURCE_COMMIT.txt",
-      "url": "https://download.gd306.cn/t-cube/0.32.0/SOURCE_COMMIT.txt",
+      "url": "https://download.gd306.cn/t-cube/0.32.1/SOURCE_COMMIT.txt",
       "size": 41,
-      "sha256": "ed54e206afc84b487254d48dc0438c2a2536c1ef2ea959bfd33acac64daf76e3"
+      "sha256": "76c72ed0b74f53dd64458ab6790020eeeae06f01e5842e4fe59685838e513b50"
     }
   ]
 }

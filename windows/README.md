@@ -1,6 +1,6 @@
 # T-Cube for Windows
 
-T-Cube Community source `0.32.1` targets Windows 10 22H2 / Windows 11, x64. See the [Official 0.32.0 installer verification record](../docs/verification/2026-12-30-0.32.0-release.md).
+T-Cube Community source `0.32.1` targets Windows 10 22H2 / Windows 11, x64. See the [Official 0.32.1 installer verification record](../docs/verification/2026-12-30-0.32.1-release.md).
 
 The Windows interface currently uses Chinese labels. UI names below reproduce those labels, with English descriptions of their purpose.
 
@@ -10,11 +10,11 @@ Under **AI 助手**, switch between **模型配置**, **隐私与自动化** and
 
 This release adds four AI work faces and a more compact content library. Use **导入与导出** to manage the library and the archive status button to review retention details. [Screenshots and checks](../docs/verification/2026-12-12-0.27.0-work-faces.md).
 
-Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-30-0.32.0-release.md).
+Automatic classification waits for active requests to finish. Turning it off or clearing the archive cancels pending batches and discards late responses. A completed batch updates the history and saves the archive once. [Installer and release checks](../docs/verification/2026-12-30-0.32.1-release.md).
 
 ## Installer
 
-Download the published official [T-Cube 0.32.0 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.32.0/T-Cube-0.32.0-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.32.0). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit T-Cube before installing. The EXE is **not Authenticode signed**. In-app updates verify the Ed25519-signed manifest, file size and SHA-256.
+Download the published official [T-Cube 0.32.1 for Windows x64](https://github.com/gd0306/t-cube/releases/download/v0.32.1/T-Cube-0.32.1-windows-x64-setup.exe) from [Releases](https://github.com/gd0306/t-cube/releases/tag/v0.32.1). It installs per user, includes Electron/native dependencies, creates shortcuts and an uninstall entry, and requires neither Node.js nor administrator privileges. Quit T-Cube before installing. Keep `collectibles.json` in the original profile. During review you can view and equip local themes while draws are paused. Registration reports the installed version to the device service. The EXE is **not Authenticode signed**. In-app updates verify the Ed25519-signed manifest, file size and SHA-256.
 
 **Official** stores configuration in `%APPDATA%\T-Cube`. Draws require a network connection. Keep the old `collectibles.json` for review if your collection needs reconciliation. Synced themes and cached mascots work offline. Use **设置 → 外观与主题 → 桌面玩偶陪伴 → 立即同步** to fetch assigned mascots. Click a mascot to interact, right-click for actions or select another one in settings.
 

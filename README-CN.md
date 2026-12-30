@@ -32,16 +32,16 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.32.0` | [T-Cube-0.32.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.32.0/T-Cube-0.32.0-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.32.0` | [T-Cube-0.32.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.32.0/T-Cube-0.32.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 · EXE 未做 Authenticode 签名 |
+| **macOS** | `0.32.1` | [T-Cube-0.32.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.32.1/T-Cube-0.32.1-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.32.1` | [T-Cube-0.32.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.32.1/T-Cube-0.32.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 · EXE 未做 Authenticode 签名 |
 
 > [!NOTE]
-> - 当前社区版源码为 `0.32.1`。上表列出已发布的官方安装包。
-> - **升级前请备份收藏**。联网抽卡以服务器账本为准。旧收藏或余券需要核对时，请保留原设备的 `collectibles.json` 并申请核验。迁移完成后，旧客户端的离线变动不会合并。
+> - 官方版与开源基础版均为 `0.32.1`。上表提供官方版。T-Cube Community 使用单独的配置目录，不加载私有扩展，也不接收官方版自动更新。
+> - **升级前请备份收藏**。请保留原设备的 `collectibles.json`。核验期间可以查看并佩戴本机旧收藏，服务端确认权益和余券后可继续祈愿。迁移完成后，旧客户端的离线变动不会合并。
 > - **安装包校验**。macOS 采用本地 ad-hoc 签名，未经 Apple 公证。Windows EXE 未做 Authenticode 签名。应用内更新会验证 Ed25519 签名清单及安装包大小和 SHA-256。
 > - 从立方体打开「分析日志」或「故障通报」时，请先核对原文，删去密钥等敏感信息，再发送给所选模型。
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.32.0)。
-> - 详见[发布验证记录](docs/verification/2026-12-30-0.32.0-release.md)。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.32.1)。
+> - 详见[发布验证记录](docs/verification/2026-12-30-0.32.1-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - **升级方式**：更新版本前请先正常退出当前运行的应用，原快捷入口、外观与本地偏好配置会自动保留。官方版（`T-Cube`）与开源基础版（`T-Cube-Community`）目录与更新通道相互独立，请在同一渠道内升级。
@@ -270,7 +270,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/install.ps1
 
 配置文件保存快捷入口、外观材质偏好、交互调优参数及窗口屏幕坐标。删除启动入口绝不会删除目标原始文件或应用程序。若配置文件损坏，系统会保留损坏文件以便恢复，绝不会静默用默认配置覆盖你的宝贵数据。
 
-启动器、剪贴板和常用内容库可在本地运行。**开源基础版**使用 `T-Cube-Community` 目录，不发起收藏权益或玩偶请求。**官方版**使用 `T-Cube` 目录，通过设备公钥、派生设备码和签名请求校验收藏与玩偶分配。设备私钥留在本机。抽卡记录与余券由服务器管理，已同步的主题可离线佩戴。AI 助手配置（`ai-settings.json`）、只写不回显的本机 API 凭据（`ai-credentials.json`：macOS 为 `0600` 权限受限文件，Windows 优先使用 DPAPI `safeStorage` 加密，不可用时使用受限文件）、可选的 7 天剪贴板纯文本归档（`clipboard-archive.json`）、每周汇总存档（`weekly-digests.json`），以及跨设备同步配置文件（`clipboard-sync-settings.json`）与本机同步密钥（`clipboard-sync-secret.json`：同样受 macOS `0600` 权限或 Windows DPAPI 保护）均仅存于本机应用数据目录，且绝不随配置备份导出。跨设备同步**默认关闭**，未启用并配置密钥前不发起任何网络连接；开启后纯文本（≤ 64 KiB）与设备名在客户端本地经 **HKDF-SHA256** 派生密钥并用 **AES-256-GCM** 加密（加密密钥 `encKey` 永不离开本机），官方默认盲中继（`https://tcube.gd306.cn/api/clipboard-sync`）仅在内存中暂存不可解密的密文（每房间最多 20 条、30 分钟 TTL、全局 32 MiB / 4,000 房间上限），不写入磁盘或数据库，也不记录消息正文、密文或认证令牌；暂停剪贴板记录会同步暂停自动外发，疑似敏感凭证自动跳过且支持手动确认单条发送；自建部署详见 [server/clipboard-sync/README.md](server/clipboard-sync/README.md)。
+启动器、剪贴板和常用内容库可在本地运行。**开源基础版**使用 `T-Cube-Community` 目录，不发起收藏权益或玩偶请求。**官方版**使用 `T-Cube` 目录，通过设备公钥、派生设备码和签名请求校验收藏与玩偶分配。设备私钥留在本机。注册时上报实际安装版本。抽卡记录与余券由服务器管理，已同步的主题可离线佩戴。AI 助手配置（`ai-settings.json`）、只写不回显的本机 API 凭据（`ai-credentials.json`：macOS 为 `0600` 权限受限文件，Windows 优先使用 DPAPI `safeStorage` 加密，不可用时使用受限文件）、可选的 7 天剪贴板纯文本归档（`clipboard-archive.json`）、每周汇总存档（`weekly-digests.json`），以及跨设备同步配置文件（`clipboard-sync-settings.json`）与本机同步密钥（`clipboard-sync-secret.json`：同样受 macOS `0600` 权限或 Windows DPAPI 保护）均仅存于本机应用数据目录，且绝不随配置备份导出。跨设备同步**默认关闭**，未启用并配置密钥前不发起任何网络连接；开启后纯文本（≤ 64 KiB）与设备名在客户端本地经 **HKDF-SHA256** 派生密钥并用 **AES-256-GCM** 加密（加密密钥 `encKey` 永不离开本机），官方默认盲中继（`https://tcube.gd306.cn/api/clipboard-sync`）仅在内存中暂存不可解密的密文（每房间最多 20 条、30 分钟 TTL、全局 32 MiB / 4,000 房间上限），不写入磁盘或数据库，也不记录消息正文、密文或认证令牌；暂停剪贴板记录会同步暂停自动外发，疑似敏感凭证自动跳过且支持手动确认单条发送；自建部署详见 [server/clipboard-sync/README.md](server/clipboard-sync/README.md)。
 
 **AI 与语音数据流向**。Windows 端语音转文字完全由本机 `sherpa-onnx` 离线模型推理，原始音频不上传；macOS 使用系统原生 Apple Speech（优先设备端识别）；剪贴板意图预测与固定语音口令匹配均在本地执行。测试连接会向配置的接口发出测试请求及必要的鉴权信息。使用 AI 或自由口述处理剪贴板时，所选接口会收到指令和处理所需的内容。启用自动分类或自动周报后，应用也会在后台发起请求。批量分类与周报会跳过检测到的敏感文本，单条操作会要求确认。检测只覆盖部分格式，请勿提交机密信息。
 
