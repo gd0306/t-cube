@@ -31,7 +31,7 @@
         })();
     </script>
     <link rel="stylesheet" href="style.css?v=20261223-voice">
-    <script src="app.js?v=20261224-0312" defer></script>
+    <script src="app.js?v=20261230-0312" defer></script>
 </head>
 <body>
     <a class="skip-link" href="#main"><span data-i18n="t55">跳到主要内容</span></a>
@@ -699,7 +699,7 @@ Windows 直接 Ctrl+V。</h2>
                     </summary>
                     <ul>
                         <li data-i18n="t7">玻璃与史莱姆双材质；9 款主题、自定义双色渐变，每 10 或 20 秒自动轮换。</li>
-                        <li data-i18n="collectionDraws">官方完整版提供 R 到 SP 五档收藏主题图鉴与 Windows 桌面玩偶；首次赠送 3 次星穹祈愿，可随时佩戴已拥有主题或切回经典外观。公开仓库源码构建的是独立的 T-Cube Community 开源基础版（不含私有扩展，默认关闭官方更新）。</li>
+                        <li data-i18n="collectionDraws">当前已发布的官方版 v0.31.2 提供 R 到 SP 五档收藏主题图鉴与首次 3 次星穹祈愿（本机结算，不含 Windows 桌面玩偶），可随时佩戴已拥有主题或切回经典外观；v2 联网抽卡与 Windows 桌面玩偶属于开发中官方新版本能力。公开仓库源码构建的是独立的 T-Cube Community 开源基础版（使用 T-Cube-Community 目录，不含私有扩展，默认关闭官方更新）。</li>
                         <li data-i18n="t8">悬停显示图标并放大 1.1–4.0 倍；移开后恢复。空闲旋转、滚轮与双指滚动、右键拖动旋转。</li>
                         <li data-i18n="t9">macOS 26+ 支持原生 Clear Liquid Glass，早期系统使用磨砂回退；Windows 使用独立玻璃渲染。</li>
                         <li data-i18n="t10">Windows 11 22H2+ 设置与快捷面板使用 Acrylic；旧系统、减少透明度与高对比度使用实色回退。尊重减少动态效果。</li>
@@ -801,7 +801,7 @@ Windows 直接 Ctrl+V。</h2>
                         <li data-i18n="t32">配置导入／导出提供预览、自动滚动备份（保留近 10 份并支持删除）、恢复与失效入口重连；损坏配置保留。显示器映射独立保存。</li>
                         <li data-i18n="t33">安装版首次启动默认开启登录自启，可关闭并记住；尊重系统批准和禁用状态。</li>
                         <li data-i18n="t34">核心功能在本地运行，无需账号。网页图标获取和版本检查需要联网。跨设备同步默认关闭。AI 请求发给所选接口，启用自动分类或自动周报后也会在后台发送。</li>
-                        <li data-i18n="collectionSync">官方完整版采用免账号的本机 Ed25519 设备凭据进行联网抽卡与权益校验；离线状态下仍可查看、佩戴与渲染已拥有主题及已缓存玩偶，新增抽卡与权益更新需联网完成。开源基础版不发起任何权益或玩偶请求。</li>
+                        <li data-i18n="collectionSync">已发布的官方版 v0.31.2 在同步收藏权益时仅发送派生设备标识码、应用版本与已应用的下发记录 ID，抽卡历史与剩余次数保存在本机；开发中官方新版本将迁至本机 Ed25519 设备凭据在线校验。开源基础版（T-Cube Community）不发起任何权益或玩偶请求。</li>
                     </ul>
                 </details>
             </div>
@@ -919,10 +919,10 @@ Windows 直接 Ctrl+V。</h2>
 
                 <details class="faq">
                     <summary>
-                        <span data-i18n="editionFaqQ">官网下载的「官方完整版」与 GitHub 源码构建的「开源基础版」有什么区别？</span>
+                        <span data-i18n="editionFaqQ">官网下载的「官方版」与 GitHub 源码构建的「开源基础版」有什么区别？</span>
                         <span class="detail-plus" aria-hidden="true"></span>
                     </summary>
-                    <p data-i18n="editionFaqA">官网提供的是官方完整版安装包，除全部核心桌面启动器、剪贴板、语音与 AI 功能外，还包含收藏主题、联网抽卡、Windows 桌面玩偶与官方更新通道；权益通过本机 Ed25519 设备凭据在线结算，离线仍可使用已拥有主题与已缓存玩偶，但新增抽卡须联网。从 GitHub 公开仓库编译得到的是独立的 T-Cube Community 开源基础版，使用独立的 T-Cube-Community 数据目录，不含私有扩展、不连接权益服务且关闭官方更新，两者可并存不冲突。</p>
+                    <p data-i18n="editionFaqA">官网当前提供的是已发布的官方版 v0.31.2 安装包，使用 T-Cube 数据目录，包含全部核心桌面启动器、剪贴板、语音、AI 功能、官方更新通道与本机结算的收藏主题图鉴（同步权益时发送派生设备码、应用版本与已应用下发 ID；v0.31.2 暂不含 Windows 桌面玩偶，v2 联网抽卡与玩偶属于开发中官方新版本）。从 GitHub 公开仓库编译得到的是独立的 T-Cube Community 开源基础版，使用独立的 T-Cube-Community 数据目录，不含私有扩展、不连接权益服务且关闭官方更新，两者可并存不冲突。</p>
                 </details>
 
                 <details class="faq">
@@ -930,7 +930,7 @@ Windows 直接 Ctrl+V。</h2>
                         <span data-i18n="t53">下载后如何升级？</span>
                         <span class="detail-plus" aria-hidden="true"></span>
                     </summary>
-                    <p data-i18n="t54">先正常退出旧版，再安装新版本，原配置与本地偏好会自动保留；旧版官方客户端完成在线账本迁移并锁账后，旧端会提示升级而不再允许冲突的离线抽卡。官方安装包与开源基础版（T-Cube Community）目录与更新通道相互独立，请在同一渠道升级。macOS 当前为 ad-hoc 签名、未做 Developer ID 公证；Windows 安装包未做 Authenticode 签名，系统可能显示安全提示。仅从可信发布渠道下载。</p>
+                    <p data-i18n="t54">先正常退出旧版，再安装新版本，原配置与本地偏好会自动保留。官方安装包（T-Cube）与开源基础版（T-Cube Community）目录与更新通道相互独立，请在同一渠道升级。若旧版官方设备后续迁移并锁账至在线账本，联网旧端会收到升级提示；断网时的旧端本地变动不会再合并回在线账本。macOS 当前为 ad-hoc 签名、未做 Developer ID 公证；Windows 安装包未做 Authenticode 签名，系统可能显示安全提示。仅从可信发布渠道下载。</p>
                 </details>
             </div>
         </section>

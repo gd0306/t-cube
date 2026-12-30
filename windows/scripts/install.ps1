@@ -53,6 +53,19 @@ try {
     # Koffi 3 ships platform binaries as optional scoped packages.
     $native = Join-Path $source 'node_modules\@koromix'
     if (Test-Path $native) { Copy-Item $native $modules -Recurse -Force }
+    # Offline voice ASR (sherpa-onnx-node) is externalized by esbuild and needs its package + Windows platform binaries.
+    $sherpaNode = Join-Path $source 'node_modules\sherpa-onnx-node'
+    if (-not (Test-Path $sherpaNode)) { throw 'Missing required offline voice runtime dependency: sherpa-onnx-node.' }
+    Copy-Item $sherpaNode $modules -Recurse -Force
+    $sherpaWin = Get-ChildItem (Join-Path $source 'node_modules') -Directory -Filter 'sherpa-onnx-win-*' -ErrorAction SilentlyContinue
+    if (-not $sherpaWin) { throw 'Missing required Windows platform runtime package (sherpa-onnx-win-x64).' }
+    foreach ($pkg in $sherpaWin) {
+        Copy-Item $pkg.FullName $modules -Recurse -Force
+    }
+    # Verify external native modules resolve and initialize from the standalone install tree (outside source).
+    $verifyScript = "const { createRequire } = require('node:module'); const req = createRequire(process.argv[1]); req.resolve('koffi'); const sherpa = req('sherpa-onnx-node'); if (typeof sherpa.OnlineRecognizer !== 'function') { throw new Error('sherpa-onnx-node OnlineRecognizer unavailable'); }"
+    & node.exe -e $verifyScript (Join-Path $app 'dist\main.cjs')
+    if ($LASTEXITCODE -ne 0) { throw 'Installed runtime verification failed (koffi / sherpa-onnx-node).' }
     if (-not $NoShortcut) {
         $shell = New-Object -ComObject WScript.Shell
         $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) $shortcutName))

@@ -85,9 +85,16 @@ import CubeCore
     private var items: [NSMenuItem] = []
     private var views: [String: DisplayInputMenuRow] = [:]
     private var observer: NSObjectProtocol?
+    static func defaultStoreURL(
+        under applicationSupportDirectory: URL? = nil,
+        distribution: AppDistribution = .current
+    ) -> URL {
+        distribution.dataFile("display-inputs.json", under: applicationSupportDirectory)
+    }
+
     init(menu: NSMenu, controller: DisplayInputController? = nil) {
         self.menu = menu
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("T-Cube/display-inputs.json")
+        let base = Self.defaultStoreURL()
         self.controller = controller ?? DisplayInputController(hardware: NativeDisplayInputHardware(), targets: DisplayBrightnessMenu.connectedDisplays, store: DisplayInputStore(url: base))
         super.init()
         self.controller.onChange = { [weak self] in self?.render() }

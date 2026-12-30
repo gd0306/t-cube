@@ -7,7 +7,7 @@ import sys
 
 fixtures = json.loads(Path(__file__).with_name("synthetic-fixtures.json").read_text())
 private = re.compile(rb"/v[12]/(client/(claim|mascot|ack)|inventory|device/|mascots|collection|draws)|/api/mana[g]e|/admin/dev[i]ces|TCUBE_MANAGE_BASE_[U]RL|IOPlatformU[U]ID|MachineG[u]id", re.I)
-secret = re.compile(rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?:ghp_|github_pat_)[a-zA-Z0-9_]{32,}|(?:TCUBE_ADMIN_PASSWORD|TCUBE_AUTH_SECRET|COS_SECRET_KEY)\s*=\s*[^\s$]+")
+secret = re.compile(rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?:ghp_|github_pat_)[a-zA-Z0-9_]{32,}|(?:TCUBE_ADMIN_PASSWORD|TCUBE_BOOTSTRAP_ADMIN_PASSWORD|TCUBE_ADMIN_SECRET|TCUBE_AUTH_SECRET|TCUBE_DEVICE_SECRET|TCUBE_MANAGE_TOKEN|TCUBE_MANAGE_ADMIN_TOKEN|TCUBE_FEEDBACK_SALT|TCUBE_DB_PASSWORD|COS_SECRET_KEY|COS_SECRET_ID)\s*=\s*[^\s$]+")
 mapping = re.compile(rb"//[#@]\s*sourceMappingURL\s*=|/\*[#@]\s*sourceMappingURL\s*=|[\"']sourcesContent[\"']\s*:", re.I)
 
 def scan(root):

@@ -216,8 +216,8 @@
     "en": "How do I upgrade?"
   },
   "t54": {
-    "zh": "先正常退出旧版，再安装新版本，原配置与本地偏好会自动保留；旧版官方客户端完成在线账本迁移并锁账后，旧端会提示升级而不再允许冲突的离线抽卡。官方安装包与开源基础版（T-Cube Community）目录与更新通道相互独立，请在同一渠道升级。macOS 当前为 ad-hoc 签名、未做 Developer ID 公证；Windows 安装包未做 Authenticode 签名，系统可能显示安全提示。仅从可信发布渠道下载。",
-    "en": "Quit the previous version normally, install the new build and your configuration and local preferences are preserved. After an older official build is migrated and locked to the online ledger, legacy clients display an upgrade prompt instead of allowing conflicting offline draws. Official builds and open-source T-Cube Community use separate directories and update channels; upgrade within the same channel. macOS builds are ad-hoc signed and not Developer ID notarized; Windows installers are not Authenticode signed, so system security prompts may appear. Download only from trusted release sources."
+    "zh": "先正常退出旧版，再安装新版本，原配置与本地偏好会自动保留。官方安装包（T-Cube）与开源基础版（T-Cube Community）目录与更新通道相互独立，请在同一渠道升级。若旧版官方设备后续迁移并锁账至在线账本，联网旧端会收到升级提示；断网时的旧端本地变动不会再合并回在线账本。macOS 当前为 ad-hoc 签名、未做 Developer ID 公证；Windows 安装包未做 Authenticode 签名，系统可能显示安全提示。仅从可信发布渠道下载。",
+    "en": "Quit the previous version normally, install the new build and your configuration and local preferences are preserved. Official builds (T-Cube) and open-source T-Cube Community use separate directories and update channels; upgrade within the same channel. Once an older official device is migrated and locked to the upcoming online ledger, online legacy clients receive an upgrade prompt, while offline changes in an un-upgraded legacy client are not merged back into the online ledger. macOS builds are ad-hoc signed and not Developer ID notarized; Windows installers are not Authenticode signed, so system security prompts may appear. Download only from trusted release sources."
   },
   "t55": {
     "zh": "跳到主要内容",
@@ -748,20 +748,20 @@
     "en": "Select the text and copy it manually."
   },
   "collectionDraws": {
-    "zh": "官方完整版提供 R 到 SP 五档收藏主题图鉴与 Windows 桌面玩偶；首次赠送 3 次星穹祈愿，可随时佩戴已拥有主题或切回经典外观。公开仓库源码构建的是独立的 T-Cube Community 开源基础版（不含私有扩展，默认关闭官方更新）。",
-    "en": "Official builds include five collectible theme tiers (R to SP) and Windows desktop mascots, starting with three draws; equip any owned theme or return to the classic look anytime. Building from the public repository produces standalone T-Cube Community (no private extensions, official updates disabled)."
+    "zh": "当前已发布的官方版 v0.31.2 提供 R 到 SP 五档收藏主题图鉴与首次 3 次星穹祈愿（本机结算，不含 Windows 桌面玩偶），可随时佩戴已拥有主题或切回经典外观；v2 联网抽卡与 Windows 桌面玩偶属于开发中官方新版本能力。公开仓库源码构建的是独立的 T-Cube Community 开源基础版（使用 T-Cube-Community 目录，不含私有扩展，默认关闭官方更新）。",
+    "en": "The published Official v0.31.2 release includes five collectible theme tiers (R to SP) with three starter draws settled locally (without Windows desktop mascots); equip owned themes or return to the classic look anytime. Server-verified v2 online draws and Windows desktop mascots are in development for a future Official release. Building from the public repository produces standalone T-Cube Community (separate T-Cube-Community directory, no private extensions, official updates disabled)."
   },
   "collectionSync": {
-    "zh": "官方完整版采用免账号的本机 Ed25519 设备凭据进行联网抽卡与权益校验；离线状态下仍可查看、佩戴与渲染已拥有主题及已缓存玩偶，新增抽卡与权益更新需联网完成。开源基础版不发起任何权益或玩偶请求。",
-    "en": "Official builds verify online collectible draws and entitlements using a local Ed25519 device credential with no user account. Owned themes and cached mascots remain viewable and equippable offline, while new draws and entitlement updates require connectivity. Open-source Community builds make zero entitlement or mascot requests."
+    "zh": "已发布的官方版 v0.31.2 在同步收藏权益时仅发送派生设备标识码、应用版本与已应用的下发记录 ID，抽卡历史与剩余次数保存在本机；开发中官方新版本将迁至本机 Ed25519 设备凭据在线校验。开源基础版（T-Cube Community）不发起任何权益或玩偶请求。",
+    "en": "Published Official v0.31.2 sends only a derived device code, app version, and applied grant IDs when syncing rewards; draw history and remaining chances stay local. Upcoming Official builds will migrate to per-device Ed25519 online verification. Open-source T-Cube Community makes zero entitlement or mascot requests."
   },
   "editionFaqQ": {
-    "zh": "官网下载的「官方完整版」与 GitHub 源码构建的「开源基础版」有什么区别？",
+    "zh": "官网下载的「官方版」与 GitHub 源码构建的「开源基础版」有什么区别？",
     "en": "What is the difference between Official builds and open-source T-Cube Community?"
   },
   "editionFaqA": {
-    "zh": "官网提供的是官方完整版安装包，除全部核心桌面启动器、剪贴板、语音与 AI 功能外，还包含收藏主题、联网抽卡、Windows 桌面玩偶与官方更新通道；权益通过本机 Ed25519 设备凭据在线结算，离线仍可使用已拥有主题与已缓存玩偶，但新增抽卡须联网。从 GitHub 公开仓库编译得到的是独立的 T-Cube Community 开源基础版，使用独立的 T-Cube-Community 数据目录，不含私有扩展、不连接权益服务且关闭官方更新，两者可并存不冲突。",
-    "en": "Official installers from this site include all core launcher, clipboard, voice, and AI features plus collectible themes, online draws, Windows desktop mascots, and official updates; entitlements settle online via a local Ed25519 device credential, while owned themes and cached mascots stay usable offline (new draws require connectivity). Compiling the public GitHub repository builds standalone T-Cube Community with its own T-Cube-Community data folder, no private extensions, zero entitlement requests, and official updates disabled, so both editions can coexist cleanly."
+    "zh": "官网当前提供的是已发布的官方版 v0.31.2 安装包，使用 T-Cube 数据目录，包含全部核心桌面启动器、剪贴板、语音、AI 功能、官方更新通道与本机结算的收藏主题图鉴（同步权益时发送派生设备码、应用版本与已应用下发 ID；v0.31.2 暂不含 Windows 桌面玩偶，v2 联网抽卡与玩偶属于开发中官方新版本）。从 GitHub 公开仓库编译得到的是独立的 T-Cube Community 开源基础版，使用独立的 T-Cube-Community 数据目录，不含私有扩展、不连接权益服务且关闭官方更新，两者可并存不冲突。",
+    "en": "This site currently distributes the published Official v0.31.2 installers using the T-Cube data directory, with all core launcher, clipboard, voice, and AI features, official updates, and locally settled collectible themes (reward sync sends a derived device code, app version, and applied grant IDs; v0.31.2 does not include Windows desktop mascots, which along with v2 online draws are part of the upcoming Official line). Compiling the public GitHub repository builds standalone T-Cube Community with its own T-Cube-Community data folder, no private extensions, zero entitlement requests, and official updates disabled, so both editions coexist cleanly."
   },
   "navVoice": {
     "zh": "语音模式",

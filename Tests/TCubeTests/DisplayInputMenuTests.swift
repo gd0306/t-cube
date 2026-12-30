@@ -142,6 +142,51 @@ private struct InputMenuPreviewBrightness: DisplayBrightnessHardware {
         choose(1)
         #expect(requests == [.typeC, .hdmi] && control.selectedSegment == -1)
     }
+
+    @Test func displayInputStoreURLFollowsDistributionIsolationAndProtectsCorruptFiles() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("tcube-display-isolation-\(UUID().uuidString)", isDirectory: true)
+        let communityBase = root.appendingPathComponent("community-support", isDirectory: true)
+        let officialBase = root.appendingPathComponent("official-support", isDirectory: true)
+        try FileManager.default.createDirectory(at: communityBase, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: officialBase, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let communityURL = AppDistribution.withCurrent(.community) {
+            DisplayInputMenu.defaultStoreURL(under: communityBase)
+        }
+        let officialURL = AppDistribution.withCurrent(.official) {
+            DisplayInputMenu.defaultStoreURL(under: officialBase)
+        }
+        #expect(communityURL.path.hasSuffix("/T-Cube-Community/display-inputs.json"))
+        #expect(officialURL.path.hasSuffix("/T-Cube/display-inputs.json"))
+        #expect(communityURL != officialURL)
+
+        let displayID = UUID().uuidString
+        let communityStore = DisplayInputStore(url: communityURL)
+        let officialStore = DisplayInputStore(url: officialURL)
+        let communityMapping = try #require(DisplayInputMapping(typeC: 15, hdmi: 17))
+        let officialMapping = try #require(DisplayInputMapping(typeC: 27, hdmi: 18))
+
+        // Save in both distributions and confirm restart reload stays isolated.
+        try communityStore.save(communityMapping, for: displayID)
+        try officialStore.save(officialMapping, for: displayID)
+        #expect(try DisplayInputStore(url: communityURL).mapping(for: displayID) == communityMapping)
+        #expect(try DisplayInputStore(url: officialURL).mapping(for: displayID) == officialMapping)
+
+        // Removing Community mapping must leave Official mapping intact.
+        try communityStore.remove(for: displayID)
+        #expect(try DisplayInputStore(url: communityURL).mapping(for: displayID) == nil)
+        #expect(try DisplayInputStore(url: officialURL).mapping(for: displayID) == officialMapping)
+
+        // Corrupting Community file must throw on read and preserve raw bytes without affecting Official.
+        let corruptPayload = Data("{corrupt-community-json".utf8)
+        try corruptPayload.write(to: communityURL)
+        #expect(throws: Error.self) {
+            _ = try DisplayInputStore(url: communityURL).mapping(for: displayID)
+        }
+        #expect(try Data(contentsOf: communityURL) == corruptPayload)
+        #expect(try DisplayInputStore(url: officialURL).mapping(for: displayID) == officialMapping)
+    }
     @Test(.enabled(if: ProcessInfo.processInfo.environment["TCUBE_INPUT_PREVIEWS"] == "1"))
     func exportInputRows() throws {
         _ = NSApplication.shared
