@@ -587,7 +587,7 @@ try {
         const hovered = await bounds();
         if (process.platform === 'win32') {
             input.button(0, true);
-            await sleep(45);
+            await new Promise(resolve => setTimeout(resolve, 45));
             input.button(0, false);
         } else await widget.mouse.click(hovered.width / 2, hovered.height / 2);
         return until(async () => app!.windows(), pages => pages.some(page => page.url().endsWith('/expanded.html')),
