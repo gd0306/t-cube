@@ -32,16 +32,16 @@
 
 | 平台 | 版本 | 安装包文件 | 适配架构 | 说明与运行要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.32.1` | [T-Cube-0.32.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.32.1/T-Cube-0.32.1-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
-| **Windows** | `0.32.1` | [T-Cube-0.32.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.32.1/T-Cube-0.32.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 · EXE 未做 Authenticode 签名 |
+| **macOS** | `0.33.0` | [T-Cube-0.33.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.33.0/T-Cube-0.33.0-macos-arm64.dmg) | Apple Silicon (arm64) | 需要 macOS 15+ · 采用本地 ad-hoc 签名 |
+| **Windows** | `0.33.0` | [T-Cube-0.33.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.33.0/T-Cube-0.33.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · 自带完整运行时 · EXE 未做 Authenticode 签名 |
 
 > [!NOTE]
-> - 开源基础版当前源码版本为 `0.33.0`。上表提供已发布的官方版安装包。T-Cube Community 使用单独的配置目录，不加载私有扩展，也不接收官方版自动更新。
-> - **升级前请备份收藏**。请保留原设备的 `collectibles.json`。核验期间可以查看并佩戴本机旧收藏，服务端确认权益和余券后可继续祈愿。迁移完成后，旧客户端的离线变动不会合并。
+> - 官方版与开源基础版均为 `0.33.0`。上表提供官方版（现已在 macOS 与 Windows 双端支持桌面玩偶陪伴）。T-Cube Community 使用单独的配置目录，不加载私有扩展，也不接收官方版自动更新。
+> - **旧版收藏无感平滑迁移**：从旧版升级时只需保留原设备的 `collectibles.json`；`0.33.0` 启动联网后会自动对照历史发放记录完成校验并静默迁入 V2 在线账本，无需人工介入。迁移完成后，旧客户端的离线变动不会合并。
 > - **安装包校验**。macOS 采用本地 ad-hoc 签名，未经 Apple 公证。Windows EXE 未做 Authenticode 签名。应用内更新会验证 Ed25519 签名清单及安装包大小和 SHA-256。
 > - 从立方体打开「分析日志」或「故障通报」时，请先核对原文，删去密钥等敏感信息，再发送给所选模型。
-> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.32.1)。
-> - 详见[发布验证记录](docs/verification/2026-12-30-0.32.1-release.md)。
+> - 查看完整发布说明与 SHA-256 校验和：[GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.33.0)。
+> - 详见[发布验证记录](docs/verification/2026-12-31-0.33.0-release.md)。
 > - 两个平台安装包来自同一源码提交；发布附件提供 `SOURCE_COMMIT.txt` 与 `SHA256SUMS.txt`。
 > - Windows 安装包已整合所需环境，无需单独配置 Node.js。
 > - **升级方式**：更新版本前请先正常退出当前运行的应用，原快捷入口、外观与本地偏好配置会自动保留。官方版（`T-Cube`）与开源基础版（`T-Cube-Community`）目录与更新通道相互独立，请在同一渠道内升级。

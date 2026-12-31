@@ -432,8 +432,8 @@
     "en": "Transparent 3D launcher with shortcut icons following the cube’s curved faces"
   },
   "announcement": {
-    "zh": "✦ T-Cube v0.32.1 已发布 · 修复升级后收藏显示异常",
-    "en": "✦ T-Cube v0.32.1 is live · Collection upgrade fix"
+    "zh": "✦ T-Cube v0.33.0 已发布 · macOS 桌面玩偶与旧版收藏无感迁移",
+    "en": "✦ T-Cube v0.33.0 is live · macOS desktop mascots & seamless migration"
   },
   "featuresBadge": {
     "zh": "核心特性",
@@ -760,8 +760,8 @@
     "en": "What is the difference between Official builds and open-source T-Cube Community?"
   },
   "editionFaqA": {
-    "zh": "官网提供官方版 v0.32.1，含联网收藏、Windows 桌面玩偶和应用内更新。公开源码构建的 T-Cube Community 使用独立目录，不含私有扩展。请在同一渠道内升级。",
-    "en": "This site offers Official v0.32.1 with online collections, Windows mascots and in-app updates. T-Cube Community builds from public source use separate storage and omit private extensions. Upgrade within your channel."
+    "zh": "官网提供官方版 v0.33.0，含联网收藏、macOS 与 Windows 桌面玩偶和应用内更新。公开源码构建的 T-Cube Community 使用独立目录，不含私有扩展。请在同一渠道内升级。",
+    "en": "This site offers Official v0.33.0 with online collections, macOS & Windows mascots and in-app updates. T-Cube Community builds from public source use separate storage and omit private extensions. Upgrade within your channel."
   },
   "navVoice": {
     "zh": "语音模式",

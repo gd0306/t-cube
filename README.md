@@ -32,16 +32,16 @@ Published releases provide ready-to-run installation packages:
 
 | Platform | Version | Installer Package | Target Architecture | Requirements & Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | `0.32.1` | [T-Cube-0.32.1-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.32.1/T-Cube-0.32.1-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
-| **Windows** | `0.32.1` | [T-Cube-0.32.1-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.32.1/T-Cube-0.32.1-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime · No Authenticode signature |
+| **macOS** | `0.33.0` | [T-Cube-0.33.0-macos-arm64.dmg](https://github.com/gd0306/t-cube/releases/download/v0.33.0/T-Cube-0.33.0-macos-arm64.dmg) | Apple Silicon (arm64) | macOS 15+ · Ad-hoc signed |
+| **Windows** | `0.33.0` | [T-Cube-0.33.0-windows-x64-setup.exe](https://github.com/gd0306/t-cube/releases/download/v0.33.0/T-Cube-0.33.0-windows-x64-setup.exe) | Windows x64 | Windows 10 (22H2) / 11 · Standalone runtime · No Authenticode signature |
 
 > [!NOTE]
-> - Community source is at `0.33.0`. The table lists published Official installers. T-Cube Community uses its own data directory and does not include private extensions or Official updates.
-> - **Back up your collection before upgrading.** Keep the original `collectibles.json`. You can view and equip local themes while ownership is under review. Draws resume after the server confirms your inventory and balance. Offline changes made in a legacy client after migration do not carry over.
+> - Official and Community are both at `0.33.0`. The table lists Official installers (now with native desktop mascots on both macOS and Windows). T-Cube Community uses its own data directory and does not include private extensions or Official updates.
+> - **Seamless legacy upgrade.** Keep the original `collectibles.json` in place when upgrading; v0.33.0 verifies it automatically against historical grant records on launch and migrates your existing themes and balance into the V2 online ledger with no manual action required. Offline changes made in a legacy client after migration do not carry over.
 > - **Installer verification**. The macOS app is ad-hoc signed and has no Apple notarization. The Windows EXE has no Authenticode signature. In-app updates verify the Ed25519-signed manifest, installer size and SHA-256.
 > - When you launch Analyze Log or Incident Brief from a cube slot, review the text and remove secrets before sending it to your model.
-> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.32.1).
-> - See the [release verification record](docs/verification/2026-12-30-0.32.1-release.md).
+> - View full changelogs and SHA-256 checksums in [GitHub Releases](https://github.com/gd0306/t-cube/releases/tag/v0.33.0).
+> - See the [release verification record](docs/verification/2026-12-31-0.33.0-release.md).
 > - Both installers package the same source commit; see `SOURCE_COMMIT.txt` and `SHA256SUMS.txt` in the release.
 > - The Windows installer bundles its runtime and requires no Node.js installation.
 > - **Upgrading**: Quit any running T-Cube instance before upgrading; your configuration and local preferences are automatically preserved. Official (`T-Cube`) and Community (`T-Cube-Community`) editions use separate directories and update channels—upgrade within the same channel.
